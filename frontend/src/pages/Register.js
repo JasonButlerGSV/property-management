@@ -14,6 +14,7 @@ import {
 } from "@mui/material";
 import { alpha } from "@mui/material/styles";
 import { register } from "../services/auth";
+import SEO from "../components/SEO";
 
 function BrandLogo({ textColor }) {
   const onyxSize = 28;
@@ -144,6 +145,10 @@ function Register() {
         bgcolor: "background.default",
       }}
     >
+      <SEO
+        title="Get Started Free"
+        description="Create your free Onyx PM account. Manage properties, collect rent, screen tenants, and track maintenance."
+      />
       <Paper
         component="form"
         onSubmit={handleSubmit}

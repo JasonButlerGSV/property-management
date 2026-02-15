@@ -25,6 +25,7 @@ import VerifiedUserIcon from "@mui/icons-material/VerifiedUser";
 import HomeWorkIcon from "@mui/icons-material/HomeWork";
 import PublicNavBar from "../components/PublicNavBar";
 import PublicFooter from "../components/PublicFooter";
+import SEO from "../components/SEO";
 
 function BrandLogo({ textColor, onyxSize = 22, iconSize = 28, pillSize }) {
   const pmFontSize = pillSize || `${Math.round(onyxSize * 0.7)}px`;
@@ -119,32 +120,61 @@ const featureCards = [
 
 const faqItems = [
   {
-    q: "How is Onyx PM free?",
-    a: "We make money through small transaction fees when you collect rent online (2.9% + 30c, standard payment processing) and when you run tenant screening reports ($35 each). The platform itself - including all features, unlimited units, and unlimited users - is completely free.",
-  },
-  {
-    q: "Are there any hidden fees?",
-    a: "None. No setup fees, no monthly fees, no per-unit charges, no contracts. You can use Onyx PM forever without paying a dime if you collect rent offline and don't use screening.",
-  },
-  {
-    q: "What's the catch?",
-    a: "There isn't one. We built Onyx PM because we believe property management software is overpriced. By keeping the platform free and monetizing through transactions, we can grow alongside our customers.",
-  },
-  {
-    q: "How does rent collection work?",
-    a: "Tenants can pay rent through their portal using credit card or bank transfer. Payments are processed securely through Stripe. Funds are deposited directly to your bank account.",
-  },
-  {
-    q: "Is there a limit on properties or units?",
-    a: "No. Whether you manage 1 unit or 1,000, Onyx PM is free with no feature restrictions.",
+    q: "How does Onyx PM pricing work?",
+    a: "Onyx PM is free to use — no monthly subscription fees, no setup costs. You only pay when you process a rent payment through Stripe (standard processing fees apply) or run a tenant screening report. If you need advanced features like full double-entry accounting, bank reconciliation, and multi-entity support, you can upgrade to our Enterprise plan.",
   },
   {
     q: "Is my data secure?",
-    a: "Yes. We use bank-level encryption, secure authentication, and your data is hosted on enterprise-grade cloud infrastructure.",
+    a: "Onyx PM is a modern, multi-tenant SaaS application hosted on secure cloud infrastructure. Each organization's data is fully isolated at the application layer. All connections are encrypted via TLS, and sensitive credentials are never stored in plaintext. Payment processing is handled entirely by Stripe — we never see or store your tenants' card numbers.",
+  },
+  {
+    q: "What can tenants do on the platform?",
+    a: "Tenants get their own portal where they can pay rent online (including auto-pay enrollment), view their lease details and documents, submit and track maintenance requests in real time, and message their landlord directly. They can also sign leases and submit rental applications through secure, tokenized links — no account required.",
+  },
+  {
+    q: "How does rent collection work?",
+    a: "Tenants pay rent online through Stripe from their tenant portal. You can also enable auto-pay so tenants are charged automatically each month on a day they choose. Every payment is automatically recorded in your books — Onyx PM creates the ledger entries, updates balances, and applies late fees based on rules you set.",
+  },
+  {
+    q: "What's the AI assistant?",
+    a: "Every Onyx PM account comes with Onyx AI — a built-in assistant that knows your entire portfolio. Ask it questions like \"who's behind on rent?\" or \"which leases expire soon?\" and it answers instantly using your real data. You can also run automated scans for collections, leasing, maintenance, bookkeeping, and compliance — Onyx AI creates a task for each finding and waits for your approval before taking action.",
   },
 ];
 
 const sectionSeed = ["hero", "features", "pricing", "faq"];
+
+const LANDING_DESCRIPTION =
+  "Free property management software with online rent collection, tenant screening, lease management, maintenance tracking, and AI-powered portfolio insights.";
+
+const landingSoftwareSchema = {
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Onyx PM",
+  "applicationCategory": "BusinessApplication",
+  "operatingSystem": "Web",
+  "url": "https://www.onyx-pm.com",
+  "description":
+    "Free property management software with online rent collection, tenant screening, lease management, maintenance tracking, and AI-powered portfolio insights.",
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD",
+  },
+  "aggregateRating": null,
+};
+
+const landingFaqSchema = {
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": faqItems.map((faq) => ({
+    "@type": "Question",
+    "name": faq.q,
+    "acceptedAnswer": {
+      "@type": "Answer",
+      "text": faq.a,
+    },
+  })),
+};
 
 function SectionFadeIn({ id, visibleSections, children, sx = {}, ref }) {
   const visible = Boolean(visibleSections[id]);
@@ -515,6 +545,13 @@ function LandingPage() {
   }, []);
 
   return (
+    <>
+      <SEO
+        title="Free Property Management Software"
+        description={LANDING_DESCRIPTION}
+        url="https://www.onyx-pm.com"
+        jsonLd={[landingSoftwareSchema, landingFaqSchema]}
+      />
       <Box
         sx={{
           bgcolor: "#0a0a0a",
@@ -644,6 +681,8 @@ function LandingPage() {
                   <img
                     src={`${process.env.PUBLIC_URL || ""}/logo-icon.png`}
                     alt="Onyx PM"
+                    loading="eager"
+                    fetchPriority="high"
                     style={{
                     height: 48,
                     width: "auto",
@@ -665,6 +704,7 @@ function LandingPage() {
                 </Box>
               </Box>
               <Typography
+                component="h1"
                 sx={{
                   fontSize: { xs: "2rem", md: "3rem", lg: "3.2rem" },
                   lineHeight: 1.05,
@@ -699,7 +739,7 @@ function LandingPage() {
             </Box>
 
             <Box sx={{ width: "100%", maxWidth: 1080 }}>
-              <Typography variant="h4" sx={{ textAlign: "center", fontWeight: 700, color: "#fff" }}>
+              <Typography component="h2" variant="h4" sx={{ textAlign: "center", fontWeight: 700, color: "#fff" }}>
                 See the Platform in Action
               </Typography>
               <Box sx={{ mt: 4, display: "flex", justifyContent: "center" }}>
@@ -788,76 +828,81 @@ function LandingPage() {
 
       <Container maxWidth="lg" sx={{ px: { xs: 2, md: 3 }, py: { xs: 8, md: 10 }, maxWidth: "1200px !important" }}>
         <SectionFadeIn id="features" visibleSections={visibleSections} ref={registerSection("features")} sx={{ mb: { xs: 8, md: 10 } }}>
-          <Typography
-            sx={{
-              mt: 3.8,
-              textAlign: "center",
-              fontSize: { xs: 30, md: 36 },
-              fontWeight: 700,
-              letterSpacing: "-0.01em",
-              color: "#fff",
-            }}
-          >
-            The Future of Property Management is{" "}
-            <Box
-              component="span"
+          <Box component="section" aria-label="Features">
+            <Typography
+              component="h2"
               sx={{
-                color: "#7C5CFC",
-                animation: "glowPulse 2s ease-in-out infinite",
-                display: "inline-block",
-                cursor: "pointer",
-                transition: "filter 0.3s ease",
-                "&:hover": {
-                  animation: "shake 0.6s ease-in-out, glowPulse 2s ease-in-out infinite",
-                  filter:
-                    "drop-shadow(0 0 40px rgba(255, 60, 60, 0.9)) brightness(1.3) hue-rotate(200deg)",
-                },
+                mt: 3.8,
+                textAlign: "center",
+                fontSize: { xs: 30, md: 36 },
+                fontWeight: 700,
+                letterSpacing: "-0.01em",
+                color: "#fff",
               }}
             >
-              Agentic
+              The Future of Property Management is{" "}
+              <Box
+                component="span"
+                sx={{
+                  color: "#7C5CFC",
+                  animation: "glowPulse 2s ease-in-out infinite",
+                  display: "inline-block",
+                  cursor: "pointer",
+                  transition: "filter 0.3s ease",
+                  "&:hover": {
+                    animation: "shake 0.6s ease-in-out, glowPulse 2s ease-in-out infinite",
+                    filter:
+                      "drop-shadow(0 0 40px rgba(255, 60, 60, 0.9)) brightness(1.3) hue-rotate(200deg)",
+                  },
+                }}
+              >
+                Agentic
+              </Box>
+            </Typography>
+            <Box
+              sx={{
+                mt: 3.8,
+                display: "grid",
+                gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))", md: "repeat(3, minmax(0, 1fr))" },
+                gap: 1.5,
+              }}
+            >
+              {featureCards.map((item) => {
+                const Icon = item.Icon;
+                return (
+                  <Box
+                    key={item.title}
+                    component={Link}
+                    to={item.to}
+                    sx={{
+                      color: "inherit",
+                      textDecoration: "none",
+                      display: "block",
+                      borderRadius: 3,
+                      border: "1px solid rgba(255,255,255,0.06)",
+                      p: 2.2,
+                      background: "#141414",
+                      transition: "transform 0.2s ease, border-color 0.2s ease",
+                      "&:hover": {
+                        transform: "translateY(-2px)",
+                        borderColor: "rgba(124,92,252,0.2)",
+                      },
+                    }}
+                  >
+                    <Icon sx={{ color: "#7c5cfc", mb: 1.2, filter: "drop-shadow(0 0 8px rgba(124, 92, 252, 0.6))" }} />
+                    <Typography component="h3" sx={{ fontWeight: 600, color: "#fff", fontSize: 16 }}>
+                      {item.title}
+                    </Typography>
+                    <Typography sx={{ mt: 0.8, color: "#878C9E", fontSize: 13, lineHeight: 1.5 }}>{item.body}</Typography>
+                  </Box>
+                );
+              })}
             </Box>
-          </Typography>
-          <Box
-            sx={{
-              mt: 3.8,
-              display: "grid",
-              gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))", md: "repeat(3, minmax(0, 1fr))" },
-              gap: 1.5,
-            }}
-          >
-            {featureCards.map((item) => {
-              const Icon = item.Icon;
-              return (
-                <Box
-                  key={item.title}
-                  component={Link}
-                  to={item.to}
-                  sx={{
-                    color: "inherit",
-                    textDecoration: "none",
-                    display: "block",
-                    borderRadius: 3,
-                    border: "1px solid rgba(255,255,255,0.06)",
-                    p: 2.2,
-                    background: "#141414",
-                    transition: "transform 0.2s ease, border-color 0.2s ease",
-                    "&:hover": {
-                      transform: "translateY(-2px)",
-                      borderColor: "rgba(124,92,252,0.2)",
-                    },
-                  }}
-                >
-                  <Icon sx={{ color: "#7c5cfc", mb: 1.2, filter: "drop-shadow(0 0 8px rgba(124, 92, 252, 0.6))" }} />
-                  <Typography sx={{ fontWeight: 600, color: "#fff", fontSize: 16 }}>{item.title}</Typography>
-                  <Typography sx={{ mt: 0.8, color: "#878C9E", fontSize: 13, lineHeight: 1.5 }}>{item.body}</Typography>
-                </Box>
-              );
-            })}
           </Box>
         </SectionFadeIn>
 
         <SectionFadeIn id="pricing" visibleSections={visibleSections} ref={registerSection("pricing")} sx={{ mb: { xs: 8, md: 10 } }}>
-          <Typography variant="h4" sx={{ color: "#fff", fontWeight: 700, textAlign: "center" }}>
+          <Typography component="h2" variant="h4" sx={{ color: "#fff", fontWeight: 700, textAlign: "center" }}>
             Simple, Transparent Pricing
           </Typography>
           <Typography variant="body1" sx={{ mt: 1, mb: 6, textAlign: "center", color: "rgba(255,255,255,0.55)" }}>
@@ -1010,10 +1055,11 @@ function LandingPage() {
         </SectionFadeIn>
 
         <SectionFadeIn id="faq" visibleSections={visibleSections} ref={registerSection("faq")}>
-          <Typography sx={{ fontSize: 36, fontWeight: 700, textAlign: "center", color: "#fff" }}>
-            Frequently asked questions
-          </Typography>
-          <Box sx={{ mt: 3.4, maxWidth: 900, mx: "auto" }}>
+          <Box component="section" aria-label="Frequently asked questions">
+            <Typography component="h2" sx={{ fontSize: 36, fontWeight: 700, textAlign: "center", color: "#fff" }}>
+              Frequently asked questions
+            </Typography>
+            <Box sx={{ mt: 3.4, maxWidth: 900, mx: "auto" }}>
             {faqItems.map((faq) => (
               <Accordion
                 key={faq.q}
@@ -1030,19 +1076,23 @@ function LandingPage() {
                   expandIcon={<ExpandMoreIcon sx={{ color: "#878C9E" }} />}
                   sx={{ "& .MuiAccordionSummary-content": { fontWeight: 600 } }}
                 >
-                  <Typography sx={{ color: "#fff", fontWeight: 600 }}>{faq.q}</Typography>
+                  <Typography component="h3" sx={{ color: "#fff", fontWeight: 600 }}>
+                    {faq.q}
+                  </Typography>
                 </AccordionSummary>
                 <AccordionDetails>
                   <Typography sx={{ color: "#878C9E", fontSize: 13, lineHeight: 1.6 }}>{faq.a}</Typography>
                 </AccordionDetails>
               </Accordion>
             ))}
+            </Box>
           </Box>
         </SectionFadeIn>
       </Container>
 
       <PublicFooter />
     </Box>
+    </>
   );
 }
 

@@ -92,16 +92,20 @@ export const createUnit = (data) => api.post("units/", data);
 export const updateUnit = (id, data) => api.put(`units/${id}/`, data);
 export const deleteUnit = (id) => api.delete(`units/${id}/`);
 
-export const getAgentSkills = () => api.get("agent-skills/");
-export const toggleAgentSkill = (id) => api.post(`agent-skills/${id}/toggle/`);
-export const runAgentSkill = (id) => api.post(`agent-skills/${id}/run/`);
-export const getAgentTasks = (params = {}) => api.get("agent-tasks/", { params });
-export const getAgentTaskFeed = () => api.get("agent-tasks/feed/");
-export const getAgentTaskSummary = () => api.get("agent-tasks/summary/");
-export const previewAgentTask = (id) => api.get(`agent-tasks/${id}/preview/`);
-export const executeAgentTask = (id) => api.post(`agent-tasks/${id}/execute/`);
-export const approveAgentTask = (id, data) => api.post(`agent-tasks/${id}/approve/`, data);
-export const dismissAgentTask = (id, data) => api.post(`agent-tasks/${id}/dismiss/`, data);
+export const agentChat = (message) => api.post("agent/chat/", { message });
+export const getAgentChatHistory = (limit = 50) =>
+  api.get(`agent/chat/history/?limit=${limit}`);
+export const clearAgentChatHistory = () => api.delete("agent/chat/history/");
+export const getAgentSkills = () => api.get("agent/skills/");
+export const getAgentTasks = (params = {}) => api.get("agent/tasks/", { params });
+export const getAgentTaskDetail = (id) => api.get(`agent/tasks/${id}/`);
+export const approveAgentTask = (id) => api.post(`agent/tasks/${id}/approve/`);
+export const dismissAgentTask = (id) => api.post(`agent/tasks/${id}/dismiss/`);
+export const executeAgentTask = (id) => api.post(`agent/tasks/${id}/execute/`);
+export const provideAgentTaskInput = (id, input) =>
+  api.post(`agent/tasks/${id}/provide-input/`, { input });
+export const getAgentTaskSummary = () => api.get("agent/tasks/summary/");
+export const runAgentSkill = (id) => api.post(`agent/skills/${id}/run/`);
 
 export const getLeads = (params = {}) => api.get("leads/", { params });
 export const getLead = (id) => api.get(`leads/${id}/`);
@@ -293,27 +297,43 @@ export const createPaymentIntent = (leaseId) =>
 export const confirmStripePayment = (data) =>
   api.post("payments/confirm/", data);
 export const getPaymentHistory = () => api.get("payments/history/");
+export const getMyLease = () => api.get("my-lease/");
+export const getMyPayments = (params = {}) => api.get("my-payments/", { params });
+export const downloadPaymentReceipt = (id) =>
+  api.get(`my-payments/${id}/receipt/`, { responseType: "blob" });
+export const getAutoPayStatus = () => api.get("autopay/status/");
+export const autoPayStatus = getAutoPayStatus;
+export const getAutoPaySetupIntent = () => api.post("autopay/setup-intent/");
+export const autoPaySetupIntent = getAutoPaySetupIntent;
+export const autoPayEnroll = (data) => api.post("autopay/enroll/", data);
+export const getAutoPayEnroll = (data) => autoPayEnroll(data);
+export const autoPayCancel = () => api.post("autopay/cancel/");
+export const getAutoPayCancel = () => autoPayCancel();
+export const autoPayUpdate = (data) => api.patch("autopay/update/", data);
+export const getAutoPayUpdate = (data) => autoPayUpdate(data);
+export const getAutoPayEnrollments = () => api.get("autopay/enrollments/");
+export const getAutopayEnrollments = () => api.get("autopay/enrollments/");
 
-export const getVendors = () => api.get("/api/vendors/");
-export const getVendor = (id) => api.get(`/api/vendors/${id}/`);
-export const createVendor = (data) => api.post("/api/vendors/", data);
-export const updateVendor = (id, data) => api.patch(`/api/vendors/${id}/`, data);
-export const deleteVendor = (id) => api.delete(`/api/vendors/${id}/`);
-export const inviteVendor = (vendorId) => api.post(`/vendors/${vendorId}/invite/`);
-export const getVendorBills = (id) => api.get(`/api/vendors/${id}/bills/`);
-export const getVendorSummary = () => api.get("/api/vendors/summary/");
+export const getVendors = () => api.get("vendors/");
+export const getVendor = (id) => api.get(`vendors/${id}/`);
+export const createVendor = (data) => api.post("vendors/", data);
+export const updateVendor = (id, data) => api.patch(`vendors/${id}/`, data);
+export const deleteVendor = (id) => api.delete(`vendors/${id}/`);
+export const inviteVendor = (vendorId) => api.post(`vendors/${vendorId}/invite/`);
+export const getVendorBills = (id) => api.get(`vendors/${id}/bills/`);
+export const getVendorSummary = () => api.get("vendors/summary/");
 
-export const getBills = (params) => api.get("/api/bills/", { params });
-export const getBill = (id) => api.get(`/api/bills/${id}/`);
-export const createBill = (data) => api.post("/api/bills/", data);
-export const updateBill = (id, data) => api.patch(`/api/bills/${id}/`, data);
-export const deleteBill = (id) => api.delete(`/api/bills/${id}/`);
-export const payBill = (id, data) => api.post(`/api/bills/${id}/pay/`, data);
-export const cancelBill = (id, data) => api.post(`/api/bills/${id}/cancel/`, data);
-export const getBillSummary = () => api.get("/api/bills/summary/");
-export const getBillAging = () => api.get("/api/bills/aging/");
+export const getBills = (params) => api.get("bills/", { params });
+export const getBill = (id) => api.get(`bills/${id}/`);
+export const createBill = (data) => api.post("bills/", data);
+export const updateBill = (id, data) => api.patch(`bills/${id}/`, data);
+export const deleteBill = (id) => api.delete(`bills/${id}/`);
+export const payBill = (id, data) => api.post(`bills/${id}/pay/`, data);
+export const cancelBill = (id, data) => api.post(`bills/${id}/cancel/`, data);
+export const getBillSummary = () => api.get("bills/summary/");
+export const getBillAging = () => api.get("bills/aging/");
 
-export const getBillPayments = (params) => api.get("/api/bill-payments/", { params });
+export const getBillPayments = (params) => api.get("bill-payments/", { params });
 
 export const generateLeaseDocument = (id) => api.post(`leases/${id}/generate-document/`);
 export const sendLeaseForSigning = (id) => api.post(`leases/${id}/send-for-signing/`);
@@ -334,6 +354,11 @@ export const patchMaintenanceRequest = (id, data) =>
   api.patch(`maintenance-requests/${id}/`, data);
 export const deleteMaintenanceRequest = (id) =>
   api.delete(`maintenance-requests/${id}/`);
+export const getMyMaintenance = (params = {}) => api.get("my-maintenance/", { params });
+export const getMyMaintenanceDetail = (id) => api.get(`my-maintenance/${id}/`);
+export const submitMaintenance = (data) => api.post("my-maintenance/", data);
+export const addMaintenanceComment = (id, comment) =>
+  api.post(`my-maintenance/${id}/comment/`, { comment });
 
 export const getWorkOrders = (params = {}) => api.get("work-orders/", { params });
 export const getWorkOrder = (id) => api.get(`work-orders/${id}/`);
@@ -363,8 +388,8 @@ export const getListingBySlug = (slug) => api.get(`listings/${slug}/`);
 export const submitListingApplication = (slug, data) =>
   api.post(`listings/${slug}/apply/`, data);
 
-export const getBlogPosts = (params) => api.get("/api/blog/", { params });
-export const getBlogPost = (slug) => api.get(`/api/blog/${slug}/`);
+export const getBlogPosts = (params) => api.get("blog/", { params });
+export const getBlogPost = (slug) => api.get(`blog/${slug}/`);
 
 export const getApplications = (params = {}) => api.get("applications/", { params });
 export const getApplication = (id) => api.get(`applications/${id}/`);
@@ -395,7 +420,7 @@ export const getSentMessages = () => api.get("messages/sent/");
 export const getMessageRecipients = () => api.get("messages/users/");
 export const getOrganizationUsers = () => api.get("organization/users/");
 export const sendMessage = (data) => api.post("messages/", data);
-export const sendAiMessage = (data) => api.post("/api/ai/chat/", data);
+export const sendAiMessage = (data) => api.post("ai/chat/", data);
 export const markMessageRead = (id) => api.patch(`messages/${id}/mark-read/`);
 export const replyMessage = (id, data) => api.post(`messages/${id}/reply/`, data);
 

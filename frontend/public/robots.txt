@@ -1,3 +1,20 @@
 # https://www.robotstxt.org/robotstxt.html
 User-agent: *
-Disallow:
+Allow: /
+Disallow: /dashboard
+Disallow: /properties
+Disallow: /tenants
+Disallow: /leases
+Disallow: /payments
+Disallow: /accounting
+Disallow: /maintenance
+Disallow: /messages
+Disallow: /documents
+Disallow: /templates
+Disallow: /settings
+Disallow: /my-lease
+Disallow: /pay-rent
+Disallow: /my-maintenance
+Disallow: /screenings
+Disallow: /applications
+Disallow: /api/

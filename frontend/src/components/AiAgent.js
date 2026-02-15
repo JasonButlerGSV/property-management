@@ -1,10 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
 import SendIcon from "@mui/icons-material/Send";
 import SmartToyIcon from "@mui/icons-material/SmartToy";
 import { Box, Chip, Fade, Grow, IconButton, TextField, Typography } from "@mui/material";
-import { sendAiMessage } from "../services/api";
+import {
+  agentChat,
+  clearAgentChatHistory,
+  getAgentChatHistory,
+} from "../services/api";
 
 const quickActions = [
   "Summarize my portfolio",
@@ -20,17 +25,32 @@ const chipSx = {
   borderColor: "rgba(124,92,252,0.3)",
   color: "#7C5CFC",
   "&:hover": {
-    backgroundColor: "rgba(124,92,252,0.1)",
+    backgroundColor: "rgba(124, 92, 252, 0.1)",
   },
   mr: 1,
   mb: 1,
 };
 
-function formatTime(value) {
-  return new Date(value).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-}
+const formatTime = (value) => {
+  if (!value) {
+    return "";
+  }
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    return "";
+  }
+  return parsed.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+};
 
-function renderMessageText(content) {
+const normalizeHistory = (messages = []) =>
+  messages
+    .filter((message) => Boolean(message?.role) && Boolean(message?.content))
+    .map((message) => ({
+      ...message,
+      timestamp: message.created_at || new Date().toISOString(),
+    }));
+
+function formatMessageText(content) {
   const normalized = content || "";
   const parts = [];
   const regex = /\*\*(.*?)\*\*/g;
@@ -79,18 +99,42 @@ export default function AiAgent() {
   const [hasUnread, setHasUnread] = useState(false);
   const [showButton, setShowButton] = useState(false);
 
-  const messagesEndRef = useRef(null);
   const messagesRef = useRef([]);
+  const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
 
-  const messageList = useMemo(
-    () =>
-      messages.map((message) => ({
-        ...message,
-        formattedTime: formatTime(message.timestamp),
-      })),
-    [messages]
-  );
+  useEffect(() => {
+    const loadHistory = async () => {
+      try {
+        const response = await getAgentChatHistory();
+        const history = normalizeHistory(response?.data?.messages || []);
+        if (history.length > 0) {
+          setMessages(history);
+        } else {
+          setMessages([
+            {
+              role: "assistant",
+              content: welcomeMessage,
+              timestamp: new Date().toISOString(),
+              isWelcome: true,
+            },
+          ]);
+        }
+      } catch (error) {
+        setMessages([
+          {
+            role: "assistant",
+            content: welcomeMessage,
+            timestamp: new Date().toISOString(),
+            isWelcome: true,
+          },
+        ]);
+        console.error(error);
+      }
+    };
+
+    loadHistory();
+  }, []);
 
   useEffect(() => {
     messagesRef.current = messages;
@@ -100,7 +144,6 @@ export default function AiAgent() {
     const timer = setTimeout(() => {
       setShowButton(true);
     }, 1000);
-
     return () => clearTimeout(timer);
   }, []);
 
@@ -112,7 +155,7 @@ export default function AiAgent() {
           {
             role: "assistant",
             content: welcomeMessage,
-            timestamp: new Date(),
+            timestamp: new Date().toISOString(),
             isWelcome: true,
           },
         ]);
@@ -124,10 +167,32 @@ export default function AiAgent() {
     if (messagesEndRef.current) {
       messagesEndRef.current.scrollIntoView({ behavior: "smooth" });
     }
-  }, [messageList, isLoading]);
+  }, [messages, isLoading]);
 
-  const clearChat = () => {
-    setMessages([]);
+  const messageList = useMemo(
+    () =>
+      messages.map((message) => ({
+        ...message,
+        formattedTime: formatTime(message.timestamp),
+      })),
+    [messages]
+  );
+
+  const clearChat = async () => {
+    try {
+      await clearAgentChatHistory();
+    } catch (error) {
+      console.error(error);
+    } finally {
+      setMessages([
+        {
+          role: "assistant",
+          content: welcomeMessage,
+          timestamp: new Date().toISOString(),
+          isWelcome: true,
+        },
+      ]);
+    }
   };
 
   const sendMessage = async (text) => {
@@ -139,13 +204,8 @@ export default function AiAgent() {
     const userMessage = {
       role: "user",
       content: trimmed,
-      timestamp: new Date(),
+      timestamp: new Date().toISOString(),
     };
-
-    const nextHistory = [...messagesRef.current, userMessage].map((entry) => ({
-      role: entry.role,
-      content: entry.content,
-    }));
 
     setMessages((prev) => [...prev, userMessage]);
     setInputValue("");
@@ -153,34 +213,32 @@ export default function AiAgent() {
     setHasUnread(false);
 
     try {
-      const response = await sendAiMessage({
-        message: trimmed,
-        history: nextHistory,
-      });
-      const aiContent = response?.data?.message || "Sorry, I could not generate a response.";
+      const response = await agentChat(trimmed);
+      const payload = response?.data || {};
+      const reply = payload.reply || "Sorry, I could not generate a response.";
+      const tasksCreated = Array.isArray(payload.tasks_created) ? payload.tasks_created : [];
       setMessages((prev) => [
         ...prev,
         {
           role: "assistant",
-          content: aiContent,
-          timestamp: new Date(),
+          content: reply,
+          timestamp: new Date().toISOString(),
+          tasksCreatedCount: tasksCreated.length,
         },
       ]);
-      if (!isOpen) {
-        setHasUnread(true);
-      }
     } catch (error) {
       setMessages((prev) => [
         ...prev,
         {
           role: "assistant",
-          content: "Sorry, I encountered an error. Please try again.",
-          timestamp: new Date(),
+          content:
+            error?.response?.data?.detail ||
+            "I'm having trouble connecting to Onyx right now. Please try again.",
+          timestamp: new Date().toISOString(),
+          isError: true,
         },
       ]);
-      if (!isOpen) {
-        setHasUnread(true);
-      }
+      setHasUnread(true);
     } finally {
       setIsLoading(false);
       if (isOpen && inputRef.current) {
@@ -190,9 +248,6 @@ export default function AiAgent() {
   };
 
   const handleSend = () => {
-    if (isLoading) {
-      return;
-    }
     sendMessage(inputValue);
   };
 
@@ -215,9 +270,7 @@ export default function AiAgent() {
       {!isOpen && (
         <Fade in={showButton} timeout={700}>
           <Box
-            onClick={() => {
-              setIsOpen(true);
-            }}
+            onClick={() => setIsOpen(true)}
             sx={{
               "@keyframes float": {
                 "0%,100%": {
@@ -249,15 +302,7 @@ export default function AiAgent() {
               },
             }}
           >
-            <img
-              src={logoSrc}
-              alt="AI Assistant"
-              style={{
-                width: "100%",
-                height: "100%",
-                objectFit: "contain",
-              }}
-            />
+            <img src={logoSrc} alt="AI Assistant" style={{ width: "100%", height: "100%", objectFit: "contain" }} />
             {hasUnread ? (
               <Box
                 sx={{
@@ -367,6 +412,8 @@ export default function AiAgent() {
           >
             {messageList.map((message, index) => {
               const isUser = message.role === "user";
+              const isAssistantError = message.role === "assistant" && message.isError;
+              const showTaskNote = !isUser && message.tasksCreatedCount > 0;
               return (
                 <Box
                   key={`${message.timestamp}-${index}`}
@@ -387,10 +434,14 @@ export default function AiAgent() {
                   )}
                   <Box
                     sx={{
-                      backgroundColor: isUser ? "#7C5CFC" : "rgba(255, 255, 255, 0.05)",
+                      backgroundColor: isUser
+                        ? "#7C5CFC"
+                        : isAssistantError
+                          ? "rgba(239, 68, 68, 0.14)"
+                          : "rgba(255, 255, 255, 0.05)",
                       borderRadius: isUser ? "12px 4px 12px 12px" : "4px 12px 12px 12px",
                       p: 1.5,
-                      color: isUser ? "#fff" : "rgba(255, 255, 255, 0.8)",
+                      color: isUser ? "#fff" : isAssistantError ? "#fecdd3" : "rgba(255,255,255,0.8)",
                       maxWidth: "85%",
                       ml: isUser ? "auto" : 0,
                       "& .MuiTypography-root": {
@@ -399,8 +450,26 @@ export default function AiAgent() {
                     }}
                   >
                     <Typography variant="body2" sx={{ whiteSpace: "pre-wrap" }}>
-                      {isUser ? message.content : renderMessageText(message.content)}
+                      {isUser ? message.content : formatMessageText(message.content)}
                     </Typography>
+                    {showTaskNote ? (
+                      <Typography
+                        variant="caption"
+                        sx={{
+                          mt: 1,
+                          display: "inline-flex",
+                          color: "#7C5CFC",
+                          gap: 0.5,
+                          alignItems: "center",
+                        }}
+                      >
+                        ✨ Created {message.tasksCreatedCount}{" "}
+                        <Link to="/dashboard" style={{ color: "#7C5CFC" }}>
+                          tasks
+                        </Link>{" "}
+                        on Dashboard
+                      </Typography>
+                    ) : null}
                   </Box>
                   <Typography variant="caption" sx={{ color: "rgba(255, 255, 255, 0.2)" }}>
                     {message.formattedTime}
@@ -436,7 +505,7 @@ export default function AiAgent() {
                   sx={{
                     maxWidth: "85%",
                     p: 1.5,
-                    backgroundColor: "rgba(255, 255, 255, 0.05)",
+                    backgroundColor: "rgba(255,255,255,0.05)",
                     borderRadius: "4px 12px 12px 12px",
                     display: "flex",
                     alignItems: "center",

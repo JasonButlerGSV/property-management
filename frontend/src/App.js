@@ -10,6 +10,7 @@ import { Box, CircularProgress } from "@mui/material";
 import { CssBaseline, ThemeProvider, createTheme } from "@mui/material";
 import "./App.css";
 import Layout from "./components/Layout";
+import { HelmetProvider } from "react-helmet-async";
 import ProtectedRoute from "./components/ProtectedRoute";
 import Dashboard from "./pages/Dashboard";
 import Documents from "./pages/Documents";
@@ -27,6 +28,7 @@ import BillsAndVendors from "./pages/BillsAndVendors";
 import PaymentForm from "./pages/PaymentForm";
 import PaymentsList from "./pages/PaymentsList";
 import PayRent from "./pages/PayRent";
+import MyMaintenance from "./pages/MyMaintenance";
 import ApplicationDetail from "./pages/ApplicationDetail";
 import Applications from "./pages/Applications";
 import PropertyDetail from "./pages/PropertyDetail";
@@ -318,6 +320,7 @@ function AppContent() {
                 <Route path="/accounting/reports" element={<FinancialReports />} />
                 <Route path="/pay-rent" element={<PayRent />} />
                 <Route path="/my-lease" element={<MyLease />} />
+                <Route path="/my-maintenance" element={<MyMaintenance />} />
                 <Route path="/messages" element={<Messages />} />
                 <Route path="/documents" element={<Documents />} />
                 <Route path="/templates" element={<Templates />} />
@@ -344,7 +347,9 @@ function AppContent() {
 function App() {
   return (
     <ThemeModeProvider>
-      <AppContent />
+      <HelmetProvider>
+        <AppContent />
+      </HelmetProvider>
     </ThemeModeProvider>
   );
 }

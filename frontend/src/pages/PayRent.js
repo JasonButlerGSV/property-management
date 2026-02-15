@@ -1,39 +1,82 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import {
   Alert,
   Box,
+  Card,
+  CardContent,
   Button,
   Chip,
   CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+  DialogTitle,
+  Divider,
+  FormControl,
+  Grid,
+  IconButton,
+  InputLabel,
+  MenuItem,
   Paper,
+  Select,
+  Stack,
+  Tab,
+  Tabs,
   Table,
   TableBody,
   TableCell,
   TableContainer,
   TableHead,
   TableRow,
+  TextField,
   Typography,
   useTheme,
 } from "@mui/material";
-import { CardElement, Elements, useElements, useStripe } from "@stripe/react-stripe-js";
+import NavigateBeforeIcon from "@mui/icons-material/NavigateBefore";
+import NavigateNextIcon from "@mui/icons-material/NavigateNext";
+import { CheckCircle, FileDownload, ReceiptLong } from "@mui/icons-material";
+import { Elements, CardElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { loadStripe } from "@stripe/stripe-js";
-import { Navigate } from "react-router-dom";
-import { alpha } from "@mui/material/styles";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Navigate as Redirect } from "react-router-dom";
 import {
+  autoPayCancel,
+  autoPayEnroll,
+  autoPaySetupIntent,
   confirmStripePayment,
   createPaymentIntent,
-  getLeases,
-  getPaymentHistory,
-  getProperties,
-  getTenants,
-  getUnits,
+  downloadPaymentReceipt,
+  getAutoPayStatus,
+  getAutoPayUpdate,
+  getMyLease,
+  getMyPayments,
 } from "../services/api";
 import { useUser } from "../services/userContext";
 
-const stripePromise = loadStripe(
-  process.env.REACT_APP_STRIPE_PUBLISHABLE_KEY || "pk_test_placeholder"
-);
+const stripePublishableKey = process.env.REACT_APP_STRIPE_PUBLISHABLE_KEY || "";
+const stripePromise = stripePublishableKey
+  ? loadStripe(stripePublishableKey)
+  : Promise.resolve(null);
+const BILLING_DAYS = Array.from({ length: 28 }, (_, i) => i + 1);
+const PAGE_SIZE = 10;
+
+const cardElementOptions = {
+  hidePostalCode: true,
+  style: {
+    base: {
+      fontSize: "16px",
+      color: "#e5e7eb",
+      iconColor: "#94a3b8",
+      "::placeholder": {
+        color: "#94a3b8",
+      },
+    },
+    invalid: {
+      color: "#f87171",
+      iconColor: "#f87171",
+    },
+  },
+};
 
 const formatCurrency = (value) =>
   Number(value || 0).toLocaleString("en-US", {
@@ -50,321 +93,857 @@ const formatDate = (value) =>
       })
     : "-";
 
-function PayRent() {
-  const { role, user } = useUser();
-  const theme = useTheme();
-  const [lease, setLease] = useState(null);
-  const [unit, setUnit] = useState(null);
-  const [property, setProperty] = useState(null);
-  const [payments, setPayments] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [successPayment, setSuccessPayment] = useState(null);
+const normalize = (value) => String(value || "").toLowerCase();
 
-  const headerCellSx = {
-    color: "text.secondary",
-    textTransform: "uppercase",
-    letterSpacing: "0.06em",
-    fontSize: "11px",
-    borderBottom: "1px solid",
-    borderColor: "divider",
-  };
-
-  const loadData = useCallback(async () => {
-    try {
-      setLoading(true);
-      const tenantIdFromContext = user?.tenant_id || null;
-      const requests = tenantIdFromContext
-        ? [getLeases(), getUnits(), getProperties(), getPaymentHistory()]
-        : [getLeases(), getUnits(), getProperties(), getPaymentHistory(), getTenants()];
-      const [leasesRes, unitsRes, propertiesRes, historyRes, tenantsRes] = await Promise.all(requests);
-      const tenantId = tenantIdFromContext || (tenantsRes?.data || [])[0]?.id || null;
-
-      const allLeases = leasesRes.data || [];
-      const activeLease =
-        allLeases
-          .filter((item) => {
-            const nestedId = item.tenant_detail?.id ?? item.tenant;
-            return nestedId === tenantId && item.is_active;
-          })
-          .sort((a, b) => new Date(b.start_date) - new Date(a.start_date))[0] || null;
-      setLease(activeLease);
-
-      const units = unitsRes.data || [];
-      const properties = propertiesRes.data || [];
-      const selectedUnit =
-        activeLease?.unit_detail ||
-        units.find((item) => item.id === activeLease?.unit) ||
-        null;
-      setUnit(selectedUnit);
-
-      const selectedProperty = selectedUnit
-        ? properties.find((item) => item.id === selectedUnit.property) || null
-        : null;
-      setProperty(selectedProperty);
-
-      setPayments(historyRes.data || []);
-    } catch (requestError) {
-      setError("Unable to load rent payment details.");
-    } finally {
-      setLoading(false);
-    }
-  }, [user?.tenant_id]);
-
-  useEffect(() => {
-    if (role === "tenant") {
-      loadData();
-    }
-  }, [loadData, role]);
-
-  const statusChip = (status) => (
-    <Chip
-      label={String(status || "").replaceAll("_", " ")}
-      size="small"
-      sx={{
-        bgcolor:
-          status === "completed"
-            ? alpha(theme.palette.success.main, 0.12)
-            : status === "pending"
-              ? alpha(theme.palette.warning.main, 0.12)
-              : status === "failed"
-                ? alpha(theme.palette.error.main, 0.12)
-                : alpha(theme.palette.text.secondary, 0.16),
-        color:
-          status === "completed"
-            ? theme.palette.success.main
-            : status === "pending"
-              ? theme.palette.warning.main
-              : status === "failed"
-                ? theme.palette.error.main
-                : theme.palette.text.secondary,
-        fontSize: 11,
-        height: 22,
-        textTransform: "capitalize",
-      }}
-    />
-  );
-
-  const propertyLine = useMemo(() => {
-    if (!property) {
-      return "Property unavailable";
-    }
-    return `${property.name} - Unit ${unit?.unit_number || "-"}`;
-  }, [property, unit?.unit_number]);
-
-  if (role !== "tenant") {
-    return <Navigate to="/" replace />;
+const paymentStatusMeta = (status) => {
+  const normalized = normalize(status);
+  if (normalized === "completed") {
+    return { label: "Completed", color: "success" };
   }
+  if (normalized === "pending" || normalized === "processing") {
+    return { label: "Pending", color: "warning" };
+  }
+  if (normalized === "failed") {
+    return { label: "Failed", color: "error" };
+  }
+  return { label: "Unknown", color: "default" };
+};
 
-  return (
-    <Box>
-      <Typography sx={{ fontSize: 20, fontWeight: 600, color: "text.primary", letterSpacing: "-0.01em", mb: 0.8 }}>
-        Pay Rent
-      </Typography>
-      <Typography sx={{ fontSize: 13, color: "text.secondary", mb: 1.5 }}>
-        Submit your monthly rent payment securely online
-      </Typography>
+const autoPayStatusMeta = (status) => {
+  const normalized = normalize(status);
+  if (normalized === "succeeded") {
+    return { label: "Succeeded", color: "success" };
+  }
+  if (normalized === "pending") {
+    return { label: "Pending", color: "warning" };
+  }
+  if (normalized === "failed") {
+    return { label: "Failed", color: "error" };
+  }
+  return { label: status || "Not charged", color: "default" };
+};
 
-      {loading ? <Typography>Loading...</Typography> : null}
-      {error ? <Alert severity="error" sx={{ mb: 1.5 }}>{error}</Alert> : null}
-      {successPayment ? (
-        <Paper
-          sx={{
-            mb: 1.5,
-            p: 1.6,
-            borderColor: alpha(theme.palette.success.main, 0.4),
-            border: "1px solid",
-            backgroundColor: alpha(theme.palette.success.main, 0.05),
-            "@keyframes successFade": {
-              from: { opacity: 0, transform: "translateY(6px)" },
-              to: { opacity: 1, transform: "translateY(0)" },
-            },
-            animation: "successFade 0.25s ease",
-          }}
-        >
-          <Box sx={{ display: "flex", alignItems: "center", gap: 0.8 }}>
-            <CheckCircleIcon sx={{ color: theme.palette.success.main, fontSize: 18 }} />
-            <Typography sx={{ fontSize: 13, color: "text.secondary" }}>
-              Payment successful. Confirmation ID: {successPayment.stripe_payment_intent_id}
-            </Typography>
-          </Box>
-        </Paper>
-      ) : null}
-
-      <Paper sx={{ p: 2, bgcolor: "background.paper", mb: 1.5 }}>
-        <Typography sx={{ fontSize: 14, fontWeight: 600, color: "text.primary", mb: 1.1 }}>
-          Current Lease
-        </Typography>
-        {lease ? (
-          <>
-            <Typography sx={{ fontSize: 13, color: "text.secondary", mb: 0.4 }}>{propertyLine}</Typography>
-            <Typography sx={{ fontSize: 12, color: "text.secondary", mb: 1.2 }}>
-              Due this cycle: {formatCurrency(lease.monthly_rent)}
-            </Typography>
-            <Elements stripe={stripePromise}>
-              <RentCheckoutForm
-                lease={lease}
-                user={user}
-                onPaymentError={setError}
-                onPaymentSuccess={(payment) => {
-                  setSuccessPayment(payment);
-                  setError("");
-                  loadData();
-                }}
-              />
-            </Elements>
-          </>
-        ) : (
-          <Typography sx={{ fontSize: 12, color: "text.secondary" }}>
-            No active lease found. Contact your property manager.
-          </Typography>
-        )}
-      </Paper>
-
-      <Paper sx={{ p: 2, bgcolor: "background.paper" }}>
-        <Typography sx={{ fontSize: 14, fontWeight: 600, color: "text.primary", mb: 0.3 }}>
-          Recent Payments
-        </Typography>
-        <Typography sx={{ fontSize: 12, color: "text.secondary", mb: 1.3 }}>
-          Your latest rent transactions
-        </Typography>
-        <TableContainer>
-          <Table>
-            <TableHead>
-              <TableRow>
-                <TableCell sx={headerCellSx}>Date</TableCell>
-                <TableCell sx={headerCellSx}>Amount</TableCell>
-                <TableCell sx={headerCellSx}>Method</TableCell>
-                <TableCell sx={headerCellSx}>Status</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {payments.map((payment) => (
-                <TableRow
-                  key={payment.id}
-                  sx={{
-                    "& td": {
-                      borderBottom: "1px solid",
-                      borderColor: "divider",
-                      fontSize: 13,
-                    },
-                  }}
-                >
-                  <TableCell>{formatDate(payment.payment_date)}</TableCell>
-                  <TableCell>{formatCurrency(payment.amount)}</TableCell>
-                  <TableCell sx={{ textTransform: "capitalize" }}>
-                    {String(payment.payment_method || "").replaceAll("_", " ")}
-                  </TableCell>
-                  <TableCell>{statusChip(payment.status)}</TableCell>
-                </TableRow>
-              ))}
-              {!loading && payments.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={4}>No payments found.</TableCell>
-                </TableRow>
-              ) : null}
-            </TableBody>
-          </Table>
-        </TableContainer>
-      </Paper>
-    </Box>
-  );
+function toOrdinal(day) {
+  const number = Number(day || 1);
+  const lastTwo = number % 100;
+  if (lastTwo >= 11 && lastTwo <= 13) {
+    return `${number}th`;
+  }
+  const suffixes = ["th", "st", "nd", "rd"];
+  return `${number}${suffixes[Math.min(number % 10, 3) || 0]}`;
 }
 
-function RentCheckoutForm({
-  lease,
-  user,
-  onPaymentSuccess,
-  onPaymentError,
-}) {
-  const theme = useTheme();
+function OneTimePaymentTab({ lease, onPaymentSuccess }) {
   const stripe = useStripe();
   const elements = useElements();
+
+  const [amountDue, setAmountDue] = useState("");
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
   const [processing, setProcessing] = useState(false);
+
+  useEffect(() => {
+    setAmountDue(formatCurrency(lease?.monthly_rent));
+  }, [lease?.monthly_rent]);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
-    if (!lease) {
+
+    if (processing) {
       return;
     }
+
+    if (!lease?.id) {
+      setError("An active lease is required to pay.");
+      return;
+    }
+
     if (!stripe || !elements) {
-      onPaymentError("Stripe is still loading. Please try again.");
+      setError("Stripe is not initialized. Refresh and try again.");
       return;
     }
+
     const card = elements.getElement(CardElement);
     if (!card) {
-      onPaymentError("Card input is missing.");
+      setError("Card details are required.");
       return;
     }
 
     setProcessing(true);
-    onPaymentError("");
+    setError("");
+    setSuccess("");
+
     try {
-      const intentRes = await createPaymentIntent(lease.id);
-      const { client_secret: clientSecret } = intentRes.data || {};
-      if (!clientSecret) {
-        throw new Error("Payment initialization failed.");
+      const intentResponse = await createPaymentIntent(lease.id);
+      const clientSecret = intentResponse.data?.client_secret;
+      const paymentIntentId = intentResponse.data?.payment_intent_id;
+
+      if (!clientSecret || !paymentIntentId) {
+        throw new Error("Unable to initialize the payment session.");
       }
 
-      const confirmation = await stripe.confirmCardPayment(clientSecret, {
+      const result = await stripe.confirmCardPayment(clientSecret, {
         payment_method: {
           card,
-          billing_details: {
-            name: `${user?.first_name || ""} ${user?.last_name || ""}`.trim() || user?.username,
-            email: user?.email || undefined,
-          },
         },
       });
 
-      if (confirmation.error) {
-        throw new Error(confirmation.error.message || "Payment failed.");
+      if (result.error) {
+        throw new Error(result.error.message || "Payment setup failed.");
       }
 
-      if (confirmation.paymentIntent?.status !== "succeeded") {
-        throw new Error("Payment did not complete successfully.");
+      if (!result.paymentIntent || result.paymentIntent.status !== "succeeded") {
+        throw new Error("Card payment did not complete successfully.");
       }
 
-      const confirmRes = await confirmStripePayment({
+      await confirmStripePayment({
         lease_id: lease.id,
-        payment_intent_id: confirmation.paymentIntent.id,
+        payment_intent_id: result.paymentIntent.id || paymentIntentId,
       });
-      onPaymentSuccess(confirmRes.data);
-    } catch (error) {
-      onPaymentError(error?.response?.data?.detail || error.message || "Unable to process payment.");
+
+      setSuccess("Payment submitted and confirmed.");
+      onPaymentSuccess?.();
+    } catch (submitError) {
+      setError(submitError.message || "Unable to process payment.");
     } finally {
       setProcessing(false);
     }
   };
 
+  if (!lease || lease.has_lease === false) {
+    return <Alert severity="info">You need an active lease to make a payment.</Alert>;
+  }
+
   return (
-    <Box component="form" onSubmit={handleSubmit}>
+    <Card sx={{ mt: 2, borderRadius: 2 }}>
+      <CardContent sx={{ p: 2.5 }}>
+        <Typography sx={{ fontWeight: 700, mb: 1.5 }}>One-Time Payment</Typography>
+        <Typography color="text.secondary" sx={{ mb: 1 }}>
+          Pay this month&apos;s rent by card.
+        </Typography>
+        <Typography sx={{ fontWeight: 700, mb: 0.5 }}>Monthly Amount</Typography>
+        <Typography sx={{ mb: 2, color: "text.primary", fontSize: 24, fontWeight: 700 }}>
+          {amountDue}
+        </Typography>
+
+        {error ? <Alert severity="error" sx={{ mb: 1.5 }}>{error}</Alert> : null}
+        {success ? <Alert severity="success" sx={{ mb: 1.5 }}>{success}</Alert> : null}
+
+        <form onSubmit={handleSubmit}>
+          <Paper
+            variant="outlined"
+            sx={{
+              p: 2,
+              borderRadius: 2,
+              borderColor: "divider",
+              mb: 1.5,
+              bgcolor: "background.paper",
+            }}
+          >
+            <CardElement options={cardElementOptions} />
+          </Paper>
+
+          <Button
+            type="submit"
+            variant="contained"
+            disabled={processing}
+            size="large"
+            sx={{ mt: 0.5 }}
+          >
+            {processing ? <CircularProgress size={20} sx={{ mr: 1 }} /> : null}
+            Pay {amountDue}
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+function PaymentHistoryTab({ reloadKey }) {
+  const [summary, setSummary] = useState({
+    total_paid_ytd: "0.00",
+    total_paid_all_time: "0.00",
+    current_balance: "0.00",
+    next_due_date: null,
+    next_due_amount: "0.00",
+  });
+  const [results, setResults] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [count, setCount] = useState(0);
+  const [numPages, setNumPages] = useState(1);
+  const [page, setPage] = useState(1);
+  const [year, setYear] = useState(new Date().getFullYear());
+  const [message, setMessage] = useState("");
+  const theme = useTheme();
+
+  const years = useMemo(() => {
+    const currentYear = new Date().getFullYear();
+    return Array.from({ length: 6 }, (_, index) => currentYear - index);
+  }, []);
+
+  const handleDownloadReceipt = async (paymentId) => {
+    try {
+      const response = await downloadPaymentReceipt(paymentId);
+      const blob = new Blob([response.data], { type: "application/pdf" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `payment_receipt_${paymentId}.pdf`;
+      anchor.rel = "noopener";
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+    } catch (downloadError) {
+      setMessage("Unable to download receipt.");
+    }
+  };
+
+  const loadPayments = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const response = await getMyPayments({
+        page,
+        page_size: PAGE_SIZE,
+        year,
+      });
+      const data = response.data || {};
+      setResults(data.results || []);
+      setSummary(
+        data.summary || {
+          total_paid_ytd: "0.00",
+          total_paid_all_time: "0.00",
+          current_balance: "0.00",
+          next_due_date: null,
+          next_due_amount: "0.00",
+        }
+      );
+      setCount(data.count || 0);
+      setNumPages(Math.max(1, data.num_pages || 1));
+    } catch (listError) {
+      setError("Unable to load payment history.");
+      setResults([]);
+      setCount(0);
+      setNumPages(1);
+      setSummary({
+        total_paid_ytd: "0.00",
+        total_paid_all_time: "0.00",
+        current_balance: "0.00",
+        next_due_date: null,
+        next_due_amount: "0.00",
+      });
+    } finally {
+      setLoading(false);
+    }
+  }, [page, year]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [year]);
+
+  useEffect(() => {
+    loadPayments();
+  }, [loadPayments, reloadKey]);
+
+  const currentBalance = Number(summary.current_balance || 0);
+  const nextDue = summary.next_due_date ? formatDate(summary.next_due_date) : "TBD";
+
+  return (
+    <Box sx={{ mt: 2 }}>
+      <Grid container spacing={2} sx={{ mb: 1.5 }}>
+        <Grid size={12} sm={4}>
+          <Card sx={{ borderRadius: 2, bgcolor: "background.paper" }}>
+            <CardContent>
+              <Typography color="text.secondary" sx={{ mb: 0.8 }}>
+                Paid YTD
+              </Typography>
+              <Typography sx={{ fontWeight: 700, fontSize: 22 }}>
+                {formatCurrency(summary.total_paid_ytd)}
+              </Typography>
+            </CardContent>
+          </Card>
+        </Grid>
+        <Grid size={12} sm={4}>
+          <Card sx={{ borderRadius: 2, bgcolor: "background.paper" }}>
+            <CardContent>
+              <Typography color="text.secondary" sx={{ mb: 0.8 }}>
+                Current Balance
+              </Typography>
+              <Typography sx={{ fontWeight: 700, fontSize: 22 }}>
+                {formatCurrency(summary.current_balance)}
+              </Typography>
+              {currentBalance <= 0 ? (
+                <Chip
+                  icon={<CheckCircle />}
+                  label="Cleared"
+                  color="success"
+                  size="small"
+                  sx={{ mt: 0.8 }}
+                />
+              ) : null}
+            </CardContent>
+          </Card>
+        </Grid>
+        <Grid size={12} sm={4}>
+          <Card sx={{ borderRadius: 2, bgcolor: "background.paper" }}>
+            <CardContent>
+              <Typography color="text.secondary" sx={{ mb: 0.8 }}>
+                Next Due
+              </Typography>
+              <Typography sx={{ fontWeight: 700, fontSize: 22 }}>{nextDue}</Typography>
+              <Typography color="text.secondary" sx={{ mt: 0.8, fontSize: 14 }}>
+                {formatCurrency(summary.next_due_amount)}
+              </Typography>
+            </CardContent>
+          </Card>
+        </Grid>
+      </Grid>
+
+      {error ? <Alert severity="error" sx={{ mb: 1.5 }}>{error}</Alert> : null}
+      {message ? <Alert severity="info" sx={{ mb: 1.5 }}>{message}</Alert> : null}
+
+      <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", mb: 1 }}>
+        <Typography variant="h6">Payment History</Typography>
+        <FormControl size="small" sx={{ minWidth: 140 }}>
+          <InputLabel id="payment-year-label">Filter Year</InputLabel>
+          <Select
+            labelId="payment-year-label"
+            value={year}
+            label="Filter Year"
+            onChange={(event) => setYear(Number(event.target.value))}
+          >
+            {years.map((yearOption) => (
+              <MenuItem key={yearOption} value={yearOption}>
+                {yearOption}
+              </MenuItem>
+            ))}
+          </Select>
+        </FormControl>
+      </Box>
+
+      <TableContainer component={Paper} sx={{ borderRadius: 2 }}>
+        <Table size="small">
+          <TableHead>
+            <TableRow sx={{ backgroundColor: theme.palette.action.hover }}>
+              <TableCell>Date</TableCell>
+              <TableCell>Amount</TableCell>
+              <TableCell>Status</TableCell>
+              <TableCell>Description</TableCell>
+              <TableCell>Method</TableCell>
+              <TableCell align="right">Receipt</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {loading ? (
+              <TableRow>
+                <TableCell colSpan={6} align="center" sx={{ py: 5 }}>
+                  <CircularProgress size={24} />
+                </TableCell>
+              </TableRow>
+            ) : null}
+            {!loading && results.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={6} align="center" sx={{ py: 5 }}>
+                  <Typography color="text.secondary">No payments found.</Typography>
+                </TableCell>
+              </TableRow>
+            ) : null}
+            {!loading &&
+              results.map((payment) => {
+                const status = paymentStatusMeta(payment.status);
+                return (
+                  <TableRow
+                    key={payment.id}
+                    sx={{
+                      backgroundColor: payment.id % 2 === 0 ? "transparent" : "action.hover",
+                    }}
+                  >
+                    <TableCell>{formatDate(payment.date)}</TableCell>
+                    <TableCell>{formatCurrency(payment.amount)}</TableCell>
+                    <TableCell>
+                      <Chip size="small" label={status.label} color={status.color} />
+                    </TableCell>
+                    <TableCell sx={{ maxWidth: 280 }}>
+                      <Typography variant="body2">{payment.description || "-"}</Typography>
+                    </TableCell>
+                    <TableCell>{payment.payment_method || "-"}</TableCell>
+                    <TableCell align="right">
+                      <Stack direction="row" justifyContent="flex-end" spacing={1}>
+                        <IconButton
+                          size="small"
+                          color="primary"
+                          onClick={() => handleDownloadReceipt(payment.id)}
+                          title="Download Receipt"
+                        >
+                          <FileDownload />
+                        </IconButton>
+                      </Stack>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+          </TableBody>
+        </Table>
+      </TableContainer>
+
       <Box
         sx={{
-          p: 1.3,
-          border: "1px solid",
-          borderColor: "divider",
-          borderRadius: 1,
-          mb: 1.4,
-          backgroundColor: alpha(theme.palette.text.primary, theme.palette.mode === "dark" ? 0.02 : 0.01),
+          mt: 1.5,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
         }}
       >
-        <CardElement
-          options={{
-            style: {
-              base: {
-                color: theme.palette.text.primary,
-                fontSize: "13px",
-                "::placeholder": { color: theme.palette.text.secondary },
-                iconColor: theme.palette.text.secondary,
-              },
-              invalid: { color: theme.palette.error.main },
-            },
-          }}
-        />
+        <Typography color="text.secondary" variant="body2">
+          Showing {count ? (page - 1) * PAGE_SIZE + 1 : 0} –
+          {Math.min(page * PAGE_SIZE, count)} of {count}
+        </Typography>
+        <Stack direction="row" spacing={1} alignItems="center">
+          <IconButton
+            size="small"
+            onClick={() => setPage((previous) => Math.max(previous - 1, 1))}
+            disabled={page <= 1}
+          >
+            <NavigateBeforeIcon />
+          </IconButton>
+          <Typography>{page} / {numPages}</Typography>
+          <IconButton
+            size="small"
+            onClick={() => setPage((previous) => Math.min(previous + 1, numPages))}
+            disabled={page >= numPages}
+          >
+            <NavigateNextIcon />
+          </IconButton>
+        </Stack>
       </Box>
-      <Button type="submit" variant="contained" disabled={processing || !lease || !stripe} sx={{ minWidth: 160 }}>
-        {processing ? <CircularProgress size={16} sx={{ color: theme.palette.text.primary }} /> : `Pay ${formatCurrency(lease.monthly_rent)}`}
-      </Button>
+    </Box>
+  );
+}
+
+function AutoPayTab({ lease }) {
+  const stripe = useStripe();
+  const elements = useElements();
+  const [autopayData, setAutopayData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [enrollDay, setEnrollDay] = useState(1);
+  const [editDay, setEditDay] = useState(1);
+  const [isEditing, setIsEditing] = useState(false);
+  const [setupLoading, setSetupLoading] = useState(false);
+  const [updateLoading, setUpdateLoading] = useState(false);
+  const [cancelLoading, setCancelLoading] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
+
+  const hasActiveLease = Boolean(lease && lease.has_lease);
+  const isEnrolled = Boolean(autopayData?.enrolled && autopayData?.is_active);
+  const amount = autopayData?.amount || lease?.monthly_rent || 0;
+  const brand = String(autopayData?.payment_method_brand || "").toUpperCase();
+  const methodLabel =
+    autopayData?.payment_method_last4
+      ? `${brand || "Card"} ending in ${autopayData.payment_method_last4}`
+      : "-";
+
+  const loadStatus = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await getAutoPayStatus();
+      const payload = response.data || {};
+      setAutopayData(payload);
+      if (Number(payload?.billing_day || 0)) {
+        setEnrollDay(payload.billing_day);
+      }
+      if (!isNaN(Number(payload?.billing_day))) {
+        setEditDay(payload.billing_day);
+      }
+    } catch (loadError) {
+      if (loadError?.response?.status === 404 || normalize(loadError?.response?.status) === "404") {
+        setAutopayData(null);
+      } else {
+        setError("Unable to load auto-pay status.");
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadStatus();
+  }, [loadStatus]);
+
+  const handleSetupAutoPay = async (event) => {
+    event.preventDefault();
+
+    if (setupLoading || !hasActiveLease) {
+      return;
+    }
+    if (!stripe || !elements) {
+      setError("Stripe is not initialized. Refresh and try again.");
+      return;
+    }
+
+    const card = elements.getElement(CardElement);
+    if (!card) {
+      setError("Card details are required.");
+      return;
+    }
+
+    setSetupLoading(true);
+    setError("");
+    setMessage("");
+    try {
+      const setupResponse = await autoPaySetupIntent();
+      const clientSecret = setupResponse.data?.client_secret;
+      if (!clientSecret) {
+        throw new Error("Stripe setup session could not be started.");
+      }
+
+      const setupResult = await stripe.confirmCardSetup(clientSecret, {
+        payment_method: {
+          card,
+        },
+      });
+
+      if (setupResult.error) {
+        throw new Error(setupResult.error.message || "Setup failed.");
+      }
+
+      const paymentMethodId = setupResult.setupIntent?.payment_method?.id
+        || setupResult.setupIntent?.payment_method;
+      if (!paymentMethodId) {
+        throw new Error("Card was not attached. Please try again.");
+      }
+
+      await autoPayEnroll({
+        payment_method_id: paymentMethodId,
+        billing_day: Number(enrollDay),
+      });
+      await loadStatus();
+      setMessage("Auto-pay has been enabled.");
+    } catch (enrollError) {
+      setError(enrollError.message || "Unable to enable auto-pay.");
+    } finally {
+      setSetupLoading(false);
+    }
+  };
+
+  const handleUpdateDay = async () => {
+    if (updateLoading) {
+      return;
+    }
+    setUpdateLoading(true);
+    setError("");
+    try {
+      await getAutoPayUpdate({ billing_day: Number(editDay) });
+      await loadStatus();
+      setIsEditing(false);
+      setMessage("Billing day updated.");
+    } catch (updateError) {
+      setError(updateError.message || "Unable to update billing day.");
+    } finally {
+      setUpdateLoading(false);
+    }
+  };
+
+  const handleCancel = async () => {
+    setCancelOpen(false);
+    setCancelLoading(true);
+    setError("");
+    try {
+      await autoPayCancel();
+      await loadStatus();
+      setMessage("Auto-pay has been canceled.");
+    } catch (cancelError) {
+      setError(cancelError.message || "Unable to cancel auto-pay.");
+    } finally {
+      setCancelLoading(false);
+    }
+  };
+
+  if (!hasActiveLease) {
+    return <Alert severity="info">You need an active lease to configure auto-pay.</Alert>;
+  }
+
+  return (
+    <Box sx={{ mt: 2 }}>
+      {loading ? <CircularProgress size={24} /> : null}
+      {error ? <Alert severity="error" sx={{ mb: 1.5 }}>{error}</Alert> : null}
+      {message ? <Alert severity="success" sx={{ mb: 1.5 }}>{message}</Alert> : null}
+
+      {!isEnrolled ? (
+        <Card
+          sx={{
+            borderRadius: 2,
+            border: "1px solid",
+            borderColor: "success.main",
+            bgcolor: "background.paper",
+          }}
+        >
+          <CardContent>
+            <Typography sx={{ fontWeight: 700, mb: 1 }}>Set Up Auto-Pay</Typography>
+            <Typography color="text.secondary" sx={{ mb: 1.5 }}>
+              We will charge your card on your selected day every month.
+            </Typography>
+
+            <Grid container spacing={2}>
+              <Grid size={12}>
+                <Typography color="text.secondary" sx={{ mb: 0.5 }}>
+                  Monthly amount
+                </Typography>
+                <Typography sx={{ fontWeight: 700, fontSize: 22 }}>
+                  {formatCurrency(amount)}
+                </Typography>
+              </Grid>
+              <Grid size={12} sm={5}>
+                <FormControl fullWidth size="small">
+                  <InputLabel id="billing-day-label">Billing Day</InputLabel>
+                  <Select
+                    labelId="billing-day-label"
+                    value={enrollDay}
+                    label="Billing Day"
+                    onChange={(event) => setEnrollDay(event.target.value)}
+                  >
+                    {BILLING_DAYS.map((day) => (
+                      <MenuItem key={day} value={day}>
+                        {toOrdinal(day)} of each month
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+              </Grid>
+            </Grid>
+
+            <Paper
+              variant="outlined"
+              sx={{
+                p: 2,
+                mt: 2,
+                mb: 2,
+                borderRadius: 2,
+                borderColor: "divider",
+              }}
+            >
+              <Typography sx={{ mb: 1, color: "text.secondary" }}>
+                Card Details
+              </Typography>
+              <CardElement options={cardElementOptions} />
+            </Paper>
+
+            <Button
+              variant="contained"
+              startIcon={setupLoading ? <CircularProgress size={16} /> : <ReceiptLong />}
+              onClick={handleSetupAutoPay}
+              disabled={setupLoading || loading}
+            >
+              Enable Auto-Pay
+            </Button>
+          </CardContent>
+        </Card>
+      ) : (
+        <Card
+          sx={{
+            borderRadius: 2,
+            border: "2px solid",
+            borderColor: "success.main",
+            bgcolor: "background.paper",
+          }}
+        >
+          <CardContent>
+            <Typography sx={{ fontWeight: 700, mb: 1 }}>Auto-Pay Active</Typography>
+            <Typography sx={{ color: "text.secondary", mb: 1 }}>
+              Your rent will be charged automatically on day {autopayData?.billing_day || 1} each month.
+            </Typography>
+            <Divider sx={{ mb: 1.5 }} />
+            <Grid container spacing={2}>
+              <Grid size={12} sm={6}>
+                <Typography color="text.secondary">Card</Typography>
+                <Typography sx={{ fontWeight: 600 }}>{methodLabel}</Typography>
+              </Grid>
+              <Grid size={12} sm={6}>
+                <Typography color="text.secondary">Amount</Typography>
+                <Typography sx={{ fontWeight: 700 }}>{formatCurrency(amount)} / month</Typography>
+              </Grid>
+              <Grid size={12} sm={6}>
+                <Typography color="text.secondary">Next charge</Typography>
+                <Typography>{formatDate(autopayData?.next_charge_date)}</Typography>
+              </Grid>
+              <Grid size={12} sm={6}>
+                <Typography color="text.secondary">Last charge</Typography>
+                <Typography>
+                  {formatDate(autopayData?.last_charge_date)}{" "}
+                  <Chip
+                    size="small"
+                    label={autoPayStatusMeta(autopayData?.last_charge_status).label}
+                    color={autoPayStatusMeta(autopayData?.last_charge_status).color}
+                    sx={{ ml: 1 }}
+                  />
+                </Typography>
+              </Grid>
+            </Grid>
+
+            <Box sx={{ mt: 2, display: "flex", gap: 1.5, flexWrap: "wrap" }}>
+              {!isEditing ? (
+                <Button variant="outlined" onClick={() => setIsEditing(true)}>
+                  Change Billing Day
+                </Button>
+              ) : (
+                <>
+                  <FormControl size="small" sx={{ minWidth: 180 }}>
+                    <InputLabel id="edit-billing-day-label">New Billing Day</InputLabel>
+                    <Select
+                      labelId="edit-billing-day-label"
+                      value={editDay}
+                      label="New Billing Day"
+                      onChange={(event) => setEditDay(Number(event.target.value))}
+                    >
+                      {BILLING_DAYS.map((day) => (
+                        <MenuItem key={day} value={day}>
+                          {toOrdinal(day)} of each month
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                  <Button
+                    variant="contained"
+                    disabled={updateLoading}
+                    onClick={handleUpdateDay}
+                  >
+                    {updateLoading ? <CircularProgress size={16} /> : "Save"}
+                  </Button>
+                  <Button variant="text" onClick={() => setIsEditing(false)}>
+                    Cancel
+                  </Button>
+                </>
+              )}
+              <Button
+                color="error"
+                variant="outlined"
+                onClick={() => setCancelOpen(true)}
+                disabled={cancelLoading}
+              >
+                {cancelLoading ? <CircularProgress size={16} /> : "Cancel Auto-Pay"}
+              </Button>
+            </Box>
+          </CardContent>
+        </Card>
+      )}
+
+      <Dialog open={cancelOpen} onClose={() => setCancelOpen(false)}>
+        <DialogTitle>Cancel Auto-Pay?</DialogTitle>
+        <DialogContent>
+          <DialogContentText>
+            This will stop automatic monthly charges. You can re-enable auto-pay later.
+          </DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setCancelOpen(false)}>Keep Auto-Pay</Button>
+          <Button color="error" onClick={handleCancel} variant="contained">
+            Cancel Auto-Pay
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </Box>
+  );
+}
+
+function PayRent() {
+  const { role, loading } = useUser();
+  const [activeTab, setActiveTab] = useState(0);
+  const [lease, setLease] = useState(null);
+  const [leaseLoading, setLeaseLoading] = useState(true);
+  const [leaseError, setLeaseError] = useState("");
+  const [historyRefresh, setHistoryRefresh] = useState(0);
+
+  useEffect(() => {
+    let mounted = true;
+    const loadLease = async () => {
+      setLeaseLoading(true);
+      setLeaseError("");
+      try {
+        const response = await getMyLease();
+        if (!mounted) {
+          return;
+        }
+        setLease(response.data || null);
+      } catch (error) {
+        if (!mounted) {
+          return;
+        }
+        setLeaseError("Unable to load lease information.");
+      } finally {
+        if (mounted) {
+          setLeaseLoading(false);
+        }
+      }
+    };
+
+    loadLease();
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const handlePaymentCompleted = () => {
+    setHistoryRefresh((previous) => previous + 1);
+  };
+
+  const noStripeKey = !stripePublishableKey;
+
+  if (!loading && role !== "tenant") {
+    return <Redirect to="/dashboard" replace />;
+  }
+
+  return (
+    <Box>
+      <Typography sx={{ fontSize: 24, fontWeight: 700, color: "text.primary", mb: 0.5 }}>
+        Pay Rent
+      </Typography>
+      <Typography sx={{ color: "text.secondary", mb: 1.5 }}>
+        Pay today, review payment history, and manage auto-pay.
+      </Typography>
+
+      {leaseLoading ? <CircularProgress size={24} /> : null}
+      {leaseError ? <Alert severity="error" sx={{ mb: 1.5 }}>{leaseError}</Alert> : null}
+      {noStripeKey ? (
+        <Alert severity="warning" sx={{ mb: 1.5 }}>
+          Set REACT_APP_STRIPE_PUBLISHABLE_KEY in your frontend environment for card payments.
+        </Alert>
+      ) : null}
+
+      <Elements stripe={stripePromise}>
+        <Paper sx={{ borderRadius: 2, border: "1px solid", borderColor: "divider" }}>
+          <Tabs
+            value={activeTab}
+            onChange={(_, next) => setActiveTab(next)}
+            sx={{ borderBottom: "1px solid", borderColor: "divider", px: 1 }}
+          >
+            <Tab label="Make Payment" />
+            <Tab label="Payment History" />
+            <Tab label="Auto-Pay" />
+          </Tabs>
+
+          {activeTab === 0 ? (
+            <Box sx={{ p: 2 }}>
+              <OneTimePaymentTab lease={lease} onPaymentSuccess={handlePaymentCompleted} />
+            </Box>
+          ) : null}
+          {activeTab === 1 ? (
+            <Box sx={{ p: 2 }}>
+              <PaymentHistoryTab reloadKey={`${lease?.id || "none"}-${historyRefresh}`} />
+            </Box>
+          ) : null}
+          {activeTab === 2 ? (
+            <Box sx={{ p: 2 }}>
+              <AutoPayTab lease={lease} />
+            </Box>
+          ) : null}
+        </Paper>
+      </Elements>
     </Box>
   );
 }

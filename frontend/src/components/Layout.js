@@ -18,6 +18,7 @@ import LightModeIcon from "@mui/icons-material/LightMode";
 import LogoutIcon from "@mui/icons-material/Logout";
 import PaymentIcon from "@mui/icons-material/Payment";
 import PeopleIcon from "@mui/icons-material/People";
+import AssignmentTurnedInIcon from "@mui/icons-material/AssignmentTurnedIn";
 import Receipt from "@mui/icons-material/Receipt";
 import Person from "@mui/icons-material/Person";
 import VerifiedUserIcon from "@mui/icons-material/VerifiedUser";
@@ -44,6 +45,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { logout } from "../services/auth";
 import { useUser } from "../services/userContext";
 import { useThemeMode } from "../services/themeContext";
+import SEO from "./SEO";
 import NotificationBell from "./NotificationBell";
 import AiAgent from "./AiAgent";
 
@@ -115,8 +117,10 @@ function BrandLogo({ isDark }) {
 const topNavItems = [{ label: "Dashboard", path: "/dashboard", icon: <DashboardIcon /> }];
 
 const tenantNavItems = [
-  { label: "Payments", path: "/payments", icon: <PaymentIcon /> },
-  { label: "Maintenance", path: "/maintenance", icon: <BuildIcon /> },
+  { label: "My Lease", path: "/my-lease", icon: <AssignmentTurnedInIcon /> },
+  { label: "Pay Rent", path: "/pay-rent", icon: <PaymentIcon /> },
+  { label: "Maintenance", path: "/my-maintenance", icon: <BuildIcon /> },
+  { label: "Messages", path: "/messages", icon: <ChatBubbleOutlineIcon /> },
 ];
 
 const landlordGroups = [
@@ -163,11 +167,11 @@ const landlordGroups = [
   },
 ];
 
-const getSectionTitle = (pathname) => {
+  const getSectionTitle = (pathname) => {
   if (pathname.startsWith("/vendor-portal")) return "Vendor Portal";
   const marketing = ["/listings", "/syndication", "/leads"];
   const leasing = ["/applications", "/screening", "/leases"];
-  const operations = ["/tenants", "/maintenance", "/documents", "/messages"];
+  const operations = ["/tenants", "/maintenance", "/documents", "/messages", "/my-maintenance"];
   const finance = ["/payments", "/bills", "/accounting"];
 
   if (pathname === "/dashboard") return "Dashboard";
@@ -176,6 +180,9 @@ const getSectionTitle = (pathname) => {
   if (operations.some((path) => pathname.startsWith(path))) return "Operations";
   if (finance.some((path) => pathname.startsWith(path))) return "Finance";
   if (pathname.startsWith("/properties")) return "Properties";
+  if (pathname.startsWith("/my-lease")) return "My Lease";
+  if (pathname.startsWith("/my-maintenance")) return "Maintenance";
+  if (pathname.startsWith("/pay-rent")) return "Pay Rent";
   if (pathname.startsWith("/settings")) return "Settings";
   return "";
 };
@@ -412,6 +419,7 @@ function Layout({ children }) {
         transition: "background-color 0.3s ease, color 0.3s ease",
       }}
     >
+      <SEO noindex />
       <Drawer
         variant="permanent"
         sx={{

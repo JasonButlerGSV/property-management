@@ -1,16 +1,28 @@
 import { useEffect, useMemo, useState } from "react";
-import { useTheme } from "@mui/material";
-import AssignmentTurnedInIcon from "@mui/icons-material/AssignmentTurnedIn";
-import HomeWorkIcon from "@mui/icons-material/HomeWork";
 import {
   Alert,
   Box,
+  Button,
+  Card,
+  CardContent,
   Chip,
+  LinearProgress,
   Paper,
   Typography,
 } from "@mui/material";
-import { getLeases, getProperties, getTenants, getUnits } from "../services/api";
+import CalendarMonthIcon from "@mui/icons-material/CalendarMonth";
+import CheckCircleIcon from "@mui/icons-material/CheckCircle";
+import DownloadIcon from "@mui/icons-material/Download";
+import HomeWorkIcon from "@mui/icons-material/HomeWork";
+import { Navigate as Redirect, useNavigate } from "react-router-dom";
+import { getMyLease } from "../services/api";
 import { useUser } from "../services/userContext";
+
+const formatCurrency = (value) =>
+  Number(value || 0).toLocaleString("en-US", {
+    style: "currency",
+    currency: "USD",
+  });
 
 const formatDate = (value) =>
   value
@@ -21,186 +33,261 @@ const formatDate = (value) =>
       })
     : "-";
 
-const formatCurrency = (value) =>
-  Number(value || 0).toLocaleString("en-US", {
-    style: "currency",
-    currency: "USD",
-  });
+const formatDateTime = (value) =>
+  value
+    ? new Date(value).toLocaleString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      })
+    : "-";
+
+const computeProgress = (startDate, endDate) => {
+  if (!startDate || !endDate) {
+    return 0;
+  }
+  const start = new Date(startDate).getTime();
+  const end = new Date(endDate).getTime();
+  const now = Date.now();
+  if (!start || !end || end <= start) {
+    return 0;
+  }
+  return Math.min(Math.max(((now - start) / (end - start)) * 100, 0), 100);
+};
+
+const statusPalette = (status) =>
+  status === "active"
+    ? "success"
+    : "default";
 
 function MyLease() {
-  const { user } = useUser();
-  const theme = useTheme();
+  const { role, loading } = useUser();
+  const navigate = useNavigate();
   const [lease, setLease] = useState(null);
-  const [unit, setUnit] = useState(null);
-  const [property, setProperty] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loadingLease, setLoadingLease] = useState(true);
   const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
 
   useEffect(() => {
+    let mounted = true;
+
     const loadLease = async () => {
       try {
-        const tenantIdFromContext = user?.tenant_id || null;
-        const requests = tenantIdFromContext
-          ? [getLeases(), getUnits(), getProperties()]
-          : [getLeases(), getUnits(), getProperties(), getTenants()];
-        const [leasesRes, unitsRes, propertiesRes, tenantsRes] = await Promise.all(requests);
-        const tenantId = tenantIdFromContext || (tenantsRes?.data || [])[0]?.id || null;
-
-        if (!tenantId) {
-          setLease(null);
+        setLoadingLease(true);
+        const response = await getMyLease();
+        if (!mounted) {
           return;
         }
-
-        const allLeases = leasesRes.data || [];
-        const tenantLeases = allLeases.filter((item) => {
-          const nestedId = item.tenant_detail?.id ?? item.tenant;
-          return nestedId === tenantId;
-        });
-
-        const activeLeases = tenantLeases
-          .filter((item) => item.is_active)
-          .sort((a, b) => new Date(b.start_date) - new Date(a.start_date));
-
-        const selectedLease = activeLeases[0] || null;
-        setLease(selectedLease);
-
-        if (!selectedLease) {
+        setLease(response.data || null);
+        setError("");
+      } catch (err) {
+        if (!mounted) {
           return;
         }
-
-        const units = unitsRes.data || [];
-        const properties = propertiesRes.data || [];
-        const selectedUnit =
-          selectedLease.unit_detail ||
-          units.find((item) => item.id === selectedLease.unit) ||
-          null;
-        setUnit(selectedUnit);
-
-        const selectedProperty = selectedUnit
-          ? properties.find((item) => item.id === selectedUnit.property) || null
-          : null;
-        setProperty(selectedProperty);
-      } catch (requestError) {
-        setError("Unable to load lease information.");
+        setError("Unable to load lease details.");
+        setLease(null);
       } finally {
-        setLoading(false);
+        if (mounted) {
+          setLoadingLease(false);
+        }
       }
     };
 
     loadLease();
-  }, [user?.tenant_id]);
 
-  const address = useMemo(() => {
-    if (!property) {
-      return "";
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const noLease = !loadingLease && (!lease || lease.has_lease === false);
+  const progress = useMemo(() => {
+    if (!lease || !lease.has_lease) {
+      return 0;
     }
-    const line2 = property.address_line2 ? `, ${property.address_line2}` : "";
-    return `${property.address_line1}${line2}, ${property.city}, ${property.state} ${property.zip_code}`;
-  }, [property]);
+    return computeProgress(lease.start_date, lease.end_date);
+  }, [lease]);
+
+  const handleRequestRenewal = () => {
+    setMessage("Use Messages to request renewal with your landlord.");
+    navigate("/messages");
+  };
+
+  if (!loading && role !== "tenant") {
+    return <Redirect to="/dashboard" replace />;
+  }
 
   return (
     <Box>
-          <Typography sx={{ fontSize: 20, fontWeight: 600, color: "text.primary", letterSpacing: "-0.01em", mb: 0.8 }}>
+      <Typography sx={{ fontSize: 22, fontWeight: 700, color: "text.primary", mb: 0.6 }}>
         My Lease
       </Typography>
-      <Typography sx={{ fontSize: 13, color: "text.secondary", mb: 1.5 }}>
-        Review your current lease details
+      <Typography sx={{ color: "text.secondary", fontSize: 13, mb: 1.5 }}>
+        Review your active lease details, renewal timeline, and documents.
       </Typography>
 
-      {loading ? <Typography>Loading...</Typography> : null}
-      {error ? <Alert severity="error">{error}</Alert> : null}
+      {loadingLease ? <Typography>Loading...</Typography> : null}
+      {error ? <Alert severity="error" sx={{ mb: 1.5 }}>{error}</Alert> : null}
+      {message ? <Alert severity="info" sx={{ mb: 1.5 }}>{message}</Alert> : null}
 
-      {!loading && !error && !lease ? (
-        <Paper sx={{ p: 2.5, bgcolor: "background.paper" }}>
-          <Typography sx={{ fontSize: 14, color: "text.secondary", mb: 0.5 }}>
+      {noLease ? (
+        <Paper sx={{ p: 2.2, bgcolor: "background.paper" }}>
+          <Typography sx={{ color: "text.secondary", mb: 0.6 }}>
             No active lease found.
           </Typography>
-          <Typography sx={{ fontSize: 12, color: "text.secondary" }}>
-            Contact your property manager.
+          <Typography sx={{ color: "text.secondary", fontSize: 13 }}>
+            Contact your property manager if this appears incorrect.
           </Typography>
         </Paper>
       ) : null}
 
-      {!loading && !error && lease ? (
-        <Paper sx={{ p: 2.5, bgcolor: "background.paper" }}>
-          <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 2 }}>
-            <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-              <HomeWorkIcon sx={{ fontSize: 18, color: theme.palette.primary.main }} />
-              <Typography sx={{ fontSize: 15, fontWeight: 600, color: "text.primary" }}>
-                {property?.name || "Property"}
-              </Typography>
-            </Box>
-            <Chip
-              size="small"
-              icon={<AssignmentTurnedInIcon />}
-              label={lease.is_active ? "Active" : "Inactive"}
-              sx={{
-                bgcolor: lease.is_active
-                  ? `${theme.palette.success.main}20`
-                  : `${theme.palette.text.secondary}25`,
-                color: lease.is_active ? theme.palette.success.main : theme.palette.text.secondary,
-                fontWeight: 500,
-                fontSize: 11,
-                height: 22,
-              }}
-            />
+      {!loadingLease && lease && lease.has_lease ? (
+        <>
+          <Box
+            sx={{
+              display: "grid",
+              gap: 1.2,
+              gridTemplateColumns: {
+                xs: "1fr",
+                md: "repeat(2, minmax(0, 1fr))",
+              },
+              mb: 1.2,
+            }}
+          >
+            <Card sx={{ borderRadius: 2, bgcolor: "background.paper" }}>
+              <CardContent sx={{ p: 2 }}>
+                <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", mb: 1 }}>
+                  <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                    <HomeWorkIcon sx={{ color: "text.secondary", fontSize: 20 }} />
+                    <Typography sx={{ fontWeight: 700, color: "text.primary" }}>
+                      {lease.property_name || "Property"}
+                    </Typography>
+                  </Box>
+                  <Chip
+                    size="small"
+                    label={lease.status || "active"}
+                    color={statusPalette(lease.status)}
+                    icon={<CheckCircleIcon fontSize="small" />}
+                  />
+                </Box>
+                <Typography sx={{ color: "text.secondary", mb: 0.8 }}>
+                  Unit {lease.unit_number || "-"}
+                </Typography>
+                <Typography sx={{ color: "text.secondary", fontSize: 12 }}>
+                  Signed: {formatDateTime(lease.signed_at)}
+                </Typography>
+
+                <Typography sx={{ mt: 1.8, color: "text.secondary", fontSize: 12 }}>Unit Details</Typography>
+                <Typography>
+                  {(lease.unit_details?.bedrooms ?? 0)} bed / {(lease.unit_details?.bathrooms ?? 0)} bath / {(lease.unit_details?.sqft ?? 0)} sf
+                </Typography>
+
+                <Typography sx={{ mt: 1.6, color: "text.secondary", fontSize: 12 }}>Lease Term</Typography>
+                <Typography sx={{ fontWeight: 600 }}>
+                  {formatDate(lease.start_date)} — {formatDate(lease.end_date)}
+                </Typography>
+                <Typography sx={{ color: "text.secondary", fontSize: 12, mt: 0.2 }}>
+                  {lease.days_remaining} days remaining
+                </Typography>
+              </CardContent>
+            </Card>
+
+            <Card sx={{ borderRadius: 2, bgcolor: "background.paper" }}>
+              <CardContent sx={{ p: 2 }}>
+                <Typography sx={{ fontWeight: 700, mb: 1 }}>Lease Term Progress</Typography>
+                <LinearProgress
+                  value={progress}
+                  variant="determinate"
+                  sx={{
+                    height: 10,
+                    borderRadius: 999,
+                    backgroundColor: "action.hover",
+                    mb: 0.7,
+                  }}
+                />
+                <Typography sx={{ color: "text.secondary", fontSize: 12 }}>
+                  {Math.round(progress)}% complete
+                </Typography>
+
+                <Typography sx={{ mt: 1.8, color: "text.secondary", fontSize: 12 }}>
+                  Monthly Rent
+                </Typography>
+                <Typography sx={{ fontSize: 24, fontWeight: 700 }}>
+                  {formatCurrency(lease.monthly_rent)}
+                </Typography>
+
+                <Typography sx={{ mt: 1.2, color: "text.secondary", fontSize: 12 }}>
+                  Security Deposit
+                </Typography>
+                <Typography sx={{ fontWeight: 600 }}>
+                  {formatCurrency(lease.security_deposit)}
+                </Typography>
+              </CardContent>
+            </Card>
           </Box>
 
-          <Typography sx={{ fontSize: 12, color: "text.secondary", mb: 2 }}>
-            {address}
-          </Typography>
+          <Card sx={{ mb: 1.2, borderRadius: 2, bgcolor: "background.paper" }}>
+            <CardContent sx={{ p: 2 }}>
+              <Typography sx={{ fontWeight: 700, mb: 1 }}>Landlord Contact</Typography>
+              <Typography sx={{ fontWeight: 600, color: "text.primary" }}>
+                {lease.landlord_name || "-"}
+              </Typography>
+              <Typography sx={{ color: "text.secondary", fontSize: 13 }}>
+                {lease.landlord_email || "-"}
+              </Typography>
+              <Typography sx={{ color: "text.secondary", fontSize: 13 }}>
+                {lease.landlord_phone || "-"}
+              </Typography>
+            </CardContent>
+          </Card>
 
-          <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 1.25 }}>
-            <Box>
-              <Typography sx={{ fontSize: 11, color: "text.secondary", textTransform: "uppercase", letterSpacing: "0.06em" }}>
-                Unit
+          {lease.lease_document_url ? (
+            <Card sx={{ mb: 1.2, borderRadius: 2, bgcolor: "background.paper" }}>
+              <CardContent sx={{ p: 2 }}>
+                <Typography sx={{ fontWeight: 700, mb: 0.8 }}>Lease Document</Typography>
+                <Typography sx={{ color: "text.secondary", fontSize: 13, mb: 1 }}>
+                  Download your signed agreement.
+                </Typography>
+                <Button
+                  component="a"
+                  href={lease.lease_document_url}
+                  rel="noopener noreferrer"
+                  startIcon={<DownloadIcon />}
+                  variant="outlined"
+                  size="small"
+                >
+                  Download PDF
+                </Button>
+              </CardContent>
+            </Card>
+          ) : null}
+
+          <Card sx={{ borderRadius: 2, bgcolor: "background.paper" }}>
+            <CardContent sx={{ p: 2 }}>
+              <Typography sx={{ fontWeight: 700, mb: 1 }}>Lease Renewal</Typography>
+              <Typography sx={{ color: "text.secondary", fontSize: 13, mb: 1 }}>
+                Your lease ends in {lease.days_remaining} days.
               </Typography>
-              <Typography sx={{ fontSize: 13 }}>{unit?.unit_number || "-"}</Typography>
-            </Box>
-            <Box>
-              <Typography sx={{ fontSize: 11, color: "text.secondary", textTransform: "uppercase", letterSpacing: "0.06em" }}>
-                Bedrooms
+              <Typography sx={{ color: "text.secondary", fontSize: 12, mb: 1.2 }}>
+                Renewal requests open within 90 days of expiration.
               </Typography>
-              <Typography sx={{ fontSize: 13 }}>{unit?.bedrooms ?? "-"}</Typography>
-            </Box>
-            <Box>
-              <Typography sx={{ fontSize: 11, color: "text.secondary", textTransform: "uppercase", letterSpacing: "0.06em" }}>
-                Bathrooms
-              </Typography>
-              <Typography sx={{ fontSize: 13 }}>{unit?.bathrooms ?? "-"}</Typography>
-            </Box>
-            <Box>
-              <Typography sx={{ fontSize: 11, color: "text.secondary", textTransform: "uppercase", letterSpacing: "0.06em" }}>
-                Square Feet
-              </Typography>
-              <Typography sx={{ fontSize: 13 }}>{unit?.square_feet ?? "-"}</Typography>
-            </Box>
-            <Box>
-              <Typography sx={{ fontSize: 11, color: "text.secondary", textTransform: "uppercase", letterSpacing: "0.06em" }}>
-                Lease Start
-              </Typography>
-              <Typography sx={{ fontSize: 13 }}>{formatDate(lease.start_date)}</Typography>
-            </Box>
-            <Box>
-              <Typography sx={{ fontSize: 11, color: "text.secondary", textTransform: "uppercase", letterSpacing: "0.06em" }}>
-                Lease End
-              </Typography>
-              <Typography sx={{ fontSize: 13 }}>{formatDate(lease.end_date)}</Typography>
-            </Box>
-            <Box>
-              <Typography sx={{ fontSize: 11, color: "text.secondary", textTransform: "uppercase", letterSpacing: "0.06em" }}>
-                Monthly Rent
-              </Typography>
-              <Typography sx={{ fontSize: 13 }}>{formatCurrency(lease.monthly_rent)}</Typography>
-            </Box>
-            <Box>
-              <Typography sx={{ fontSize: 11, color: "text.secondary", textTransform: "uppercase", letterSpacing: "0.06em" }}>
-                Security Deposit
-              </Typography>
-              <Typography sx={{ fontSize: 13 }}>{formatCurrency(lease.security_deposit)}</Typography>
-            </Box>
-          </Box>
-        </Paper>
+              <Button
+                variant={lease.renewal_eligible ? "contained" : "outlined"}
+                size="small"
+                startIcon={<CalendarMonthIcon />}
+                disabled={!lease.renewal_eligible}
+                onClick={handleRequestRenewal}
+              >
+                Request Renewal
+              </Button>
+              {!lease.renewal_eligible ? (
+                <Typography sx={{ color: "text.secondary", fontSize: 11.5, mt: 0.9 }}>
+                  This option will be enabled automatically when you are within the renewal window.
+                </Typography>
+              ) : null}
+            </CardContent>
+          </Card>
+        </>
       ) : null}
     </Box>
   );

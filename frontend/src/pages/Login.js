@@ -5,6 +5,7 @@ import { Alert, Box, Button, Paper, TextField, Typography, useTheme } from "@mui
 import { alpha } from "@mui/material/styles";
 import { login } from "../services/auth";
 import { useUser } from "../services/userContext";
+import SEO from "../components/SEO";
 
 function BrandLogo({ textColor, loginSuccess }) {
   const onyxSize = 28;
@@ -133,6 +134,10 @@ function Login() {
         },
       }}
     >
+      <SEO
+        title="Sign In"
+        description="Sign in to your Onyx PM property management dashboard."
+      />
       <Paper
         component="form"
         onSubmit={handleSubmit}

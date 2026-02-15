@@ -18,7 +18,22 @@ import RefreshIcon from "@mui/icons-material/Refresh";
 import SendIcon from "@mui/icons-material/Send";
 import TrendingUpIcon from "@mui/icons-material/TrendingUp";
 import VerifiedUserIcon from "@mui/icons-material/VerifiedUser";
-import { Alert, Box, Button, Card, CardContent, Chip, CircularProgress, IconButton, Paper, Snackbar, TextField, Typography } from "@mui/material";
+import {
+  Alert,
+  Badge,
+  Box,
+  Button,
+  Card,
+  CardContent,
+  Chip,
+  CircularProgress,
+  Collapse,
+  IconButton,
+  Paper,
+  Snackbar,
+  TextField,
+  Typography,
+} from "@mui/material";
 import { useTheme } from "@mui/material";
 import { alpha } from "@mui/material/styles";
 import { Link } from "react-router-dom";
@@ -38,23 +53,24 @@ import {
   YAxis,
 } from "recharts";
 import {
+  agentChat,
   getApplications,
-  getBills,
-  getLeases,
-  getMaintenanceRequests,
   getAgentSkills,
-  getScreenings,
+  getAgentTaskSummary,
+  getAgentTasks,
   getPayments,
   getProperties,
+  getScreenings,
   getTenants,
-  getAgentTaskFeed,
-  getAgentTaskSummary,
-  previewAgentTask,
-  executeAgentTask,
-  dismissAgentTask,
-  runAgentSkill,
-  toggleAgentSkill,
   getUnits,
+  runAgentSkill,
+  executeAgentTask,
+  approveAgentTask,
+  dismissAgentTask,
+  provideAgentTaskInput,
+  getLeases,
+  getMaintenanceRequests,
+  getBills,
 } from "../services/api";
 import { useUser } from "../services/userContext";
 
@@ -125,7 +141,7 @@ const getLeaseLocation = (lease) => {
     lease?.unit_detail?.property?.name ||
     "";
   if (propertyName && unitNumber) {
-    return `${propertyName} · ${unitNumber}`;
+    return `${propertyName} Â· ${unitNumber}`;
   }
   return propertyName || unitNumber || "";
 };
@@ -238,7 +254,7 @@ const getApplicationUnit = (application) => {
     application?.unit?.unit_number ||
     "";
   if (propertyName && unitNumber) {
-    return `${propertyName} · Unit ${unitNumber}`;
+    return `${propertyName} Â· Unit ${unitNumber}`;
   }
   if (unitNumber) {
     return `Unit ${unitNumber}`;
@@ -256,19 +272,29 @@ const makeCardStyle = (overrides = {}) => ({
 });
 
 const AGENT_SKILL_CONFIG = {
-  leasing: { icon: <PeopleOutlineIcon />, color: "#3b82f6", label: "Leasing" },
-  collections: { icon: <AttachMoneyIcon />, color: "#ef4444", label: "Collections" },
-  maintenance: { icon: <BuildIcon />, color: "#f97316", label: "Maintenance" },
-  bookkeeping: { icon: <AccountBalanceIcon />, color: "#8b5cf6", label: "Bookkeeping" },
-  compliance: { icon: <VerifiedUserIcon />, color: "#06b6d4", label: "Compliance" },
-  rent_optimizer: { icon: <TrendingUpIcon />, color: "#27ca40", label: "Rent Optimizer" },
+  collections: { icon: <AttachMoneyIcon />, color: "#9C27B0", label: "Collections" },
+  leasing: { icon: <PeopleOutlineIcon />, color: "#2196F3", label: "Leasing" },
+  maintenance: { icon: <BuildIcon />, color: "#4CAF50", label: "Maintenance" },
+  bookkeeping: { icon: <AccountBalanceIcon />, color: "#FF9800", label: "Bookkeeping" },
+  compliance: { icon: <VerifiedUserIcon />, color: "#F44336", label: "Compliance" },
 };
+const AGENT_SKILL_FILTER_OPTIONS = ["All", "Collections", "Leasing", "Maintenance", "Bookkeeping", "Compliance"];
+const AGENT_SKILL_DISPLAY_ORDER = ["bookkeeping", "collections", "compliance", "leasing", "maintenance"];
 
 const AGENT_PRIORITY_COLORS = {
-  urgent: "#ef4444",
-  high: "#f97316",
-  medium: "#fbbf24",
-  low: "#9ca3af",
+  high: "#f44336",
+  medium: "#ff9800",
+  low: "#4caf50",
+};
+
+const AGENT_STATUS_CONFIG = {
+  pending: { label: "Pending", color: "warning" },
+  awaiting_input: { label: "Awaiting Input", color: "info" },
+  approved: { label: "Approved", color: "success" },
+  executing: { label: "Executing", color: "primary" },
+  completed: { label: "Completed", color: "success" },
+  dismissed: { label: "Dismissed", color: "default" },
+  failed: { label: "Failed", color: "error" },
 };
 
 const parseRecommendation = (task) => {
@@ -372,8 +398,7 @@ const AgentTaskCard = ({ task, onApproveAndExecute, onDismiss }) => {
 
     setPreviewLoading(true);
     try {
-      const res = await previewAgentTask(task.id);
-      setPreviewData(res.data?.preview || res.data || null);
+      setPreviewData(task?.result || task?.proposed_action || task?.description || "No preview details available.");
       setShowPreview(true);
     } catch (err) {
       console.error(err);
@@ -446,22 +471,22 @@ const AgentTaskCard = ({ task, onApproveAndExecute, onDismiss }) => {
             <Box>
               {recommendation.subject ? (
                 <Typography variant="caption" sx={{ color: "#fff", fontWeight: 600, display: "block" }}>
-                  📧 {recommendation.subject}
+                  ðŸ“§ {recommendation.subject}
                 </Typography>
               ) : null}
               {recommendation.recommended_vendor_name ? (
                 <Typography variant="caption" sx={{ color: "#fff", display: "block" }}>
-                  🔧 Vendor: {recommendation.recommended_vendor_name}
+                  ðŸ”§ Vendor: {recommendation.recommended_vendor_name}
                 </Typography>
               ) : null}
               {recommendation.suggested_new_rent ? (
                 <Typography variant="caption" sx={{ color: "#27ca40", display: "block" }}>
-                  💰 Suggested: ${recommendation.suggested_new_rent}/mo
+                  ðŸ’° Suggested: ${recommendation.suggested_new_rent}/mo
                 </Typography>
               ) : null}
               {recommendation.suggested_account_name ? (
                 <Typography variant="caption" sx={{ color: "#fff", display: "block" }}>
-                  📂 Category: {recommendation.suggested_account_name}
+                  ðŸ“‚ Category: {recommendation.suggested_account_name}
                 </Typography>
               ) : null}
               {recommendation.reasoning ? (
@@ -485,7 +510,7 @@ const AgentTaskCard = ({ task, onApproveAndExecute, onDismiss }) => {
           }}
         >
           <Typography variant="caption" sx={{ color: "#27ca40", fontWeight: 600, mb: 1, display: "block" }}>
-            📋 Preview: What the agent will do
+            ðŸ“‹ Preview: What the agent will do
           </Typography>
           {previewData.subject ? (
             <Box sx={{ mb: 1 }}>
@@ -527,7 +552,7 @@ const AgentTaskCard = ({ task, onApproveAndExecute, onDismiss }) => {
               </Typography>
               {previewData.estimated_cost_low ? (
                 <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.4)" }}>
-                  Est. ${previewData.estimated_cost_low} - ${previewData.estimated_cost_high} · {previewData.timeline}
+                  Est. ${previewData.estimated_cost_low} - ${previewData.estimated_cost_high} Â· {previewData.timeline}
                 </Typography>
               ) : null}
             </Box>
@@ -547,7 +572,7 @@ const AgentTaskCard = ({ task, onApproveAndExecute, onDismiss }) => {
               variant="caption"
               sx={{ color: "rgba(255,255,255,0.3)", fontStyle: "italic", mt: 1, display: "block" }}
             >
-              💡 {previewData.reasoning}
+              ðŸ’¡ {previewData.reasoning}
             </Typography>
           ) : null}
         </Box>
@@ -654,29 +679,58 @@ function Dashboard() {
   const [isAgentAvailable, setIsAgentAvailable] = useState(true);
   const [agentsRunning, setAgentsRunning] = useState(false);
   const [snackbar, setSnackbar] = useState({ open: false, message: "", severity: "success" });
-  const [agentFilter, setAgentFilter] = useState("All");
+  const [agentSkillFilter, setAgentSkillFilter] = useState("All");
   const [agentInput, setAgentInput] = useState("");
+  const [runningSkillIds, setRunningSkillIds] = useState({});
+  const [runAllProgress, setRunAllProgress] = useState("");
+  const [agentTaskInput, setAgentTaskInput] = useState({});
+  const [agentTaskBusy, setAgentTaskBusy] = useState({});
+  const [agentPromptBusy, setAgentPromptBusy] = useState(false);
 
-  const fetchAgentData = async () => {
+  const getAgentRequestParams = () => {
+    const params = {};
+    if (agentSkillFilter !== "All") {
+      params.skill_type = agentSkillFilter.toLowerCase();
+    }
+    return params;
+  };
+
+  const fetchAgentData = async (options = {}) => {
     try {
+      const params = options.params || getAgentRequestParams();
       const [skillsRes, feedRes, summaryRes] = await Promise.all([
         getAgentSkills(),
-        getAgentTaskFeed(),
+        getAgentTasks(params),
         getAgentTaskSummary(),
       ]);
       const normalizedSkills = parseList(skillsRes?.data);
-      const normalizedTasks = parseList(feedRes?.data);
+      const normalizedTasks = parseList(feedRes?.data?.results || feedRes?.data);
       setAgentSkills(normalizedSkills);
       setPendingTasks(normalizedTasks);
       setTaskSummary(summaryRes?.data || {});
       setIsAgentAvailable(true);
     } catch (err) {
-      if (err?.response?.status === 404) {
+      if ([403, 404].includes(err?.response?.status)) {
         setIsAgentAvailable(false);
+        setTaskSummary({
+          pending: 0,
+          awaiting_input: 0,
+          completed_today: 0,
+          total_active: 0,
+          by_skill: {},
+        });
         setAgentSkills([]);
         setPendingTasks([]);
-        setTaskSummary({});
       } else {
+        setTaskSummary({
+          pending: 0,
+          awaiting_input: 0,
+          completed_today: 0,
+          total_active: 0,
+          by_skill: {},
+        });
+        setAgentSkills([]);
+        setPendingTasks([]);
         console.error("Agent data fetch error:", err);
       }
     }
@@ -975,9 +1029,19 @@ function Dashboard() {
       setLoading(false);
     };
 
-    loadDashboard();
+      loadDashboard();
+    }, [role, user?.tenant_id, user?.id]);
+
+  useEffect(() => {
+    if (!isAgentAvailable) {
+      return;
+    }
     fetchAgentData();
-  }, [role, user?.tenant_id, user?.id]);
+    const intervalId = setInterval(() => {
+      fetchAgentData();
+    }, 30000);
+    return () => clearInterval(intervalId);
+  }, [agentSkillFilter, isAgentAvailable, role, user?.tenant_id, user?.id]);
 
   const totalUnits = occupancyData.reduce((sum, item) => sum + item.value, 0);
   const occupiedUnits = occupancyData.find((item) => item.name === "Occupied")?.value || 0;
@@ -1006,13 +1070,13 @@ function Dashboard() {
           {
             title: "My Payments",
             value: counts.myPayments,
-            path: "/payments",
+            path: "/pay-rent",
             icon: <PaymentIcon sx={{ color: theme.palette.primary.main, opacity: 0.7, fontSize: 18 }} />,
           },
           {
             title: "My Maintenance Requests",
             value: counts.myMaintenance,
-            path: "/maintenance",
+            path: "/my-maintenance",
             icon: <BuildIcon sx={{ color: theme.palette.warning.main, opacity: 0.7, fontSize: 18 }} />,
           },
           {
@@ -1061,15 +1125,32 @@ function Dashboard() {
     day: "numeric",
     year: "numeric",
   });
-  const pendingCount = taskSummary?.pending_count ?? pendingTasks.length;
-  const lastScanSource = taskSummary?.last_scan_at || taskSummary?.last_scanned_at || taskSummary?.last_run_at;
-  const lastScanTime = lastScanSource ? formatAgentTimestamp(lastScanSource) : "Never";
+  const pendingCount = Number(taskSummary?.pending || pendingTasks.length || 0);
+  const awaitingInputCount = Number(taskSummary?.awaiting_input || 0);
+  const completedTodayCount = Number(taskSummary?.completed_today || 0);
+  const totalActiveCount = Number(taskSummary?.total_active || 0);
+  const lastScanTime = "Live";
   const filteredTasks = pendingTasks.filter((task) => {
-    if (agentFilter === "All") return true;
-    return (task.skill_type || "").toLowerCase() === agentFilter.toLowerCase();
+    if (agentSkillFilter !== "All" && (task.skill_type || "").toLowerCase() !== agentSkillFilter.toLowerCase()) {
+      return false;
+    }
+    return true;
   });
 
-  const AgentMessage = ({ task, isLast }) => {
+  const orderedAgentSkills = [...agentSkills]
+    .filter((skill) => skill?.is_active !== false)
+    .sort((left, right) => {
+      const leftIndex = AGENT_SKILL_DISPLAY_ORDER.indexOf((left?.skill_type || "").toLowerCase());
+      const rightIndex = AGENT_SKILL_DISPLAY_ORDER.indexOf((right?.skill_type || "").toLowerCase());
+      const l = leftIndex === -1 ? AGENT_SKILL_DISPLAY_ORDER.length : leftIndex;
+      const r = rightIndex === -1 ? AGENT_SKILL_DISPLAY_ORDER.length : rightIndex;
+      if (l === r) {
+        return String(left?.name || "").localeCompare(String(right?.name || ""));
+      }
+      return l - r;
+    });
+
+  const LegacyAgentMessage = ({ task, isLast }) => {
     const [expanded, setExpanded] = useState(false);
     const [previewData, setPreviewData] = useState(null);
     const [previewLoading, setPreviewLoading] = useState(false);
@@ -1140,8 +1221,7 @@ function Dashboard() {
       }
       setPreviewLoading(true);
       try {
-        const res = await previewAgentTask(task.id);
-        setPreviewData(res.data?.preview || res.data);
+        setPreviewData(task?.proposed_action || task?.result || task?.description || "No preview details available.");
         setExpanded(true);
       } catch (err) {
         console.error(err);
@@ -1249,15 +1329,15 @@ function Dashboard() {
               <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.5)", lineHeight: 1.5 }}>
                 {recommendation.text ||
                   recommendation.reasoning ||
-                  (recommendation.subject ? `ðŸ“§ Draft: "${recommendation.subject}"` : "") ||
+                  (recommendation.subject ? `Ã°Å¸â€œÂ§ Draft: "${recommendation.subject}"` : "") ||
                   (recommendation.recommended_vendor_name
-                    ? `ðŸ”§ Suggested vendor: ${recommendation.recommended_vendor_name}`
+                    ? `Ã°Å¸â€Â§ Suggested vendor: ${recommendation.recommended_vendor_name}`
                     : "") ||
                   (recommendation.suggested_new_rent
-                    ? `ðŸ’° Suggested rent: $${recommendation.suggested_new_rent}/mo`
+                    ? `Ã°Å¸â€™Â° Suggested rent: $${recommendation.suggested_new_rent}/mo`
                     : "") ||
                   (recommendation.suggested_account_name
-                    ? `ðŸ“‚ Categorize as: ${recommendation.suggested_account_name}`
+                    ? `Ã°Å¸â€œâ€š Categorize as: ${recommendation.suggested_account_name}`
                     : "")}
               </Typography>
             </Box>
@@ -1445,121 +1525,348 @@ function Dashboard() {
     );
   };
 
+  const AgentMessage = ({
+    task,
+    isLast,
+    onApprove,
+    onDismiss,
+    onExecute,
+    onSubmitInput,
+    inputValue,
+    onInputChange,
+    actionBusy,
+  }) => {
+    const taskStatus = String(task?.status || "pending");
+    const lowerStatus = taskStatus.toLowerCase();
+    const statusConfig = AGENT_STATUS_CONFIG[lowerStatus] || {
+      label: taskStatus,
+      color: "default",
+    };
+    const skillConfig = getAgentSkillInfo(task?.skill_type);
+    const priority = task?.priority || "low";
+    const priorityColor = AGENT_PRIORITY_COLORS[priority] || AGENT_PRIORITY_COLORS.medium;
+    const isBusy = Boolean(actionBusy?.[task?.id]);
+    const [descriptionExpanded, setDescriptionExpanded] = useState(false);
+    const [localInput, setLocalInput] = useState(inputValue || "");
+    const description = task?.description || "No description provided.";
+    const shortDescription = description.length > 170 && !descriptionExpanded ? `${description.slice(0, 170)}...` : description;
+    const resultSummary =
+      typeof task?.result === "string"
+        ? task.result
+        : task?.result && typeof task.result === "object"
+          ? JSON.stringify(task.result)
+          : null;
+
+    const handleSubmitInput = () => {
+      if (!localInput.trim() || isBusy) {
+        return;
+      }
+      onSubmitInput?.(task.id, localInput);
+    };
+
+    return (
+      <Box
+        sx={{
+          p: 2,
+          mb: isLast ? 0 : 1,
+          borderRadius: 2,
+          border: "1px solid rgba(255,255,255,0.06)",
+          backgroundColor:
+            lowerStatus === "completed"
+              ? "rgba(46,125,50,0.08)"
+              : lowerStatus === "dismissed"
+                ? "rgba(0,0,0,0.22)"
+                : "rgba(255,255,255,0.02)",
+          opacity: lowerStatus === "dismissed" ? 0.72 : 1,
+          animation: "agentTaskFade 0.2s ease",
+          "@keyframes agentTaskFade": {
+            from: { opacity: 0, transform: "translateY(6px)" },
+            to: { opacity: 1, transform: "translateY(0)" },
+          },
+        }}
+      >
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 1 }}>
+          <Chip
+            label={skillConfig.label}
+            size="small"
+            variant="filled"
+            sx={{
+              backgroundColor: `${skillConfig.color}20`,
+              color: skillConfig.color,
+              borderRadius: "999px",
+              fontWeight: 600,
+            }}
+          />
+          <Chip
+            label={statusConfig.label}
+            size="small"
+            variant="outlined"
+            color={statusConfig.color}
+            sx={{ height: 22 }}
+          />
+          <Typography variant="caption" sx={{ marginLeft: "auto", color: "rgba(255,255,255,0.35)" }}>
+            {getRelativeTime(task?.updated_at || task?.created_at)}
+          </Typography>
+        </Box>
+
+        <Typography variant="subtitle2" sx={{ fontWeight: 700, color: "#fff", mb: 0.6 }}>
+          {task?.title || "Untitled task"}
+        </Typography>
+        <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.8)", lineHeight: 1.5 }}>
+          {shortDescription}
+        </Typography>
+        {description.length > 170 ? (
+          <Button
+            size="small"
+            onClick={() => setDescriptionExpanded((prev) => !prev)}
+            sx={{ mt: 0.5, minWidth: "unset", p: 0, fontSize: "0.72rem" }}
+          >
+            {descriptionExpanded ? "Show less" : "Show more"}
+          </Button>
+        ) : null}
+
+        <Box sx={{ display: "flex", alignItems: "center", gap: 0.8, mt: 1 }}>
+          <Box sx={{ width: 8, height: 8, borderRadius: "50%", backgroundColor: priorityColor }} />
+          <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.6)" }}>
+            {priority}
+          </Typography>
+        </Box>
+
+        {lowerStatus === "awaiting_input" ? (
+          <Box sx={{ mt: 1.2 }}>
+            <Typography variant="caption" sx={{ color: "rgba(124,181,255,0.95)", display: "block", mb: 0.3 }}>
+              {task?.input_prompt || "Input needed to continue"}
+            </Typography>
+            <TextField
+              size="small"
+              fullWidth
+              value={localInput}
+              onChange={(event) => {
+                setLocalInput(event.target.value);
+                onInputChange?.(task.id, event.target.value);
+              }}
+              sx={{
+                "& .MuiOutlinedInput-root": {
+                  color: "#fff",
+                  backgroundColor: "rgba(255,255,255,0.03)",
+                },
+                "& .MuiInputBase-input": { color: "#fff" },
+              }}
+            />
+            <Button
+              size="small"
+              onClick={handleSubmitInput}
+              disabled={isBusy || !localInput.trim()}
+              sx={{ mt: 0.7, mr: 1, minWidth: 0, px: 1.1 }}
+            >
+              {isBusy ? <CircularProgress size={14} /> : "Submit"}
+            </Button>
+          </Box>
+        ) : null}
+
+        {lowerStatus === "completed" && resultSummary ? (
+          <Typography variant="caption" sx={{ display: "block", mt: 1, color: "rgba(76,175,80,0.9)" }}>
+            {resultSummary}
+          </Typography>
+        ) : null}
+        {lowerStatus === "failed" && resultSummary ? (
+          <Typography variant="caption" sx={{ display: "block", mt: 1, color: "#f44336" }}>
+            {resultSummary}
+          </Typography>
+        ) : null}
+
+        <Box sx={{ mt: 1.2, display: "flex", gap: 0.8, flexWrap: "wrap" }}>
+          {lowerStatus === "pending" && (
+            <>
+              <Button
+                size="small"
+                variant="contained"
+                onClick={() => onApprove?.(task.id)}
+                disabled={isBusy}
+                sx={{ fontSize: "0.72rem", py: 0.4, px: 1.1, backgroundColor: "#2e7d32" }}
+              >
+                Approve âœ“
+              </Button>
+              <Button
+                size="small"
+                onClick={() => onDismiss?.(task.id)}
+                disabled={isBusy}
+                variant="outlined"
+                sx={{
+                  fontSize: "0.72rem",
+                  py: 0.4,
+                  px: 1.1,
+                  borderColor: "rgba(255,255,255,0.2)",
+                  color: "rgba(255,255,255,0.7)",
+                }}
+              >
+                Dismiss âœ—
+              </Button>
+            </>
+          )}
+          {lowerStatus === "approved" && (
+            <Button
+              size="small"
+              variant="contained"
+              onClick={() => onExecute?.(task.id)}
+              disabled={isBusy}
+              sx={{ fontSize: "0.72rem", py: 0.4, px: 1.1 }}
+            >
+              {isBusy ? <CircularProgress size={14} /> : "Execute â–¶"}
+            </Button>
+          )}
+          {lowerStatus === "executing" ? <CircularProgress size={16} /> : null}
+          {lowerStatus === "completed" ? (
+            <Typography variant="caption" sx={{ display: "inline-flex", alignItems: "center", gap: 0.4, color: "#7CFFB0" }}>
+              <CheckCircleIcon sx={{ fontSize: 14 }} /> Completed
+            </Typography>
+          ) : null}
+          {lowerStatus === "dismissed" ? (
+            <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.45)" }}>
+              Dismissed
+            </Typography>
+          ) : null}
+          {lowerStatus === "failed" ? (
+            <Chip label="Failed" size="small" color="error" sx={{ fontSize: "0.72rem", borderRadius: "999px" }} />
+          ) : null}
+        </Box>
+      </Box>
+    );
+  };
+
+  const setTaskBusy = (taskId, busy) => {
+    setAgentTaskBusy((prev) => ({
+      ...prev,
+      [taskId]: busy,
+    }));
+  };
+
   const handleAgentCommand = async () => {
-    const command = agentInput.trim().toLowerCase();
-    if (!command) {
+    const command = agentInput.trim();
+    if (!command || agentPromptBusy) {
       return;
     }
     setAgentInput("");
-
-    if (command.includes("approve all") || command.includes("run all")) {
-      setSnackbar({ open: true, message: "Executing all pending tasks...", severity: "info" });
-      for (const task of pendingTasks) {
-        try {
-          await executeAgentTask(task.id);
-        } catch (err) {
-          console.error(err);
-        }
-      }
-      await fetchAgentData();
-      setSnackbar({ open: true, message: "All tasks executed", severity: "success" });
-    } else if (command.includes("dismiss all") || command.includes("clear")) {
-      for (const task of pendingTasks) {
-        try {
-          await dismissAgentTask(task.id, {});
-        } catch (err) {
-          console.error(err);
-        }
-      }
-      await fetchAgentData();
-      setSnackbar({ open: true, message: "All tasks dismissed", severity: "success" });
-    } else if (command.includes("scan") || command.includes("run") || command.includes("check")) {
-      let skillsToRun = agentSkills.filter((s) => s.status === "active");
-      if (command.includes("collection") || command.includes("overdue") || command.includes("rent")) {
-        skillsToRun = agentSkills.filter((s) => s.skill_type === "collections");
-      } else if (command.includes("leas") || command.includes("expir") || command.includes("renew")) {
-        skillsToRun = agentSkills.filter((s) => s.skill_type === "compliance");
-      } else if (command.includes("maintenance") || command.includes("repair") || command.includes("vendor")) {
-        skillsToRun = agentSkills.filter((s) => s.skill_type === "maintenance");
-      } else if (command.includes("lead") || command.includes("follow") || command.includes("prospect")) {
-        skillsToRun = agentSkills.filter((s) => s.skill_type === "leasing");
-      } else if (command.includes("book") || command.includes("categoriz") || command.includes("bill")) {
-        skillsToRun = agentSkills.filter((s) => s.skill_type === "bookkeeping");
-      }
-
-      setSnackbar({ open: true, message: `Running ${skillsToRun.length} agent(s)...`, severity: "info" });
-      for (const skill of skillsToRun) {
-        try {
-          await runAgentSkill(skill.id);
-        } catch (err) {
-          console.error(err);
-        }
-      }
-      await fetchAgentData();
-      setSnackbar({ open: true, message: "Scan complete - check results above", severity: "success" });
-    } else {
-      setSnackbar({
-        open: true,
-        message: 'Try: "scan for overdue rent", "check expiring leases", "run all agents", "approve all"',
-        severity: "info",
-      });
-    }
-  };
-
-
-  const handleApproveAndExecute = async (taskId) => {
+    setAgentPromptBusy(true);
     try {
-      const res = await executeAgentTask(taskId);
-      const result = res.data;
+      const response = await agentChat(command);
       setSnackbar({
         open: true,
-        message: result?.success ? `✅ ${result?.message}` : `⚠️ ${result?.message}`,
-        severity: result?.success ? "success" : "warning",
+        message: response?.data?.reply || "Onyx did not return a response.",
+        severity: "success",
       });
       await fetchAgentData();
     } catch (err) {
-      if (err?.response?.status === 404) {
-        setIsAgentAvailable(false);
-        setAgentSkills([]);
-        setPendingTasks([]);
-        setTaskSummary({});
-        setSnackbar({ open: true, message: "Error running agents", severity: "error" });
-      } else {
-        console.error(err);
-        setSnackbar({ open: true, message: "Failed to execute task", severity: "error" });
-      }
+      setSnackbar({
+        open: true,
+        message: err?.response?.data?.detail || "Unable to send that message. Please try again.",
+        severity: "error",
+      });
+    } finally {
+      setAgentPromptBusy(false);
     }
   };
 
-  const handleDismiss = async (taskId) => {
+  const handleApproveTask = async (taskId) => {
+    setTaskBusy(taskId, true);
     try {
-      await dismissAgentTask(taskId, {});
+      await approveAgentTask(taskId);
       await fetchAgentData();
+      setSnackbar({ open: true, message: "Task approved.", severity: "success" });
     } catch (err) {
-      if (err?.response?.status === 404) {
-        setIsAgentAvailable(false);
-        setAgentSkills([]);
-        setPendingTasks([]);
-        setTaskSummary({});
-      } else {
-        console.error(err);
-      }
+      setSnackbar({
+        open: true,
+        message: err?.response?.data?.detail || "Failed to approve task.",
+        severity: "error",
+      });
+    } finally {
+      setTaskBusy(taskId, false);
     }
   };
 
-  const handleToggleSkill = async (skillId) => {
+  const handleDismissTask = async (taskId) => {
+    setTaskBusy(taskId, true);
     try {
-      await toggleAgentSkill(skillId);
+      await dismissAgentTask(taskId);
       await fetchAgentData();
+      setSnackbar({ open: true, message: "Task dismissed.", severity: "success" });
     } catch (err) {
-      if (err?.response?.status === 404) {
-        setIsAgentAvailable(false);
-        setAgentSkills([]);
-        setPendingTasks([]);
-        setTaskSummary({});
-      } else {
-        console.error(err);
-      }
+      setSnackbar({
+        open: true,
+        message: err?.response?.data?.detail || "Failed to dismiss task.",
+        severity: "error",
+      });
+    } finally {
+      setTaskBusy(taskId, false);
+    }
+  };
+
+  const handleExecuteTask = async (taskId) => {
+    setTaskBusy(taskId, true);
+    try {
+      await executeAgentTask(taskId);
+      await fetchAgentData();
+      setSnackbar({ open: true, message: "Task executed.", severity: "success" });
+    } catch (err) {
+      setSnackbar({
+        open: true,
+        message: err?.response?.data?.detail || "Failed to execute task.",
+        severity: "error",
+      });
+    } finally {
+      setTaskBusy(taskId, false);
+    }
+  };
+
+  const handleTaskInputChange = (taskId, value) => {
+    setAgentTaskInput((prev) => ({ ...prev, [taskId]: value }));
+  };
+
+  const handleTaskInputSubmit = async (taskId, value) => {
+    if (!value || agentTaskBusy[taskId]) {
+      return;
+    }
+    setTaskBusy(taskId, true);
+    try {
+      await provideAgentTaskInput(taskId, value);
+      setAgentTaskInput((prev) => ({ ...prev, [taskId]: "" }));
+      await fetchAgentData();
+      setSnackbar({ open: true, message: "Input submitted.", severity: "success" });
+    } catch (err) {
+      setSnackbar({
+        open: true,
+        message: err?.response?.data?.detail || "Failed to submit task input.",
+        severity: "error",
+      });
+    } finally {
+      setTaskBusy(taskId, false);
+    }
+  };
+
+  const handleRunSingleSkill = async (skill) => {
+    if (!skill?.id) {
+      return 0;
+    }
+    setRunningSkillIds((prev) => ({ ...prev, [skill.id]: true }));
+    try {
+      const response = await runAgentSkill(skill.id);
+      const created = parseList(response?.data?.tasks_created);
+      setSnackbar({
+        open: true,
+        message: `Scan complete for ${skill.name}. Found ${created.length} task${created.length === 1 ? "" : "s"}.`,
+        severity: "success",
+      });
+      await fetchAgentData();
+      return created.length;
+    } catch (err) {
+      setSnackbar({
+        open: true,
+        message: err?.response?.data?.detail || `Failed to run ${skill.name}.`,
+        severity: "error",
+      });
+      return 0;
+    } finally {
+      setRunningSkillIds((prev) => ({ ...prev, [skill.id]: false }));
     }
   };
 
@@ -1568,25 +1875,21 @@ function Dashboard() {
       return;
     }
     setAgentsRunning(true);
+    setRunAllProgress("Running scans...");
     try {
-      for (const skill of agentSkills.filter((s) => s.status === "active")) {
-        await runAgentSkill(skill.id);
+      let totalTasks = 0;
+      for (const skill of agentSkills) {
+        setRunAllProgress(`Running ${skill.name}...`);
+        totalTasks += await handleRunSingleSkill(skill);
       }
+      setRunAllProgress(`Complete — ${totalTasks} tasks found`);
       await fetchAgentData();
-      setSnackbar({ open: true, message: "All agents scanned — new tasks generated", severity: "success" });
-    } catch (err) {
-      if (err?.response?.status === 404) {
-        setIsAgentAvailable(false);
-        setAgentSkills([]);
-        setPendingTasks([]);
-        setTaskSummary({});
-        setSnackbar({ open: true, message: "Error running agents", severity: "error" });
-      } else {
-        console.error(err);
-        setSnackbar({ open: true, message: "Error running agents", severity: "error" });
-      }
+      setSnackbar({ open: true, message: `Run all scans complete â€” ${totalTasks} tasks found`, severity: "success" });
+    } catch {
+      setSnackbar({ open: true, message: "Run all scans failed.", severity: "error" });
     } finally {
       setAgentsRunning(false);
+      setRunAllProgress("");
     }
   };
 
@@ -1644,64 +1947,6 @@ function Dashboard() {
             </Link>
           </Typography>
         </Paper>
-      ) : null}
-      {isAgentAvailable ? (
-        <Box
-          sx={{
-            backgroundColor: "rgba(124,92,252,0.04)",
-            border: "1px solid rgba(124,92,252,0.12)",
-            borderRadius: "20px",
-            p: 3,
-            mb: 3,
-          }}
-        >
-          <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 3 }}>
-            <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
-              <Box
-                sx={{
-                  width: 44,
-                  height: 44,
-                  borderRadius: "12px",
-                  background: "linear-gradient(135deg, #7C5CFC 0%, #6B4FD8 100%)",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <AutoAwesomeIcon sx={{ color: "#fff", fontSize: 24 }} />
-              </Box>
-              <Box>
-                <Typography variant="subtitle1" sx={{ fontWeight: 700, color: "#fff" }}>
-                  AI Agent Command Center
-                </Typography>
-                <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.4)" }}>
-                  {pendingCount} items awaiting your review · Last scan: {lastScanTime}
-                </Typography>
-              </Box>
-            </Box>
-              <Button
-                variant="outlined"
-                size="small"
-                startIcon={agentsRunning ? <CircularProgress size={14} color="inherit" /> : <RefreshIcon />}
-                onClick={handleRunAllAgents}
-                disabled={agentsRunning || !agentSkills.length}
-                sx={{
-                  textTransform: "none",
-                  borderColor: "rgba(124,92,252,0.3)",
-                  color: "#7C5CFC",
-                  borderRadius: "8px",
-                }}
-              >
-                {agentsRunning ? "Scanning..." : "Run All Agents"}
-              </Button>
-            </Box>
-
-          <Box sx={{ display: "flex", gap: 2, overflowX: "auto", pb: 1 }}>
-            {agentSkills.map((skill) => (
-              <AgentSkillCard key={skill.id} skill={skill} onToggle={handleToggleSkill} />
-            ))}
-          </Box>
-        </Box>
       ) : null}
       {loading ? <Typography sx={{ mb: 2 }}>Loading...</Typography> : null}
       {error ? (
@@ -1895,48 +2140,179 @@ function Dashboard() {
               <Box
                 sx={{
                   display: "flex",
+                  flexDirection: { xs: "column", sm: "row" },
+                  justifyContent: "space-between",
+                  alignItems: { xs: "flex-start", sm: "center" },
+                  px: 3,
+                  py: 2,
+                  borderBottom: "1px solid rgba(255,255,255,0.06)",
+                  gap: 1.5,
+                }}
+              >
+                <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
+                  <Box
+                    sx={{
+                      width: 44,
+                      height: 44,
+                      borderRadius: "12px",
+                      background: "linear-gradient(135deg, #7C5CFC 0%, #6B4FD8 100%)",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    <AutoAwesomeIcon sx={{ color: "#fff", fontSize: 24 }} />
+                  </Box>
+                  <Box>
+                    <Typography variant="subtitle1" sx={{ fontWeight: 700, color: "#fff" }}>
+                      AI Agent Command Center
+                    </Typography>
+                    <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.4)" }}>
+                      Last scan: {lastScanTime}
+                    </Typography>
+                  </Box>
+                </Box>
+                <Button
+                  variant="contained"
+                  size="small"
+                  startIcon={agentsRunning ? <CircularProgress size={14} color="inherit" /> : <RefreshIcon />}
+                  onClick={handleRunAllAgents}
+                  disabled={agentsRunning || !agentSkills.length}
+                  sx={{
+                    textTransform: "none",
+                    borderRadius: "8px",
+                    minWidth: 170,
+                    backgroundColor: "#7C5CFC",
+                    color: "#fff",
+                    "&:hover": { backgroundColor: "#6B4FD8" },
+                  }}
+                >
+                  {agentsRunning ? "Running..." : "Run All Agents"}
+                </Button>
+              </Box>
+              <Box sx={{ px: 3, pt: 2 }}>
+                <Box
+                  sx={{
+                    display: "grid",
+                    gridTemplateColumns: { xs: "1fr", sm: "repeat(3, 1fr)" },
+                    gap: 1.2,
+                  }}
+                >
+                  <Paper sx={{ ...makeCardStyle(), p: 1.6 }}>
+                    <Typography sx={{ color: "rgba(255,255,255,0.6)", fontSize: 12 }}>Pending Tasks</Typography>
+                    <Typography sx={{ fontSize: 20, color: "#fff", fontWeight: 700 }}>{pendingCount}</Typography>
+                  </Paper>
+                  <Paper sx={{ ...makeCardStyle(), p: 1.6 }}>
+                    <Typography sx={{ color: "rgba(255,255,255,0.6)", fontSize: 12 }}>Awaiting Input</Typography>
+                    <Typography sx={{ fontSize: 20, color: "#fff", fontWeight: 700 }}>{awaitingInputCount}</Typography>
+                  </Paper>
+                  <Paper sx={{ ...makeCardStyle(), p: 1.6 }}>
+                    <Typography sx={{ color: "rgba(255,255,255,0.6)", fontSize: 12 }}>Completed Today</Typography>
+                    <Typography sx={{ fontSize: 20, color: "#fff", fontWeight: 700 }}>{completedTodayCount}</Typography>
+                  </Paper>
+                </Box>
+                <Typography sx={{ color: "rgba(255,255,255,0.45)", mt: 1.2, fontSize: 12 }}>
+                  Total active: {totalActiveCount}
+                </Typography>
+                {runAllProgress ? (
+                  <Typography sx={{ mt: 1, color: "#7C5CFC", fontSize: 12, fontWeight: 600 }}>
+                    {runAllProgress}
+                  </Typography>
+                ) : null}
+              </Box>
+              <Box
+                sx={{
+                  px: 3,
+                  py: 2,
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: 1,
+                }}
+              >
+                {orderedAgentSkills.map((skill) => (
+                  <Button
+                    key={skill.id}
+                    size="small"
+                    variant="outlined"
+                    startIcon={
+                      runningSkillIds[skill.id] ? (
+                        <CircularProgress size={14} color="inherit" />
+                      ) : (
+                        <AutoAwesomeIcon sx={{ fontSize: 16 }} />
+                      )
+                    }
+                    onClick={() => handleRunSingleSkill(skill)}
+                    disabled={runningSkillIds[skill.id] || agentsRunning}
+                    sx={{
+                      textTransform: "none",
+                      borderColor: `${getAgentSkillInfo(skill.skill_type).color}88`,
+                      color: getAgentSkillInfo(skill.skill_type).color,
+                      borderRadius: "999px",
+                    }}
+                  >
+                    ✨ {getAgentSkillInfo(skill.skill_type).label}
+                  </Button>
+                ))}
+              </Box>
+            </Box>
+          ) : null}
+          {isAgentAvailable ? (
+            <Box
+              sx={{
+                backgroundColor: "rgba(255,255,255,0.03)",
+                border: "1px solid rgba(255,255,255,0.06)",
+                borderRadius: "16px",
+                overflow: "hidden",
+                mb: 3,
+              }}
+            >
+              <Box
+                sx={{
+                  display: "flex",
                   justifyContent: "space-between",
                   alignItems: "center",
                   px: 3,
                   py: 2,
                   borderBottom: "1px solid rgba(255,255,255,0.06)",
+                  flexDirection: { xs: "column", sm: "row" },
+                  gap: 1.5,
                 }}
               >
                 <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
                   <Typography variant="subtitle1" sx={{ fontWeight: 600, color: "#fff" }}>
                     Agent Feed
                   </Typography>
-                  {pendingTasks.length > 0 && (
-                    <Chip
-                      label={`${pendingTasks.length} awaiting review`}
-                      size="small"
-                      sx={{
-                        backgroundColor: "rgba(124,92,252,0.15)",
-                        color: "#7C5CFC",
-                        fontWeight: 600,
-                        height: 22,
-                      }}
-                    />
-                  )}
+                  <Chip
+                    label={`${filteredTasks.length} task${filteredTasks.length === 1 ? "" : "s"}`}
+                    size="small"
+                    sx={{
+                      backgroundColor: "rgba(124,92,252,0.15)",
+                      color: "#7C5CFC",
+                      fontWeight: 600,
+                      height: 22,
+                    }}
+                  />
                 </Box>
-                <Box sx={{ display: "flex", gap: 1 }}>
-                  {["All", "Collections", "Leasing", "Maintenance", "Bookkeeping", "Compliance"].map((filter) => (
+                <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.8 }}>
+                  {AGENT_SKILL_FILTER_OPTIONS.map((filter) => (
                     <Chip
                       key={filter}
                       label={filter}
                       size="small"
-                      onClick={() => setAgentFilter(filter)}
+                      onClick={() => setAgentSkillFilter(filter)}
                       sx={{
-                        backgroundColor: agentFilter === filter ? "rgba(124,92,252,0.15)" : "transparent",
-                        color: agentFilter === filter ? "#7C5CFC" : "rgba(255,255,255,0.3)",
-                        border: `1px solid ${agentFilter === filter ? "rgba(124,92,252,0.3)" : "rgba(255,255,255,0.06)"}`,
+                        backgroundColor: agentSkillFilter === filter ? "rgba(124,92,252,0.15)" : "transparent",
+                        color: agentSkillFilter === filter ? "#7C5CFC" : "rgba(255,255,255,0.3)",
+                        border: `1px solid ${
+                          agentSkillFilter === filter ? "rgba(124,92,252,0.3)" : "rgba(255,255,255,0.06)"
+                        }`,
                         cursor: "pointer",
                         fontWeight: 600,
                         fontSize: "0.7rem",
                         height: 24,
                         "&:hover": { backgroundColor: "rgba(124,92,252,0.1)" },
-                      }}
-                    />
+                    }}
+                  />
                   ))}
                 </Box>
               </Box>
@@ -1953,7 +2329,18 @@ function Dashboard() {
                   </Box>
                 ) : (
                   filteredTasks.map((task, index) => (
-                    <AgentMessage key={task.id || index} task={task} isLast={index === filteredTasks.length - 1} />
+                    <AgentMessage
+                      key={task.id || index}
+                      task={task}
+                      isLast={index === filteredTasks.length - 1}
+                      onApprove={handleApproveTask}
+                      onDismiss={handleDismissTask}
+                      onExecute={handleExecuteTask}
+                      onSubmitInput={handleTaskInputSubmit}
+                      inputValue={agentTaskInput[task.id] || task.user_input || ""}
+                      onInputChange={handleTaskInputChange}
+                      actionBusy={agentTaskBusy}
+                    />
                   ))
                 )}
               </Box>
@@ -1996,7 +2383,7 @@ function Dashboard() {
                 />
                 <IconButton
                   onClick={handleAgentCommand}
-                  disabled={!agentInput.trim()}
+                  disabled={!agentInput.trim() || agentPromptBusy}
                   sx={{
                     backgroundColor: agentInput.trim() ? "#7C5CFC" : "rgba(255,255,255,0.05)",
                     color: agentInput.trim() ? "#fff" : "rgba(255,255,255,0.2)",
@@ -2006,7 +2393,7 @@ function Dashboard() {
                     "&:hover": { backgroundColor: agentInput.trim() ? "#6B4FD8" : "rgba(255,255,255,0.08)" },
                   }}
                 >
-                  <SendIcon sx={{ fontSize: 18 }} />
+                  {agentPromptBusy ? <CircularProgress size={14} color="inherit" /> : <SendIcon sx={{ fontSize: 18 }} />}
                 </IconButton>
               </Box>
             </Box>
@@ -2135,7 +2522,7 @@ function Dashboard() {
                 variant="caption"
                 sx={{ mt: 1.5, display: "inline-flex", color: "#7C5CFC", textDecoration: "none" }}
               >
-                View All Leases →
+                View All Leases â†’
               </Typography>
             </Box>
 
@@ -2211,7 +2598,7 @@ function Dashboard() {
                 variant="caption"
                 sx={{ mt: 1.5, display: "inline-flex", color: "#7C5CFC", textDecoration: "none" }}
               >
-                View All Bills → 
+                View All Bills â†’ 
               </Typography>
             </Box>
           </Box>
@@ -2373,6 +2760,8 @@ function Dashboard() {
 }
 
 export default Dashboard;
+
+
 
 
 

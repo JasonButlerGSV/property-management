@@ -56,6 +56,7 @@ DEFAULT_FROM_EMAIL = os.environ.get(
     "DEFAULT_FROM_EMAIL",
     "Onyx PM <notifications@onyx-pm.com>",
 )
+OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "").strip()
 
 
 # Application definition

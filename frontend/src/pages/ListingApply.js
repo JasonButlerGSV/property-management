@@ -18,6 +18,7 @@ import {
 } from "@mui/material";
 import { getListingBySlug, submitListingApplication } from "../services/api";
 import { useEffect } from "react";
+import SEO from "../components/SEO";
 
 function formatCurrency(value) {
   const amount = Number.parseFloat(value);
@@ -85,7 +86,6 @@ function ListingApply() {
       try {
         const response = await getListingBySlug(slug);
         setListing(response.data || null);
-        document.title = `${response.data?.listing_title || "Apply Now"} | Onyx PM`;
         setLoading(false);
       } catch {
         setErrorMessage("This listing is no longer available.");
@@ -252,58 +252,86 @@ function ListingApply() {
 
   const listingTitle = listing?.listing_title || `Unit ${listing?.unit_number || ""}`;
   const propertyAddress = listing?.full_address || listing?.property_name || "";
+  const applySeoTitle = listingTitle
+    ? propertyAddress
+      ? `Apply for ${listingTitle} at ${propertyAddress}`
+      : `Apply for ${listingTitle}`
+    : "Apply for this listing";
+  const applySeoDescription = propertyAddress
+    ? `Apply online for ${listingTitle} at ${propertyAddress}.`
+    : "Submit your rental application.";
+  const applySeoUrl = `/listing/${slug}/apply`;
 
   if (loading) {
     return (
-      <Box sx={{ minHeight: "100vh", bgcolor: "#f8fafc", color: "#1a1a1a", p: 3 }}>
-        <Typography>Loading listing...</Typography>
-      </Box>
+      <>
+        <SEO title="Apply now" description="Submit your rental application for this listing." url={applySeoUrl} />
+        <Box sx={{ minHeight: "100vh", bgcolor: "#f8fafc", color: "#1a1a1a", p: 3 }}>
+          <Typography>Loading listing...</Typography>
+        </Box>
+      </>
     );
   }
 
   if (errorMessage && !listing) {
     return (
-      <Box sx={{ minHeight: "100vh", bgcolor: "#f8fafc", color: "#1a1a1a", p: 3 }}>
-        <Typography color="error">{errorMessage}</Typography>
-      </Box>
+      <>
+        <SEO title="Apply now" description="This listing is no longer available." url={applySeoUrl} />
+        <Box sx={{ minHeight: "100vh", bgcolor: "#f8fafc", color: "#1a1a1a", p: 3 }}>
+          <Typography color="error">{errorMessage}</Typography>
+        </Box>
+      </>
     );
   }
 
   if (success) {
     return (
-      <Box
-        sx={{
-          minHeight: "100vh",
-          bgcolor: "#f8fafc",
-          color: "#1a1a1a",
-          display: "grid",
-          placeItems: "center",
-          p: 2,
-        }}
-      >
-        <Paper sx={{ width: "min(680px, 100%)", p: { xs: 2.2, md: 3 }, borderRadius: 2, border: "1px solid", borderColor: "divider" }}>
-          <Typography variant="h5" sx={{ fontWeight: 700, mb: 1 }}>
-            Application Submitted!
-          </Typography>
-          <Typography sx={{ color: "text.secondary", mb: 1.2 }}>
-            Thank you for applying. Your application is being reviewed and you'll hear back within 24-48 hours.
-          </Typography>
-          <Typography sx={{ mb: 0.8 }}>
-            Reference number: <strong>{success.reference_number || "Generated"}</strong>
-          </Typography>
-          <Typography sx={{ color: "text.secondary", mb: 2 }}>
-            Status: <strong>{success.status || "submitted"}</strong>
-          </Typography>
-          <Button component={Link} to={`/listing/${slug}`} variant="contained">
-            Back to Listing
-          </Button>
-        </Paper>
-      </Box>
+      <>
+        <SEO title="Application submitted" description="Thank you for submitting your rental application." url={applySeoUrl} />
+        <Box
+          sx={{
+            minHeight: "100vh",
+            bgcolor: "#f8fafc",
+            color: "#1a1a1a",
+            display: "grid",
+            placeItems: "center",
+            p: 2,
+          }}
+        >
+          <Paper
+            sx={{
+              width: "min(680px, 100%)",
+              p: { xs: 2.2, md: 3 },
+              borderRadius: 2,
+              border: "1px solid",
+              borderColor: "divider",
+            }}
+          >
+            <Typography variant="h5" sx={{ fontWeight: 700, mb: 1 }}>
+              Application Submitted!
+            </Typography>
+            <Typography sx={{ color: "text.secondary", mb: 1.2 }}>
+              Thank you for applying. Your application is being reviewed and you'll hear back within 24-48 hours.
+            </Typography>
+            <Typography sx={{ mb: 0.8 }}>
+              Reference number: <strong>{success.reference_number || "Generated"}</strong>
+            </Typography>
+            <Typography sx={{ color: "text.secondary", mb: 2 }}>
+              Status: <strong>{success.status || "submitted"}</strong>
+            </Typography>
+            <Button component={Link} to={`/listing/${slug}`} variant="contained">
+              Back to Listing
+            </Button>
+          </Paper>
+        </Box>
+      </>
     );
   }
 
   return (
-    <Box sx={{ minHeight: "100vh", bgcolor: "#f8fafc", color: "#1a1a1a", py: { xs: 3, md: 4 }, px: { xs: 2, md: 3 } }}>
+    <>
+      <SEO title={applySeoTitle} description={applySeoDescription} url={applySeoUrl} />
+      <Box sx={{ minHeight: "100vh", bgcolor: "#f8fafc", color: "#1a1a1a", py: { xs: 3, md: 4 }, px: { xs: 2, md: 3 } }}>
       <Paper
         sx={{
           maxWidth: 920,
@@ -749,7 +777,8 @@ function ListingApply() {
           <Chip label={`Units needed: ${form.num_occupants}`} />
         </Box>
       </Paper>
-    </Box>
+      </Box>
+    </>
   );
 }
 

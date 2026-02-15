@@ -3,6 +3,7 @@ from django.db.models import Sum, Count
 from django.utils import timezone
 from datetime import timedelta
 from decimal import Decimal
+from datetime import date
 from rest_framework import serializers
 
 from .models import (
@@ -45,6 +46,8 @@ from .models import (
     WorkOrderNote,
     AgentSkill,
     AgentTask,
+    AgentChatMessage,
+    AutoPayEnrollment,
 )
 from .mixins import resolve_request_organization
 
@@ -1610,105 +1613,320 @@ class LeadActivityCreateSerializer(serializers.ModelSerializer):
 
 
 class AgentSkillSerializer(serializers.ModelSerializer):
-    skill_label = serializers.CharField(source="get_skill_type_display", read_only=True)
-    pending_count = serializers.SerializerMethodField(read_only=True)
-    recent_tasks = serializers.SerializerMethodField(read_only=True)
-
     class Meta:
         model = AgentSkill
-        fields = [
-            "id",
-            "organization",
-            "skill_type",
-            "skill_label",
-            "status",
-            "tasks_completed",
-            "tasks_pending",
-            "last_run_at",
-            "created_at",
-            "pending_count",
-            "recent_tasks",
-        ]
-        read_only_fields = [
-            "id",
-            "skill_label",
-            "pending_count",
-            "recent_tasks",
-            "created_at",
-        ]
-
-    def get_pending_count(self, obj):
-        return obj.tasks.filter(status=AgentTask.STATUS_PENDING).count()
-
-    def get_recent_tasks(self, obj):
-        tasks = obj.tasks.order_by("-created_at")[:3]
-        return AgentTaskListSerializer(tasks, many=True, read_only=True).data
+        fields = "__all__"
 
 
-class AgentTaskListSerializer(serializers.ModelSerializer):
-    skill = serializers.PrimaryKeyRelatedField(source="skill", read_only=True)
+class AgentTaskSerializer(serializers.ModelSerializer):
+    skill_name = serializers.CharField(source="skill.name", read_only=True)
     skill_type = serializers.CharField(source="skill.skill_type", read_only=True)
-    related_property_name = serializers.CharField(
-        source="related_property.name", read_only=True
-    )
-    related_unit_number = serializers.CharField(
-        source="related_unit.unit_number", read_only=True
-    )
-    related_tenant_name = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = AgentTask
         fields = [
             "id",
-            "task_type",
             "title",
             "description",
             "priority",
             "status",
-            "confidence",
+            "proposed_action",
+            "result",
+            "input_prompt",
+            "user_input",
+            "related_object_type",
+            "related_object_id",
             "skill",
+            "skill_name",
             "skill_type",
-            "related_property_name",
-            "related_unit_number",
-            "related_tenant_name",
-            "recommended_action",
-            "created_at",
-            "expires_at",
-        ]
-
-    def get_related_tenant_name(self, obj):
-        if not obj.related_tenant:
-            return None
-        return f"{obj.related_tenant.first_name} {obj.related_tenant.last_name}".strip()
-
-
-class AgentTaskDetailSerializer(AgentTaskListSerializer):
-    related_property = serializers.PrimaryKeyRelatedField(
-        source="related_property", read_only=True
-    )
-    related_unit = serializers.PrimaryKeyRelatedField(source="related_unit", read_only=True)
-    related_lease = serializers.PrimaryKeyRelatedField(source="related_lease", read_only=True)
-    related_maintenance = serializers.PrimaryKeyRelatedField(
-        source="related_maintenance", read_only=True
-    )
-    related_lead = serializers.PrimaryKeyRelatedField(source="related_lead", read_only=True)
-    related_bill = serializers.PrimaryKeyRelatedField(source="related_bill", read_only=True)
-    resolved_by = serializers.PrimaryKeyRelatedField(read_only=True)
-    full_description = serializers.CharField(source="description", read_only=True)
-
-    class Meta(AgentTaskListSerializer.Meta):
-        fields = AgentTaskListSerializer.Meta.fields + [
             "organization",
-            "related_property",
-            "related_unit",
-            "related_lease",
-            "related_maintenance",
-            "related_lead",
-            "related_bill",
-            "resolved_at",
-            "resolved_by",
-            "resolution_note",
+            "created_by",
+            "created_at",
             "updated_at",
-            "full_description",
+            "completed_at",
         ]
+        read_only_fields = [
+            "id",
+            "skill",
+            "skill_name",
+            "skill_type",
+            "organization",
+            "created_by",
+            "created_at",
+            "updated_at",
+            "completed_at",
+        ]
+
+
+
+class AgentTaskSerializerSummary(serializers.ModelSerializer):
+    skill_name = serializers.CharField(source="skill.name", read_only=True)
+    skill_type = serializers.CharField(source="skill.skill_type", read_only=True)
+
+    class Meta:
+        model = AgentTask
+        fields = [
+            "id",
+            "title",
+            "status",
+            "priority",
+            "skill",
+            "skill_name",
+            "skill_type",
+            "created_at",
+        ]
+
+
+class AgentChatMessageSerializer(serializers.ModelSerializer):
+    tasks_created = serializers.PrimaryKeyRelatedField(
+        many=True, read_only=True
+    )
+
+    class Meta:
+        model = AgentChatMessage
+        fields = [
+            "id",
+            "role",
+            "content",
+            "created_at",
+            "tasks_created",
+        ]
+
+
+class AutoPayEnrollmentSerializer(serializers.ModelSerializer):
+    tenant_name = serializers.SerializerMethodField(read_only=True)
+    tenant_email = serializers.CharField(source="tenant.email", read_only=True)
+    unit_name = serializers.SerializerMethodField(read_only=True)
+    property_name = serializers.SerializerMethodField(read_only=True)
+    amount = serializers.DecimalField(max_digits=10, decimal_places=2)
+
+    class Meta:
+        model = AutoPayEnrollment
+        fields = [
+            "id",
+            "tenant",
+            "tenant_name",
+            "tenant_email",
+            "lease",
+            "organization",
+            "stripe_customer_id",
+            "stripe_payment_method_id",
+            "payment_method_last4",
+            "payment_method_brand",
+            "billing_day",
+            "amount",
+            "is_active",
+            "last_charge_date",
+            "last_charge_status",
+            "next_charge_date",
+            "consecutive_failures",
+            "created_at",
+            "updated_at",
+            "unit_name",
+            "property_name",
+        ]
+        read_only_fields = ["tenant", "lease", "organization", "created_at", "updated_at", "unit_name", "property_name"]
+
+    def validate_billing_day(self, value):
+        value = int(value)
+        if value < 1 or value > 28:
+            raise serializers.ValidationError("billing_day must be between 1 and 28")
+        return value
+
+    def get_unit_name(self, obj):
+        if obj.lease and obj.lease.unit:
+            return obj.lease.unit.unit_number
+        return None
+
+    def get_property_name(self, obj):
+        if obj.lease and obj.lease.unit and obj.lease.unit.property:
+            return obj.lease.unit.property.name
+        return None
+
+    def get_tenant_name(self, obj):
+        if not obj.tenant:
+            return None
+        full_name = f"{obj.tenant.first_name or ''} {obj.tenant.last_name or ''}".strip()
+        return full_name or obj.tenant.email
+
+
+class MyLeaseSerializer(serializers.ModelSerializer):
+    property_name = serializers.SerializerMethodField(read_only=True)
+    unit_number = serializers.SerializerMethodField(read_only=True)
+    unit_details = serializers.SerializerMethodField(read_only=True)
+    days_remaining = serializers.SerializerMethodField(read_only=True)
+    status = serializers.SerializerMethodField(read_only=True)
+    lease_document_url = serializers.SerializerMethodField(read_only=True)
+    landlord_name = serializers.SerializerMethodField(read_only=True)
+    landlord_email = serializers.SerializerMethodField(read_only=True)
+    landlord_phone = serializers.SerializerMethodField(read_only=True)
+    lease_terms = serializers.SerializerMethodField(read_only=True)
+    renewal_eligible = serializers.SerializerMethodField(read_only=True)
+    signed_at = serializers.SerializerMethodField(read_only=True)
+
+    class Meta:
+        model = Lease
+        fields = [
+            "id",
+            "property_name",
+            "unit_number",
+            "unit_details",
+            "start_date",
+            "end_date",
+            "monthly_rent",
+            "security_deposit",
+            "status",
+            "days_remaining",
+            "lease_document_url",
+            "landlord_name",
+            "landlord_email",
+            "landlord_phone",
+            "lease_terms",
+            "renewal_eligible",
+            "signed_at",
+        ]
+
+    def get_property_name(self, obj):
+        return obj.unit.property.name if obj.unit and obj.unit.property else None
+
+    def get_unit_number(self, obj):
+        return obj.unit.unit_number if obj.unit else None
+
+    def get_unit_details(self, obj):
+        if not obj.unit:
+            return {"bedrooms": None, "bathrooms": None, "sqft": None}
+        return {
+            "bedrooms": obj.unit.bedrooms,
+            "bathrooms": obj.unit.bathrooms,
+            "sqft": obj.unit.square_feet,
+        }
+
+    def get_days_remaining(self, obj):
+        if not obj.end_date:
+            return 0
+        return max((obj.end_date - date.today()).days, 0)
+
+    def get_status(self, obj):
+        return "active" if obj.is_active else "inactive"
+
+    def get_lease_document_url(self, obj):
+        if not obj.lease_document_id:
+            return None
+        return f"/api/leases/{obj.id}/document/download/"
+
+    def get_landlord_name(self, obj):
+        organization = obj.organization
+        if organization and organization.owner:
+            return organization.owner.get_full_name() or organization.owner.username
+        return ""
+
+    def get_landlord_email(self, obj):
+        organization = obj.organization
+        if organization and organization.owner:
+            return organization.owner.email
+        return ""
+
+    def get_landlord_phone(self, obj):
+        organization = obj.organization
+        if organization and organization.owner:
+            return getattr(organization.owner, "phone", "")
+        return ""
+
+    def get_renewal_eligible(self, obj):
+        if not obj.end_date:
+            return False
+        return 0 <= (obj.end_date - date.today()).days <= 90
+
+    def get_lease_terms(self, obj):
+        return {
+            "pet_policy": "",
+            "parking": "",
+            "utilities_included": "",
+        }
+
+    def get_signed_at(self, obj):
+        return obj.tenant_signed_date
+
+
+class PaymentHistorySerializer(serializers.ModelSerializer):
+    date = serializers.DateField(source="payment_date")
+    payment_method = serializers.SerializerMethodField(read_only=True)
+    description = serializers.SerializerMethodField(read_only=True)
+    receipt_url = serializers.SerializerMethodField(read_only=True)
+    stripe_receipt_url = serializers.SerializerMethodField(read_only=True)
+
+    class Meta:
+        model = Payment
+        fields = [
+            "id",
+            "date",
+            "amount",
+            "status",
+            "payment_method",
+            "description",
+            "receipt_url",
+            "stripe_receipt_url",
+        ]
+
+    def get_payment_method(self, obj):
+        if obj.notes:
+            notes = str(obj.notes)
+            if notes.startswith("Auto-Pay"):
+                return notes
+        method = obj.payment_method or ""
+        return method.replace("_", " ").title()
+
+    def get_description(self, obj):
+        lease = obj.lease
+        if not lease:
+            return None
+        unit = lease.unit
+        unit_name = unit.unit_number if unit else None
+        property_name = unit.property.name if unit and unit.property else None
+        try:
+            month = obj.payment_date.strftime("%B %Y")
+        except Exception:
+            month = ""
+        if property_name and unit_name:
+            return f"{month} rent — Unit {unit_name}, {property_name}".strip()
+        return f"{month} rent"
+
+    def get_receipt_url(self, obj):
+        return f"/api/my-payments/{obj.id}/receipt/"
+
+    def get_stripe_receipt_url(self, obj):
+        if not obj.stripe_payment_intent_id:
+            return None
+        return f"https://dashboard.stripe.com/payments/{obj.stripe_payment_intent_id}"
+
+
+class MyMaintenanceSerializer(serializers.ModelSerializer):
+    unit = serializers.CharField(source="unit.unit_number", read_only=True)
+    property = serializers.CharField(source="unit.property.name", read_only=True)
+    timeline = serializers.ListField(read_only=True)
+
+    class Meta:
+        model = MaintenanceRequest
+        fields = [
+            "id",
+            "title",
+            "description",
+            "category",
+            "priority",
+            "status",
+            "created_at",
+            "updated_at",
+            "unit",
+            "property",
+            "timeline",
+        ]
+
+    def to_representation(self, instance):
+        payload = super().to_representation(instance)
+        payload["can_add_comment"] = instance.status not in {"completed", "cancelled"}
+        return payload
+
+
+class MaintenanceCommentSerializer(serializers.Serializer):
+    comment = serializers.CharField(max_length=3000, allow_blank=False)
 

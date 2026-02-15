@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
 import {
   Box,
   Button,
@@ -12,6 +11,7 @@ import {
   Typography,
 } from "@mui/material";
 import HomeWorkIcon from "@mui/icons-material/HomeWork";
+import SEO from "../components/SEO";
 import { getListings } from "../services/api";
 
 const PRIMARY_TEXT = "#1a1a2e";
@@ -35,11 +35,12 @@ function ListingCard({ listing }) {
   const title = listing.listing_title || `${propertyName}${unitLabel ? ` - ${unitLabel}` : ""}`;
   const address = listing.full_address || propertyName || "Listing";
   const details = `${listing.bedrooms ?? "—"} br - ${listing.bathrooms ?? "—"} ba - ${listing.square_feet ?? "—"} sqft`;
+  const listingUrl = `/listing/${listing.listing_slug}`;
 
   return (
     <Card
-      component={Link}
-      to={`/listing/${listing.listing_slug}`}
+      component="a"
+      href={listingUrl}
       sx={{
         height: "100%",
         border: `1px solid ${BORDER_COLOR}`,
@@ -76,6 +77,7 @@ function ListingCard({ listing }) {
             <img
               src={photo}
               alt={title}
+              loading="lazy"
               style={{
                 width: "100%",
                 height: "100%",
@@ -100,6 +102,7 @@ function ListingCard({ listing }) {
           <Button
             fullWidth
             variant="contained"
+            component="span"
             sx={{
               mt: 1.4,
               backgroundColor: "#059669",
@@ -160,6 +163,32 @@ function ListingsIndex() {
   return (
     <Box sx={{ px: 0, backgroundColor: "#f8f9fa", minHeight: "100vh", color: PRIMARY_TEXT }}>
       <Box sx={{ pt: "64px", px: { xs: 2, md: 3 } }}>
+        <SEO
+          title="Browse Listings"
+          description="Browse available rental properties. Find apartments and homes with online applications, instant screening, and digital lease signing."
+        />
+
+        <Box
+          sx={{
+            mb: 1.6,
+            fontSize: 13,
+            color: SECONDARY_TEXT,
+            display: "flex",
+            alignItems: "center",
+            gap: 0.8,
+          }}
+        >
+          <Box
+            component="a"
+            href="/"
+            sx={{ color: SECONDARY_TEXT, textDecoration: "underline", "&:hover": { color: PRIMARY_TEXT } }}
+          >
+            Home
+          </Box>
+          <span aria-hidden="true">→</span>
+          <span style={{ color: PRIMARY_TEXT }}>Browse Listings</span>
+        </Box>
+
         <Typography variant="h4" sx={{ fontWeight: 700, color: PRIMARY_TEXT }}>
           Vacant Listings
         </Typography>

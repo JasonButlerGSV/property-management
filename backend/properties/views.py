@@ -15,7 +15,8 @@ from django.core.files.base import ContentFile
 from django.db import IntegrityError, transaction as db_transaction
 from django.db.models import Case, DecimalField, ExpressionWrapper, F, Q, Sum, Value, Count, Max, IntegerField, When
 from django.db.models.functions import Coalesce, TruncMonth
-from django.http import FileResponse
+from django.http import FileResponse, HttpResponse
+from xml.sax.saxutils import escape
 from django.utils import timezone
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
@@ -116,6 +117,74 @@ from .emails import (
     send_maintenance_status_update,
     send_screening_consent_request,
 )
+
+SITEMAP_BASE_URL = "https://www.onyx-pm.com"
+
+
+def _url_for(path):
+    return f"{SITEMAP_BASE_URL}{path}"
+
+
+def _sitemap_entry(path, changefreq, priority):
+    return {
+        "path": path,
+        "changefreq": changefreq,
+        "priority": priority,
+    }
+
+
+def sitemap_xml_view(request):
+    urls = [
+        _sitemap_entry("/", "weekly", "1.0"),
+        _sitemap_entry("/browse-listings", "daily", "0.9"),
+        _sitemap_entry("/login", "monthly", "0.3"),
+        _sitemap_entry("/register", "monthly", "0.3"),
+    ]
+
+    listing_qs = (
+        Unit.objects.filter(is_listed=True)
+        .exclude(listing_slug__isnull=True)
+        .exclude(listing_slug__exact="")
+        .values_list("listing_slug", flat=True)
+    )
+    urls.extend(_sitemap_entry(f"/listing/{slug}", "weekly", "0.8") for slug in listing_qs)
+
+    url_nodes = []
+    for url in urls:
+        url_nodes.append(
+            "<url>"
+            f"<loc>{escape(_url_for(url['path']))}</loc>"
+            f"<changefreq>{url['changefreq']}</changefreq>"
+            f"<priority>{url['priority']}</priority>"
+            "</url>"
+        )
+
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<urlset xmlns="https://www.sitemaps.org/schemas/sitemap/0.9">'
+        + "".join(url_nodes)
+        + "</urlset>"
+    )
+    return HttpResponse(xml, content_type="application/xml")
+
+
+def _append_maintenance_timeline(instance, status=None, note=None):
+    if not isinstance(getattr(instance, "timeline", None), list):
+        timeline = []
+    else:
+        timeline = list(instance.timeline)
+    if not status and not note:
+        return
+
+    timeline.append(
+        {
+            "status": (status or "").strip(),
+            "note": note or "",
+            "created_at": timezone.now().isoformat(),
+            "actor": "system",
+        }
+    )
+    instance.timeline = timeline
 
 
 DEFAULT_ACCOUNTING_CATEGORIES = [
@@ -1438,6 +1507,46 @@ class LeaseViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
     def _resolve_lease(self):
         return self.get_object()
 
+    @action(
+        detail=True,
+        methods=["get"],
+        url_path="document/download",
+        permission_classes=[IsAuthenticated],
+    )
+    def download_document(self, request, pk=None):
+        lease = self._resolve_lease()
+        user_profile = getattr(request.user, "profile", None)
+        if user_profile and user_profile.role == UserProfile.ROLE_TENANT:
+            if not user_profile.tenant_id or lease.tenant_id != user_profile.tenant_id:
+                raise PermissionDenied("You do not have access to this lease document.")
+
+        if not lease.lease_document_id or not lease.lease_document:
+            return Response(
+                {"detail": "No lease document is available for this lease."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        document = lease.lease_document
+        if not document.file:
+            return Response(
+                {"detail": "Lease document file is missing."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        try:
+            file_handle = document.file.open("rb")
+        except Exception:
+            return Response(
+                {"detail": "Unable to read lease document file."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        return FileResponse(
+            file_handle,
+            as_attachment=True,
+            filename=document.file.name.rsplit("/", 1)[-1] or f"lease_{lease.id}.html",
+        )
+
     @staticmethod
     def _build_lease_summary(lease):
         content = ""
@@ -1807,6 +1916,13 @@ class MaintenanceRequestViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet
             )
         else:
             instance = serializer.save(organization=organization)
+        if instance and isinstance(instance.status, str):
+            _append_maintenance_timeline(
+                instance,
+                status=instance.status,
+                note="Request submitted",
+            )
+            instance.save(update_fields=["timeline", "updated_at"])
 
         if instance:
             try:
@@ -1839,6 +1955,12 @@ class MaintenanceRequestViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet
         old_status = instance.status
         updated_instance = serializer.save()
         if old_status != updated_instance.status:
+            _append_maintenance_timeline(
+                updated_instance,
+                status=updated_instance.status,
+                note=f"Status updated from {old_status} to {updated_instance.status}",
+            )
+            updated_instance.save(update_fields=["timeline", "updated_at"])
             try:
                 property_obj = updated_instance.unit.property if updated_instance.unit else None
                 property_name = property_obj.name if property_obj else ""

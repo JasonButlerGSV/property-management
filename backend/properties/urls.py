@@ -6,6 +6,7 @@ from .payment_views import (
     CreatePaymentIntentView,
     PaymentHistoryView,
 )
+from . import tenant_portal_views
 from .views import (
     AccountingDashboardView,
     AccountingCashflowView,
@@ -59,6 +60,7 @@ from .views import (
     BankReconciliationViewSet,
     BlogPostDetailView,
     BlogPostListView,
+    sitemap_xml_view,
 )
 from .bill_views import BillPaymentViewSet, BillViewSet, VendorViewSet
 from .vendor_portal_views import (
@@ -71,7 +73,19 @@ from .vendor_portal_views import (
 from .workorder_views import WorkOrderViewSet
 from .lead_views import LeadViewSet
 from .ai_views import AiChatView
-from .agent_views import AgentSkillViewSet, AgentTaskViewSet
+from .agent_views import (
+    AgentChatHistoryView,
+    AgentChatView,
+    AgentSkillListView,
+    AgentSkillRunView,
+    AgentTaskApproveView,
+    AgentTaskDismissView,
+    AgentTaskDetailView,
+    AgentTaskExecuteView,
+    AgentTaskListView,
+    AgentTaskProvideInputView,
+    AgentTaskSummaryView,
+)
 
 router = DefaultRouter()
 router.register("properties", PropertyViewSet, basename="property")
@@ -119,8 +133,6 @@ router.register(
     VendorPortalWorkOrderViewSet,
     basename="vendor-portal-work-order",
 )
-router.register("agent-skills", AgentSkillViewSet, basename="agent-skill")
-router.register("agent-tasks", AgentTaskViewSet, basename="agent-task")
 
 urlpatterns = [
     path(
@@ -137,6 +149,66 @@ urlpatterns = [
         "payments/history/",
         PaymentHistoryView.as_view(),
         name="payments-history",
+    ),
+    path(
+        "my-lease/",
+        tenant_portal_views.MyLeaseView.as_view(),
+        name="my-lease",
+    ),
+    path(
+        "my-payments/",
+        tenant_portal_views.MyPaymentsView.as_view(),
+        name="my-payments",
+    ),
+    path(
+        "my-payments/<int:pk>/receipt/",
+        tenant_portal_views.PaymentReceiptView.as_view(),
+        name="my-payment-receipt",
+    ),
+    path(
+        "my-maintenance/",
+        tenant_portal_views.MyMaintenanceView.as_view(),
+        name="my-maintenance-list",
+    ),
+    path(
+        "my-maintenance/<int:pk>/",
+        tenant_portal_views.MyMaintenanceDetailView.as_view(),
+        name="my-maintenance-detail",
+    ),
+    path(
+        "my-maintenance/<int:pk>/comment/",
+        tenant_portal_views.MaintenanceCommentView.as_view(),
+        name="my-maintenance-comment",
+    ),
+    path(
+        "autopay/status/",
+        tenant_portal_views.AutoPayStatusView.as_view(),
+        name="autopay-status",
+    ),
+    path(
+        "autopay/setup-intent/",
+        tenant_portal_views.AutoPaySetupIntentView.as_view(),
+        name="autopay-setup-intent",
+    ),
+    path(
+        "autopay/enroll/",
+        tenant_portal_views.AutoPayEnrollView.as_view(),
+        name="autopay-enroll",
+    ),
+    path(
+        "autopay/cancel/",
+        tenant_portal_views.AutoPayCancelView.as_view(),
+        name="autopay-cancel",
+    ),
+    path(
+        "autopay/update/",
+        tenant_portal_views.AutoPayUpdateView.as_view(),
+        name="autopay-update",
+    ),
+    path(
+        "autopay/enrollments/",
+        tenant_portal_views.AutoPayEnrollmentsView.as_view(),
+        name="autopay-enrollments",
     ),
     path("register/", RegisterView.as_view(), name="register"),
     path("me/", MeView.as_view(), name="me"),
@@ -160,6 +232,7 @@ urlpatterns = [
         PublicListingDetailView.as_view(),
         name="listings-public-detail",
     ),
+    path("sitemap.xml", sitemap_xml_view, name="public-sitemap"),
     path(
         "api/blog/",
         BlogPostListView.as_view(),
@@ -276,6 +349,36 @@ urlpatterns = [
         name="vendor-register",
     ),
     path("api/ai/chat/", AiChatView.as_view(), name="ai-chat"),
+    path("api/agent/chat/", AgentChatView.as_view(), name="agent-chat"),
+    path("api/agent/chat/history/", AgentChatHistoryView.as_view(), name="agent-chat-history"),
+    path("api/agent/tasks/", AgentTaskListView.as_view(), name="agent-task-list"),
+    path("api/agent/tasks/summary/", AgentTaskSummaryView.as_view(), name="agent-task-summary"),
+    path("api/agent/tasks/<int:pk>/", AgentTaskDetailView.as_view(), name="agent-task-detail"),
+    path("api/agent/tasks/<int:pk>/approve/", AgentTaskApproveView.as_view(), name="agent-task-approve"),
+    path("api/agent/tasks/<int:pk>/dismiss/", AgentTaskDismissView.as_view(), name="agent-task-dismiss"),
+    path("api/agent/tasks/<int:pk>/execute/", AgentTaskExecuteView.as_view(), name="agent-task-execute"),
+    path(
+        "api/agent/tasks/<int:pk>/provide-input/",
+        AgentTaskProvideInputView.as_view(),
+        name="agent-task-provide-input",
+    ),
+    path("api/agent/skills/", AgentSkillListView.as_view(), name="agent-skill-list"),
+    path("api/agent/skills/<int:pk>/run/", AgentSkillRunView.as_view(), name="agent-skill-run"),
+    path("agent/chat/", AgentChatView.as_view(), name="agent-chat-compat"),
+    path("agent/chat/history/", AgentChatHistoryView.as_view(), name="agent-chat-history-compat"),
+    path("agent/tasks/", AgentTaskListView.as_view(), name="agent-task-list-compat"),
+    path("agent/tasks/summary/", AgentTaskSummaryView.as_view(), name="agent-task-summary-compat"),
+    path("agent/tasks/<int:pk>/", AgentTaskDetailView.as_view(), name="agent-task-detail-compat"),
+    path("agent/tasks/<int:pk>/approve/", AgentTaskApproveView.as_view(), name="agent-task-approve-compat"),
+    path("agent/tasks/<int:pk>/dismiss/", AgentTaskDismissView.as_view(), name="agent-task-dismiss-compat"),
+    path("agent/tasks/<int:pk>/execute/", AgentTaskExecuteView.as_view(), name="agent-task-execute-compat"),
+    path(
+        "agent/tasks/<int:pk>/provide-input/",
+        AgentTaskProvideInputView.as_view(),
+        name="agent-task-provide-input-compat",
+    ),
+    path("agent/skills/", AgentSkillListView.as_view(), name="agent-skill-list-compat"),
+    path("agent/skills/<int:pk>/run/", AgentSkillRunView.as_view(), name="agent-skill-run-compat"),
     path("ai/chat/", AiChatView.as_view(), name="ai-chat-nested"),
 ]
 router.register("applications", RentalApplicationViewSet, basename="rental-application")

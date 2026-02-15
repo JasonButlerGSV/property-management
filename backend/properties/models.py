@@ -275,6 +275,58 @@ class Payment(models.Model):
         return f"Payment {self.amount} for Lease #{self.lease_id}"
 
 
+class AutoPayEnrollment(models.Model):
+    tenant = models.OneToOneField(
+        Tenant, on_delete=models.CASCADE, related_name="autopay"
+    )
+    lease = models.ForeignKey(
+        Lease, on_delete=models.CASCADE, related_name="autopay_enrollments"
+    )
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.CASCADE,
+        related_name="autopay_enrollments",
+        null=True,
+        blank=True,
+    )
+
+    # Stripe
+    stripe_customer_id = models.CharField(max_length=255, blank=True)
+    stripe_payment_method_id = models.CharField(max_length=255, blank=True)
+    payment_method_last4 = models.CharField(max_length=4, blank=True)
+    payment_method_brand = models.CharField(max_length=50, blank=True)
+
+    # Schedule
+    billing_day = models.IntegerField(default=1)
+    amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+
+    # Status
+    is_active = models.BooleanField(default=True)
+
+    # Tracking
+    last_charge_date = models.DateField(null=True, blank=True)
+    last_charge_status = models.CharField(max_length=50, blank=True)
+    next_charge_date = models.DateField(null=True, blank=True)
+    consecutive_failures = models.IntegerField(default=0)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def clean(self):
+        if not (1 <= self.billing_day <= 28):
+            raise ValidationError("billing_day must be between 1 and 28.")
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        return super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"AutoPay: {self.tenant} - ${self.amount}/mo on day {self.billing_day}"
+
+
 class MaintenanceRequest(models.Model):
     PRIORITY_LOW = "low"
     PRIORITY_MEDIUM = "medium"
@@ -288,19 +340,37 @@ class MaintenanceRequest(models.Model):
     ]
 
     STATUS_SUBMITTED = "submitted"
+    STATUS_ACKNOWLEDGED = "acknowledged"
     STATUS_IN_PROGRESS = "in_progress"
     STATUS_COMPLETED = "completed"
     STATUS_CANCELLED = "cancelled"
     STATUS_CHOICES = [
         (STATUS_SUBMITTED, "Submitted"),
+        (STATUS_ACKNOWLEDGED, "Acknowledged"),
         (STATUS_IN_PROGRESS, "In Progress"),
         (STATUS_COMPLETED, "Completed"),
         (STATUS_CANCELLED, "Cancelled"),
     ]
 
+    CATEGORY_GENERAL = "general"
+    CATEGORY_PLUMBING = "plumbing"
+    CATEGORY_ELECTRICAL = "electrical"
+    CATEGORY_HVAC = "hvac"
+    CATEGORY_CLEANING = "cleaning"
+    CATEGORY_OTHER = "other"
+    CATEGORY_CHOICES = [
+        (CATEGORY_GENERAL, "General"),
+        (CATEGORY_PLUMBING, "Plumbing"),
+        (CATEGORY_ELECTRICAL, "Electrical"),
+        (CATEGORY_HVAC, "HVAC"),
+        (CATEGORY_CLEANING, "Cleaning"),
+        (CATEGORY_OTHER, "Other"),
+    ]
+
     unit = models.ForeignKey(
         Unit, on_delete=models.CASCADE, related_name="maintenance_requests"
     )
+    category = models.CharField(max_length=20, choices=CATEGORY_CHOICES, default=CATEGORY_GENERAL)
     tenant = models.ForeignKey(
         Tenant, on_delete=models.CASCADE, related_name="maintenance_requests"
     )
@@ -315,6 +385,7 @@ class MaintenanceRequest(models.Model):
     description = models.TextField()
     priority = models.CharField(max_length=20, choices=PRIORITY_CHOICES)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES)
+    timeline = models.JSONField(default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -2053,136 +2124,95 @@ class LeadActivity(models.Model):
 
 
 class AgentSkill(models.Model):
-    SKILL_CHOICES = [
-        ("leasing", "Leasing Agent"),
-        ("collections", "Collections Agent"),
-        ("maintenance", "Maintenance Triage"),
-        ("bookkeeping", "Bookkeeping Agent"),
-        ("compliance", "Compliance Monitor"),
-        ("rent_optimizer", "Rent Optimizer"),
+    SKILL_TYPES = [
+        ("collections", "Collections"),
+        ("leasing", "Leasing"),
+        ("maintenance", "Maintenance"),
+        ("bookkeeping", "Bookkeeping"),
+        ("compliance", "Compliance"),
     ]
 
-    STATUS_ACTIVE = "active"
-    STATUS_PAUSED = "paused"
-    STATUS_DISABLED = "disabled"
-    STATUS_CHOICES = [
-        (STATUS_ACTIVE, "Active"),
-        (STATUS_PAUSED, "Paused"),
-        (STATUS_DISABLED, "Disabled"),
-    ]
-
-    organization = models.ForeignKey(
-        "Organization", on_delete=models.CASCADE, related_name="agent_skills"
-    )
-    skill_type = models.CharField(max_length=30, choices=SKILL_CHOICES)
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_ACTIVE)
-    last_run_at = models.DateTimeField(null=True, blank=True)
-    tasks_completed = models.IntegerField(default=0)
-    tasks_pending = models.IntegerField(default=0)
+    name = models.CharField(max_length=100)
+    skill_type = models.CharField(max_length=50, choices=SKILL_TYPES)
+    description = models.TextField(blank=True)
+    is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    organization = models.ForeignKey("Organization", on_delete=models.CASCADE, related_name="agent_skills")
+
     class Meta:
-        ordering = ["skill_type"]
-        unique_together = [["organization", "skill_type"]]
+        unique_together = [
+            ("organization", "skill_type"),
+        ]
 
     def __str__(self):
-        return f"{self.get_skill_type_display()} ({self.organization.name})"
+        return self.name
 
 
 class AgentTask(models.Model):
-    TASK_TYPE_CHOICES = [
-        ("lead_follow_up", "Follow Up With Lead"),
-        ("tour_reminder", "Tour Reminder"),
-        ("application_review", "Review Application"),
-        ("rent_overdue", "Rent Overdue"),
-        ("payment_reminder", "Send Payment Reminder"),
-        ("late_fee_apply", "Apply Late Fee"),
-        ("maintenance_triage", "Triage Maintenance Request"),
-        ("vendor_assignment", "Assign Vendor"),
-        ("work_order_follow_up", "Follow Up on Work Order"),
-        ("categorize_transaction", "Categorize Transaction"),
-        ("reconciliation_needed", "Reconciliation Needed"),
-        ("anomaly_detected", "Anomaly Detected"),
-        ("lease_expiring", "Lease Expiring Soon"),
-        ("insurance_renewal", "Insurance Renewal Due"),
-        ("inspection_due", "Inspection Due"),
-        ("rent_adjustment", "Rent Adjustment Suggested"),
-        ("market_alert", "Market Rate Alert"),
-    ]
-
-    PRIORITY_LOW = "low"
-    PRIORITY_MEDIUM = "medium"
-    PRIORITY_HIGH = "high"
-    PRIORITY_URGENT = "urgent"
-    PRIORITY_CHOICES = [
-        (PRIORITY_LOW, "Low"),
-        (PRIORITY_MEDIUM, "Medium"),
-        (PRIORITY_HIGH, "High"),
-        (PRIORITY_URGENT, "Urgent"),
-    ]
-
-    STATUS_PENDING = "pending"
-    STATUS_APPROVED = "approved"
-    STATUS_DISMISSED = "dismissed"
-    STATUS_AUTO_RESOLVED = "auto_resolved"
-    STATUS_IN_PROGRESS = "in_progress"
     STATUS_CHOICES = [
-        (STATUS_PENDING, "Pending Review"),
-        (STATUS_APPROVED, "Approved"),
-        (STATUS_DISMISSED, "Dismissed"),
-        (STATUS_AUTO_RESOLVED, "Auto-Resolved"),
-        (STATUS_IN_PROGRESS, "In Progress"),
+        ("pending", "Pending"),
+        ("awaiting_input", "Awaiting Input"),
+        ("approved", "Approved"),
+        ("executing", "Executing"),
+        ("completed", "Completed"),
+        ("dismissed", "Dismissed"),
+        ("failed", "Failed"),
+    ]
+
+    PRIORITY_CHOICES = [
+        ("low", "Low"),
+        ("medium", "Medium"),
+        ("high", "High"),
     ]
 
     organization = models.ForeignKey(
-        "Organization", on_delete=models.CASCADE, related_name="agent_tasks"
+        Organization, on_delete=models.CASCADE, related_name="agent_tasks"
     )
-    skill = models.ForeignKey(AgentSkill, on_delete=models.CASCADE, related_name="tasks")
-
-    task_type = models.CharField(max_length=40, choices=TASK_TYPE_CHOICES)
-    title = models.CharField(max_length=300)
-    description = models.TextField()
-    priority = models.CharField(
-        max_length=10, choices=PRIORITY_CHOICES, default=PRIORITY_MEDIUM
+    skill = models.ForeignKey(
+        AgentSkill, on_delete=models.SET_NULL, null=True, blank=True, related_name="tasks"
     )
-    status = models.CharField(
-        max_length=20, choices=STATUS_CHOICES, default=STATUS_PENDING
+    title = models.CharField(max_length=255)
+    description = models.TextField(blank=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="pending")
+    priority = models.CharField(max_length=20, choices=PRIORITY_CHOICES, default="medium")
+    proposed_action = models.JSONField(default=dict, blank=True)
+    result = models.JSONField(default=dict, blank=True)
+    input_prompt = models.TextField(blank=True)
+    user_input = models.TextField(blank=True)
+    related_object_type = models.CharField(max_length=50, blank=True)
+    related_object_id = models.IntegerField(null=True, blank=True)
+    created_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="created_agent_tasks"
     )
-
-    related_tenant = models.ForeignKey(
-        "Tenant", on_delete=models.SET_NULL, null=True, blank=True
-    )
-    related_lease = models.ForeignKey(
-        "Lease", on_delete=models.SET_NULL, null=True, blank=True
-    )
-    related_property = models.ForeignKey(
-        "Property", on_delete=models.SET_NULL, null=True, blank=True
-    )
-    related_unit = models.ForeignKey("Unit", on_delete=models.SET_NULL, null=True, blank=True)
-    related_maintenance = models.ForeignKey(
-        "MaintenanceRequest", on_delete=models.SET_NULL, null=True, blank=True
-    )
-    related_lead = models.ForeignKey("Lead", on_delete=models.SET_NULL, null=True, blank=True)
-    related_bill = models.ForeignKey("Bill", on_delete=models.SET_NULL, null=True, blank=True)
-
-    recommended_action = models.TextField(blank=True, default="")
-    confidence = models.FloatField(
-        default=0.8, help_text="0.0-1.0 confidence score"
-    )
-
-    resolved_at = models.DateTimeField(null=True, blank=True)
-    resolved_by = models.ForeignKey(
-        "auth.User", on_delete=models.SET_NULL, null=True, blank=True
-    )
-    resolution_note = models.TextField(blank=True, default="")
-
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
-    expires_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["-created_at"]
 
     def __str__(self):
-        return f"[{self.get_task_type_display()}] {self.title}"
+        return f"[{self.status}] {self.title}"
+
+
+class AgentChatMessage(models.Model):
+    ROLE_CHOICES = [
+        ("user", "User"),
+        ("assistant", "Assistant"),
+    ]
+
+    organization = models.ForeignKey(
+        Organization, on_delete=models.CASCADE, related_name="agent_chats"
+    )
+    user = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="agent_chats"
+    )
+    role = models.CharField(max_length=20, choices=ROLE_CHOICES)
+    content = models.TextField()
+    tasks_created = models.ManyToManyField(AgentTask, blank=True, related_name="source_messages")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at"]
 
