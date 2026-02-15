@@ -11,11 +11,15 @@ import {
   DialogContent,
   DialogTitle,
   FormControl,
+  FormControlLabel,
   Select,
   InputLabel,
   MenuItem,
+  Radio,
+  RadioGroup,
   Paper,
   Snackbar,
+  Divider,
   Tab,
   Table,
   TableBody,
@@ -28,16 +32,34 @@ import {
   Typography,
 } from "@mui/material";
 import AdminPanelSettingsIcon from "@mui/icons-material/AdminPanelSettings";
+import CreditCardIcon from "@mui/icons-material/CreditCard";
 import PersonAddAlt1Icon from "@mui/icons-material/PersonAddAlt1";
 import ReceiptLongIcon from "@mui/icons-material/ReceiptLong";
 import {
   getOrgInvitations,
   getOrgMembers,
+  stripeConnectCreate,
+  stripeConnectLoginLink,
+  stripeConnectStatus,
+  stripeCustomerPaymentMethod,
   getOrganization,
   getUnits,
+  stripeFeeSettings,
   inviteMember,
+  updateFeeSettings,
   updateOrganization,
 } from "../services/api";
+
+const formatCurrency = (value) =>
+  Number(value || 0).toLocaleString("en-US", {
+    style: "currency",
+    currency: "USD",
+  });
+
+const parseFeeInput = (value) => {
+  const sanitized = Number((value || "").toString().trim());
+  return Number.isFinite(sanitized) ? sanitized : 0;
+};
 
 const statusColorByName = {
   pending: "warning",
@@ -59,6 +81,17 @@ function OrgSettings() {
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState("tenant");
   const [inviting, setInviting] = useState(false);
+  const [stripeLoading, setStripeLoading] = useState(true);
+  const [connectStatus, setConnectStatus] = useState(null);
+  const [paymentMethod, setPaymentMethod] = useState(null);
+  const [feeSettings, setFeeSettings] = useState({
+    absorb_payment_fees: true,
+    convenience_fee_percentage: "2.90",
+    convenience_fee_flat: "0.30",
+    screening_fee_amount: "35.00",
+  });
+  const [savingFeeSettings, setSavingFeeSettings] = useState(false);
+  const [feeMessage, setFeeMessage] = useState("");
   const [snackbar, setSnackbar] = useState({
     open: false,
     message: "",
@@ -78,6 +111,11 @@ function OrgSettings() {
           getOrgInvitations(),
           getUnits(),
         ]);
+      const [connectResponse, paymentMethodResponse, feeResponse] = await Promise.all([
+        stripeConnectStatus(),
+        stripeCustomerPaymentMethod(),
+        stripeFeeSettings(),
+      ]);
 
       const organizationData = organizationResponse.data || null;
       const membersData = membersResponse.data || [];
@@ -89,8 +127,19 @@ function OrgSettings() {
       setInvitations(invitationsData);
       setUnitCount(unitsData.length);
       setOrgName(organizationData?.name || "");
+      setConnectStatus(connectResponse.data || null);
+      setPaymentMethod(paymentMethodResponse.data?.payment_method || null);
+      const feePayload = feeResponse.data || {};
+      setFeeSettings({
+        absorb_payment_fees: Boolean(feePayload.absorb_payment_fees),
+        convenience_fee_percentage: String(feePayload.convenience_fee_percentage || ""),
+        convenience_fee_flat: String(feePayload.convenience_fee_flat || ""),
+        screening_fee_amount: String(feePayload.screening_fee_amount || ""),
+      });
+      setStripeLoading(false);
     } catch (err) {
       setError("Unable to load organization settings.");
+      setStripeLoading(false);
     } finally {
       setLoading(false);
     }
@@ -158,6 +207,55 @@ function OrgSettings() {
       });
     } finally {
       setInviting(false);
+    }
+  };
+
+  const handleStripeAction = async (action) => {
+    try {
+      let url;
+      if (action === "connect") {
+        const response = await stripeConnectCreate();
+        url = response.data?.url;
+      } else if (action === "dashboard") {
+        const response = await stripeConnectLoginLink();
+        url = response.data?.url;
+      }
+      if (url) {
+        window.open(url, "_blank", "noopener,noreferrer");
+      }
+    } catch (error) {
+      setFeeMessage(
+        error?.response?.data?.detail || "Unable to complete Stripe action right now."
+      );
+    }
+  };
+
+  const handleFeeSettingChange = (field, value) => {
+    setFeeSettings((current) => ({ ...current, [field]: value }));
+    setFeeMessage("");
+  };
+
+  const handleSaveFeeSettings = async () => {
+    try {
+      setSavingFeeSettings(true);
+      await updateFeeSettings({
+        absorb_payment_fees: feeSettings.absorb_payment_fees,
+        convenience_fee_percentage: parseFeeInput(feeSettings.convenience_fee_percentage),
+        convenience_fee_flat: parseFeeInput(feeSettings.convenience_fee_flat),
+        screening_fee_amount: parseFeeInput(feeSettings.screening_fee_amount),
+      });
+      setFeeMessage("Billing and fee settings saved.");
+      setSnackbar({
+        open: true,
+        message: "Billing and fee settings saved.",
+        severity: "success",
+      });
+    } catch (error) {
+      setFeeMessage(
+        error?.response?.data?.detail || "Unable to update billing settings."
+      );
+    } finally {
+      setSavingFeeSettings(false);
     }
   };
 
@@ -346,29 +444,155 @@ function OrgSettings() {
           {activeTab === 2 ? (
             <Box sx={{ maxWidth: 760 }}>
               <Typography sx={{ fontSize: 14, fontWeight: 600, color: "text.primary", mb: 0.8 }}>
-                Billing
+                Billing & Fees
               </Typography>
+              {feeMessage ? <Alert severity="info" sx={{ mb: 1 }}>{feeMessage}</Alert> : null}
               <Typography sx={{ fontSize: 13, color: "text.secondary", mb: 0.8 }}>
-                Current plan: <strong>{isPro ? "Pro" : "Free"}</strong>
+                Payment onboarding and fee settings for your organization.
               </Typography>
-              {isPro ? (
-                <Typography sx={{ fontSize: 12, color: "text.secondary", mb: 1.2 }}>
-                  You are currently on the Pro plan.
+              {stripeLoading ? (
+                <Typography sx={{ color: "text.secondary", fontSize: 12 }}>Loading billing status...</Typography>
+              ) : null}
+              <Paper sx={{ p: 1.6, mb: 1.4, borderRadius: 1.5 }} variant="outlined">
+                <Typography sx={{ fontSize: 14, fontWeight: 600, mb: 0.6 }}>
+                  Stripe Connect Status
                 </Typography>
-              ) : (
-                <Typography sx={{ fontSize: 12, color: "text.secondary", mb: 1.2 }}>
-                  Billing management coming soon.
+                <Typography sx={{ fontSize: 12, color: "text.secondary", mb: 1 }}>
+                  Connected: <strong>{connectStatus?.connected ? "Yes" : "No"}</strong>
                 </Typography>
-              )}
+                <Typography sx={{ fontSize: 12, color: "text.secondary", mb: 1 }}>
+                  Charges enabled: <strong>{connectStatus?.charges_enabled ? "Yes" : "No"}</strong>
+                </Typography>
+                <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
+                  {connectStatus?.connected ? (
+                    <Button
+                      variant="outlined"
+                      size="small"
+                      onClick={() => handleStripeAction("dashboard")}
+                      startIcon={<ReceiptLongIcon />}
+                    >
+                      Open Stripe Dashboard
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="contained"
+                      size="small"
+                      onClick={() => handleStripeAction("connect")}
+                      startIcon={<ReceiptLongIcon />}
+                    >
+                      Complete Stripe Setup
+                    </Button>
+                  )}
+                  <Button
+                    variant="text"
+                    size="small"
+                    component={Link}
+                    to="/onboarding"
+                  >
+                    Finish onboarding
+                  </Button>
+                </Box>
+              </Paper>
+
+              <Paper sx={{ p: 1.6, mb: 1.4, borderRadius: 1.5 }} variant="outlined">
+                <Typography sx={{ fontSize: 14, fontWeight: 600, mb: 0.6 }}>
+                  Payment Method on File
+                </Typography>
+                {paymentMethod ? (
+                  <Typography sx={{ color: "text.secondary", fontSize: 12, mb: 0.6 }}>
+                    {paymentMethod.brand || "Card"} ending in {paymentMethod.last4}
+                  </Typography>
+                ) : (
+                  <Typography sx={{ color: "text.secondary", fontSize: 12, mb: 0.6 }}>
+                    No payment method on file.
+                  </Typography>
+                )}
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={<CreditCardIcon />}
+                  component={Link}
+                  to="/onboarding?step=2"
+                >
+                  {paymentMethod ? "Update payment method" : "Add payment method"}
+                </Button>
+              </Paper>
+
+              <Paper sx={{ p: 1.6, borderRadius: 1.5 }} variant="outlined">
+                <Typography sx={{ fontSize: 14, fontWeight: 600, mb: 0.8 }}>
+                  Convenience Fee Settings
+                </Typography>
+                <RadioGroup
+                  row
+                  value={String(feeSettings.absorb_payment_fees)}
+                  onChange={(event) =>
+                    handleFeeSettingChange(
+                      "absorb_payment_fees",
+                      event.target.value === "true"
+                    )
+                  }
+                >
+                  <FormControlLabel
+                    value="true"
+                    control={<Radio size="small" />}
+                    label="I'll absorb fees"
+                  />
+                  <FormControlLabel
+                    value="false"
+                    control={<Radio size="small" />}
+                    label="Pass fees to tenants"
+                  />
+                </RadioGroup>
+                <Divider sx={{ my: 1.2 }} />
+                <Box sx={{ display: "grid", gap: 1.1, maxWidth: 280 }}>
+                  <TextField
+                    label="Convenience Fee Percentage"
+                    size="small"
+                    value={feeSettings.convenience_fee_percentage}
+                    onChange={(event) =>
+                      handleFeeSettingChange("convenience_fee_percentage", event.target.value)
+                    }
+                    disabled={feeSettings.absorb_payment_fees}
+                  />
+                  <TextField
+                    label="Convenience Fee Flat"
+                    size="small"
+                    value={feeSettings.convenience_fee_flat}
+                    onChange={(event) =>
+                      handleFeeSettingChange("convenience_fee_flat", event.target.value)
+                    }
+                    disabled={feeSettings.absorb_payment_fees}
+                  />
+                  <TextField
+                    label="Screening Fee Amount"
+                    size="small"
+                    value={feeSettings.screening_fee_amount}
+                    onChange={(event) =>
+                      handleFeeSettingChange("screening_fee_amount", event.target.value)
+                    }
+                  />
+                  <Button
+                    size="small"
+                    variant="contained"
+                    onClick={handleSaveFeeSettings}
+                    disabled={savingFeeSettings}
+                  >
+                    {savingFeeSettings ? "Saving..." : "Save Fee Settings"}
+                  </Button>
+                </Box>
+              </Paper>
+              <Typography sx={{ fontSize: 12, color: "text.secondary", mt: 1 }}>
+                You can update your fee preferences here and complete onboarding steps any time.
+              </Typography>
               <Button
-                variant="contained"
+                variant="text"
                 size="small"
+                sx={{ mt: 1 }}
+                startIcon={<ReceiptLongIcon />}
                 component={Link}
                 to="/accounting"
-                sx={{ minWidth: 180 }}
-                startIcon={<ReceiptLongIcon />}
               >
-                Upgrade to Pro
+                View plan settings
               </Button>
             </Box>
           ) : null}

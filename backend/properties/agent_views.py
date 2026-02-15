@@ -8,6 +8,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .agent_service import get_openai_response, run_skill_scan
+from .agent_executors import execute_task
 from .agent_utils import ensure_agent_skills
 from .mixins import OrganizationQuerySetMixin, resolve_request_organization
 from .models import AgentChatMessage, AgentSkill, AgentTask
@@ -166,11 +167,25 @@ class AgentTaskExecuteView(APIView):
         task = AgentTask.objects.filter(id=pk, organization=organization).first()
         if not task:
             return Response({"detail": "Task not found."}, status=status.HTTP_404_NOT_FOUND)
-        task.status = "completed"
-        task.completed_at = timezone.now()
+
+        if task.status not in ("pending", "approved"):
+            return Response(
+                {"error": f"Cannot execute task with status {task.status}"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        task.status = "executing"
         task.updated_at = timezone.now()
-        task.save(update_fields=["status", "completed_at", "updated_at"])
-        return Response({"task": AgentTaskSerializer(task).data}, status=status.HTTP_200_OK)
+        task.save(update_fields=["status", "updated_at"])
+
+        success, result = execute_task(task)
+
+        task.result = result
+        task.status = "completed" if success else "failed"
+        task.completed_at = timezone.now()
+        task.save(update_fields=["status", "result", "completed_at", "updated_at"])
+
+        return Response(AgentTaskSerializer(task).data, status=status.HTTP_200_OK)
 
 
 class AgentTaskProvideInputView(APIView):
@@ -210,13 +225,19 @@ class AgentTaskSummaryView(APIView):
             completed_at__date=timezone.now().date(),
         ).count()
 
-        total_active = base_qs.filter(status__in=["pending", "awaiting_input", "approved"]).count()
+        total_active = base_qs.filter(status__in=["pending", "awaiting_input", "approved", "executing"]).count()
         by_skill = {}
         for skill_type, _label in AgentSkill.SKILL_TYPES:
             skill_qs = base_qs.filter(skill__skill_type=skill_type)
             by_skill[skill_type] = {
                 "pending": skill_qs.filter(status="pending").count(),
+                "awaiting_input": skill_qs.filter(status="awaiting_input").count(),
                 "completed": skill_qs.filter(status="completed").count(),
+                "dismissed": skill_qs.filter(status="dismissed").count(),
+                "failed": skill_qs.filter(status="failed").count(),
+                "approved": skill_qs.filter(status="approved").count(),
+                "executing": skill_qs.filter(status="executing").count(),
+                "active": skill_qs.filter(status__in=["pending", "awaiting_input", "approved", "executing"]).count(),
             }
 
         return Response(

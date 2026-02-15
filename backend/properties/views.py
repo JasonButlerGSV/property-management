@@ -18,6 +18,7 @@ from django.db.models.functions import Coalesce, TruncMonth
 from django.http import FileResponse, HttpResponse
 from xml.sax.saxutils import escape
 from django.utils import timezone
+from rest_framework_simplejwt.views import TokenObtainPairView
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -117,6 +118,7 @@ from .emails import (
     send_maintenance_status_update,
     send_screening_consent_request,
 )
+from .email_utils import generate_verification_token, send_verification_email
 
 SITEMAP_BASE_URL = "https://www.onyx-pm.com"
 
@@ -4887,6 +4889,17 @@ class MeView(APIView):
                 "slug": organization.slug,
                 "plan": organization.plan,
                 "max_units": organization.max_units,
+                "stripe_connect_account_id": organization.stripe_connect_account_id,
+                "stripe_connect_onboarding_complete": organization.stripe_connect_onboarding_complete,
+                "stripe_customer_id": organization.stripe_customer_id,
+                "stripe_payment_method_id": organization.stripe_payment_method_id,
+                "stripe_payment_method_last4": organization.stripe_payment_method_last4,
+                "stripe_payment_method_brand": organization.stripe_payment_method_brand,
+                "absorb_payment_fees": organization.absorb_payment_fees,
+                "convenience_fee_percentage": str(organization.convenience_fee_percentage),
+                "convenience_fee_flat": str(organization.convenience_fee_flat),
+                "screening_fee_amount": str(organization.screening_fee_amount),
+                "onboarding_completed": organization.onboarding_completed,
             }
 
         return Response(
@@ -4897,11 +4910,35 @@ class MeView(APIView):
                 "first_name": request.user.first_name,
                 "last_name": request.user.last_name,
                 "role": profile.role,
+                "email_verified": profile.email_verified,
                 "tenant_id": profile.tenant_id,
                 "is_org_admin": profile.is_org_admin,
                 "organization": organization_payload,
             }
         )
+
+
+class CustomTokenObtainPairView(TokenObtainPairView):
+    def post(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        try:
+            serializer.is_valid(raise_exception=True)
+        except Exception:
+            raise
+
+        user = serializer.user
+        profile = getattr(user, "profile", None)
+        if profile and not profile.email_verified:
+            return Response(
+                {
+                    "error": "Please verify your email before logging in.",
+                    "needs_verification": True,
+                    "email": user.email,
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        return super().post(request, *args, **kwargs)
 
 
 class RegisterView(APIView):
@@ -4968,6 +5005,9 @@ class RegisterView(APIView):
             profile.role = role
             profile.tenant = tenant
             profile.is_org_admin = role == UserProfile.ROLE_LANDLORD
+            profile.email_verified = False
+            profile.email_verification_token = generate_verification_token()
+            profile.email_verification_sent_at = timezone.now()
 
             if role == UserProfile.ROLE_LANDLORD:
                 organization = Organization.objects.filter(owner=user).first()
@@ -4986,8 +5026,18 @@ class RegisterView(APIView):
                 profile.organization = None
 
             profile.save(
-                update_fields=["role", "tenant", "is_org_admin", "organization", "updated_at"]
+                update_fields=[
+                    "role",
+                    "tenant",
+                    "is_org_admin",
+                    "organization",
+                    "email_verified",
+                    "email_verification_token",
+                    "email_verification_sent_at",
+                    "updated_at",
+                ]
             )
+            send_verification_email(user=user, token=profile.email_verification_token)
             logger.info(
                 "Registered user id=%s role=%s org=%s",
                 user.id,
@@ -5013,18 +5063,87 @@ class RegisterView(APIView):
 
         return Response(
             {
-                "id": user.id,
-                "username": user.username,
+                "message": "Account created. Please check your email to verify your account.",
+                "needs_verification": True,
                 "email": user.email,
-                "first_name": user.first_name,
-                "last_name": user.last_name,
-                "role": profile.role,
-                "tenant_id": profile.tenant_id,
-                "is_org_admin": profile.is_org_admin,
                 "organization": organization_payload,
             },
             status=status.HTTP_201_CREATED,
         )
+
+
+class VerifyEmailView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get(self, request, token):
+        profile = UserProfile.objects.filter(email_verification_token=token).first()
+        if not profile:
+            return Response(
+                {"message": "Invalid verification link."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if not profile.email_verification_sent_at:
+            return Response(
+                {"message": "Invalid or expired verification link."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        token_expiration = profile.email_verification_sent_at + timedelta(hours=24)
+        if timezone.now() > token_expiration:
+            return Response(
+                {"message": "Verification link has expired. Please request a new one."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        profile.email_verified = True
+        profile.email_verification_token = ""
+        profile.email_verification_sent_at = None
+        profile.save(update_fields=["email_verified", "email_verification_token", "email_verification_sent_at"])
+
+        return Response(
+            {"message": "Email verified successfully. You can now log in.", "verified": True}
+        )
+
+
+class ResendVerificationView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def post(self, request):
+        email = (request.data.get("email") or "").strip().lower()
+        if not email:
+            return Response(
+                {"email": "Email is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        user = User.objects.filter(email__iexact=email).first()
+        if not user:
+            return Response(
+                {"message": "If that email exists, we sent a verification email."},
+                status=status.HTTP_200_OK,
+            )
+
+        profile, _ = UserProfile.objects.get_or_create(user=user)
+        if profile.email_verified:
+            return Response({"message": "Email already verified"})
+
+        if profile.email_verification_sent_at and (
+            timezone.now() - profile.email_verification_sent_at
+        ) < timedelta(minutes=2):
+            return Response(
+                {"message": "Please wait before requesting another verification email."},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+
+        profile.email_verification_token = generate_verification_token()
+        profile.email_verification_sent_at = timezone.now()
+        profile.save(update_fields=["email_verification_token", "email_verification_sent_at"])
+        send_verification_email(user=user, token=profile.email_verification_token)
+
+        return Response({"message": "Verification email sent"})
 
 
 

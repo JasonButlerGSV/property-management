@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useThemeMode } from "../services/themeContext";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import {
   Alert,
   Box,
@@ -13,6 +13,7 @@ import {
   useTheme,
 } from "@mui/material";
 import { alpha } from "@mui/material/styles";
+import { resendVerification } from "../services/api";
 import { register } from "../services/auth";
 import SEO from "../components/SEO";
 
@@ -69,7 +70,6 @@ function BrandLogo({ textColor }) {
 }
 
 function Register() {
-  const navigate = useNavigate();
   const { mode } = useThemeMode();
   const theme = useTheme();
   const [values, setValues] = useState({
@@ -83,6 +83,10 @@ function Register() {
   });
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [registrationComplete, setRegistrationComplete] = useState(false);
+  const [registeredEmail, setRegisteredEmail] = useState("");
+  const [resending, setResending] = useState(false);
+  const [resendMessage, setResendMessage] = useState("");
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -111,21 +115,10 @@ function Register() {
         password: values.password,
         role: values.role,
       });
-      const organizationName = response?.data?.organization?.name || null;
-      const workspaceName = organizationName || "your workspace";
-      navigate("/login", {
-        replace: true,
-        state: {
-          message:
-            values.role === "landlord"
-              ? "Welcome to Onyx PM! Your workspace " +
-                workspaceName +
-                " has been created. Start by adding your first property."
-              : "Registration successful. Please sign in.",
-          showWelcome: values.role === "landlord",
-          organizationName,
-        },
-      });
+      setRegistrationComplete(true);
+      setRegisteredEmail(response?.data?.email || values.email.trim());
+      setResendMessage("");
+      setError("");
     } catch (error) {
       console.log("Register error:", error.response?.status, error.response?.data);
       setError(JSON.stringify(error.response?.data));
@@ -133,6 +126,79 @@ function Register() {
       setSubmitting(false);
     }
   };
+
+  const handleResendEmail = async () => {
+    if (!registeredEmail) {
+      return;
+    }
+    try {
+      setResending(true);
+      setResendMessage("");
+      const response = await resendVerification(registeredEmail);
+      setResendMessage(response.data?.message || "Verification email sent.");
+    } catch (error) {
+      setResendMessage(
+        error?.response?.data?.message || "Unable to resend verification email right now."
+      );
+    } finally {
+      setResending(false);
+    }
+  };
+
+  if (registrationComplete) {
+    return (
+      <Box
+        sx={{
+          minHeight: "100vh",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          px: 2,
+          bgcolor: "background.default",
+        }}
+      >
+        <SEO title="Check Your Email" />
+        <Paper
+          sx={{
+            width: "100%",
+            maxWidth: 520,
+            p: 3,
+            borderRadius: 1,
+            bgcolor: "background.paper",
+            boxShadow:
+              mode === "dark" ? "none" : `0 6px 24px ${alpha(theme.palette.text.primary, 0.12)}`,
+          }}
+        >
+          <Typography variant="h5" sx={{ mb: 1 }}>
+            Check your email
+          </Typography>
+          <Typography sx={{ color: "text.secondary", mb: 1.5 }}>
+            We sent a verification link to <strong>{registeredEmail}</strong>.
+          </Typography>
+          <Typography sx={{ color: "text.secondary", mb: 1.5 }}>
+            Click the link to verify your account before logging in.
+          </Typography>
+          <Button
+            variant="contained"
+            onClick={handleResendEmail}
+            disabled={resending}
+            size="small"
+            sx={{ mb: 1.2 }}
+          >
+            {resending ? "Resending..." : "Resend verification email"}
+          </Button>
+          {resendMessage ? (
+            <Alert severity="info" sx={{ mb: 1.2 }}>
+              {resendMessage}
+            </Alert>
+          ) : null}
+          <Button component={Link} to="/login" variant="text" size="small">
+            Back to login
+          </Button>
+        </Paper>
+      </Box>
+    );
+  }
 
   return (
     <Box

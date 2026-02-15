@@ -141,9 +141,21 @@ function OneTimePaymentTab({ lease, onPaymentSuccess }) {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [processing, setProcessing] = useState(false);
+  const [breakdown, setBreakdown] = useState({
+    amount: null,
+    convenience_fee: null,
+    total: null,
+    fee_note: null,
+  });
 
   useEffect(() => {
     setAmountDue(formatCurrency(lease?.monthly_rent));
+    setBreakdown({
+      amount: lease?.monthly_rent ? Number(lease.monthly_rent) : 0,
+      convenience_fee: null,
+      total: lease?.monthly_rent ? Number(lease.monthly_rent) : null,
+      fee_note: null,
+    });
   }, [lease?.monthly_rent]);
 
   const handleSubmit = async (event) => {
@@ -177,6 +189,12 @@ function OneTimePaymentTab({ lease, onPaymentSuccess }) {
       const intentResponse = await createPaymentIntent(lease.id);
       const clientSecret = intentResponse.data?.client_secret;
       const paymentIntentId = intentResponse.data?.payment_intent_id;
+      setBreakdown({
+        amount: Number(intentResponse.data?.amount || 0),
+        convenience_fee: Number(intentResponse.data?.convenience_fee || 0),
+        total: Number(intentResponse.data?.total || 0),
+        fee_note: intentResponse.data?.fee_note || null,
+      });
 
       if (!clientSecret || !paymentIntentId) {
         throw new Error("Unable to initialize the payment session.");
@@ -214,6 +232,14 @@ function OneTimePaymentTab({ lease, onPaymentSuccess }) {
     return <Alert severity="info">You need an active lease to make a payment.</Alert>;
   }
 
+  const rentAmount = Number(lease?.monthly_rent || 0);
+  const convenienceFee = Number(breakdown?.convenience_fee || 0);
+  const totalAmount = Number(
+    breakdown?.total ||
+      (rentAmount + convenienceFee) ||
+      Number(amountDue?.replace(/[^\d.]/g, "") || 0)
+  );
+
   return (
     <Card sx={{ mt: 2, borderRadius: 2 }}>
       <CardContent sx={{ p: 2.5 }}>
@@ -222,9 +248,21 @@ function OneTimePaymentTab({ lease, onPaymentSuccess }) {
           Pay this month&apos;s rent by card.
         </Typography>
         <Typography sx={{ fontWeight: 700, mb: 0.5 }}>Monthly Amount</Typography>
-        <Typography sx={{ mb: 2, color: "text.primary", fontSize: 24, fontWeight: 700 }}>
-          {amountDue}
+        <Typography sx={{ mb: 0.5, color: "text.primary", fontSize: 24, fontWeight: 700 }}>
+          {formatCurrency(rentAmount)}
         </Typography>
+        {convenienceFee > 0 ? (
+          <>
+            <Typography sx={{ color: "text.secondary", fontSize: 12 }}>Convenience Fee</Typography>
+            <Typography sx={{ mb: 1.5, fontWeight: 700 }}>{formatCurrency(convenienceFee)}</Typography>
+          </>
+        ) : null}
+        <Divider sx={{ borderColor: "divider", opacity: 0.45, mb: 1 }} />
+        <Typography sx={{ fontWeight: 700 }}>Total</Typography>
+        <Typography sx={{ mb: 2, color: "text.primary", fontSize: 24, fontWeight: 700 }}>
+          {formatCurrency(totalAmount)}
+        </Typography>
+        {breakdown.fee_note ? <Alert sx={{ mb: 1.2 }} severity="info">{breakdown.fee_note}</Alert> : null}
 
         {error ? <Alert severity="error" sx={{ mb: 1.5 }}>{error}</Alert> : null}
         {success ? <Alert severity="success" sx={{ mb: 1.5 }}>{success}</Alert> : null}
@@ -251,7 +289,7 @@ function OneTimePaymentTab({ lease, onPaymentSuccess }) {
             sx={{ mt: 0.5 }}
           >
             {processing ? <CircularProgress size={20} sx={{ mr: 1 }} /> : null}
-            Pay {amountDue}
+            Pay {formatCurrency(totalAmount)}
           </Button>
         </form>
       </CardContent>

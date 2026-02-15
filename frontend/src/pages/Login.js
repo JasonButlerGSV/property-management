@@ -3,6 +3,7 @@ import { useThemeMode } from "../services/themeContext";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Alert, Box, Button, Paper, TextField, Typography, useTheme } from "@mui/material";
 import { alpha } from "@mui/material/styles";
+import { resendVerificationEmail } from "../services/auth";
 import { login } from "../services/auth";
 import { useUser } from "../services/userContext";
 import SEO from "../components/SEO";
@@ -81,6 +82,10 @@ function Login() {
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [loginSuccess, setLoginSuccess] = useState(false);
+  const [needsVerification, setNeedsVerification] = useState(false);
+  const [verificationEmail, setVerificationEmail] = useState("");
+  const [verificationLoading, setVerificationLoading] = useState(false);
+  const [verificationMessage, setVerificationMessage] = useState("");
 
   const successMessage = useMemo(() => location.state?.message || "", [location.state]);
 
@@ -94,6 +99,8 @@ function Login() {
     try {
       setSubmitting(true);
       setLoginSuccess(false);
+      setNeedsVerification(false);
+      setVerificationMessage("");
 
       await login(values.username.trim(), values.password);
       const refreshedUser = await refreshUser();
@@ -106,10 +113,40 @@ function Login() {
         navigate(nextPath, { replace: true });
       }, 1200);
     } catch (requestError) {
-      setError("Invalid username or password.");
+      const status = requestError?.response?.status;
+      const payload = requestError?.response?.data || {};
+      if (status === 403 && payload?.needs_verification) {
+        setNeedsVerification(true);
+        setVerificationEmail(payload.email || values.username || "");
+        setError(payload.error || "Please verify your email before logging in.");
+      } else if (payload?.detail) {
+        setError(payload.detail);
+      } else {
+        setError("Invalid username or password.");
+      }
       setLoginSuccess(false);
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleResendVerification = async () => {
+    if (!verificationEmail) {
+      setVerificationMessage("Enter your email address and try again.");
+      return;
+    }
+    try {
+      setVerificationLoading(true);
+      setVerificationMessage("");
+      const response = await resendVerificationEmail(verificationEmail);
+      setVerificationMessage(response?.data?.message || "Verification email sent.");
+      setError("");
+    } catch (requestError) {
+      setVerificationMessage(
+        requestError?.response?.data?.message || "Unable to send verification email."
+      );
+    } finally {
+      setVerificationLoading(false);
     }
   };
 
@@ -178,6 +215,30 @@ function Login() {
           <Alert severity="error" sx={{ mb: 2 }}>
             {error}
           </Alert>
+        ) : null}
+        {needsVerification ? (
+          <Box sx={{ display: "grid", gap: 1, mb: 1.5 }}>
+            <TextField
+              size="small"
+              type="email"
+              label="Email for verification"
+              value={verificationEmail}
+              onChange={(event) => setVerificationEmail(event.target.value)}
+            />
+            <Button
+              variant="outlined"
+              onClick={handleResendVerification}
+              disabled={verificationLoading}
+              size="small"
+            >
+              {verificationLoading ? "Sending..." : "Resend verification email"}
+            </Button>
+            {verificationMessage ? (
+              <Alert severity="info" sx={{ mb: 0 }}>
+                {verificationMessage}
+              </Alert>
+            ) : null}
+          </Box>
         ) : null}
         <TextField
           label="Username"

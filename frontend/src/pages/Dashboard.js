@@ -7,6 +7,10 @@ import AttachMoneyIcon from "@mui/icons-material/AttachMoney";
 import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import BuildIcon from "@mui/icons-material/Build";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
+import CheckIcon from "@mui/icons-material/Check";
+import CloseIcon from "@mui/icons-material/Close";
+import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
+import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import CreditCardIcon from "@mui/icons-material/CreditCard";
 import HomeWorkIcon from "@mui/icons-material/HomeWork";
 import PaymentIcon from "@mui/icons-material/Payment";
@@ -65,7 +69,6 @@ import {
   getUnits,
   runAgentSkill,
   executeAgentTask,
-  approveAgentTask,
   dismissAgentTask,
   provideAgentTaskInput,
   getLeases,
@@ -141,7 +144,7 @@ const getLeaseLocation = (lease) => {
     lease?.unit_detail?.property?.name ||
     "";
   if (propertyName && unitNumber) {
-    return `${propertyName} Â· ${unitNumber}`;
+    return `${propertyName} - ${unitNumber}`;
   }
   return propertyName || unitNumber || "";
 };
@@ -254,7 +257,7 @@ const getApplicationUnit = (application) => {
     application?.unit?.unit_number ||
     "";
   if (propertyName && unitNumber) {
-    return `${propertyName} Â· Unit ${unitNumber}`;
+    return `${propertyName} - Unit ${unitNumber}`;
   }
   if (unitNumber) {
     return `Unit ${unitNumber}`;
@@ -285,16 +288,106 @@ const AGENT_PRIORITY_COLORS = {
   high: "#f44336",
   medium: "#ff9800",
   low: "#4caf50",
+  urgent: "#f44336",
 };
 
 const AGENT_STATUS_CONFIG = {
   pending: { label: "Pending", color: "warning" },
   awaiting_input: { label: "Awaiting Input", color: "info" },
-  approved: { label: "Approved", color: "success" },
-  executing: { label: "Executing", color: "primary" },
   completed: { label: "Completed", color: "success" },
   dismissed: { label: "Dismissed", color: "default" },
   failed: { label: "Failed", color: "error" },
+  approved: { label: "Pending", color: "warning" },
+  executing: { label: "Pending", color: "warning" },
+};
+
+const AGENT_TASK_STATUS_ORDER = {
+  awaiting_input: 0,
+  pending: 1,
+  approved: 1,
+  executing: 1,
+  completed: 2,
+  dismissed: 3,
+  failed: 4,
+  default: 99,
+};
+
+const hasResultPayload = (value) =>
+  Boolean(value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length > 0);
+
+const formatResultValue = (value) => {
+  if (value === null || value === undefined || value === "") {
+    return "";
+  }
+
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+    return String(value).trim();
+  }
+
+  if (Array.isArray(value)) {
+    const values = value
+      .map((entry) => formatResultValue(entry))
+      .filter((entry) => Boolean(entry))
+      .map((entry) => `- ${entry}`);
+    return values.length ? values.join(" ; ") : "";
+  }
+
+  if (typeof value === "object") {
+    const rows = Object.entries(value)
+      .map(([subKey, subValue]) => {
+        const rendered = formatResultValue(subValue);
+        if (!rendered) {
+          return "";
+        }
+        return `${subKey}: ${rendered}`;
+      })
+      .filter(Boolean);
+
+    return rows.length ? rows.join(" | ") : "";
+  }
+
+  return "";
+};
+
+const normalizeResultRows = (result) => {
+  if (!hasResultPayload(result)) {
+    return [];
+  }
+
+  const rows = [];
+  const seen = new Set();
+
+  const message = typeof result.message === "string" ? result.message.trim() : "";
+  const error = typeof result.error === "string" ? result.error.trim() : "";
+
+  if (message) {
+    rows.push({ key: "message", label: "Message", value: message });
+    seen.add("message");
+  }
+  if (error) {
+    rows.push({ key: "error", label: "Error", value: error });
+    seen.add("error");
+  }
+
+  Object.entries(result).forEach(([key, value]) => {
+    if (seen.has(key)) {
+      return;
+    }
+    if (value === undefined || value === null || value === "") {
+      return;
+    }
+    const renderedValue = formatResultValue(value);
+    if (!renderedValue) {
+      return;
+    }
+    rows.push({
+      key,
+      label: key.replace(/_/g, " ").replace(/\b\w/g, (char) => char.toUpperCase()),
+      value: renderedValue,
+    });
+  });
+
+  return rows;
 };
 
 const parseRecommendation = (task) => {
@@ -366,282 +459,6 @@ const AgentSkillCard = ({ skill, onToggle }) => {
       <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.3)", fontSize: "0.65rem" }}>
         {skill.tasks_pending > 0 ? `${skill.tasks_pending} pending` : "All clear"}
       </Typography>
-    </Box>
-  );
-};
-
-const AgentTaskCard = ({ task, onApproveAndExecute, onDismiss }) => {
-  const priority = task.priority || "low";
-  const priorityColor = AGENT_PRIORITY_COLORS[priority] || AGENT_PRIORITY_COLORS.low;
-  const [previewData, setPreviewData] = useState(null);
-  const [previewLoading, setPreviewLoading] = useState(false);
-  const [showPreview, setShowPreview] = useState(false);
-  const recommendation = parseRecommendation(task);
-  const configIcons = {
-    leasing: <PeopleOutlineIcon sx={{ fontSize: 16 }} />,
-    collections: <AttachMoneyIcon sx={{ fontSize: 16 }} />,
-    maintenance: <BuildIcon sx={{ fontSize: 16 }} />,
-    bookkeeping: <AccountBalanceIcon sx={{ fontSize: 16 }} />,
-    compliance: <VerifiedUserIcon sx={{ fontSize: 16 }} />,
-    rent_optimizer: <TrendingUpIcon sx={{ fontSize: 16 }} />,
-  };
-
-  const handlePreview = async () => {
-    if (previewLoading) {
-      return;
-    }
-
-    if (previewData) {
-      setShowPreview((prev) => !prev);
-      return;
-    }
-
-    setPreviewLoading(true);
-    try {
-      setPreviewData(task?.result || task?.proposed_action || task?.description || "No preview details available.");
-      setShowPreview(true);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setPreviewLoading(false);
-    }
-  };
-
-  return (
-    <Box
-      sx={{
-        p: 2,
-        mb: 1.5,
-        borderRadius: "12px",
-        backgroundColor: "rgba(255,255,255,0.02)",
-        border: "1px solid rgba(255,255,255,0.04)",
-        "&:hover": { border: "1px solid rgba(255,255,255,0.08)" },
-        transition: "all 0.15s",
-      }}
-    >
-      <Box sx={{ display: "flex", alignItems: "flex-start", gap: 1.5, mb: 1 }}>
-        <Box sx={{ color: priorityColor, mt: 0.3 }}>
-          {configIcons[task.skill_type] || <AutoAwesomeIcon sx={{ fontSize: 16 }} />}
-        </Box>
-        <Box sx={{ flex: 1 }}>
-          <Typography variant="body2" sx={{ fontWeight: 600, color: "#fff", lineHeight: 1.3 }}>
-            {task.title || "Untitled task"}
-          </Typography>
-          <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.4)", mt: 0.5, display: "block" }}>
-            {task.description || "No description provided."}
-          </Typography>
-        </Box>
-        <Chip
-          label={priority}
-          size="small"
-          sx={{
-            height: 18,
-            fontSize: "0.6rem",
-            fontWeight: 700,
-            backgroundColor: `${priorityColor}20`,
-            color: priorityColor,
-          }}
-        />
-      </Box>
-
-      {recommendation ? (
-        <Box
-          sx={{
-            mt: 1.5,
-            p: 1.5,
-            borderRadius: "8px",
-            backgroundColor: "rgba(124,92,252,0.06)",
-            border: "1px solid rgba(124,92,252,0.1)",
-          }}
-        >
-          <Typography
-            variant="caption"
-            sx={{ color: "#7C5CFC", fontWeight: 600, display: "flex", alignItems: "center", gap: 0.5 }}
-          >
-            <AutoAwesomeIcon sx={{ fontSize: 12 }} /> Agent Recommendation
-          </Typography>
-          {recommendation.text ? (
-            <Typography
-              variant="caption"
-              sx={{ color: "rgba(255,255,255,0.5)", mt: 0.5, display: "block", lineHeight: 1.5 }}
-            >
-              {recommendation.text}
-            </Typography>
-          ) : (
-            <Box>
-              {recommendation.subject ? (
-                <Typography variant="caption" sx={{ color: "#fff", fontWeight: 600, display: "block" }}>
-                  ðŸ“§ {recommendation.subject}
-                </Typography>
-              ) : null}
-              {recommendation.recommended_vendor_name ? (
-                <Typography variant="caption" sx={{ color: "#fff", display: "block" }}>
-                  ðŸ”§ Vendor: {recommendation.recommended_vendor_name}
-                </Typography>
-              ) : null}
-              {recommendation.suggested_new_rent ? (
-                <Typography variant="caption" sx={{ color: "#27ca40", display: "block" }}>
-                  ðŸ’° Suggested: ${recommendation.suggested_new_rent}/mo
-                </Typography>
-              ) : null}
-              {recommendation.suggested_account_name ? (
-                <Typography variant="caption" sx={{ color: "#fff", display: "block" }}>
-                  ðŸ“‚ Category: {recommendation.suggested_account_name}
-                </Typography>
-              ) : null}
-              {recommendation.reasoning ? (
-                <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.3)", fontStyle: "italic", display: "block" }}>
-                  {recommendation.reasoning}
-                </Typography>
-              ) : null}
-            </Box>
-          )}
-        </Box>
-      ) : null}
-
-      {showPreview && previewData ? (
-        <Box
-          sx={{
-            mt: 1.5,
-            p: 2,
-            borderRadius: "8px",
-            backgroundColor: "rgba(39,202,64,0.04)",
-            border: "1px solid rgba(39,202,64,0.1)",
-          }}
-        >
-          <Typography variant="caption" sx={{ color: "#27ca40", fontWeight: 600, mb: 1, display: "block" }}>
-            ðŸ“‹ Preview: What the agent will do
-          </Typography>
-          {previewData.subject ? (
-            <Box sx={{ mb: 1 }}>
-              <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.4)" }}>
-                Subject:
-              </Typography>
-              <Typography variant="body2" sx={{ color: "#fff", fontWeight: 600 }}>
-                {previewData.subject}
-              </Typography>
-            </Box>
-          ) : null}
-          {previewData.body ? (
-            <Box sx={{ mb: 1 }}>
-              <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.4)" }}>
-                Message:
-              </Typography>
-              <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.6)", whiteSpace: "pre-wrap", lineHeight: 1.6 }}>
-                {previewData.body}
-              </Typography>
-            </Box>
-          ) : null}
-          {previewData.suggested_new_rent ? (
-            <Box sx={{ mb: 1 }}>
-              <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.4)" }}>
-                Suggested Rent:
-              </Typography>
-              <Typography variant="body2" sx={{ color: "#27ca40", fontWeight: 700 }}>
-                ${previewData.suggested_new_rent}/mo ({previewData.rent_increase_pct}% increase)
-              </Typography>
-            </Box>
-          ) : null}
-          {previewData.recommended_vendor_name ? (
-            <Box sx={{ mb: 1 }}>
-              <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.4)" }}>
-                Recommended Vendor:
-              </Typography>
-              <Typography variant="body2" sx={{ color: "#fff", fontWeight: 600 }}>
-                {previewData.recommended_vendor_name}
-              </Typography>
-              {previewData.estimated_cost_low ? (
-                <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.4)" }}>
-                  Est. ${previewData.estimated_cost_low} - ${previewData.estimated_cost_high} Â· {previewData.timeline}
-                </Typography>
-              ) : null}
-            </Box>
-          ) : null}
-          {previewData.suggested_account_name ? (
-            <Box sx={{ mb: 1 }}>
-              <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.4)" }}>
-                Categorize as:
-              </Typography>
-              <Typography variant="body2" sx={{ color: "#fff", fontWeight: 600 }}>
-                {previewData.suggested_account_name}
-              </Typography>
-            </Box>
-          ) : null}
-          {previewData.reasoning ? (
-            <Typography
-              variant="caption"
-              sx={{ color: "rgba(255,255,255,0.3)", fontStyle: "italic", mt: 1, display: "block" }}
-            >
-              ðŸ’¡ {previewData.reasoning}
-            </Typography>
-          ) : null}
-        </Box>
-      ) : null}
-
-      <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mt: 2 }}>
-        <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
-          <Typography sx={{ color: "rgba(255,255,255,0.25)", fontSize: "0.75rem" }}>
-            {Math.round((task.confidence || 0) * 100)}% confidence
-          </Typography>
-          <Typography sx={{ color: "rgba(255,255,255,0.25)", fontSize: "0.75rem" }}>
-            {task.created_at ? getRelativeTime(task.created_at) : "Recent"}
-          </Typography>
-        </Box>
-        <Box sx={{ display: "flex", gap: 1 }}>
-          <Button
-            size="small"
-            variant="outlined"
-            onClick={handlePreview}
-            disabled={previewLoading}
-            sx={{
-              textTransform: "none",
-              fontSize: "0.7rem",
-              borderRadius: "6px",
-              px: 1.5,
-              py: 0.3,
-              borderColor: "rgba(124,92,252,0.3)",
-              color: "#7C5CFC",
-              minWidth: 0,
-            }}
-          >
-            {previewLoading ? <CircularProgress size={12} /> : showPreview ? "Hide Preview" : "Preview"}
-          </Button>
-          <Button
-            size="small"
-            variant="contained"
-            onClick={() => onApproveAndExecute(task.id)}
-            sx={{
-              textTransform: "none",
-              fontSize: "0.7rem",
-              borderRadius: "6px",
-              px: 1.5,
-              py: 0.3,
-              backgroundColor: "#27ca40",
-              "&:hover": { backgroundColor: "#1fa834" },
-              minWidth: 0,
-            }}
-          >
-            Approve & Execute
-          </Button>
-          <Button
-            size="small"
-            variant="outlined"
-            onClick={() => onDismiss(task.id)}
-            sx={{
-              textTransform: "none",
-              fontSize: "0.7rem",
-              borderRadius: "6px",
-              px: 1.5,
-              py: 0.3,
-              borderColor: "rgba(255,255,255,0.1)",
-              color: "rgba(255,255,255,0.4)",
-              minWidth: 0,
-            }}
-          >
-            Dismiss
-          </Button>
-        </Box>
-      </Box>
     </Box>
   );
 };
@@ -1125,16 +942,112 @@ function Dashboard() {
     day: "numeric",
     year: "numeric",
   });
-  const pendingCount = Number(taskSummary?.pending || pendingTasks.length || 0);
-  const awaitingInputCount = Number(taskSummary?.awaiting_input || 0);
-  const completedTodayCount = Number(taskSummary?.completed_today || 0);
-  const totalActiveCount = Number(taskSummary?.total_active || 0);
+  const normalizeAgentStatus = (status) => {
+    const normalized = String(status || "pending").toLowerCase();
+    return normalized === "approved" || normalized === "executing" ? "pending" : normalized;
+  };
+  const summaryBySkill = (taskSummary?.by_skill && typeof taskSummary.by_skill === "object" ? taskSummary.by_skill : {});
+  const hasSummaryBySkill =
+    summaryBySkill &&
+    Object.prototype.hasOwnProperty.call(taskSummary || {}, "by_skill");
+  const hasSummaryData =
+    hasSummaryBySkill || Object.prototype.hasOwnProperty.call(taskSummary || {}, "pending");
+
+  const isActiveTask = (task) => {
+    const statusValue = (task && typeof task === "object" && "status" in task) ? task.status : task;
+    const status = normalizeAgentStatus(statusValue);
+    return status === "pending" || status === "awaiting_input";
+  };
+
+  const summaryFallbackCount = (getter, fallbackValue = 0) => {
+    if (!hasSummaryData) {
+      return fallbackValue;
+    }
+    return Number(getter()) || 0;
+  };
+
+  const pendingCount = summaryFallbackCount(() => taskSummary?.pending, 0);
+  const awaitingInputCount = summaryFallbackCount(() => taskSummary?.awaiting_input, 0);
+  const completedTodayCount = summaryFallbackCount(() => taskSummary?.completed_today, 0);
+  const fallbackActiveCount = pendingTasks.filter((task) => isActiveTask(task)).length;
+  const summaryActiveBySkill = Object.values(summaryBySkill || {}).reduce(
+    (sum, entry) =>
+      sum +
+      Number(
+        entry?.active ??
+          (Number(entry?.pending || 0) +
+            Number(entry?.awaiting_input || 0) +
+            Number(entry?.approved || 0) +
+            Number(entry?.executing || 0))
+      ),
+    0
+  );
+  const totalActiveCount = summaryFallbackCount(
+    () => Number(taskSummary?.total_active || 0) || Number(summaryBySkill?.total_active || 0) || summaryActiveBySkill,
+    fallbackActiveCount
+  );
+
+  const getSkillActiveCount = (skillType = "all") => {
+    if (!skillType || String(skillType).toLowerCase() === "all") {
+      return totalActiveCount;
+    }
+    const normalized = String(skillType).toLowerCase();
+    const summaryEntry = summaryBySkill[normalized] || {};
+    const hasSummaryEntry = Object.prototype.hasOwnProperty.call(summaryBySkill, normalized);
+    const activeCount =
+      summaryEntry.active ??
+      (Number(summaryEntry.pending || 0) +
+        Number(summaryEntry.awaiting_input || 0) +
+        Number(summaryEntry.approved || 0) +
+        Number(summaryEntry.executing || 0));
+    if (hasSummaryEntry) {
+      return Number(activeCount) > 0 ? Number(activeCount) : 0;
+    }
+    return pendingTasks.filter((task) => {
+      if (String(task?.skill_type || "").toLowerCase() !== normalized) {
+        return false;
+      }
+      const taskStatus = String(task?.status || "pending").toLowerCase();
+      return isActiveTask(taskStatus);
+    }).length;
+  };
+  const getSkillFilterLabel = (filter) => {
+    const normalized = String(filter || "").toLowerCase();
+    if (normalized === "all") {
+      return `All (${totalActiveCount})`;
+    }
+    return `${filter} (${getSkillActiveCount(normalized)})`;
+  };
   const lastScanTime = "Live";
   const filteredTasks = pendingTasks.filter((task) => {
-    if (agentSkillFilter !== "All" && (task.skill_type || "").toLowerCase() !== agentSkillFilter.toLowerCase()) {
-      return false;
+      if (agentSkillFilter !== "All" && (task.skill_type || "").toLowerCase() !== agentSkillFilter.toLowerCase()) {
+        return false;
+      }
+      return true;
+    }).sort((left, right) => {
+      const normalizedLeftStatus = normalizeAgentStatus(left?.status);
+      const normalizedRightStatus = normalizeAgentStatus(right?.status);
+      const leftOrder =
+        AGENT_TASK_STATUS_ORDER[normalizedLeftStatus] ?? AGENT_TASK_STATUS_ORDER.default;
+      const rightOrder =
+        AGENT_TASK_STATUS_ORDER[normalizedRightStatus] ?? AGENT_TASK_STATUS_ORDER.default;
+
+    if (leftOrder !== rightOrder) {
+      return leftOrder - rightOrder;
     }
-    return true;
+
+      const leftTime = toDate(left?.created_at);
+      const rightTime = toDate(right?.created_at);
+      if (leftTime && rightTime) {
+        return rightTime.getTime() - leftTime.getTime();
+      }
+      if (leftTime) {
+        return -1;
+    }
+    if (rightTime) {
+      return 1;
+    }
+    return 0;
   });
 
   const orderedAgentSkills = [...agentSkills]
@@ -1150,387 +1063,11 @@ function Dashboard() {
       return l - r;
     });
 
-  const LegacyAgentMessage = ({ task, isLast }) => {
-    const [expanded, setExpanded] = useState(false);
-    const [previewData, setPreviewData] = useState(null);
-    const [previewLoading, setPreviewLoading] = useState(false);
-    const [executing, setExecuting] = useState(false);
-
-    const skillConfig = {
-      leasing: {
-        icon: <PeopleOutlineIcon sx={{ fontSize: 18 }} />,
-        color: "#3b82f6",
-        name: "Leasing Agent",
-        gradient: "linear-gradient(135deg, #3b82f6 0%, #2563eb 100%)",
-      },
-      collections: {
-        icon: <AttachMoneyIcon sx={{ fontSize: 18 }} />,
-        color: "#ef4444",
-        name: "Collections Agent",
-        gradient: "linear-gradient(135deg, #ef4444 0%, #dc2626 100%)",
-      },
-      maintenance: {
-        icon: <BuildIcon sx={{ fontSize: 18 }} />,
-        color: "#f97316",
-        name: "Maintenance Agent",
-        gradient: "linear-gradient(135deg, #f97316 0%, #ea580c 100%)",
-      },
-      bookkeeping: {
-        icon: <AccountBalanceIcon sx={{ fontSize: 18 }} />,
-        color: "#8b5cf6",
-        name: "Bookkeeping Agent",
-        gradient: "linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%)",
-      },
-      compliance: {
-        icon: <VerifiedUserIcon sx={{ fontSize: 18 }} />,
-        color: "#06b6d4",
-        name: "Compliance Agent",
-        gradient: "linear-gradient(135deg, #06b6d4 0%, #0891b2 100%)",
-      },
-      rent_optimizer: {
-        icon: <TrendingUpIcon sx={{ fontSize: 18 }} />,
-        color: "#27ca40",
-        name: "Rent Optimizer",
-        gradient: "linear-gradient(135deg, #27ca40 0%, #16a34a 100%)",
-      },
-    };
-
-    const config = skillConfig[task.skill_type] || {
-      icon: <AutoAwesomeIcon sx={{ fontSize: 18 }} />,
-      color: "#7C5CFC",
-      name: "Agent",
-      gradient: "linear-gradient(135deg, #7C5CFC 0%, #6B4FD8 100%)",
-    };
-    const priorityColors = { urgent: "#ef4444", high: "#f97316", medium: "#fbbf24", low: "#9ca3af" };
-
-    const recommendation = (() => {
-      if (!task.recommended_action) {
-        return null;
-      }
-      try {
-        return typeof task.recommended_action === "object" ? task.recommended_action : JSON.parse(task.recommended_action);
-      } catch {
-        return { text: task.recommended_action };
-      }
-    })();
-
-    const handlePreview = async () => {
-      if (previewData) {
-        setExpanded((prev) => !prev);
-        return;
-      }
-      setPreviewLoading(true);
-      try {
-        setPreviewData(task?.proposed_action || task?.result || task?.description || "No preview details available.");
-        setExpanded(true);
-      } catch (err) {
-        console.error(err);
-      } finally {
-        setPreviewLoading(false);
-      }
-    };
-
-    const handleExecute = async () => {
-      setExecuting(true);
-      try {
-        const res = await executeAgentTask(task.id);
-        if (res.data?.success) {
-          setSnackbar({ open: true, message: `Done: ${res.data.message}`, severity: "success" });
-        } else {
-          setSnackbar({
-            open: true,
-            message: `Warning: ${res.data?.message || "Execution failed"}`,
-            severity: "warning",
-          });
-        }
-        await fetchAgentData();
-      } catch (err) {
-        setSnackbar({ open: true, message: "Failed to execute", severity: "error" });
-      } finally {
-        setExecuting(false);
-      }
-    };
-
-    const handleDismissMessage = async () => {
-      try {
-        await dismissAgentTask(task.id, {});
-        await fetchAgentData();
-      } catch (err) {
-        console.error(err);
-      }
-    };
-
-    return (
-      <Box
-        sx={{
-          display: "flex",
-          gap: 2,
-          mb: isLast ? 0 : 0,
-          pb: isLast ? 0 : 2.5,
-          borderBottom: isLast ? "none" : "1px solid rgba(255,255,255,0.04)",
-        }}
-      >
-        <Box
-          sx={{
-            width: 36,
-            height: 36,
-            borderRadius: "10px",
-            flexShrink: 0,
-            background: config.gradient,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            mt: 0.5,
-          }}
-        >
-          {React.cloneElement(config.icon, { sx: { fontSize: 18, color: "#fff" } })}
-        </Box>
-        <Box sx={{ flex: 1, minWidth: 0 }}>
-          <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 0.5 }}>
-            <Typography variant="caption" sx={{ fontWeight: 700, color: config.color }}>
-              {config.name}
-            </Typography>
-            <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.2)", fontSize: "0.65rem" }}>
-              {getRelativeTime(task.created_at)}
-            </Typography>
-            <Chip
-              label={task.priority}
-              size="small"
-              sx={{
-                height: 16,
-                fontSize: "0.55rem",
-                fontWeight: 700,
-                backgroundColor: `${priorityColors[task.priority] || priorityColors.low}15`,
-                color: priorityColors[task.priority] || priorityColors.low,
-              }}
-            />
-          </Box>
-
-          <Typography variant="body2" sx={{ color: "#fff", lineHeight: 1.5, mb: 0.5 }}>
-            {task.title}
-          </Typography>
-          <Typography
-            variant="caption"
-            sx={{ color: "rgba(255,255,255,0.4)", lineHeight: 1.5, display: "block", mb: 1 }}
-          >
-            {task.description}
-          </Typography>
-
-          {recommendation ? (
-            <Box
-              sx={{
-                p: 1.5,
-                borderRadius: "8px",
-                mb: 1.5,
-                backgroundColor: "rgba(124,92,252,0.05)",
-                borderLeft: "3px solid rgba(124,92,252,0.3)",
-              }}
-            >
-              <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.5)", lineHeight: 1.5 }}>
-                {recommendation.text ||
-                  recommendation.reasoning ||
-                  (recommendation.subject ? `Ã°Å¸â€œÂ§ Draft: "${recommendation.subject}"` : "") ||
-                  (recommendation.recommended_vendor_name
-                    ? `Ã°Å¸â€Â§ Suggested vendor: ${recommendation.recommended_vendor_name}`
-                    : "") ||
-                  (recommendation.suggested_new_rent
-                    ? `Ã°Å¸â€™Â° Suggested rent: $${recommendation.suggested_new_rent}/mo`
-                    : "") ||
-                  (recommendation.suggested_account_name
-                    ? `Ã°Å¸â€œâ€š Categorize as: ${recommendation.suggested_account_name}`
-                    : "")}
-              </Typography>
-            </Box>
-          ) : null}
-
-          {expanded && previewData ? (
-            <Box
-              sx={{
-                p: 2,
-                borderRadius: "10px",
-                mb: 1.5,
-                backgroundColor: "rgba(39,202,64,0.04)",
-                border: "1px solid rgba(39,202,64,0.1)",
-              }}
-            >
-              <Typography
-                variant="caption"
-                sx={{
-                  color: "#27ca40",
-                  fontWeight: 700,
-                  mb: 1.5,
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 0.5,
-                }}
-              >
-                <AutoAwesomeIcon sx={{ fontSize: 14 }} /> Here's what I'll do:
-              </Typography>
-
-              {previewData.subject ? (
-                <Box sx={{ mb: 1.5 }}>
-                  <Box
-                    sx={{
-                      p: 2,
-                      borderRadius: "8px",
-                      backgroundColor: "rgba(255,255,255,0.03)",
-                      border: "1px solid rgba(255,255,255,0.06)",
-                    }}
-                  >
-                    <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.3)", display: "block", mb: 0.5 }}>
-                      Subject: <span style={{ color: "rgba(255,255,255,0.7)" }}>{previewData.subject}</span>
-                    </Typography>
-                    <Box sx={{ borderTop: "1px solid rgba(255,255,255,0.04)", pt: 1, mt: 1 }}>
-                      <Typography
-                        variant="body2"
-                        sx={{
-                          color: "rgba(255,255,255,0.6)",
-                          whiteSpace: "pre-wrap",
-                          lineHeight: 1.7,
-                          fontSize: "0.8rem",
-                        }}
-                      >
-                        {previewData.body}
-                      </Typography>
-                    </Box>
-                  </Box>
-                </Box>
-              ) : null}
-
-              {previewData.recommended_vendor_name ? (
-                <Box sx={{ display: "flex", gap: 2, mb: 1 }}>
-                  <Box sx={{ flex: 1, p: 1.5, borderRadius: "8px", backgroundColor: "rgba(255,255,255,0.03)" }}>
-                    <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.3)" }}>
-                      Vendor
-                    </Typography>
-                    <Typography variant="body2" sx={{ color: "#fff", fontWeight: 600 }}>
-                      {previewData.recommended_vendor_name}
-                    </Typography>
-                  </Box>
-                  <Box sx={{ flex: 1, p: 1.5, borderRadius: "8px", backgroundColor: "rgba(255,255,255,0.03)" }}>
-                    <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.3)" }}>
-                      Est. Cost
-                    </Typography>
-                    <Typography variant="body2" sx={{ color: "#fff", fontWeight: 600 }}>
-                      ${previewData.estimated_cost_low} - ${previewData.estimated_cost_high}
-                    </Typography>
-                  </Box>
-                  <Box sx={{ flex: 1, p: 1.5, borderRadius: "8px", backgroundColor: "rgba(255,255,255,0.03)" }}>
-                    <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.3)" }}>
-                      Timeline
-                    </Typography>
-                    <Typography variant="body2" sx={{ color: "#fff", fontWeight: 600 }}>
-                      {previewData.timeline}
-                    </Typography>
-                  </Box>
-                </Box>
-              ) : null}
-
-              {previewData.suggested_new_rent ? (
-                <Box sx={{ display: "flex", gap: 2, mb: 1 }}>
-                  <Box sx={{ flex: 1, p: 1.5, borderRadius: "8px", backgroundColor: "rgba(255,255,255,0.03)" }}>
-                    <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.3)" }}>
-                      New Rent
-                    </Typography>
-                    <Typography variant="body2" sx={{ color: "#27ca40", fontWeight: 700 }}>
-                      ${previewData.suggested_new_rent}/mo
-                    </Typography>
-                  </Box>
-                  <Box sx={{ flex: 1, p: 1.5, borderRadius: "8px", backgroundColor: "rgba(255,255,255,0.03)" }}>
-                    <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.3)" }}>
-                      Increase
-                    </Typography>
-                    <Typography variant="body2" sx={{ color: "#fff", fontWeight: 600 }}>
-                      {previewData.rent_increase_pct}%
-                    </Typography>
-                  </Box>
-                </Box>
-              ) : null}
-
-              {previewData.suggested_account_name ? (
-                <Box sx={{ p: 1.5, borderRadius: "8px", backgroundColor: "rgba(255,255,255,0.03)", mb: 1 }}>
-                  <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.3)" }}>
-                    Categorize as
-                  </Typography>
-                  <Typography variant="body2" sx={{ color: "#fff", fontWeight: 600 }}>
-                    {previewData.suggested_account_name}
-                  </Typography>
-                </Box>
-              ) : null}
-
-              {previewData.reasoning ? (
-                <Typography
-                  variant="caption"
-                  sx={{ color: "rgba(255,255,255,0.3)", fontStyle: "italic", display: "block", mt: 1 }}
-                >
-                  {previewData.reasoning}
-                </Typography>
-              ) : null}
-            </Box>
-          ) : null}
-
-          <Box sx={{ display: "flex", gap: 1 }}>
-            <Button
-              size="small"
-              variant="outlined"
-              onClick={handlePreview}
-              disabled={previewLoading}
-              sx={{
-                textTransform: "none",
-                fontSize: "0.7rem",
-                borderRadius: "6px",
-                py: 0.3,
-                px: 1.5,
-                borderColor: "rgba(124,92,252,0.2)",
-                color: "#7C5CFC",
-                "&:hover": { borderColor: "rgba(124,92,252,0.4)", backgroundColor: "rgba(124,92,252,0.05)" },
-              }}
-            >
-              {previewLoading ? "..." : expanded ? "Hide Details" : "Show Me"}
-            </Button>
-            <Button
-              size="small"
-              variant="contained"
-              onClick={handleExecute}
-              disabled={executing}
-              sx={{
-                textTransform: "none",
-                fontSize: "0.7rem",
-                borderRadius: "6px",
-                py: 0.3,
-                px: 1.5,
-                backgroundColor: "#27ca40",
-                "&:hover": { backgroundColor: "#1fa834" },
-              }}
-            >
-              {executing ? "Executing..." : "Approve & Run"}
-            </Button>
-            <Button
-              size="small"
-              onClick={handleDismissMessage}
-              sx={{
-                textTransform: "none",
-                fontSize: "0.7rem",
-                py: 0.3,
-                px: 1.5,
-                color: "rgba(255,255,255,0.25)",
-                "&:hover": { color: "rgba(255,255,255,0.5)" },
-              }}
-            >
-              Skip
-            </Button>
-          </Box>
-        </Box>
-      </Box>
-    );
-  };
-
   const AgentMessage = ({
     task,
     isLast,
-    onApprove,
+    onApproveAndRun,
     onDismiss,
-    onExecute,
     onSubmitInput,
     inputValue,
     onInputChange,
@@ -1538,7 +1075,9 @@ function Dashboard() {
   }) => {
     const taskStatus = String(task?.status || "pending");
     const lowerStatus = taskStatus.toLowerCase();
-    const statusConfig = AGENT_STATUS_CONFIG[lowerStatus] || {
+    const normalizedStatus =
+      lowerStatus === "approved" || lowerStatus === "executing" ? "pending" : lowerStatus;
+    const statusConfig = AGENT_STATUS_CONFIG[normalizedStatus] || {
       label: taskStatus,
       color: "default",
     };
@@ -1549,13 +1088,12 @@ function Dashboard() {
     const [descriptionExpanded, setDescriptionExpanded] = useState(false);
     const [localInput, setLocalInput] = useState(inputValue || "");
     const description = task?.description || "No description provided.";
-    const shortDescription = description.length > 170 && !descriptionExpanded ? `${description.slice(0, 170)}...` : description;
-    const resultSummary =
-      typeof task?.result === "string"
-        ? task.result
-        : task?.result && typeof task.result === "object"
-          ? JSON.stringify(task.result)
-          : null;
+    const shortDescription =
+      description.length > 170 && !descriptionExpanded ? `${description.slice(0, 170)}...` : description;
+    const resultRows = normalizeResultRows(task?.result);
+    const showResult =
+      (normalizedStatus === "completed" || normalizedStatus === "failed") &&
+      resultRows.length > 0;
 
     const handleSubmitInput = () => {
       if (!localInput.trim() || isBusy) {
@@ -1564,20 +1102,81 @@ function Dashboard() {
       onSubmitInput?.(task.id, localInput);
     };
 
+    const statusChip =
+      normalizedStatus === "completed" ? (
+        <Chip
+          label="Completed"
+          size="small"
+          icon={<CheckCircleIcon sx={{ fontSize: 12 }} />}
+          variant="outlined"
+          color="success"
+          sx={{ height: 22, borderColor: "rgba(76,175,80,0.6)" }}
+        />
+      ) : normalizedStatus === "dismissed" ? (
+        <Chip
+          label="Dismissed"
+          size="small"
+          icon={<CloseIcon sx={{ fontSize: 12 }} />}
+          variant="outlined"
+          color="default"
+          sx={{ height: 22, opacity: 0.85 }}
+        />
+      ) : normalizedStatus === "failed" ? (
+        <Chip
+          label="Failed"
+          size="small"
+          icon={<ErrorOutlineIcon sx={{ fontSize: 12 }} />}
+          variant="outlined"
+          color="error"
+          sx={{ height: 22 }}
+        />
+      ) : (
+        <Chip
+          label={statusConfig.label}
+          size="small"
+          variant="outlined"
+          color={statusConfig.color}
+          sx={{ height: 22 }}
+        />
+      );
+
+    const cardStyles =
+      normalizedStatus === "completed"
+        ? {
+            backgroundColor: "rgba(46,125,50,0.12)",
+            borderColor: "rgba(76,175,80,0.28)",
+            borderLeft: "4px solid rgba(76,175,80,0.8)",
+            opacity: 1,
+          }
+        : normalizedStatus === "dismissed"
+          ? {
+              backgroundColor: "rgba(0,0,0,0.24)",
+              borderColor: "rgba(255,255,255,0.14)",
+              borderLeft: "4px solid rgba(156,163,175,0.5)",
+              opacity: 0.72,
+            }
+          : normalizedStatus === "failed"
+            ? {
+                backgroundColor: "rgba(244,67,54,0.1)",
+                borderColor: "rgba(244,67,54,0.22)",
+                borderLeft: "4px solid rgba(244,67,54,0.7)",
+                opacity: 1,
+              }
+            : {
+                backgroundColor: "rgba(255,255,255,0.02)",
+                borderColor: "rgba(255,255,255,0.06)",
+                opacity: 1,
+              };
+
     return (
       <Box
         sx={{
           p: 2,
           mb: isLast ? 0 : 1,
           borderRadius: 2,
-          border: "1px solid rgba(255,255,255,0.06)",
-          backgroundColor:
-            lowerStatus === "completed"
-              ? "rgba(46,125,50,0.08)"
-              : lowerStatus === "dismissed"
-                ? "rgba(0,0,0,0.22)"
-                : "rgba(255,255,255,0.02)",
-          opacity: lowerStatus === "dismissed" ? 0.72 : 1,
+          border: `1px solid ${cardStyles.borderColor}`,
+          backgroundColor: cardStyles.backgroundColor,
+          opacity: cardStyles.opacity,
           animation: "agentTaskFade 0.2s ease",
           "@keyframes agentTaskFade": {
             from: { opacity: 0, transform: "translateY(6px)" },
@@ -1597,13 +1196,7 @@ function Dashboard() {
               fontWeight: 600,
             }}
           />
-          <Chip
-            label={statusConfig.label}
-            size="small"
-            variant="outlined"
-            color={statusConfig.color}
-            sx={{ height: 22 }}
-          />
+          {statusChip}
           <Typography variant="caption" sx={{ marginLeft: "auto", color: "rgba(255,255,255,0.35)" }}>
             {getRelativeTime(task?.updated_at || task?.created_at)}
           </Typography>
@@ -1634,9 +1227,20 @@ function Dashboard() {
 
         {lowerStatus === "awaiting_input" ? (
           <Box sx={{ mt: 1.2 }}>
-            <Typography variant="caption" sx={{ color: "rgba(124,181,255,0.95)", display: "block", mb: 0.3 }}>
-              {task?.input_prompt || "Input needed to continue"}
-            </Typography>
+            <Box
+              sx={{
+                mb: 0.8,
+                borderRadius: "8px",
+                p: 1,
+                backgroundColor: "rgba(124,181,255,0.1)",
+                border: "1px solid rgba(124,181,255,0.22)",
+              }}
+            >
+              <Typography variant="caption" sx={{ color: "rgba(124,181,255,0.95)", display: "block" }}>
+                <InfoOutlinedIcon sx={{ fontSize: 12, mr: 0.5, verticalAlign: "middle" }} />
+                {task?.input_prompt || "Input needed to continue"}
+              </Typography>
+            </Box>
             <TextField
               size="small"
               fullWidth
@@ -1653,45 +1257,92 @@ function Dashboard() {
                 "& .MuiInputBase-input": { color: "#fff" },
               }}
             />
-            <Button
-              size="small"
-              onClick={handleSubmitInput}
-              disabled={isBusy || !localInput.trim()}
-              sx={{ mt: 0.7, mr: 1, minWidth: 0, px: 1.1 }}
-            >
-              {isBusy ? <CircularProgress size={14} /> : "Submit"}
-            </Button>
+            <Box sx={{ display: "flex", justifyContent: "flex-end", mt: 1 }}>
+              <Button
+                size="small"
+                onClick={handleSubmitInput}
+                disabled={isBusy || !localInput.trim()}
+                variant="contained"
+                startIcon={isBusy ? <CircularProgress size={14} /> : null}
+                sx={{ borderRadius: "999px", minWidth: 112 }}
+              >
+                {isBusy ? "Submitting..." : "Submit"}
+              </Button>
+            </Box>
           </Box>
         ) : null}
 
-        {lowerStatus === "completed" && resultSummary ? (
-          <Typography variant="caption" sx={{ display: "block", mt: 1, color: "rgba(76,175,80,0.9)" }}>
-            {resultSummary}
-          </Typography>
-        ) : null}
-        {lowerStatus === "failed" && resultSummary ? (
-          <Typography variant="caption" sx={{ display: "block", mt: 1, color: "#f44336" }}>
-            {resultSummary}
-          </Typography>
+        {showResult ? (
+          <Collapse in={showResult} sx={{ mt: 1 }}>
+            <Box
+              sx={{
+                p: 1.1,
+                borderRadius: "8px",
+                border: `1px solid ${
+                  normalizedStatus === "failed" ? "rgba(244,67,54,0.28)" : "rgba(76,175,80,0.28)"
+                }`,
+                backgroundColor:
+                  normalizedStatus === "failed" ? "rgba(244,67,54,0.04)" : "rgba(46,125,50,0.08)",
+                borderLeft:
+                  normalizedStatus === "failed"
+                    ? "3px solid rgba(244,67,54,0.45)"
+                    : "3px solid rgba(76,175,80,0.45)",
+              }}
+            >
+              <Typography
+                variant="caption"
+                sx={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 0.4,
+                  color: normalizedStatus === "failed" ? "#ef5350" : "#8fff9a",
+                  fontWeight: 600,
+                  mb: 0.4,
+                }}
+              >
+                {normalizedStatus === "failed" ? (
+                  <ErrorOutlineIcon sx={{ fontSize: 13 }} />
+                ) : (
+                  <CheckCircleIcon sx={{ fontSize: 13 }} />
+                )}
+                {normalizedStatus === "failed" ? "Error" : "Result"}
+              </Typography>
+              {resultRows.map((entry) => (
+                <Typography
+                  key={entry.key}
+                  variant="caption"
+                  sx={{
+                    display: "block",
+                    color: normalizedStatus === "failed" ? "#ff9e9e" : "rgba(200,255,210,0.95)",
+                    lineHeight: 1.45,
+                  }}
+                >
+                  <strong>{entry.label}:</strong> {entry.value}
+                </Typography>
+              ))}
+            </Box>
+          </Collapse>
         ) : null}
 
-        <Box sx={{ mt: 1.2, display: "flex", gap: 0.8, flexWrap: "wrap" }}>
-          {lowerStatus === "pending" && (
+      <Box sx={{ mt: 1.2, display: "flex", gap: 0.8, flexWrap: "wrap" }}>
+          {normalizedStatus === "pending" ? (
             <>
               <Button
                 size="small"
                 variant="contained"
-                onClick={() => onApprove?.(task.id)}
+                onClick={() => onApproveAndRun?.(task.id)}
                 disabled={isBusy}
-                sx={{ fontSize: "0.72rem", py: 0.4, px: 1.1, backgroundColor: "#2e7d32" }}
+                sx={{ fontSize: "0.72rem", py: 0.4, px: 1.1, backgroundColor: "#2e7d32", minWidth: 0 }}
+                startIcon={isBusy ? <CircularProgress size={12} /> : <CheckIcon />}
               >
-                Approve âœ“
+                Approve & Run
               </Button>
               <Button
                 size="small"
                 onClick={() => onDismiss?.(task.id)}
                 disabled={isBusy}
                 variant="outlined"
+                startIcon={isBusy ? <CircularProgress size={12} /> : <CloseIcon />}
                 sx={{
                   fontSize: "0.72rem",
                   py: 0.4,
@@ -1700,40 +1351,14 @@ function Dashboard() {
                   color: "rgba(255,255,255,0.7)",
                 }}
               >
-                Dismiss âœ—
+                Dismiss
               </Button>
             </>
-          )}
-          {lowerStatus === "approved" && (
-            <Button
-              size="small"
-              variant="contained"
-              onClick={() => onExecute?.(task.id)}
-              disabled={isBusy}
-              sx={{ fontSize: "0.72rem", py: 0.4, px: 1.1 }}
-            >
-              {isBusy ? <CircularProgress size={14} /> : "Execute â–¶"}
-            </Button>
-          )}
-          {lowerStatus === "executing" ? <CircularProgress size={16} /> : null}
-          {lowerStatus === "completed" ? (
-            <Typography variant="caption" sx={{ display: "inline-flex", alignItems: "center", gap: 0.4, color: "#7CFFB0" }}>
-              <CheckCircleIcon sx={{ fontSize: 14 }} /> Completed
-            </Typography>
-          ) : null}
-          {lowerStatus === "dismissed" ? (
-            <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.45)" }}>
-              Dismissed
-            </Typography>
-          ) : null}
-          {lowerStatus === "failed" ? (
-            <Chip label="Failed" size="small" color="error" sx={{ fontSize: "0.72rem", borderRadius: "999px" }} />
           ) : null}
         </Box>
       </Box>
     );
   };
-
   const setTaskBusy = (taskId, busy) => {
     setAgentTaskBusy((prev) => ({
       ...prev,
@@ -1767,20 +1392,20 @@ function Dashboard() {
     }
   };
 
-  const handleApproveTask = async (taskId) => {
+  const handleApproveAndRunTask = async (taskId) => {
     setTaskBusy(taskId, true);
     try {
-      await approveAgentTask(taskId);
-      await fetchAgentData();
-      setSnackbar({ open: true, message: "Task approved.", severity: "success" });
+      await executeAgentTask(taskId);
+      setSnackbar({ open: true, message: "Task executed successfully.", severity: "success" });
     } catch (err) {
       setSnackbar({
         open: true,
-        message: err?.response?.data?.detail || "Failed to approve task.",
+        message: err?.response?.data?.detail || "Failed to execute task.",
         severity: "error",
       });
     } finally {
       setTaskBusy(taskId, false);
+      await fetchAgentData();
     }
   };
 
@@ -1794,23 +1419,6 @@ function Dashboard() {
       setSnackbar({
         open: true,
         message: err?.response?.data?.detail || "Failed to dismiss task.",
-        severity: "error",
-      });
-    } finally {
-      setTaskBusy(taskId, false);
-    }
-  };
-
-  const handleExecuteTask = async (taskId) => {
-    setTaskBusy(taskId, true);
-    try {
-      await executeAgentTask(taskId);
-      await fetchAgentData();
-      setSnackbar({ open: true, message: "Task executed.", severity: "success" });
-    } catch (err) {
-      setSnackbar({
-        open: true,
-        message: err?.response?.data?.detail || "Failed to execute task.",
         severity: "error",
       });
     } finally {
@@ -1878,13 +1486,13 @@ function Dashboard() {
     setRunAllProgress("Running scans...");
     try {
       let totalTasks = 0;
-      for (const skill of agentSkills) {
+      for (const skill of orderedAgentSkills) {
         setRunAllProgress(`Running ${skill.name}...`);
         totalTasks += await handleRunSingleSkill(skill);
       }
-      setRunAllProgress(`Complete — ${totalTasks} tasks found`);
+      setRunAllProgress(`Run complete - ${totalTasks} task${totalTasks === 1 ? "" : "s"} found`);
       await fetchAgentData();
-      setSnackbar({ open: true, message: `Run all scans complete â€” ${totalTasks} tasks found`, severity: "success" });
+      setSnackbar({ open: true, message: `Run all scans complete - ${totalTasks} task${totalTasks === 1 ? "" : "s"} found`, severity: "success" });
     } catch {
       setSnackbar({ open: true, message: "Run all scans failed.", severity: "error" });
     } finally {
@@ -2250,7 +1858,7 @@ function Dashboard() {
                       borderRadius: "999px",
                     }}
                   >
-                    ✨ {getAgentSkillInfo(skill.skill_type).label}
+                     {getAgentSkillInfo(skill.skill_type).label}
                   </Button>
                 ))}
               </Box>
@@ -2297,7 +1905,7 @@ function Dashboard() {
                   {AGENT_SKILL_FILTER_OPTIONS.map((filter) => (
                     <Chip
                       key={filter}
-                      label={filter}
+                      label={getSkillFilterLabel(filter)}
                       size="small"
                       onClick={() => setAgentSkillFilter(filter)}
                       sx={{
@@ -2333,9 +1941,8 @@ function Dashboard() {
                       key={task.id || index}
                       task={task}
                       isLast={index === filteredTasks.length - 1}
-                      onApprove={handleApproveTask}
+                      onApproveAndRun={handleApproveAndRunTask}
                       onDismiss={handleDismissTask}
-                      onExecute={handleExecuteTask}
                       onSubmitInput={handleTaskInputSubmit}
                       inputValue={agentTaskInput[task.id] || task.user_input || ""}
                       onInputChange={handleTaskInputChange}
@@ -2522,7 +2129,7 @@ function Dashboard() {
                 variant="caption"
                 sx={{ mt: 1.5, display: "inline-flex", color: "#7C5CFC", textDecoration: "none" }}
               >
-                View All Leases â†’
+                                View All Leases >
               </Typography>
             </Box>
 
@@ -2598,7 +2205,7 @@ function Dashboard() {
                 variant="caption"
                 sx={{ mt: 1.5, display: "inline-flex", color: "#7C5CFC", textDecoration: "none" }}
               >
-                View All Bills â†’ 
+                View All Bills >
               </Typography>
             </Box>
           </Box>
@@ -2760,18 +2367,4 @@ function Dashboard() {
 }
 
 export default Dashboard;
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 

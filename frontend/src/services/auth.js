@@ -21,10 +21,13 @@ export const login = async (username, password) => {
 
 export const register = (userData) => {
   const url = `${AUTH_BASE_URL}register/`;
-  console.log("Sending register request to:", url, userData);
   return axios.post(url, userData, {
     headers: {},
   });
+};
+
+export const resendVerificationEmail = (email) => {
+  return axios.post(`${AUTH_BASE_URL}resend-verification/`, { email });
 };
 
 export const refreshAccessToken = async () => {

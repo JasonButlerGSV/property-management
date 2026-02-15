@@ -73,6 +73,17 @@ class OrganizationSerializer(serializers.ModelSerializer):
             "plan",
             "max_units",
             "is_active",
+            "stripe_connect_account_id",
+            "stripe_connect_onboarding_complete",
+            "stripe_customer_id",
+            "stripe_payment_method_id",
+            "stripe_payment_method_last4",
+            "stripe_payment_method_brand",
+            "absorb_payment_fees",
+            "convenience_fee_percentage",
+            "convenience_fee_flat",
+            "screening_fee_amount",
+            "onboarding_completed",
             "member_count",
             "created_at",
             "updated_at",
@@ -81,6 +92,33 @@ class OrganizationSerializer(serializers.ModelSerializer):
 
     def get_member_count(self, obj):
         return obj.members.count()
+
+
+class StripeFeeSettingsSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Organization
+        fields = [
+            "absorb_payment_fees",
+            "convenience_fee_percentage",
+            "convenience_fee_flat",
+            "screening_fee_amount",
+            "onboarding_completed",
+        ]
+
+    def validate_convenience_fee_percentage(self, value):
+        if value < 0 or value > 10:
+            raise serializers.ValidationError("Convenience fee percentage must be between 0 and 10.")
+        return value
+
+    def validate_convenience_fee_flat(self, value):
+        if value < 0 or value > 5:
+            raise serializers.ValidationError("Convenience fee flat amount must be between 0 and 5.")
+        return value
+
+    def validate_screening_fee_amount(self, value):
+        if value < 0 or value > 100:
+            raise serializers.ValidationError("Screening fee amount must be between 0 and 100.")
+        return value
 
 
 class OrganizationInvitationSerializer(serializers.ModelSerializer):

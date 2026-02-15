@@ -301,6 +301,18 @@ export const getMyLease = () => api.get("my-lease/");
 export const getMyPayments = (params = {}) => api.get("my-payments/", { params });
 export const downloadPaymentReceipt = (id) =>
   api.get(`my-payments/${id}/receipt/`, { responseType: "blob" });
+export const verifyEmail = (token) => api.get(`verify-email/${token}/`);
+export const resendVerification = (email) => api.post("resend-verification/", { email });
+export const stripeConnectCreate = () => api.post("stripe/connect/create-account/");
+export const stripeConnectStatus = () => api.get("stripe/connect/status/");
+export const stripeConnectLoginLink = () => api.post("stripe/connect/create-login-link/");
+export const stripeCustomerSetupIntent = () => api.post("stripe/customer/setup-intent/");
+export const stripeCustomerSavePaymentMethod = (data) =>
+  api.post("stripe/customer/save-payment-method/", data);
+export const stripeCustomerPaymentMethod = () => api.get("stripe/customer/payment-method/");
+export const stripeFeeSettings = () => api.get("stripe/fee-settings/");
+export const updateStripeFeeSettings = (data) => api.patch("stripe/fee-settings/", data);
+export const updateFeeSettings = (data) => api.patch("stripe/fee-settings/", data);
 export const getAutoPayStatus = () => api.get("autopay/status/");
 export const autoPayStatus = getAutoPayStatus;
 export const getAutoPaySetupIntent = () => api.post("autopay/setup-intent/");

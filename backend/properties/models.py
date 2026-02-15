@@ -24,6 +24,35 @@ class Organization(models.Model):
     plan = models.CharField(max_length=10, choices=PLAN_CHOICES, default=PLAN_FREE)
     max_units = models.IntegerField(default=5)
     is_active = models.BooleanField(default=True)
+    stripe_connect_account_id = models.CharField(max_length=255, blank=True)
+    stripe_connect_onboarding_complete = models.BooleanField(default=False)
+    stripe_customer_id = models.CharField(max_length=255, blank=True)
+    stripe_payment_method_id = models.CharField(max_length=255, blank=True)
+    stripe_payment_method_last4 = models.CharField(max_length=4, blank=True)
+    stripe_payment_method_brand = models.CharField(max_length=50, blank=True)
+    absorb_payment_fees = models.BooleanField(
+        default=False,
+        help_text="If True, landlord pays processing fees. If False, tenant pays convenience fee.",
+    )
+    convenience_fee_percentage = models.DecimalField(
+        max_digits=4,
+        decimal_places=2,
+        default=2.90,
+        help_text="Convenience fee % charged to tenant if not absorbed",
+    )
+    convenience_fee_flat = models.DecimalField(
+        max_digits=6,
+        decimal_places=2,
+        default=0.30,
+        help_text="Flat convenience fee charged to tenant if not absorbed",
+    )
+    screening_fee_amount = models.DecimalField(
+        max_digits=6,
+        decimal_places=2,
+        default=35.00,
+        help_text="Amount charged per tenant screening",
+    )
+    onboarding_completed = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -424,6 +453,9 @@ class UserProfile(models.Model):
         blank=True,
         related_name="members",
     )
+    email_verified = models.BooleanField(default=False)
+    email_verification_token = models.CharField(max_length=255, blank=True)
+    email_verification_sent_at = models.DateTimeField(null=True, blank=True)
     is_org_admin = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

@@ -56,6 +56,7 @@ DEFAULT_FROM_EMAIL = os.environ.get(
     "DEFAULT_FROM_EMAIL",
     "Onyx PM <notifications@onyx-pm.com>",
 )
+FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:3000")
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "").strip()
 
 

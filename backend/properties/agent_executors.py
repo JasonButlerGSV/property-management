@@ -1,18 +1,24 @@
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 import logging
 
+from django.db import transaction as db_transaction
+from django.db.models import Q
 from django.utils import timezone
 
-from .ai_service import get_ai_json
 from .models import (
     AccountingCategory,
-    LeadActivity,
-    Message,
-    Payment,
-    Vendor,
-    WorkOrder,
-    Bill,
+    JournalEntry,
+    JournalEntryLine,
+    Lease,
+    MaintenanceRequest,
+    LateFeeRule,
+    Notification,
+    RentLedgerEntry,
+    Tenant,
+    UserProfile,
 )
+from .signals import recalculate_lease_balances
 
 logger = logging.getLogger(__name__)
 
@@ -26,486 +32,813 @@ def _to_decimal(value, default=None):
         return default
 
 
-def _int_or_none(value):
+def _to_int(value, default=None):
     if value is None:
-        return None
+        return default
     try:
         return int(value)
     except (TypeError, ValueError):
+        return default
+
+
+def _to_date(value, default=None):
+    if value is None:
+        return default
+
+    if isinstance(value, date):
+        return value
+
+    if isinstance(value, datetime):
+        return value.date()
+
+    if isinstance(value, str):
+        normalized = value.strip()
+        if not normalized:
+            return default
+        for fmt in ("%Y-%m-%d", "%m/%d/%Y", "%m/%d/%y", "%Y/%m/%d"):
+            try:
+                return datetime.strptime(normalized, fmt).date()
+            except ValueError:
+                continue
+
+    return default
+
+
+def _clean_text(value, default=""):
+    if value is None:
+        return default
+    text = str(value).strip()
+    return text if text else default
+
+
+def _normalize_status(value):
+    return _clean_text(value).lower().replace("-", "_").replace(" ", "_")
+
+
+def _to_month_bounds(value):
+    if not value:
         return None
+    current = value
+    if isinstance(current, datetime):
+        current = current.date()
+
+    first = current.replace(day=1)
+    if current.month == 12:
+        next_month = date(current.year + 1, 1, 1)
+    else:
+        next_month = date(current.year, current.month + 1, 1)
+    last = next_month - timedelta(days=1)
+    return first, last
 
 
-def _message_sender(task):
-    return task.organization.owner if task.organization_id else None
-
-
-# =====================
-# COLLECTIONS AGENT
-# =====================
-
-
-def generate_payment_reminder(task):
-    """Generate a personalized payment reminder email for an overdue tenant."""
-    lease = task.related_lease
-    tenant = task.related_tenant
-    if not lease or not tenant:
-        return None
-
-    payment_history = Payment.objects.filter(
-        lease=lease, status="completed"
-    ).order_by("-payment_date")[:5]
-
-    history_text = ""
-    for p in payment_history:
-        history_text += f"- {p.payment_date}: ${p.amount} ({p.payment_method})\n"
-
-    if not history_text:
-        history_text = "No recent payment history found."
-
-    days_overdue = (timezone.now().date() - lease.end_date.replace(day=1)).days
-
-    context = f"""
-Tenant: {tenant.first_name} {tenant.last_name}
-Email: {tenant.email}
-Unit: {lease.unit.unit_number if lease.unit else "Unknown"}
-Monthly Rent: ${lease.monthly_rent}
-Days Since Rent Due: {max(days_overdue, 0)}
-Recent Payment History:
-{history_text}
-"""
-
-    system_prompt = """You are a professional property management assistant drafting a rent payment reminder email.
-Be firm but professional and empathetic. Do not threaten. Include the specific amount owed and how to pay.
-Keep the email under 150 words. Return JSON with keys: "subject", "body"."""
-
-    user_prompt = f"Draft a payment reminder email for this tenant:\n{context}"
-
-    result = get_ai_json(system_prompt, user_prompt)
-    if not result:
-        result = {
-            "subject": f"Rent Payment Reminder — Unit {lease.unit.unit_number if lease.unit else ''}",
-            "body": (
-                f"Dear {tenant.first_name},\n\n"
-                f"This is a friendly reminder that your rent payment of ${lease.monthly_rent} "
-                "is due. Please submit your payment at your earliest convenience.\n\n"
-                "If you have already sent payment, please disregard this notice.\n\n"
-                "Thank you,\nProperty Management"
-            ),
-        }
-    return result
-
-
-def execute_payment_reminder(task):
-    """Execute: send the payment reminder as an in-app message."""
-    reminder = generate_payment_reminder(task)
-    if not reminder:
-        return False, "Could not generate reminder"
-
-    tenant = task.related_tenant
+def _tenant_name(tenant):
     if not tenant:
-        return False, "No related tenant to send reminder to"
-
-    sender = _message_sender(task)
-    if not sender:
-        return False, "No valid message sender configured"
-
-    try:
-        Message.objects.create(
-            organization=task.organization,
-            sender=sender,
-            recipient_tenant=tenant,
-            subject=(reminder.get("subject") or "").strip(),
-            body=(reminder.get("body") or "").strip(),
-        )
-        return True, f"Payment reminder sent to {tenant.first_name} {tenant.last_name}"
-    except Exception as e:
-        logger.error("Failed to send payment reminder: %s", e)
-        return False, str(e)
+        return "Unknown tenant"
+    return f"{tenant.first_name or ''} {tenant.last_name or ''}".strip() or _clean_text(getattr(tenant, "email", "tenant"))
 
 
-# =====================
-# LEASING AGENT
-# =====================
+def _tenant_user(tenant):
+    if not tenant:
+        return None
+    profile = UserProfile.objects.filter(tenant=tenant).select_related("user").first()
+    return profile.user if profile else None
 
 
-def generate_lead_follow_up(task):
-    """Generate a personalized follow-up email for a stale lead."""
-    lead = task.related_lead
-    if not lead:
+def _landlord_user(organization):
+    if not organization:
+        return None
+    return getattr(organization, "owner", None)
+
+
+def _notify_user(organization, recipient, title, message, notification_type=Notification.TYPE_GENERAL, link=""):
+    if not recipient:
         return None
 
-    activities = list(lead.activities.order_by("-created_at")[:5]) if hasattr(lead, "activities") else []
-    activity_text = ""
-    for a in activities:
-        description = (a.description or "").strip()
-        activity_text += f"- {a.created_at.strftime('%b %d')}: {a.activity_type} — {description[:100]}\n"
-
-    if not activity_text:
-        activity_text = "No previous activity logged."
-
-    context = f"""
-Lead: {lead.first_name} {lead.last_name}
-Email: {lead.email}
-Phone: {lead.phone}
-Source: {lead.get_source_display() if hasattr(lead, "get_source_display") else lead.source}
-Stage: {lead.stage}
-Interested In: {lead.property.name if lead.property else 'General inquiry'}{' — Unit ' + str(lead.unit.unit_number) if lead.unit else ''}
-Budget: ${lead.budget_min or '?'} - ${lead.budget_max or '?'}
-Desired Move-in: {lead.desired_move_in or 'Not specified'}
-Days Since Last Contact: {(timezone.now() - lead.updated_at).days}
-Activity History:
-{activity_text}
-"""
-
-    system_prompt = """You are a friendly leasing agent following up with a prospective tenant.
-Be warm, helpful, and encourage them to schedule a tour or ask questions.
-Reference their specific interests if known. Keep under 120 words.
-Return JSON with keys: "subject", "body"."""
-
-    user_prompt = f"Draft a follow-up email for this lead:\n{context}"
-
-    result = get_ai_json(system_prompt, user_prompt)
-    if not result:
-        result = {
-            "subject": f"Still interested in {lead.property.name if lead.property else 'our properties'}?",
-            "body": (
-                f"Hi {lead.first_name},\n\n"
-                "I wanted to follow up on your recent inquiry. We'd love to help you find the right place. "
-                "Would you like to schedule a tour?\n\n"
-                "Feel free to reply or call us anytime.\n\n"
-                "Best regards,\nLeasing Team"
-            ),
-        }
-    return result
+    notification = Notification.objects.create(
+        recipient=recipient,
+        organization=organization,
+        title=_clean_text(title, "Notification"),
+        message=_clean_text(message, ""),
+        notification_type=notification_type,
+        link=_clean_text(link),
+    )
+    return notification.id
 
 
-def execute_lead_follow_up(task):
-    """Execute: create the follow-up as a lead activity and optionally send message."""
-    follow_up = generate_lead_follow_up(task)
-    if not follow_up:
-        return False, "Could not generate follow-up"
-
-    lead = task.related_lead
-    if not lead:
-        return False, "No related lead found"
-
-    try:
-        if hasattr(lead, "activities"):
-            LeadActivity.objects.create(
-                lead=lead,
-                activity_type="email_sent",
-                description=f"AI-generated follow-up sent: {follow_up['subject']}",
-                subject=follow_up["subject"],
-                body=follow_up["body"],
-            )
-        lead.last_contacted_at = timezone.now()
-        lead.save(update_fields=["last_contacted_at"])
-        return (
-            True,
-            f"Follow-up drafted for {lead.first_name} {lead.last_name}: \"{follow_up['subject']}\"",
-        )
-    except Exception as e:
-        logger.error("Failed to execute lead follow-up: %s", e)
-        return False, str(e)
+def _resolve_organization(task):
+    return getattr(task, "organization", None)
 
 
-# =====================
-# MAINTENANCE TRIAGE AGENT
-# =====================
+def _get_action_details(task):
+    details = task.proposed_action
+    return details if isinstance(details, dict) else {}
 
 
-def generate_maintenance_triage(task):
-    """AI analyzes a maintenance request and suggests vendor + priority + estimated cost."""
-    request = task.related_maintenance
-    if not request:
+def _resolve_tenant(task, details):
+    related_type = _normalize_status(getattr(task, "related_object_type", ""))
+    related_id = _to_int(getattr(task, "related_object_id", None))
+    organization = _resolve_organization(task)
+
+    if related_type in {"tenant"} and related_id:
+        tenant = Tenant.objects.filter(organization=organization, id=related_id).first()
+        if tenant:
+            return tenant
+
+    tenant_id = _to_int(details.get("tenant_id"))
+    if tenant_id:
+        tenant = Tenant.objects.filter(organization=organization, id=tenant_id).first()
+        if tenant:
+            return tenant
+
+    tenant_email = _clean_text(details.get("tenant_email"))
+    tenant_name = _clean_text(details.get("tenant_name"))
+    qs = Tenant.objects.filter(organization=organization)
+    if tenant_email:
+        qs = qs.filter(email__iexact=tenant_email)
+    if tenant_name:
+        names = tenant_name.split()
+        if len(names) >= 2:
+            qs = qs.filter(first_name__iexact=names[0], last_name__iexact=" ".join(names[1:]))
+        else:
+            qs = qs.filter(first_name__iexact=tenant_name)
+    return qs.first()
+
+
+def _resolve_lease(task, details, tenant=None):
+    related_type = _normalize_status(getattr(task, "related_object_type", ""))
+    related_id = _to_int(getattr(task, "related_object_id", None))
+    organization = _resolve_organization(task)
+
+    if related_type in {"lease"} and related_id:
+        lease = Lease.objects.filter(organization=organization, id=related_id).first()
+        if lease:
+            return lease
+
+    lease_id = _to_int(details.get("lease_id"))
+    if lease_id:
+        lease = Lease.objects.filter(organization=organization, id=lease_id).first()
+        if lease:
+            return lease
+
+    if tenant:
+        return Lease.objects.filter(organization=organization, tenant=tenant, is_active=True).order_by("-start_date").first()
+
+    return None
+
+
+def _resolve_maintenance_request(task, details):
+    related_type = _normalize_status(getattr(task, "related_object_type", ""))
+    related_id = _to_int(getattr(task, "related_object_id", None))
+    organization = _resolve_organization(task)
+
+    if related_type in {"maintenance", "maintenance_request", "maintenancerequest"} and related_id:
+        request = MaintenanceRequest.objects.filter(organization=organization, id=related_id).first()
+        if request:
+            return request
+
+    request_id = _to_int(details.get("request_id") or details.get("maintenance_request_id") or details.get("maintenance_id"))
+    if request_id:
+        request = MaintenanceRequest.objects.filter(organization=organization, id=request_id).first()
+        if request:
+            return request
+
+    return None
+
+
+def _resolve_late_fee_rule(organization):
+    if not organization:
         return None
 
-    vendors = Vendor.objects.filter(
-        organization=task.organization, is_active=True
-    ).values_list("name", "category", "id")
-    vendor_text = "\n".join([f"- {v[0]} (Category: {v[1]}, ID: {v[2]})" for v in vendors])
-
-    context = f"""
-Maintenance Request: {request.title}
-Description: {request.description if hasattr(request, "description") else "No description"}
-Unit: {request.unit}
-Current Priority: {request.priority}
-Submitted: {request.created_at.strftime("%b %d, %Y") if hasattr(request, "created_at") else "Unknown"}
-
-Available Vendors:
-{vendor_text}
-"""
-
-    system_prompt = """You are a property maintenance expert triaging a maintenance request.
-Analyze the request and suggest:
-1. The best vendor category and specific vendor from the list
-2. Appropriate priority level (low/medium/high/emergency)
-3. Estimated cost range
-4. Recommended timeline for resolution
-
-Return JSON with keys: "recommended_vendor_id" (int or null), "recommended_vendor_name" (string),
-"suggested_priority" (string), "estimated_cost_low" (number), "estimated_cost_high" (number),
-"timeline" (string like "1-2 days"), "reasoning" (string, 1-2 sentences)."""
-
-    user_prompt = f"Triage this maintenance request:\n{context}"
-
-    result = get_ai_json(system_prompt, user_prompt)
-    return result
-
-
-def execute_maintenance_triage(task):
-    """Execute: create work order with AI-suggested vendor."""
-    triage = generate_maintenance_triage(task)
-    if not triage:
-        return False, "Could not generate triage"
-
-    request = task.related_maintenance
-    if not request:
-        return False, "No related maintenance request found"
-
-    vendor = None
-    vendor_id = _int_or_none(triage.get("recommended_vendor_id"))
-    if vendor_id:
-        try:
-            vendor = Vendor.objects.get(id=vendor_id, organization=task.organization)
-        except Vendor.DoesNotExist:
-            vendor = None
-
-    if not vendor:
-        return (
-            True,
-            f"Triage complete but no vendor auto-assigned. Suggested: {triage.get('recommended_vendor_name', 'Unknown')}. {triage.get('reasoning', '')}",
-        )
-
-    estimated_cost = _to_decimal(
-        triage.get("estimated_cost_high"),
-        default=None,
+    return (
+        LateFeeRule.objects.filter(organization=organization, is_active=True)
+        .order_by("-created_at")
+        .first()
     )
 
-    try:
-        WorkOrder.objects.create(
-            organization=task.organization,
-            maintenance_request=request,
-            vendor=vendor,
-            title=request.title,
-            description=(
-                "Auto-assigned by AI triage.\n\n"
-                f"Reasoning: {triage.get('reasoning', '')}\n"
-                f"Estimated cost: ${triage.get('estimated_cost_low', '?')} - ${triage.get('estimated_cost_high', '?')}\n"
-                f"Timeline: {triage.get('timeline', 'TBD')}"
-            ),
-            priority=(triage.get("suggested_priority") or request.priority),
-            estimated_cost=estimated_cost,
-            property=request.property if hasattr(request, "property") else None,
-            unit=request.unit if hasattr(request, "unit") else None,
-        )
-        return (
-            True,
-            f"Work order created — assigned to {vendor.name}. "
-            f"Est. ${triage.get('estimated_cost_low')}-${triage.get('estimated_cost_high')}",
-        )
-    except Exception as e:
-        logger.error("Failed to execute maintenance triage: %s", e)
-        return False, str(e)
 
-
-# =====================
-# BOOKKEEPING AGENT
-# =====================
-
-
-def generate_transaction_categorization(task):
-    """AI suggests which account a transaction should be categorized to."""
-    bill = task.related_bill
-    if not bill:
+def _parse_late_fee_amount(rule, lease):
+    if not rule or not lease:
         return None
 
-    categories = AccountingCategory.objects.filter(
-        organization=task.organization,
-        is_header=False,
+    amount = _to_decimal(rule.amount, None)
+    if amount is None:
+        return None
+
+    if _normalize_status(rule.fee_type) == "flat":
+        return amount
+
+    percentage = (lease.monthly_rent * amount) / Decimal("100") if amount is not None else None
+    if percentage is None:
+        return None
+
+    if rule.max_fee:
+        return min(percentage, _to_decimal(rule.max_fee))
+    return percentage
+
+
+def _resolve_late_fee_category(organization):
+    if organization:
+        category = AccountingCategory.objects.filter(
+            organization=organization,
+            account_code="2100",
+            is_active=True,
+        ).first()
+        if category:
+            return category
+
+        category = AccountingCategory.objects.filter(
+            organization=organization,
+            name__iexact="Late Fees",
+            category_type=AccountingCategory.CATEGORY_TYPE_CHOICES[1][0],
+            is_active=True,
+        ).first()
+        if category:
+            return category
+
+        category = AccountingCategory.objects.filter(
+            organization=organization,
+            name__iexact="Late Fee",
+            category_type=AccountingCategory.CATEGORY_TYPE_CHOICES[1][0],
+            is_active=True,
+        ).first()
+        if category:
+            return category
+
+    return AccountingCategory.objects.filter(
+        organization__isnull=True,
+        name="Late Fees",
+        category_type=AccountingCategory.CATEGORY_TYPE_CHOICES[1][0],
         is_active=True,
-    ).values_list("id", "account_code", "name", "account_type")
-    account_text = "\n".join(
-        [f"- {c[1]} {c[2]} (Type: {c[3]}, ID: {c[0]})" for c in categories]
-    )
-
-    context = f"""
-Bill: #{bill.bill_number or bill.id}
-Vendor: {bill.vendor.name} (Category: {bill.vendor.category})
-Amount: ${bill.total_amount}
-Description: {bill.description}
-Property: {bill.property.name if bill.property else "Not specified"}
-
-Chart of Accounts:
-{account_text}
-"""
-
-    system_prompt = """You are a property management bookkeeper categorizing an expense.
-Based on the vendor category, description, and amount, suggest the most appropriate expense account.
-Return JSON with keys: "suggested_account_id" (int), "suggested_account_name" (string),
-"reasoning" (string, 1 sentence), "confidence" (float 0-1)."""
-
-    user_prompt = f"Categorize this expense:\n{context}"
-
-    result = get_ai_json(system_prompt, user_prompt)
-    return result
+    ).first()
 
 
-def execute_transaction_categorization(task):
-    """Execute: set the bill's category to the AI suggestion."""
-    categorization = generate_transaction_categorization(task)
-    if not categorization:
-        return False, "Could not generate categorization"
-
-    bill = task.related_bill
-    if not bill:
-        return False, "No related bill found"
-
-    account_id = _int_or_none(categorization.get("suggested_account_id"))
-    if not account_id:
-        return False, "No account suggested"
-
-    try:
-        category = AccountingCategory.objects.get(id=account_id, organization=task.organization)
-    except AccountingCategory.DoesNotExist:
-        return False, f"Suggested account ID {account_id} not found"
-
-    try:
-        bill.category = category
-        bill.save(update_fields=["category"])
-        return True, (
-            f"Categorized as {category.account_code} — {category.name}. "
-            f"Reasoning: {categorization.get('reasoning', '')}"
-        )
-    except Exception as e:
-        logger.error("Failed to execute categorization: %s", e)
-        return False, str(e)
-
-
-# =====================
-# COMPLIANCE AGENT
-# =====================
-
-
-def generate_renewal_offer(task):
-    """AI drafts a lease renewal offer with suggested rent."""
-    lease = task.related_lease
-    tenant = task.related_tenant
-    if not lease or not tenant:
+def _create_late_fee_entry(lease, amount, message):
+    if not lease:
         return None
 
-    days_left = (lease.end_date - timezone.now().date()).days
+    date_for_entry = timezone.now().date()
+    bounds = _to_month_bounds(date_for_entry)
+    if bounds:
+        month_start, month_end = bounds
+        duplicate = RentLedgerEntry.objects.filter(
+            lease=lease,
+            entry_type=RentLedgerEntry.TYPE_LATE_FEE,
+            date__gte=month_start,
+            date__lte=month_end,
+        ).exists()
+        if duplicate:
+            return None
 
-    context = f"""
-Tenant: {tenant.first_name} {tenant.last_name}
-Current Rent: ${lease.monthly_rent}
-Lease Start: {lease.start_date}
-Lease End: {lease.end_date}
-Days Until Expiration: {days_left}
-Unit: {lease.unit.unit_number if lease.unit else "Unknown"}
-Property: {lease.property.name if hasattr(lease, "property") and lease.property else "Unknown"}
-"""
-
-    system_prompt = """You are a property manager drafting a lease renewal offer.
-Consider a typical 3-5% annual rent increase. Be professional and encouraging.
-Return JSON with keys: "suggested_new_rent" (number), "rent_increase_pct" (number),
-"subject" (string), "body" (string, the email body under 150 words),
-"reasoning" (string, 1 sentence explaining the suggested increase)."""
-
-    user_prompt = f"Draft a renewal offer:\n{context}"
-
-    result = get_ai_json(system_prompt, user_prompt)
-    if not result:
-        increase = float(lease.monthly_rent) * 0.03
-        new_rent = float(lease.monthly_rent) + increase
-        result = {
-            "suggested_new_rent": round(new_rent, 2),
-            "rent_increase_pct": 3.0,
-            "subject": f"Lease Renewal — Unit {lease.unit.unit_number if lease.unit else ''}",
-            "body": (
-                f"Dear {tenant.first_name},\n\n"
-                f"Your current lease is expiring on {lease.end_date.strftime('%B %d, %Y')}. "
-                "We'd love to have you continue as a tenant. We're offering a renewal at "
-                f"${round(new_rent, 2)}/month (a 3% increase).\n\n"
-                "Please let us know if you'd like to proceed.\n\n"
-                "Best regards,\nManagement"
-            ),
-            "reasoning": "Standard 3% annual increase applied.",
-        }
-    return result
+    entry = RentLedgerEntry.objects.create(
+        lease=lease,
+        organization=lease.organization,
+        entry_type=RentLedgerEntry.TYPE_LATE_FEE,
+        description=_clean_text(message),
+        amount=amount,
+        balance=Decimal("0.00"),
+        date=date_for_entry,
+    )
+    recalculate_lease_balances(lease.id)
+    return entry
 
 
-def execute_renewal_offer(task):
-    """Execute: send renewal offer as message."""
-    offer = generate_renewal_offer(task)
-    if not offer:
-        return False, "Could not generate renewal offer"
+def _resolve_account(organization, identifier):
+    if identifier is None:
+        return None
 
-    tenant = task.related_tenant
+    if isinstance(identifier, dict):
+        identifier = (
+            identifier.get("id")
+            or identifier.get("account_id")
+            or identifier.get("account_code")
+            or identifier.get("name")
+        )
+
+    if not identifier:
+        return None
+
+    account_query = AccountingCategory.objects.filter(is_active=True)
+    if organization:
+        account_query = account_query.filter(Q(organization=organization) | Q(organization__isnull=True))
+
+    account_id = _to_int(identifier)
+    if account_id:
+        account = account_query.filter(id=account_id).first()
+        if account:
+            return account
+
+    normalized = str(identifier)
+    account = account_query.filter(
+        Q(account_code__iexact=normalized) | Q(name__iexact=normalized)
+    ).first()
+    if account:
+        return account
+
+    return None
+
+
+def _normalize_journal_lines(task, details):
+    line_items = details.get("line_items")
+    lines = []
+
+    if isinstance(line_items, list) and line_items:
+        for line in line_items:
+            if not isinstance(line, dict):
+                continue
+
+            account = _resolve_account(
+                task.organization,
+                line.get("account")
+                or line.get("account_id")
+                or line.get("account_code")
+                or line.get("name"),
+            )
+            if not account:
+                raise ValueError("One or more journal lines reference an unknown account.")
+
+            debit = _to_decimal(line.get("debit") or line.get("debit_amount"), Decimal("0.00"))
+            credit = _to_decimal(line.get("credit") or line.get("credit_amount"), Decimal("0.00"))
+            if debit > 0 and credit > 0:
+                raise ValueError("Each journal line cannot have both debit and credit values.")
+            if debit <= 0 and credit <= 0:
+                raise ValueError("Each journal line must include a positive debit or credit amount.")
+
+            lines.append(
+                {
+                    "account": account,
+                    "debit_amount": debit,
+                    "credit_amount": credit,
+                    "description": _clean_text(
+                        line.get("description") or _clean_text(details.get("memo") or details.get("message"), "Journal entry line"),
+                        "Journal entry line",
+                    ),
+                    "property_id": _to_int(line.get("property_id")),
+                    "unit_id": _to_int(line.get("unit_id")),
+                    "tenant_id": _to_int(line.get("tenant_id")),
+                    "lease_id": _to_int(line.get("lease_id")),
+                    "vendor": _clean_text(line.get("vendor")),
+                    "reference": _clean_text(line.get("reference")),
+                }
+            )
+    else:
+        debit_account = _resolve_account(
+            task.organization,
+            details.get("debit_account")
+            or details.get("debit_account_code")
+            or details.get("debit"),
+        )
+        if not debit_account:
+            raise ValueError("Missing or unknown debit account for journal line.")
+
+        credit_account = _resolve_account(
+            task.organization,
+            details.get("credit_account")
+            or details.get("credit_account_code")
+            or details.get("credit"),
+        )
+        if not credit_account:
+            raise ValueError("Missing or unknown credit account for journal line.")
+
+        amount = _to_decimal(details.get("amount") or details.get("total") or details.get("total_amount"), None)
+        if amount is None or amount <= 0:
+            raise ValueError("Journal entry amount must be a positive number.")
+
+        memo = _clean_text(
+            details.get("memo")
+            or details.get("description")
+            or details.get("message"),
+            "Journal entry from agent action",
+        )
+        organization_id = _to_int(task.organization_id)
+
+        lines = [
+            {
+                "account": debit_account,
+                "debit_amount": amount,
+                "credit_amount": Decimal("0.00"),
+                "description": memo,
+                "property_id": _to_int(details.get("property_id")) or details.get("property") or None,
+                "unit_id": _to_int(details.get("unit_id")) or details.get("unit") or None,
+                "tenant_id": _to_int(details.get("tenant_id")) or details.get("tenant") or None,
+                "lease_id": _to_int(details.get("lease_id")) or details.get("lease") or None,
+                "vendor": _clean_text(details.get("vendor")),
+                "reference": _clean_text(details.get("reference")),
+            },
+            {
+                "account": credit_account,
+                "debit_amount": Decimal("0.00"),
+                "credit_amount": amount,
+                "description": memo,
+                "property_id": _to_int(details.get("property_id")) or details.get("property") or None,
+                "unit_id": _to_int(details.get("unit_id")) or details.get("unit") or None,
+                "tenant_id": _to_int(details.get("tenant_id")) or details.get("tenant") or None,
+                "lease_id": _to_int(details.get("lease_id")) or details.get("lease") or None,
+                "vendor": _clean_text(details.get("vendor")),
+                "reference": _clean_text(details.get("reference")),
+            },
+        ]
+
+        if organization_id:
+            # no-op placeholder to keep local variable intentionally scoped for clarity
+            pass
+
+    if not lines:
+        raise ValueError("No valid journal lines were provided.")
+
+    total_debit = sum(line["debit_amount"] for line in lines)
+    total_credit = sum(line["credit_amount"] for line in lines)
+    if total_debit != total_credit:
+        raise ValueError("Journal entry lines must balance debits and credits.")
+
+    return lines
+
+
+def execute_send_late_notice(task):
+    details = _get_action_details(task)
+    tenant = _resolve_tenant(task, details)
+
     if not tenant:
-        return False, "No related tenant found"
+        return False, {"error": "No tenant could be resolved for late notice."}
 
-    sender = _message_sender(task)
-    if not sender:
-        return False, "No valid message sender configured"
+    tenant_user = _tenant_user(tenant)
+    amount = _to_decimal(details.get("amount"), None)
+    amount_text = f"${amount:.2f}" if amount is not None else "an amount"
+    message = _clean_text(
+        details.get("message"),
+        f"Your rent payment of {amount_text} is overdue. Please make a payment at your earliest convenience.",
+    )
 
-    try:
-        Message.objects.create(
+    tenant_notification = _notify_user(
+        task.organization,
+        tenant_user,
+        "Rent overdue notice",
+        message,
+        notification_type=Notification.TYPE_RENT_OVERDUE,
+    )
+
+    landlord_notification = _notify_user(
+        task.organization,
+        _landlord_user(task.organization),
+        "Late notice sent",
+        f"Late notice sent to {_tenant_name(tenant)} for {tenant.email}.",
+    )
+
+    return True, {
+        "message": f"Late rent notice sent to {_tenant_name(tenant)}",
+        "tenant_notification_id": tenant_notification,
+        "landlord_notification_id": landlord_notification,
+    }
+
+
+def execute_send_reminder(task):
+    details = _get_action_details(task)
+    tenant = _resolve_tenant(task, details)
+
+    if not tenant:
+        return False, {"error": "No tenant could be resolved for payment reminder."}
+
+    amount = _to_decimal(details.get("amount"), None)
+    due_date = _to_date(details.get("due_date"), timezone.now().date())
+    amount_text = f"${amount:.2f}" if amount is not None else "an amount"
+    message = _clean_text(
+        details.get("message"),
+        f"Friendly reminder: your rent of {amount_text} is due on {due_date.isoformat()}.",
+    )
+
+    tenant_notification = _notify_user(
+        task.organization,
+        _tenant_user(tenant),
+        "Rent reminder",
+        message,
+        notification_type=Notification.TYPE_RENT_DUE,
+    )
+
+    landlord_notification = _notify_user(
+        task.organization,
+        _landlord_user(task.organization),
+        "Rent reminder sent",
+        f"Reminder sent for {_tenant_name(tenant)} with amount {amount_text}.",
+    )
+
+    return True, {
+        "message": f"Payment reminder sent to {_tenant_name(tenant)}",
+        "tenant_notification_id": tenant_notification,
+        "landlord_notification_id": landlord_notification,
+    }
+
+
+def execute_apply_late_fee(task):
+    details = _get_action_details(task)
+    tenant = _resolve_tenant(task, details)
+    lease = _resolve_lease(task, details, tenant=tenant)
+
+    if not lease:
+        return False, {"error": "No active lease could be found for late fee task."}
+
+    amount = _to_decimal(details.get("amount"), None)
+    if amount is None or amount <= 0:
+        rule = _resolve_late_fee_rule(task.organization)
+        if not rule:
+            return False, {"error": "No active late fee rule found for organization."}
+        amount = _parse_late_fee_amount(rule, lease)
+        if amount is None:
+            return False, {"error": "Unable to determine late fee amount."}
+
+    entry = _create_late_fee_entry(
+        lease,
+        amount,
+        f"Late fee applied on {timezone.now().strftime('%B %Y')}",
+    )
+    if entry is None:
+        return True, {
+            "message": f"Late fee already applied for {_tenant_name(lease.tenant)} this month.",
+        }
+
+    tenant_notification = _notify_user(
+        task.organization,
+        _tenant_user(lease.tenant),
+        "Late fee applied",
+        f"A late fee of ${amount:.2f} has been applied to your account.",
+        notification_type=Notification.TYPE_RENT_OVERDUE,
+    )
+
+    landlord_notification = _notify_user(
+        task.organization,
+        _landlord_user(task.organization),
+        "Late fee applied",
+        f"Late fee of ${amount:.2f} applied for {_tenant_name(lease.tenant)} (entry #{entry.id if entry else 'unknown'}).",
+        notification_type=Notification.TYPE_GENERAL,
+    )
+
+    return True, {
+        "message": f"Late fee of ${amount:.2f} applied to {_tenant_name(lease.tenant)}",
+        "amount": amount,
+        "tenant_notification_id": tenant_notification,
+        "landlord_notification_id": landlord_notification,
+        "ledger_entry_id": entry.id if entry else None,
+    }
+
+
+def execute_create_notification(task):
+    details = _get_action_details(task)
+    target = _normalize_status(details.get("target") or details.get("recipient"))
+    tenant = _resolve_tenant(task, details)
+    message = _clean_text(
+        details.get("message") or details.get("description") or task.description,
+        "Notification from agent task.",
+    )
+
+    recipients = []
+    if target in {"tenant", "tenants"} and tenant:
+        recipients.append(_tenant_user(tenant))
+    elif target in {"landlord", "owner", "landlord_only"}:
+        recipients.append(_landlord_user(task.organization))
+    elif target in {"both", "all", "tenant_and_landlord"}:
+        if tenant:
+            recipients.append(_tenant_user(tenant))
+        recipients.append(_landlord_user(task.organization))
+    elif tenant:
+        recipients.append(_tenant_user(tenant))
+
+    sent = []
+    for recipient in recipients:
+        notification_id = _notify_user(
+            task.organization,
+            recipient,
+            "Notification from agent",
+            message,
+            notification_type=Notification.TYPE_GENERAL,
+        )
+        if notification_id:
+            sent.append(notification_id)
+
+    if not sent:
+        return False, {"error": "No valid recipient found for notification."}
+
+    return True, {"message": "Notification created", "notification_ids": sent}
+
+
+def execute_update_maintenance_priority(task):
+    details = _get_action_details(task)
+    request = _resolve_maintenance_request(task, details)
+
+    if not request:
+        return False, {"error": "No maintenance request could be resolved."}
+
+    new_priority = _normalize_status(details.get("new_priority") or details.get("priority"))
+    if new_priority == "urgent":
+        new_priority = "high"
+
+    allowed_priorities = {entry[0] for entry in MaintenanceRequest.PRIORITY_CHOICES}
+    if new_priority not in allowed_priorities:
+        return False, {"error": f"Invalid maintenance priority '{new_priority}'."}
+
+    request.priority = new_priority
+    request.save(update_fields=["priority"])
+
+    landlord_notification = _notify_user(
+        task.organization,
+        _landlord_user(task.organization),
+        "Maintenance updated",
+        f"Maintenance request #{request.id} priority updated to {new_priority}.",
+        notification_type=Notification.TYPE_MAINTENANCE_UPDATE,
+    )
+
+    return True, {
+        "message": f"Maintenance request #{request.id} priority updated to {new_priority}",
+        "notification_id": landlord_notification,
+    }
+
+
+def execute_update_maintenance_status(task):
+    details = _get_action_details(task)
+    request = _resolve_maintenance_request(task, details)
+
+    if not request:
+        return False, {"error": "No maintenance request could be resolved."}
+
+    new_status = _normalize_status(details.get("new_status") or details.get("status"))
+    if new_status == "inprogress":
+        new_status = "in_progress"
+
+    allowed_statuses = {entry[0] for entry in MaintenanceRequest.STATUS_CHOICES}
+    if new_status not in allowed_statuses:
+        return False, {"error": f"Invalid maintenance status '{new_status}'."}
+
+    request.status = new_status
+    request.save(update_fields=["status"])
+
+    tenant_notification = _notify_user(
+        task.organization,
+        _tenant_user(request.tenant),
+        "Maintenance status update",
+        f"Your maintenance request #{request.id} is now marked {new_status}.",
+        notification_type=Notification.TYPE_MAINTENANCE_UPDATE,
+    )
+
+    return True, {
+        "message": f"Maintenance request #{request.id} status updated to {new_status}",
+        "tenant_notification_id": tenant_notification,
+    }
+
+
+def execute_flag_for_review(task):
+    details = _get_action_details(task)
+    message = _clean_text(
+        details.get("message"),
+        _clean_text(task.description, "Agent flagged this item for manual review."),
+    )
+
+    review_notification = _notify_user(
+        task.organization,
+        _landlord_user(task.organization),
+        "Agent flagged item",
+        message,
+        notification_type=Notification.TYPE_GENERAL,
+    )
+
+    return True, {
+        "message": "Flagged for review - notification created",
+        "notification_id": review_notification,
+    }
+
+
+def execute_create_journal_entry(task):
+    details = _get_action_details(task)
+
+    lines = _normalize_journal_lines(task, details)
+    memo = _clean_text(
+        details.get("memo") or details.get("description"),
+        "Agent-generated journal entry",
+    )
+    entry_date = _to_date(details.get("entry_date") or timezone.now().date(), timezone.now().date())
+
+    if not entry_date:
+        return False, {"error": "A valid entry_date is required for journal entry creation."}
+
+    with db_transaction.atomic():
+        journal_entry = JournalEntry.objects.create(
             organization=task.organization,
-            sender=sender,
-            recipient_tenant=tenant,
-            subject=(offer.get("subject") or "").strip(),
-            body=(offer.get("body") or "").strip(),
+            entry_date=entry_date,
+            memo=memo[:500],
+            status=JournalEntry.STATUS_POSTED,
+            source_type="agent_task",
+            source_id=task.id,
+            posted_at=timezone.now(),
+            created_by=_landlord_user(task.organization),
         )
-        return (
-            True,
-            f"Renewal offer sent to {tenant.first_name}. "
-            f"Suggested rent: ${offer.get('suggested_new_rent', '?')} "
-            f"({offer.get('rent_increase_pct', '?')}% increase). {offer.get('reasoning', '')}",
+
+        JournalEntryLine.objects.bulk_create(
+            [
+                JournalEntryLine(
+                    journal_entry=journal_entry,
+                    organization=task.organization,
+                    account=line["account"],
+                    debit_amount=line["debit_amount"],
+                    credit_amount=line["credit_amount"],
+                    description=line["description"],
+                    property_id=line["property_id"],
+                    unit_id=line["unit_id"],
+                    tenant_id=line["tenant_id"],
+                    lease_id=line["lease_id"],
+                    vendor=line["vendor"],
+                    reference=line["reference"],
+                )
+                for line in lines
+            ]
         )
-    except Exception as e:
-        logger.error("Failed to send renewal offer: %s", e)
-        return False, str(e)
+
+    return True, {
+        "message": f"Journal entry #{journal_entry.id} created",
+        "journal_entry_id": journal_entry.id,
+    }
 
 
-# =====================
-# EXECUTOR ROUTER
-# =====================
+def execute_send_lease_renewal_notice(task):
+    details = _get_action_details(task)
+    tenant = _resolve_tenant(task, details)
+    lease = _resolve_lease(task, details, tenant=tenant)
 
-EXECUTORS = {
-    "rent_overdue": execute_payment_reminder,
-    "payment_reminder": execute_payment_reminder,
-    "lead_follow_up": execute_lead_follow_up,
-    "vendor_assignment": execute_maintenance_triage,
-    "maintenance_triage": execute_maintenance_triage,
-    "categorize_transaction": execute_transaction_categorization,
-    "anomaly_detected": execute_transaction_categorization,
-    "lease_expiring": execute_renewal_offer,
-}
+    if not tenant or not lease:
+        return False, {"error": "No tenant or lease could be resolved for renewal notice."}
 
-GENERATORS = {
-    "rent_overdue": generate_payment_reminder,
-    "payment_reminder": generate_payment_reminder,
-    "lead_follow_up": generate_lead_follow_up,
-    "vendor_assignment": generate_maintenance_triage,
-    "maintenance_triage": generate_maintenance_triage,
-    "categorize_transaction": generate_transaction_categorization,
-    "anomaly_detected": generate_transaction_categorization,
-    "lease_expiring": generate_renewal_offer,
-}
+    unit = lease.unit
+    property_name = unit.property.name if unit and getattr(unit, "property", None) else "your property"
+    unit_number = unit.unit_number if unit else "your unit"
+    end_date = _to_date(details.get("lease_end_date") or lease.end_date, lease.end_date)
+    end_date_text = end_date.isoformat() if end_date else "your lease end date"
+    message = _clean_text(
+        details.get("message"),
+        f"Your lease at {property_name}, Unit {unit_number} expires on {end_date_text}. "
+        "We'd like to offer you a renewal. Please contact your landlord to discuss terms.",
+    )
+
+    tenant_notification = _notify_user(
+        task.organization,
+        _tenant_user(tenant),
+        "Lease renewal notice",
+        message,
+        notification_type=Notification.TYPE_LEASE_EXPIRING,
+    )
+    landlord_notification = _notify_user(
+        task.organization,
+        _landlord_user(task.organization),
+        "Lease renewal notice sent",
+        f"Renewal notice sent to {_tenant_name(tenant)} for {property_name} Unit {unit_number}.",
+        notification_type=Notification.TYPE_GENERAL,
+    )
+
+    return True, {
+        "message": f"Renewal notice sent to {_tenant_name(tenant)}",
+        "tenant_notification_id": tenant_notification,
+        "landlord_notification_id": landlord_notification,
+    }
 
 
 def execute_task(task):
-    """Route a task to its executor."""
-    executor = EXECUTORS.get(task.task_type)
-    if executor:
-        return executor(task)
-    return False, f"No executor for task type: {task.task_type}"
+    """
+    Route a task to the appropriate executor based on proposed_action.action_type.
+    Returns (success: bool, result: dict)
+    """
+
+    details = _get_action_details(task)
+    action_type = _normalize_status(details.get("action_type"))
+
+    executors = {
+        "send_late_notice": execute_send_late_notice,
+        "send_reminder": execute_send_reminder,
+        "apply_late_fee": execute_apply_late_fee,
+        "create_notification": execute_create_notification,
+        "update_maintenance_priority": execute_update_maintenance_priority,
+        "update_maintenance_status": execute_update_maintenance_status,
+        "flag_for_review": execute_flag_for_review,
+        "create_journal_entry": execute_create_journal_entry,
+        "send_lease_renewal_notice": execute_send_lease_renewal_notice,
+    }
+
+    executor = executors.get(action_type)
+    if not executor:
+        return True, {
+            "message": (
+                f'Task completed. Action type "{action_type or "unspecified"}" '
+                "noted for manual follow-up."
+            )
+        }
+
+    try:
+        success, payload = executor(task)
+    except Exception as exc:
+        logger.exception("Error executing task id=%s", task.id)
+        return False, {"error": str(exc)}
+
+    if not isinstance(payload, dict):
+        if payload is None:
+            payload = {}
+        else:
+            payload = {"result": payload}
+
+    return bool(success), payload
 
 
 def generate_preview(task):
-    """Generate AI preview content for a task without executing."""
-    generator = GENERATORS.get(task.task_type)
-    if generator:
-        return generator(task)
-    return None
+    return _get_action_details(task) or {}

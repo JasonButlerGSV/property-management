@@ -18,7 +18,8 @@ class IsVendor(BasePermission):
     def has_permission(self, request, view):
         if not request.user or not request.user.is_authenticated:
             return False
-        return hasattr(request.user, "vendor_profile") and request.user.vendor_profile is not None
+        profile = getattr(request.user, "profile", None)
+        return profile is not None and profile.role == "vendor"
 
 
 class IsTenant(BasePermission):

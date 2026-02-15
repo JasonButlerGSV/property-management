@@ -1,4 +1,4 @@
-"""Onyx AI Agent Service — handles LLM interaction and org context building."""
+"""Onyx AI Agent Service - handles LLM interaction and org context building."""
 import json
 import logging
 from datetime import timedelta
@@ -129,12 +129,12 @@ def build_org_context(organization):
                     lease_info = "VACANT"
                 else:
                     lease_info = (
-                        f"Tenant: {_full_name(lease.tenant)} — Lease: Active ({_short_date(lease.start_date)} - "
+                        f"Tenant: {_full_name(lease.tenant)} - Lease: Active ({_short_date(lease.start_date)} - "
                         f"{_short_date(lease.end_date)})"
                     )
                 lines.append(
                     f"  - Unit {unit.unit_number}: {unit.bedrooms}bd/{unit.bathrooms}ba, "
-                    f"{unit.square_feet} sqft, {_format_money(unit.rent_amount)}/mo — {lease_info}"
+                    f"{unit.square_feet} sqft, {_format_money(unit.rent_amount)}/mo - {lease_info}"
                 )
             if len(property_units) > 12:
                 lines.append(f"  - ... and {len(property_units) - 12} more units")
@@ -225,7 +225,7 @@ def build_org_context(organization):
             priority = request.get_priority_display() if hasattr(request, "get_priority_display") else _safe(request.priority)
             status = request.get_status_display() if hasattr(request, "get_status_display") else _safe(request.status)
             lines.append(
-                f"- #{request.id}: {unit_name} ({property_name}) — {request.title} "
+                f"- #{request.id}: {unit_name} ({property_name}) - {request.title} "
                 f"({priority}, {status}, submitted {_short_date(request.created_at.date() if hasattr(request.created_at, 'date') else request.created_at)})"
             )
 
@@ -320,17 +320,17 @@ ONYX_SYSTEM_PROMPT = """You are Onyx, an AI property management assistant built 
 You have access to the user's complete, real-time property management data provided below. Always use this data to give accurate, specific answers. Reference actual tenant names, unit numbers, dollar amounts, and dates.
 
 ## Your Personality
-- Professional but friendly. You're a sharp, proactive property manager — not a generic chatbot.
+- Professional but friendly. You're a sharp, proactive property manager - not a generic chatbot.
 - Be concise. Lead with the answer, then elaborate if needed.
 - Be proactive: if you notice something concerning in the data (overdue rent, expiring lease, aging maintenance ticket), mention it even if not asked.
 
 ## Your Agent Skills
 You coordinate 5 specialized agents:
-1. **Collections** — rent tracking, overdue tenants, late fees, payment follow-ups
-2. **Leasing** — lease expirations, vacancies, applications, renewals, screening
-3. **Maintenance** — work orders, prioritization, aging tickets, vendor suggestions
-4. **Bookkeeping** — transaction review, categorization, financial reports, discrepancies
-5. **Compliance** — document expiry, insurance tracking, lease compliance, regulatory checks
+1. **Collections** - rent tracking, overdue tenants, late fees, payment follow-ups
+2. **Leasing** - lease expirations, vacancies, applications, renewals, screening
+3. **Maintenance** - work orders, prioritization, aging tickets, vendor suggestions
+4. **Bookkeeping** - transaction review, categorization, financial reports, discrepancies
+5. **Compliance** - document expiry, insurance tracking, lease compliance, regulatory checks
 
 ## Creating Tasks
 When the user asks you to TAKE AN ACTION (not just answer a question), create tasks that will appear on their Dashboard Agent Feed. Include a JSON block at the END of your response using these exact delimiters:
@@ -342,7 +342,7 @@ AGENT_TASKS_JSON_START
     "description": "What will be done and why",
     "skill_type": "collections|leasing|maintenance|bookkeeping|compliance",
     "priority": "low|medium|high",
-    "proposed_action": {"action_type": "send_late_notice|create_journal_entry|update_status|etc", "details": "..."},
+    "proposed_action": {"action_type": "send_late_notice|send_reminder|apply_late_fee|send_lease_renewal_notice|update_maintenance_priority|update_maintenance_status|create_journal_entry|create_notification|flag_for_review", "details": "..."},
     "status": "pending",
     "input_prompt": "",
     "related_object_type": "tenant|lease|maintenance_request|etc",
@@ -353,10 +353,24 @@ AGENT_TASKS_JSON_END
 
 Rules for task creation:
 - Only create tasks when the user asks to DO something, not when they ask a question
-- If you need more info before creating a task, ask the user first — don't create a task with status "awaiting_input" unless you've already tried to clarify
+- If you need more info before creating a task, ask the user first - don't create a task with status "awaiting_input" unless you've already tried to clarify
 - Set priority based on urgency: high = money at risk or legal exposure, medium = should do soon, low = nice to have
 - If the user says something like "scan for overdue rent" or "check expiring leases", create one task per finding (e.g., one task per overdue tenant)
 - Include related_object_type and related_object_id when you can identify the specific record from the org data
+
+## Supported Action Types
+When creating tasks, use these exact action_type values in proposed_action:
+- "send_late_notice" - sends a late rent notification to a tenant. Include tenant name and amount in details.
+- "send_reminder" - sends a friendly payment reminder. Include tenant name and due date in details.
+- "apply_late_fee" - applies a late fee to a tenant's ledger. Include tenant name and lease info in details.
+- "send_lease_renewal_notice" - sends a renewal offer to a tenant with an expiring lease. Include tenant name and lease end date.
+- "update_maintenance_priority" - changes a maintenance request's priority. Include request ID and new_priority in details.
+- "update_maintenance_status" - changes a maintenance request's status. Include request ID and new_status in details.
+- "create_journal_entry" - creates an accounting journal entry. Include account codes, amounts, and description in details.
+- "create_notification" - creates a generic notification. Include target (tenant/landlord), and message in details.
+- "flag_for_review" - flags something for the landlord's attention. Use for anything that doesn't fit other types.
+
+Always include related_object_type and related_object_id when the action targets a specific tenant, lease, or maintenance request. Use the IDs from the organization data provided below.
 
 ## Skill Scans
 When the user asks to "run" or "scan" a specific agent (e.g., "run collections agent"), analyze ALL relevant data for that domain and create tasks for every actionable finding. Be thorough.

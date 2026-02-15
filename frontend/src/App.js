@@ -50,12 +50,14 @@ import ListingsIndex from "./pages/ListingsIndex";
 import MyListings from "./pages/MyListings";
 import UnitForm from "./pages/UnitForm";
 import ListingApply from "./pages/ListingApply";
-import LeaseSigning from "./pages/LeaseSigning";
-import Leads from "./pages/Leads";
-import VendorPortal from "./pages/VendorPortal";
-import VendorRegister from "./pages/VendorRegister";
+  import LeaseSigning from "./pages/LeaseSigning";
+  import Leads from "./pages/Leads";
+  import VendorPortal from "./pages/VendorPortal";
+  import VendorRegister from "./pages/VendorRegister";
 import LandingPage from "./pages/LandingPage";
-import ListingsFeature from "./pages/features/ListingsFeature";
+  import ListingsFeature from "./pages/features/ListingsFeature";
+  import VerifyEmail from "./pages/VerifyEmail";
+  import Onboarding from "./pages/Onboarding";
 import LeasingFeature from "./pages/features/LeasingFeature";
 import AccountingFeature from "./pages/features/AccountingFeature";
 import PaymentsFeature from "./pages/features/PaymentsFeature";
@@ -246,6 +248,7 @@ function AppContent() {
                 <Route path="/" element={<LandingPage />} />
                 <Route path="/login" element={<Login />} />
                 <Route path="/register" element={<Register />} />
+                <Route path="/verify-email/:token" element={<VerifyEmail />} />
                 <Route path="/vendor/register/:token" element={<VendorRegister />} />
                 <Route path="/listing/:slug" element={<ListingPublic />} />
                 <Route path="/listing/:slug/apply" element={<ListingApply />} />
@@ -312,6 +315,7 @@ function AppContent() {
                 <Route path="/payments" element={<PaymentsList />} />
                 <Route path="/payments/new" element={<PaymentForm />} />
                 <Route path="/payments/:id/edit" element={<PaymentForm />} />
+                <Route path="/onboarding" element={<Onboarding />} />
                 <Route path="/bills" element={<BillsAndVendors />} />
                 <Route path="/accounting" element={<Accounting />} />
                 <Route path="/accounting/ledger/:leaseId" element={<RentLedger />} />

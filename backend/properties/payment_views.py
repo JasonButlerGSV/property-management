@@ -198,18 +198,38 @@ class CreatePaymentIntentView(APIView):
             )
 
         stripe.api_key = settings.STRIPE_SECRET_KEY
-        amount_cents = int((Decimal(lease.monthly_rent) * 100).quantize(Decimal("1")))
+        rent_amount = Decimal(lease.monthly_rent).quantize(Decimal("0.01"))
+        convenience_fee = Decimal("0.00")
+
+        if not organization.absorb_payment_fees:
+            convenience_fee = (
+                (rent_amount * organization.convenience_fee_percentage / Decimal("100"))
+                + organization.convenience_fee_flat
+            ).quantize(Decimal("0.01"))
+
+        total_amount = (rent_amount + convenience_fee).quantize(Decimal("0.01"))
+        amount_cents = int((total_amount * 100).quantize(Decimal("1")))
+        fee_note = (
+            f"Includes ${convenience_fee} convenience fee" if convenience_fee > 0 else None
+        )
+        payment_data = {
+            "amount": amount_cents,
+            "currency": "usd",
+            "metadata": {
+                "lease_id": str(lease.id),
+                "tenant_id": str(lease.tenant_id),
+                "user_id": str(request.user.id),
+                "rental_amount": str(rent_amount),
+                "convenience_fee": str(convenience_fee),
+                "fee_note": fee_note or "",
+            },
+        }
+
+        if organization.stripe_connect_account_id:
+            payment_data["transfer_data"] = {"destination": organization.stripe_connect_account_id}
 
         try:
-            intent = stripe.PaymentIntent.create(
-                amount=amount_cents,
-                currency="usd",
-                metadata={
-                    "lease_id": str(lease.id),
-                    "tenant_id": str(lease.tenant_id),
-                    "user_id": str(request.user.id),
-                },
-            )
+            intent = stripe.PaymentIntent.create(**payment_data)
         except stripe.error.StripeError as exc:
             return Response(
                 {"detail": str(exc)},
@@ -220,7 +240,10 @@ class CreatePaymentIntentView(APIView):
             {
                 "client_secret": intent.client_secret,
                 "payment_intent_id": intent.id,
-                "amount": str(lease.monthly_rent),
+                "amount": float(rent_amount),
+                "convenience_fee": float(convenience_fee),
+                "total": float(total_amount),
+                "fee_note": fee_note,
                 "currency": "usd",
             }
         )

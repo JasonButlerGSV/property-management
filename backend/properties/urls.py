@@ -7,6 +7,7 @@ from .payment_views import (
     PaymentHistoryView,
 )
 from . import tenant_portal_views
+from . import stripe_onboarding_views
 from .views import (
     AccountingDashboardView,
     AccountingCashflowView,
@@ -54,6 +55,8 @@ from .views import (
     ScreeningRequestViewSet,
     ScreeningConsentPublicView,
     LeaseSigningPublicView,
+    VerifyEmailView,
+    ResendVerificationView,
     TenantViewSet,
     UnitViewSet,
     ClassificationRuleViewSet,
@@ -254,6 +257,16 @@ urlpatterns = [
         name="blog-detail-nested",
     ),
     path(
+        "verify-email/<str:token>/",
+        VerifyEmailView.as_view(),
+        name="verify-email",
+    ),
+    path(
+        "resend-verification/",
+        ResendVerificationView.as_view(),
+        name="resend-verification",
+    ),
+    path(
         "screening/consent/<str:token>/",
         ScreeningConsentPublicView.as_view(),
         name="screening-consent",
@@ -262,6 +275,41 @@ urlpatterns = [
         "lease/sign/<str:token>/",
         LeaseSigningPublicView.as_view(),
         name="lease-sign",
+    ),
+    path(
+        "stripe/connect/create-account/",
+        stripe_onboarding_views.StripeConnectCreateView.as_view(),
+        name="stripe-connect-create-account",
+    ),
+    path(
+        "stripe/connect/status/",
+        stripe_onboarding_views.StripeConnectStatusView.as_view(),
+        name="stripe-connect-status",
+    ),
+    path(
+        "stripe/connect/create-login-link/",
+        stripe_onboarding_views.StripeConnectLoginLinkView.as_view(),
+        name="stripe-connect-create-login-link",
+    ),
+    path(
+        "stripe/customer/setup-intent/",
+        stripe_onboarding_views.StripeCustomerSetupIntentView.as_view(),
+        name="stripe-customer-setup-intent",
+    ),
+    path(
+        "stripe/customer/save-payment-method/",
+        stripe_onboarding_views.StripeCustomerSavePaymentMethodView.as_view(),
+        name="stripe-customer-save-payment-method",
+    ),
+    path(
+        "stripe/customer/payment-method/",
+        stripe_onboarding_views.StripeCustomerPaymentMethodView.as_view(),
+        name="stripe-customer-payment-method",
+    ),
+    path(
+        "stripe/fee-settings/",
+        stripe_onboarding_views.StripeFeeSettingsView.as_view(),
+        name="stripe-fee-settings",
     ),
     path(
         "accounting/generate-charges/",
