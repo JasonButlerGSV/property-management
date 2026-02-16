@@ -1,6 +1,6 @@
 # Onyx PM — Product Roadmap
 
-**Last Updated:** February 15, 2026
+**Last Updated:** February 16, 2026
 
 ---
 
@@ -54,6 +54,29 @@
 - [x] Document management
 - [x] In-app messaging (supports tenants with/without accounts)
 
+### Vendor Management & Work Orders
+- [x] Vendor profiles with invite-driven onboarding
+- [x] Vendor portal route for login and onboarding actions
+- [x] Vendor management dashboard and vendor filtering
+- [x] Work order lifecycle (create, assign, track, complete)
+- [x] Vendor invoice creation, approval, rejection, and paid workflow
+
+### Leads & Automation
+- [x] Lead pipeline with stage progression, source, and activity tracking
+- [x] Lead summary and pipeline analytics
+- [x] Agent skills/tasks infrastructure for automated operational workflows
+- [x] Agent task review and execution from landlord dashboard feed
+
+### AutoPay
+- [x] Tenant autopay setup intent and enrollment APIs
+- [x] Autopay status, update, and cancellation APIs
+
+### Bank Accounting Extensions
+- [x] Transaction import upload, mapping, and staged review
+- [x] Auto-classification rule engine for imported rows
+- [x] Bank reconciliation API and matching workflows
+- [x] Accounting UI support for import flow and reconciliation tabs
+
 ### Notifications
 - [x] Email notification system (10 notification types wired into views)
 - [x] HTML email template with Onyx PM branding
@@ -70,28 +93,25 @@
 ## Phase 2: Accounting Polish & Bank Integration 🔄
 
 ### Accounting Polish (Next Up)
-- [x] Fix Chart of Accounts tree display (hierarchy, indentation, codes)
 - [ ] Test Record Income / Record Expense / Transfer dialogs end-to-end
 - [ ] Test journal entry creation and posting flow
 - [ ] Verify P&L, balance sheet, trial balance reports produce correct data
 - [ ] Test accounting period locking (prevent posting to locked periods)
 - [ ] Add sample data: create a few manual journal entries to verify the system
+- [ ] Improve auditability for import/reconciliation actions and edge-case reporting
 
 ### Bank Account Integration (Plaid)
 - [ ] Plaid Link integration for connecting bank accounts
 - [ ] BankAccount model (institution, account name, mask, Plaid tokens)
 - [ ] Automatic transaction import from Plaid
-- [ ] ImportedTransaction staging model (raw bank data, pending classification)
-- [ ] Import review UI: match imported transactions to accounts, approve/reject
 - [ ] Duplicate detection via transaction hash
-- [ ] Auto-classification rules (match description/vendor patterns to expense categories)
-- [ ] Bank reconciliation workflow (match imported vs booked, find discrepancies)
+- [ ] Manual Plaid export reconciliation UI for unresolved differences
 
 ### Transaction Import (CSV/OFX)
-- [ ] CSV upload and parse for manual bank statement import
+- [x] CSV upload and parse for manual bank statement import
+- [x] Column mapping UI for CSV imports
+- [x] Staged review before booking
 - [ ] OFX file support
-- [ ] Column mapping UI for CSV imports
-- [ ] Staged review before booking
 
 ---
 

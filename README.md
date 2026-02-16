@@ -29,7 +29,12 @@ Primary references for onboarding and planning:
   - `Payment`, `Transaction`, `RentLedgerEntry`, `LateFeeRule`
   - `AccountingCategory`, `JournalEntry`, `JournalEntryLine`, `AccountingPeriod`, `RecurringTransaction`
   - `MaintenanceRequest`, `Notification`, `Message`
+  - `AutoPayEnrollment`
   - `Document`, `Expense`, `OwnerStatement`
+  - `Vendor`, `VendorInvitation`, `Bill`, `BillPayment`, `WorkOrder`, `WorkOrderNote`, `VendorInvoice`
+  - `TransactionImport`, `ImportedTransaction`, `ClassificationRule`
+  - `BankReconciliation`, `ReconciliationMatch`
+  - `Lead`, `LeadActivity`, `AgentSkill`, `AgentTask`, `AgentChatMessage`
 - `backend/properties/serializers.py`
   - Domain serializers + read-only computed fields + validation for public screening/lease forms
 - `backend/properties/views.py`
@@ -53,11 +58,13 @@ Public endpoints (`AllowAny`) are in `backend/properties/urls.py` and `backend/p
 - Public application submit for a listing: `/api/listings/<slug>/apply/`
 - Tenant/public screening consent: `/api/screening/consent/<token>/`
 - Public lease signing: `/api/lease/sign/<token>/`
+- Public vendor registration portal: `/api/vendor-portal/register/<token>/`
 
 Protected/admin endpoints are under `/api/` (JWT required unless noted), served by DRF routers and custom API views in:
 
 - `backend/properties/urls.py` (router + named custom paths)
 - `backend/properties/payment_views.py` (Stripe intent + confirmation)
+- `backend/properties/lead_views.py`, `backend/properties/agent_views.py`, `backend/properties/bill_views.py`, `backend/properties/vendor_portal_views.py` (lead, AI tasks, vendor ops, portal actions)
 - `backend/properties/permissions.py` (role constraints)
 
 ### API feature coverage (backend)
@@ -77,11 +84,28 @@ Protected/admin endpoints are under `/api/` (JWT required unless noted), served 
   - `/api/payments/create-intent/`, `/api/payments/confirm/`
   - `/api/rent-ledger/`
   - `/api/accounting/*` dashboards and reports
+- **AutoPay & recurring billing**
+  - `/api/autopay/status/`, `/api/autopay/setup-intent/`
+  - `/api/autopay/enroll/`, `/api/autopay/update/`, `/api/autopay/cancel/`, `/api/autopay/enrollments/`
 - **Accounting**
   - `/api/accounting/categories`, `/api/accounting/transactions`
   - `/api/expenses/`, `/api/accounting/late-fee-rules/`, `/api/accounting/dashboard/`
   - `/api/accounting/pnl/`, `/api/accounting/cashflow/`, `/api/accounting/rent-roll/`
   - `/api/accounting/tax-report/`, `/api/accounting/owner-statements/`, `/api/accounting/generate-charges/`
+- **Bank import + reconciliation**
+  - `/api/accounting/imports/`, `/api/accounting/imports/<id>/confirm-mapping/`, `/api/accounting/imports/<id>/book/`
+  - `/api/accounting/imported-transactions/`, `/api/accounting/imported-transactions/bulk-approve/`
+  - `/api/accounting/classification-rules/`, `/api/accounting/classification-rules/create-from-transaction/`, `/api/accounting/classification-rules/test/`
+  - `/api/accounting/reconciliations/`, `/api/accounting/reconciliations/<id>/add-match/`, `/api/accounting/reconciliations/<id>/remove-match/`, `/api/accounting/reconciliations/<id>/exclude/`, `/api/accounting/reconciliations/<id>/complete/`
+- **Leads + agent workflows**
+  - `/api/leads/`, `/api/leads/<id>/add_activity/`, `/api/leads/<id>/schedule_tour/`, `/api/leads/<id>/complete_tour/`, `/api/leads/<id>/mark_lost/`, `/api/leads/<id>/convert_to_application/`
+  - `/api/leads/summary/`, `/api/leads/pipeline/`
+  - `/api/agent/skills/`, `/api/agent/tasks/`, `/api/agent/tasks/<id>/approve/`, `/api/agent/tasks/<id>/dismiss/`, `/api/agent/tasks/<id>/execute/`, `/api/agent/tasks/<id>/provide-input/`
+- **Vendors + work orders**
+  - `/api/vendors/`, `/api/vendors/<id>/invite/`, `/api/vendors/invitations/`, `/api/vendors/<id>/bills/`
+  - `/api/work-orders/`, `/api/work-orders/<id>/add-note/`, `/api/work-orders/summary/`
+  - `/api/vendor-invoices/`, `/api/vendor-invoices/<id>/approve/`, `/api/vendor-invoices/<id>/reject/`, `/api/vendor-invoices/<id>/mark-paid/`
+  - `/api/vendor-portal/work-orders/`, `/api/vendor-portal/work-orders/<id>/`, `/api/vendor-portal/invoices/`, `/api/vendor-portal/dashboard/`
 - **Screening**
   - `/api/screenings/` plus `/send-consent` and `/run-screening`
   - public tokenized consent endpoint used by tenants
@@ -105,9 +129,15 @@ Protected/admin endpoints are under `/api/` (JWT required unless noted), served 
 | Journal entries | `/api/accounting/journal-entries/`, `/api/accounting/journal-entries/{id}/post/`, `/api/accounting/journal-entries/{id}/reverse/`, `/api/accounting/journal-entries/{id}/void/` | GET / POST | Landlord | Double-entry write surface |
 | Legacy accounting bridge | `/api/accounting/transactions/` | CRUD | Landlord | Kept for compatibility with older consumers |
 | Quick entry endpoints | `/api/accounting/record-income/`, `/api/accounting/record-expense/`, `/api/accounting/record-transfer/` | POST | Landlord | Validated balanced entry creation |
+| AutoPay | `/api/autopay/status/`, `/api/autopay/setup-intent/`, `/api/autopay/enroll/`, `/api/autopay/update/`, `/api/autopay/cancel/`, `/api/autopay/enrollments/` | GET / POST / PATCH | Tenant | Tenant-driven recurring payment setup and management |
 | Reports | `/api/accounting/dashboard/`, `/api/accounting/pnl/`, `/api/accounting/cashflow/`, `/api/accounting/rent-roll/`, `/api/accounting/tax-report/`, `/api/accounting/reports/trial-balance/`, `/api/accounting/reports/balance-sheet/`, `/api/accounting/reports/general-ledger/` | GET | Landlord | Some current logic still reads `Transaction` aggregates |
+| Bank import | `/api/accounting/imports/`, `/api/accounting/imports/{id}/confirm-mapping/`, `/api/accounting/imported-transactions/`, `/api/accounting/imported-transactions/bulk-approve/`, `/api/accounting/imports/{id}/book/` | GET / POST / PATCH | Landlord | Upload, map, classify, and stage bank rows before booking |
+| Reconciliation | `/api/accounting/reconciliations/`, `/api/accounting/reconciliations/{id}/complete/`, `/api/accounting/reconciliations/{id}/add-match/`, `/api/accounting/reconciliations/{id}/exclude/` | GET / POST | Landlord | Match bank rows to posted lines and reconcile balances |
+| Classification rules | `/api/accounting/classification-rules/`, `/api/accounting/classification-rules/create-from-transaction/`, `/api/accounting/classification-rules/test/` | GET / POST / PATCH | Landlord | Rule-based auto-tagging for imported transactions |
 | Owner statements | `/api/accounting/owner-statements/`, `/api/accounting/owner-statements/generate/` | GET / POST | Landlord | Existing workflow unchanged |
 | Period + recurring | `/api/accounting/periods/`, `/api/accounting/periods/{id}/lock/`, `/api/accounting/periods/{id}/unlock/`, `/api/accounting/recurring/`, `/api/accounting/recurring/{id}/run/` | CRUD + POST | Landlord | Period lock checks and recurring template run |
+| Vendor ops | `/api/vendors/`, `/api/work-orders/`, `/api/vendor-invoices/`, `/api/vendor-portal/work-orders/`, `/api/vendor-portal/invoices/`, `/api/vendor-portal/dashboard/` | CRUD + action routes | Landlord, vendor | Vendor onboarding, assignment, invoicing, and portal execution |
+| Leads & tasks | `/api/leads/`, `/api/leads/{id}/schedule_tour/`, `/api/agent/tasks/{id}/approve/`, `/api/agent/tasks/{id}/execute/` | CRUD / action routes | Landlord | Lead conversion and AI task orchestration |
 | Operations | `/api/expenses/`, `/api/accounting/late-fee-rules/`, `/api/maintenance-requests/`, `/api/messages/`, `/api/notifications/`, `/api/documents/` | CRUD / action routes | JWT | Operational/supporting modules |
 
 ### Security / tenancy model
@@ -129,6 +159,8 @@ Protected/admin endpoints are under `/api/` (JWT required unless noted), served 
 - Frontend COA display now handles both nested and flat chart payloads, sorts by account code, indents hierarchy, and exposes account code + header/balance rendering behavior.
 - Rent roll API and UI now include/read explicit `property_name` and `unit_number` fields.
 - `seed_accounts` and `run_recurring_transactions` commands are still pending; duplicate cleanup command is now available.
+- New management commands now include `run_recurring_transactions.py`, `process_autopay.py`, `run_agents.py`, `seed_vendors.py`, `seed_leads.py`, `seed_work_orders.py`.
+- Bank import and reconciliation endpoints are now live (`/api/accounting/imports/*`, `/api/accounting/imported-transactions/*`, `/api/accounting/reconciliations/*`) plus `ClassificationRule`.
 - Some accounting report paths still read legacy `Transaction` totals in selected legacy views while journal-line-backed endpoints are now primary for new reporting flows.
 
 ## Frontend architecture
@@ -141,17 +173,20 @@ Protected/admin endpoints are under `/api/` (JWT required unless noted), served 
     - `/listing/:slug`, `/listing/:slug/apply`, `/browse-listings`
     - `/screening/consent/:token`, `/lease/sign/:token`
   - Protected routes under shared layout:
-    - `/dashboard`, `/properties`, `/tenants`, `/screenings`, `/applications`, `/leases`
-    - `/payments`, `/accounting*`, `/maintenance`, `/messages`, `/documents`, `/templates`
-    - `/my-lease`, `/pay-rent`, `/listings`, `/settings` etc.
+  - `/dashboard`, `/properties`, `/tenants`, `/screenings`, `/applications`, `/leases`
+  - `/payments`, `/accounting*`, `/maintenance`, `/messages`, `/documents`, `/templates`
+  - `/my-lease`, `/pay-rent`, `/listings`, `/settings`, `/leads`, `/vendors`, `/work-orders` etc.
+  - `/vendor-portal`, `/vendor-portal/work-orders`, `/vendor-portal/invoices`
 - `frontend/src/services/auth.js`
   - In-memory token handling and register/login/refresh/logout helpers
 - `frontend/src/services/api.js`
   - Central API client (axios) with request/refresh interceptors
   - Dedicated methods for each backend endpoint including public + tenant/landlord flows
   - Agent API helper methods for dashboard automation (`getAgentSkills`, `getAgentTaskFeed`, `approveAgentTask`, `dismissAgentTask`, `executeAgentTask`, `previewAgentTask`, `runAgentSkill`, `getAgentTaskSummary`)
+  - Autopay helpers (`autoPaySetupIntent`, `autoPayEnroll`, `autoPayUpdate`, `autoPayCancel`, `getAutopayEnrollments`, `getAutoPayStatus`)
+  - Lead, vendor, and reconciliation helpers (`getLeads`, `getVendors`, `getWorkOrders`, `getVendorPortalWorkOrders`, `getImportedTransactions`, `getReconciliations`, `createReconciliation`, `addReconciliationMatch`)
 - `frontend/src/services/userContext.js`
-  - User + organization context + role flags (`isTenant`, `isLandlord`, `isOrgAdmin`)
+  - User + organization context + role flags (`isTenant`, `isLandlord`, `isOrgAdmin`, `isVendor`)
 - `frontend/src/services/themeContext.js`
   - Session-scoped dark/light theme
 - `frontend/src/components/Layout.js`
@@ -251,6 +286,15 @@ Request
   - Stripe intents for monthly payment (tenant side)
   - Payment creation posts financial records and keeps rent ledger consistent via signals
   - Accounting layer supports reporting, top categories, PnL, cashflow, tax exports, and owner statements
+- **Autopay**
+  - Tenant-driven recurring payment enrollment lifecycle (setup, update, cancel)
+  - Landlord/tenant visibility into active schedules through enrollment APIs
+- **Vendor and contractor workflows**
+  - Vendor onboarding/invitations and work-order lifecycle management
+  - Vendor portal for accepting/starting/completing work and submitting invoices
+- **Lead to tenant pipeline**
+  - Leads move from capture through tour scheduling and application conversion
+  - Agent-backed tasks surface reminders and actions
 - **Notifications**
   - recurring in-app notifications and optional email side effects through command jobs and action triggers
 
@@ -266,6 +310,16 @@ Configured as Django management commands (callable manually, suitable for schedu
   - removes duplicate COA categories per organization for name-based collisions
 - `backend/properties/management/commands/seed_data.py`
   - loads demo dataset for local environments
+- `backend/properties/management/commands/process_autopay.py`
+  - enqueues and processes automated autopay charges from active enrollments
+- `backend/properties/management/commands/run_agents.py`
+  - generates recurring AgentTask entries for collections, leasing, and maintenance scenarios
+- `backend/properties/management/commands/seed_vendors.py`
+  - creates vendor, bill, and work-order sample data
+- `backend/properties/management/commands/seed_leads.py`
+  - creates lead and lead activity sample data
+- `backend/properties/management/commands/seed_work_orders.py`
+  - creates recurring vendor work-order fixtures
 - `backend/properties/management/commands/create_admin.py`
   - creates default admin + org (used by backend startup config)
 
