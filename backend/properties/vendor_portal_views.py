@@ -13,9 +13,22 @@ from rest_framework.views import APIView
 from rest_framework.viewsets import ModelViewSet
 
 from .mixins import resolve_request_organization
-from .models import Bill, Vendor, WorkOrder, WorkOrderNote
+from .models import (
+    Bill,
+    Notification,
+    Vendor,
+    VendorInvitation,
+    VendorInvoice,
+    WorkOrder,
+    WorkOrderNote,
+)
 from .permissions import IsLandlord, IsVendor
-from .serializers import BillSerializer, VendorInvoiceSerializer, VendorWorkOrderSerializer
+from .serializers import (
+    BillSerializer,
+    VendorInvoiceSerializer,
+    VendorInvitationSerializer,
+    VendorWorkOrderSerializer,
+)
 
 
 def _to_decimal(value):
@@ -135,10 +148,21 @@ class VendorPortalWorkOrderViewSet(ModelViewSet):
 
     @action(detail=True, methods=["post"], url_path="submit-invoice")
     def submit_invoice(self, request, pk=None):
-        serializer = VendorInvoiceSerializer(data=request.data, context={"request": request})
+        vendor = getattr(request.user, "vendor_profile", None)
+        if not vendor:
+            return Response(
+                {"detail": "Vendor profile not found."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        organization = resolve_request_organization(request) or vendor.organization
+        serializer = VendorInvoiceSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        bill = serializer.save(work_order=self.get_object())
-        return Response(BillSerializer(bill).data, status=status.HTTP_201_CREATED)
+        invoice = serializer.save(
+            work_order=self.get_object(),
+            vendor=vendor,
+            organization=organization,
+        )
+        return Response(VendorInvoiceSerializer(invoice).data, status=status.HTTP_201_CREATED)
 
 
 class VendorPortalProfileView(APIView):
@@ -208,6 +232,135 @@ class VendorPortalDashboardView(APIView):
                 "pending_payment": pending_payment,
             }
         )
+
+
+class VendorInvitationView(APIView):
+    permission_classes = [IsAuthenticated, IsLandlord]
+
+    def post(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response(
+                {"detail": "Organization context required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        email = (request.data.get("email") or "").strip()
+        message = (request.data.get("message") or "").strip()
+        if not email:
+            return Response(
+                {"email": "Email is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        import secrets
+        from datetime import timedelta
+
+        invitation = VendorInvitation.objects.create(
+            organization=organization,
+            email=email,
+            token=secrets.token_urlsafe(32),
+            invited_by=request.user,
+            message=message,
+            expires_at=timezone.now() + timedelta(days=7),
+        )
+        Notification.objects.create(
+            recipient=request.user,
+            organization=organization,
+            title="Vendor invitation sent",
+            message=f"Vendor invitation sent to {email}",
+            notification_type=Notification.TYPE_GENERAL,
+            link=f"/vendor/register/{invitation.token}/",
+        )
+        serializer = VendorInvitationSerializer(invitation)
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+    def get(self, request):
+        organization = resolve_request_organization(request)
+        invitations = VendorInvitation.objects.filter(organization=organization)
+        serializer = VendorInvitationSerializer(invitations, many=True)
+        return Response(serializer.data)
+
+
+class VendorInvoiceListView(APIView):
+    permission_classes = [IsAuthenticated, IsVendor]
+
+    def get(self, request):
+        vendor = getattr(request.user, "vendor_profile", None)
+        if not vendor:
+            return Response(
+                {"detail": "Vendor profile not found."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        invoices = VendorInvoice.objects.filter(vendor=vendor)
+        serializer = VendorInvoiceSerializer(invoices, many=True)
+        return Response(serializer.data)
+
+    def post(self, request):
+        vendor = getattr(request.user, "vendor_profile", None)
+        if not vendor:
+            return Response(
+                {"detail": "Vendor profile not found."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        serializer = VendorInvoiceSerializer(data=request.data)
+        if serializer.is_valid():
+            invoice = serializer.save(
+                vendor=vendor,
+                organization=resolve_request_organization(request) or vendor.organization,
+            )
+            return Response(VendorInvoiceSerializer(invoice).data, status=status.HTTP_201_CREATED)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+class LandlordInvoiceListView(APIView):
+    permission_classes = [IsAuthenticated, IsLandlord]
+
+    def get(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response(
+                {"detail": "Organization context required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        invoices = VendorInvoice.objects.filter(organization=organization)
+        serializer = VendorInvoiceSerializer(invoices, many=True)
+        return Response(serializer.data)
+
+
+class InvoiceActionView(APIView):
+    permission_classes = [IsAuthenticated, IsLandlord]
+
+    def post(self, request, pk, action):
+        from django.utils import timezone
+
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response(
+                {"detail": "Organization context required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        invoice = VendorInvoice.objects.filter(id=pk, organization=organization).first()
+        if not invoice:
+            return Response(
+                {"detail": "Invoice not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        if action == "approve":
+            invoice.status = VendorInvoice.STATUS_APPROVED
+            invoice.approved_at = timezone.now()
+        elif action == "reject":
+            invoice.status = VendorInvoice.STATUS_REJECTED
+            invoice.rejection_reason = (request.data.get("reason") or "").strip()
+        elif action == "mark-paid":
+            invoice.status = VendorInvoice.STATUS_PAID
+            invoice.paid_at = timezone.now()
+        else:
+            return Response({"error": "Invalid action"}, status=status.HTTP_400_BAD_REQUEST)
+
+        invoice.save()
+        serializer = VendorInvoiceSerializer(invoice)
+        return Response(serializer.data)
 
 
 class VendorInviteView(APIView):
@@ -305,4 +458,28 @@ class VendorRegisterView(APIView):
                 "vendor_id": vendor.id,
             },
             status=status.HTTP_201_CREATED,
+        )
+
+
+class VendorInvitationCheckView(VendorRegisterView):
+    """Validate vendor invite tokens before registration."""
+
+    def get(self, request, token):
+        from django.utils import timezone
+
+        token = (token or "").strip()
+        try:
+            invitation = VendorInvitation.objects.get(token=token, status=VendorInvitation.STATUS_PENDING)
+        except VendorInvitation.DoesNotExist:
+            return Response({"valid": False, "error": "Invalid invitation"})
+
+        if invitation.expires_at < timezone.now():
+            return Response({"valid": False, "error": "Invitation expired"})
+
+        return Response(
+            {
+                "valid": True,
+                "email": invitation.email,
+                "organization_name": invitation.organization.name,
+            }
         )

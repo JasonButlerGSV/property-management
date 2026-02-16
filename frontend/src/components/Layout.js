@@ -151,6 +151,7 @@ const landlordGroups = [
     items: [
       { label: "Tenants", path: "/tenants", icon: <PeopleIcon /> },
       { label: "Maintenance", path: "/maintenance", icon: <BuildIcon /> },
+      { label: "Vendors", path: "/vendors", icon: <BuildIcon /> },
       { label: "Documents", path: "/documents", icon: <FolderIcon /> },
       { label: "Messages", path: "/messages", icon: <ChatBubbleOutlineIcon /> },
     ],
@@ -171,7 +172,7 @@ const landlordGroups = [
   if (pathname.startsWith("/vendor-portal")) return "Vendor Portal";
   const marketing = ["/listings", "/syndication", "/leads"];
   const leasing = ["/applications", "/screening", "/leases"];
-  const operations = ["/tenants", "/maintenance", "/documents", "/messages", "/my-maintenance"];
+  const operations = ["/tenants", "/maintenance", "/documents", "/messages", "/vendors", "/my-maintenance"];
   const finance = ["/payments", "/bills", "/accounting"];
 
   if (pathname === "/dashboard") return "Dashboard";

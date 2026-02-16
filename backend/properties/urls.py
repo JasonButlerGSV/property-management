@@ -67,6 +67,11 @@ from .views import (
 )
 from .bill_views import BillPaymentViewSet, BillViewSet, VendorViewSet
 from .vendor_portal_views import (
+    InvoiceActionView,
+    LandlordInvoiceListView,
+    VendorInvitationCheckView,
+    VendorInvitationView,
+    VendorInvoiceListView,
     VendorInviteView,
     VendorPortalDashboardView,
     VendorPortalProfileView,
@@ -387,13 +392,38 @@ urlpatterns = [
         name="vendor-portal-dashboard",
     ),
     path(
+        "api/vendors/invite/",
+        VendorInvitationView.as_view(),
+        name="vendor-invite-bulk",
+    ),
+    path(
+        "api/vendors/invitations/",
+        VendorInvitationView.as_view(),
+        name="vendor-invitations",
+    ),
+    path(
         "api/vendors/<int:pk>/invite/",
         VendorInviteView.as_view(),
         name="vendor-invite",
     ),
     path(
+        "api/vendor-portal/invoices/",
+        VendorInvoiceListView.as_view(),
+        name="vendor-portal-invoices",
+    ),
+    path(
+        "api/vendor-invoices/",
+        LandlordInvoiceListView.as_view(),
+        name="landlord-vendor-invoices",
+    ),
+    path(
+        "api/vendor-invoices/<int:pk>/<str:action>/",
+        InvoiceActionView.as_view(),
+        name="vendor-invoice-action",
+    ),
+    path(
         "api/vendor/register/<str:token>/",
-        VendorRegisterView.as_view(),
+        VendorInvitationCheckView.as_view(),
         name="vendor-register",
     ),
     path("api/ai/chat/", AiChatView.as_view(), name="ai-chat"),

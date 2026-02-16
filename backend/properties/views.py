@@ -58,6 +58,8 @@ from .models import (
     AccountingPeriod,
     RecurringTransaction,
     Unit,
+    Vendor,
+    VendorInvitation,
     UserProfile,
 )
 from .permissions import IsLandlord, IsOrgAdmin
@@ -859,8 +861,8 @@ class OrganizationInviteView(APIView):
         errors = {}
         if not email:
             errors["email"] = "Email is required."
-        if role not in {UserProfile.ROLE_LANDLORD, UserProfile.ROLE_TENANT}:
-            errors["role"] = "Role must be either 'landlord' or 'tenant'."
+        if role not in {UserProfile.ROLE_LANDLORD, UserProfile.ROLE_TENANT, UserProfile.ROLE_VENDOR}:
+            errors["role"] = "Role must be landlord, tenant, or vendor."
         if errors:
             return Response(errors, status=status.HTTP_400_BAD_REQUEST)
 
@@ -4941,6 +4943,43 @@ class CustomTokenObtainPairView(TokenObtainPairView):
         return super().post(request, *args, **kwargs)
 
 
+
+
+def _normalize_vendor_category(raw_category):
+    choices = {code: label for code, label in Vendor.VENDOR_CATEGORY_CHOICES}
+    if isinstance(raw_category, (list, tuple, set)):
+        raw_category = next((item for item in raw_category if item), "")
+
+    category_value = (str(raw_category or "").strip() if raw_category is not None else "")
+    if not category_value:
+        return Vendor.VENDOR_CATEGORY_CHOICES[0][0] if getattr(Vendor, "VENDOR_CATEGORY_CHOICES", None) else "other"
+
+    if category_value in choices:
+        return category_value
+
+    normalized = category_value.lower().strip().replace(" ", "_").replace("-", "_")
+    if normalized in choices:
+        return normalized
+
+    for code, label in Vendor.VENDOR_CATEGORY_CHOICES:
+        if normalized == str(label).lower().replace(" ", "_").replace("-", "_"):
+            return code
+
+    return Vendor.VENDOR_CATEGORY_CHOICES[-1][0]
+
+
+def _coerce_bool(value):
+    if value is None:
+        return False
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        return bool(value)
+    if isinstance(value, str):
+        return value.strip().lower() in {"1", "true", "t", "yes", "on"}
+    return bool(value)
+
+
 class RegisterView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
@@ -4953,6 +4992,7 @@ class RegisterView(APIView):
         last_name = (request.data.get("last_name") or "").strip()
         role = (request.data.get("role") or UserProfile.ROLE_LANDLORD).strip().lower()
         tenant_id = request.data.get("tenant_id")
+        vendor_invite = (request.data.get("vendor_invite") or request.data.get("invite") or request.data.get("invite_token") or "").strip()
 
         errors = {}
         if not username:
@@ -4961,8 +5001,29 @@ class RegisterView(APIView):
             errors["email"] = "Email is required."
         if not password:
             errors["password"] = "Password is required."
-        if role not in {UserProfile.ROLE_LANDLORD, UserProfile.ROLE_TENANT}:
-            errors["role"] = "Role must be either 'landlord' or 'tenant'."
+        if role not in {UserProfile.ROLE_LANDLORD, UserProfile.ROLE_TENANT, UserProfile.ROLE_VENDOR}:
+            errors["role"] = "Role must be landlord, tenant, or vendor."
+        if errors:
+            return Response(errors, status=status.HTTP_400_BAD_REQUEST)
+
+        logger.info("Register request received for username=%s role=%s", username, role)
+
+        invitation = None
+        vendor_organization = None
+
+        if role == UserProfile.ROLE_VENDOR:
+            if vendor_invite:
+                invitation = VendorInvitation.objects.filter(token=vendor_invite).first()
+                if not invitation:
+                    errors["vendor_invite"] = "Invalid vendor invite token."
+                elif invitation.expires_at and invitation.expires_at < timezone.now():
+                    invitation = None
+                    errors["vendor_invite"] = "Vendor invite token has expired."
+                elif invitation.status == VendorInvitation.STATUS_ACCEPTED:
+                    errors["vendor_invite"] = "Vendor invite token has already been used."
+                else:
+                    vendor_organization = invitation.organization
+
         if errors:
             return Response(errors, status=status.HTTP_400_BAD_REQUEST)
 
@@ -4991,6 +5052,11 @@ class RegisterView(APIView):
             )
 
         owner_label = first_name.strip() or last_name.strip() or username
+        business_name = request.data.get("name") or request.data.get("business_name") or ""
+        vendor_category = _normalize_vendor_category(
+            request.data.get("category") or request.data.get("service_categories")
+        )
+        vendor_phone = (request.data.get("phone") or "").strip()
         org_name = f"{owner_label}'s Properties"
 
         try:
@@ -5037,6 +5103,36 @@ class RegisterView(APIView):
                     "updated_at",
                 ]
             )
+
+            if role == UserProfile.ROLE_VENDOR:
+                vendor_name = (
+                    (request.data.get("name") or request.data.get("business_name") or "").strip()
+                    or f"{user.first_name} {user.last_name}".strip()
+                    or user.username
+                )
+                is_1099_eligible = _coerce_bool(request.data.get("is_1099_eligible"))
+                vendor_payload = {
+                    "user": user,
+                    "name": vendor_name,
+                    "contact_name": (request.data.get("contact_name") or "").strip(),
+                    "email": (request.data.get("vendor_email") or user.email).strip(),
+                    "phone": (request.data.get("phone") or "").strip(),
+                    "address": (request.data.get("address") or "").strip(),
+                    "category": vendor_category,
+                    "tax_id": (request.data.get("tax_id") or request.data.get("taxId") or "").strip(),
+                    "is_1099_eligible": is_1099_eligible,
+                    "notes": (request.data.get("notes") or "").strip(),
+                }
+                if vendor_organization:
+                    vendor_payload["organization"] = vendor_organization
+                vendor = Vendor.objects.create(
+                    **vendor_payload,
+                )
+                if invitation:
+                    invitation.vendor = vendor
+                    invitation.status = VendorInvitation.STATUS_ACCEPTED
+                    invitation.save(update_fields=["vendor", "status"])
+
             send_verification_email(user=user, token=profile.email_verification_token)
             logger.info(
                 "Registered user id=%s role=%s org=%s",

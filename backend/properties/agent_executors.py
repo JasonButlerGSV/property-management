@@ -1,7 +1,9 @@
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 import logging
+import uuid
 
+from django.core.files.base import ContentFile
 from django.db import transaction as db_transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -15,10 +17,18 @@ from .models import (
     LateFeeRule,
     Notification,
     RentLedgerEntry,
+    ScreeningRequest,
+    RentalApplication,
     Tenant,
+    Unit,
     UserProfile,
+    Vendor,
+    WorkOrder,
+    Document,
 )
 from .signals import recalculate_lease_balances
+from .utils import generate_lease_document
+from .emails import send_lease_signing_request, send_screening_consent_request, send_application_status_update
 
 logger = logging.getLogger(__name__)
 
@@ -89,6 +99,20 @@ def _to_month_bounds(value):
         next_month = date(current.year, current.month + 1, 1)
     last = next_month - timedelta(days=1)
     return first, last
+
+
+def _to_name(value, default="Unknown"):
+    if value is None:
+        return default
+    value = str(value).strip()
+    return value if value else default
+
+
+def _generate_screening_token():
+    token = uuid.uuid4().hex
+    while ScreeningRequest.objects.filter(consent_token=token).exists():
+        token = uuid.uuid4().hex
+    return token
 
 
 def _tenant_name(tenant):
@@ -203,6 +227,122 @@ def _resolve_maintenance_request(task, details):
             return request
 
     return None
+
+
+def _resolve_unit(task, details):
+    organization = _resolve_organization(task)
+    unit_id = _to_int(details.get("unit_id") or details.get("unit"))
+    if not unit_id:
+        return None
+    return Unit.objects.filter(id=unit_id, organization=organization).first()
+
+
+def _resolve_rental_application(task, details):
+    organization = _resolve_organization(task)
+    application_id = _to_int(details.get("application_id") or details.get("application"))
+    if not application_id:
+        return None
+    return RentalApplication.objects.filter(id=application_id, organization=organization).first()
+
+
+def _resolve_vendor(task, details):
+    organization = _resolve_organization(task)
+    vendor_id = _to_int(details.get("vendor_id"))
+    if not vendor_id:
+        return None
+    return Vendor.objects.filter(id=vendor_id, organization=organization).first()
+
+
+def _latest_lease_balance(lease):
+    if not lease:
+        return Decimal("0.00"), None
+
+    entry = (
+        RentLedgerEntry.objects.filter(lease=lease)
+        .order_by("-date", "-created_at", "-id")
+        .first()
+    )
+    if not entry:
+        return Decimal("0.00"), None
+    return entry.balance or Decimal("0.00"), entry
+
+
+def _send_screening_consent_email(screening, organization, landlord_user):
+    token = screening.consent_token
+    if not token:
+        token = _generate_screening_token()
+        screening.consent_token = token
+        screening.save(update_fields=["consent_token", "updated_at"])
+
+    link = f"/screening/consent/{token}"
+    property_name = ""
+    if screening.tenant:
+        latest_lease = (
+            Lease.objects.filter(
+                tenant=screening.tenant,
+                is_active=True,
+                organization=organization,
+            )
+            .select_related("unit__property")
+            .order_by("-start_date", "-created_at")
+            .first()
+        )
+        if latest_lease and latest_lease.unit and latest_lease.unit.property:
+            property_name = latest_lease.unit.property.name
+    if not property_name and screening.tenant:
+        property_name = _to_name(f"{screening.tenant.first_name} {screening.tenant.last_name}")
+
+    tenant_name = (
+        _to_name(f"{screening.tenant.first_name} {screening.tenant.last_name}")
+        if screening.tenant
+        else "Tenant"
+    )
+    tenant_email = screening.tenant_email or (screening.tenant.email if screening.tenant else None)
+    if not tenant_email:
+        raise ValueError("No tenant email available for screening consent.")
+    send_screening_consent_request(
+        tenant_email=tenant_email,
+        property_name=property_name,
+        tenant_name=tenant_name,
+        landlord_name=_to_name(
+            landlord_user.get_full_name() if landlord_user else None,
+            _to_name(getattr(landlord_user, "username", ""), "Landlord"),
+        ),
+        consent_link=link,
+    )
+    return link
+
+
+def _ensure_lease_document(lease, actor):
+    content = generate_lease_document(lease)
+    if lease.lease_document_id and lease.lease_document:
+        document = lease.lease_document
+        document.file.save(f"lease_{lease.id}.html", ContentFile(content.encode("utf-8")), save=True)
+        document.name = f"Lease Agreement - Lease {lease.id}"
+        document.file_size = len(content.encode("utf-8"))
+        document.file_type = "html"
+        document.save(update_fields=["name", "file_size", "file_type", "updated_at"])
+    else:
+        if not actor:
+            raise ValueError("Missing actor for lease document upload.")
+        document = Document.objects.create(
+            name=f"Lease Agreement - Lease {lease.id}",
+            file=ContentFile(content.encode("utf-8"), name=f"lease_{lease.id}.html"),
+            organization=lease.organization,
+            document_type=Document.TYPE_LEASE_AGREEMENT,
+            uploaded_by=actor,
+            property=lease.unit.property,
+            unit=lease.unit,
+            tenant=lease.tenant,
+            lease=lease,
+            description=f"Generated lease agreement for tenant {lease.tenant}",
+            file_size=len(content.encode("utf-8")),
+            file_type="html",
+        )
+        lease.lease_document = document
+    lease.signature_status = Lease.SIGNATURE_DRAFT
+    lease.save(update_fields=["lease_document", "signature_status", "updated_at"])
+    return lease
 
 
 def _resolve_late_fee_rule(organization):
@@ -338,7 +478,7 @@ def _resolve_account(organization, identifier):
 
 
 def _normalize_journal_lines(task, details):
-    line_items = details.get("line_items")
+    line_items = details.get("line_items") or details.get("lines")
     lines = []
 
     if isinstance(line_items, list) and line_items:
@@ -795,6 +935,427 @@ def execute_send_lease_renewal_notice(task):
     }
 
 
+def execute_create_listing(task):
+    details = _get_action_details(task)
+    unit = _resolve_unit(task, details)
+    if not unit:
+        return False, {"error": "No unit could be resolved for listing creation."}
+
+    if unit.is_listed:
+        return True, {
+            "message": f"Unit {unit.unit_number} at {unit.property.name} is already listed",
+            "unit_id": unit.id,
+        }
+
+    unit.is_listed = True
+    unit.save(update_fields=["is_listed", "listing_slug", "updated_at"])
+    return True, {
+        "message": f"Listing created for Unit {unit.unit_number} at {unit.property.name}",
+        "unit_id": unit.id,
+    }
+
+
+def execute_create_listings_bulk(task):
+    details = _get_action_details(task)
+    created = []
+    units = (
+        Unit.objects.filter(
+            organization=_resolve_organization(task),
+            is_listed=False,
+            is_available=True,
+        )
+        .exclude(leases__is_active=True)
+        .select_related("property")
+    )
+    if details.get("property_id"):
+        property_id = _to_int(details.get("property_id"))
+        if property_id:
+            units = units.filter(property_id=property_id)
+
+    for unit in units:
+        unit.is_listed = True
+        unit.save(update_fields=["is_listed", "listing_slug", "updated_at"])
+        created.append(f"Unit {unit.unit_number} at {unit.property.name}")
+
+    if not created:
+        return True, {"message": "No vacant unlisted units found"}
+
+    return True, {
+        "message": f"Created {len(created)} listings: {', '.join(created)}",
+        "count": len(created),
+    }
+
+
+def execute_send_screening_consent(task):
+    details = _get_action_details(task)
+    screening_id = _to_int(details.get("screening_id"))
+    if not screening_id:
+        return False, {"error": "No screening_id was provided."}
+
+    screening = ScreeningRequest.objects.filter(
+        organization=_resolve_organization(task),
+        id=screening_id,
+    ).first()
+    if not screening:
+        return False, {"error": f"Screening request #{screening_id} was not found"}
+
+    try:
+        link = _send_screening_consent_email(
+            screening,
+            _resolve_organization(task),
+            _landlord_user(_resolve_organization(task)),
+        )
+        tenant_name = (
+            _to_name(f"{screening.tenant.first_name} {screening.tenant.last_name}")
+            if screening.tenant
+            else "tenant"
+        )
+        return True, {
+            "message": f"Screening consent sent to {tenant_name}",
+            "screening_id": screening.id,
+            "consent_link": link,
+        }
+    except Exception:
+        logger.exception("Failed to send screening consent for screening=%s", screening.id)
+        tenant_name = (
+            _to_name(f"{screening.tenant.first_name} {screening.tenant.last_name}")
+            if screening.tenant
+            else "tenant"
+        )
+        return True, {
+            "message": f"Screening consent prepared for {tenant_name}, but email delivery failed",
+            "screening_id": screening.id,
+        }
+
+
+def execute_send_screening_consent_bulk(task):
+    approved_apps = RentalApplication.objects.filter(
+        organization=_resolve_organization(task),
+        status=RentalApplication.STATUS_APPROVED,
+    ).select_related("unit")
+
+    sent = []
+    skipped = []
+    for app in approved_apps:
+        tenant = Tenant.objects.filter(
+            organization=app.organization,
+            email__iexact=app.email,
+        ).first()
+        if not tenant:
+            tenant = Tenant.objects.create(
+                organization=app.organization,
+                first_name=app.first_name,
+                last_name=app.last_name,
+                email=app.email,
+                phone=app.phone,
+                date_of_birth=app.date_of_birth,
+            )
+
+        screening = ScreeningRequest.objects.filter(
+            organization=app.organization,
+            tenant=tenant,
+        ).first()
+        if screening:
+            skipped.append(_to_name(f"{app.first_name} {app.last_name}"))
+            continue
+
+        screening = ScreeningRequest.objects.create(
+            tenant=tenant,
+            requested_by=_landlord_user(app.organization) or task.created_by,
+            organization=app.organization,
+            status=ScreeningRequest.STATUS_PENDING,
+            consent_status=ScreeningRequest.CONSENT_PENDING,
+            tenant_email=app.email,
+        )
+
+        consent_token = _generate_screening_token()
+        screening.consent_token = consent_token
+        screening.save(update_fields=["consent_token", "updated_at"])
+
+        try:
+            _send_screening_consent_email(
+                screening,
+                app.organization,
+                _landlord_user(app.organization),
+            )
+            sent.append(_to_name(f"{tenant.first_name} {tenant.last_name}"))
+        except Exception:
+            logger.exception("Failed to send bulk screening consent for app=%s", app.id)
+            skipped.append(_to_name(f"{tenant.first_name} {tenant.last_name}", "Applicant"))
+
+    if not sent:
+        return True, {"message": "No approved applications need screening consent"}
+
+    return True, {
+        "message": f"Sent screening consent to {len(sent)} applicants: {', '.join(sent)}",
+        "count": len(sent),
+        "skipped": skipped,
+    }
+
+
+def execute_send_lease_document(task):
+    details = _get_action_details(task)
+    lease_id = _to_int(details.get("lease_id"))
+    lease = _resolve_lease(task, details) if not lease_id else Lease.objects.filter(
+        organization=_resolve_organization(task),
+        id=lease_id,
+    ).first()
+
+    if not lease:
+        return False, {"error": "No lease could be resolved for sending lease document."}
+
+    try:
+        _ensure_lease_document(lease, task.created_by or _landlord_user(task.organization))
+    except Exception:
+        logger.exception("Failed to create lease document for lease=%s", lease.id)
+        return False, {"error": "Failed to generate lease document."}
+
+    signature_token = lease.signing_token
+    if not signature_token:
+        signature_token = uuid.uuid4().hex
+        while Lease.objects.filter(signing_token=signature_token).exclude(id=lease.id).exists():
+            signature_token = uuid.uuid4().hex
+        lease.signing_token = signature_token
+
+    lease.signature_status = Lease.SIGNATURE_SENT
+    lease.save(update_fields=["signing_token", "signature_status", "updated_at"])
+
+    property_obj = lease.unit.property if lease.unit else None
+    property_name = property_obj.name if property_obj else ""
+    tenant_name = _tenant_name(lease.tenant)
+    signing_link = f"/lease/sign/{lease.signing_token}"
+    try:
+        send_lease_signing_request(
+            tenant_email=(lease.tenant.email if lease.tenant else ""),
+            tenant_name=tenant_name,
+            property_name=property_name,
+            landlord_name=_to_name(
+                _landlord_user(task.organization).get_full_name() if _landlord_user(task.organization) else "",
+                _to_name(getattr(_landlord_user(task.organization), "username", ""))),
+            signing_link=signing_link,
+        )
+    except Exception:
+        logger.exception("Failed to send lease signing request for lease=%s", lease.id)
+        return True, {
+            "message": f"Lease document prepared for signing for {tenant_name}, but signing email failed",
+            "lease_id": lease.id,
+            "signing_link": signing_link,
+        }
+
+    return True, {
+        "message": f"Lease document sent for signing to {tenant_name}",
+        "lease_id": lease.id,
+        "signing_link": signing_link,
+    }
+
+
+def execute_approve_application(task):
+    details = _get_action_details(task)
+    app = _resolve_rental_application(task, details)
+    if not app:
+        return False, {"error": "No rental application could be resolved."}
+
+    actor = _landlord_user(task.organization) or task.created_by
+    if app.status == RentalApplication.STATUS_APPROVED:
+        return True, {
+            "message": f"Application from {app.first_name} {app.last_name} is already approved",
+            "application_id": app.id,
+        }
+
+    app.status = RentalApplication.STATUS_APPROVED
+    app.reviewed_by = actor
+    app.review_notes = (app.review_notes or "").strip()
+    app.save(update_fields=["status", "reviewed_by", "updated_at"])
+
+    tenant = Tenant.objects.filter(
+        organization=app.organization,
+        email__iexact=app.email,
+    ).first()
+    if not tenant:
+        tenant = Tenant.objects.create(
+            organization=app.organization,
+            first_name=app.first_name,
+            last_name=app.last_name,
+            email=app.email,
+            phone=app.phone,
+            date_of_birth=app.date_of_birth,
+        )
+
+    property_name = ""
+    unit_number = ""
+    if app.unit:
+        property_name = app.unit.property.name if app.unit.property else ""
+        unit_number = app.unit.unit_number
+
+    try:
+        send_application_status_update(
+            applicant_email=app.email,
+            applicant_name=f"{app.first_name} {app.last_name}".strip(),
+            property_name=f"{property_name} Unit {unit_number}".strip(),
+            status=app.status,
+        )
+    except Exception:
+        logger.exception("Failed to send application status email for application=%s", app.id)
+
+    ScreeningRequest.objects.get_or_create(
+        tenant=tenant,
+        organization=app.organization,
+        defaults={
+            "requested_by": actor,
+            "status": ScreeningRequest.STATUS_PENDING,
+            "consent_status": ScreeningRequest.CONSENT_PENDING,
+            "tenant_email": app.email,
+        },
+    )
+
+    return True, {
+        "message": f"Approved application from {app.first_name} {app.last_name}",
+        "application_id": app.id,
+        "tenant_id": tenant.id,
+    }
+
+
+def execute_create_work_order(task):
+    details = _get_action_details(task)
+    request = _resolve_maintenance_request(task, details)
+    if not request:
+        return False, {"error": "No maintenance request could be resolved for work order creation."}
+
+    vendor = _resolve_vendor(task, details)
+    organization = _resolve_organization(task)
+
+    if not vendor:
+        if request.unit and request.unit.property:
+            vendor = Vendor.objects.filter(
+                organization=organization,
+                is_active=True,
+            ).order_by("id").first()
+        if not vendor:
+            return False, {"error": "No active vendor found for work order creation."}
+
+    priority = _normalize_status(details.get("priority") or request.priority)
+    allowed_priorities = {entry[0] for entry in WorkOrder.PRIORITY_CHOICES}
+    if priority not in allowed_priorities:
+        priority = WorkOrder.PRIORITY_MEDIUM
+
+    status = _normalize_status(details.get("status"))
+    allowed_statuses = {entry[0] for entry in WorkOrder.STATUS_CHOICES}
+    if status not in allowed_statuses:
+        status = WorkOrder.STATUS_ASSIGNED
+
+    title = _clean_text(details.get("title") or request.title, request.title)
+    description = _clean_text(details.get("description") or request.description, request.description)
+
+    wo = WorkOrder.objects.create(
+        organization=organization,
+        maintenance_request=request,
+        vendor=vendor,
+        title=title,
+        description=description,
+        priority=priority,
+        status=status,
+        property=request.unit.property if request.unit else None,
+        unit=request.unit,
+    )
+
+    return True, {
+        "message": f"Work order created for {request.title}",
+        "work_order_id": wo.id,
+    }
+
+
+def execute_generate_rent_charges(task):
+    details = _get_action_details(task)
+    organization = _resolve_organization(task)
+    today = timezone.now().date()
+    month_label = today.strftime("%B %Y")
+    created = 0
+
+    active_leases = Lease.objects.filter(
+        organization=organization,
+        is_active=True,
+    ).select_related("unit", "unit__property")
+
+    for lease in active_leases:
+        existing = RentLedgerEntry.objects.filter(
+            lease=lease,
+            entry_type=RentLedgerEntry.TYPE_CHARGE,
+            description=f"{month_label} Rent",
+            date__year=today.year,
+            date__month=today.month,
+        ).exists()
+        if existing:
+            continue
+
+        RentLedgerEntry.objects.create(
+            lease=lease,
+            organization=organization,
+            entry_type=RentLedgerEntry.TYPE_CHARGE,
+            description=f"{month_label} Rent",
+            amount=lease.monthly_rent,
+            balance=Decimal("0.00"),
+            date=today,
+        )
+        recalculate_lease_balances(lease.id)
+        created += 1
+
+    return True, {
+        "message": f"Generated rent charges for {created} active leases",
+        "count": created,
+    }
+
+
+def execute_send_rent_reminder_bulk(task):
+    organization = _resolve_organization(task)
+    sent = []
+    sent_messages = []
+    active_leases = Lease.objects.filter(
+        organization=organization,
+        is_active=True,
+    ).select_related("tenant", "unit")
+
+    for lease in active_leases:
+        tenant = lease.tenant
+        if not tenant:
+            continue
+
+        balance, latest_entry = _latest_lease_balance(lease)
+        if not latest_entry or balance <= 0:
+            continue
+
+        recipient = _tenant_user(tenant)
+        if not recipient:
+            continue
+
+        message = f"Payment reminder: You have an outstanding balance of ${balance:.2f} for Unit {lease.unit.unit_number if lease.unit else 'N/A'}."
+        notification_id = _notify_user(
+            organization,
+            recipient,
+            "Rent reminder",
+            message,
+            notification_type=Notification.TYPE_RENT_DUE,
+        )
+
+        sent.append(tenant.id)
+        sent_messages.append(f"{_tenant_name(tenant)} (${balance:.2f})")
+
+        if not notification_id:
+            continue
+
+    if not sent:
+        return True, {"message": "No tenants have outstanding balances"}
+
+    return True, {
+        "message": f"Sent payment reminders to {len(sent)} tenants: {', '.join(sent_messages)}",
+        "count": len(sent),
+        "tenant_ids": sent,
+    }
+
+
+def execute_create_task_only(task):
+    return True, {"message": "Task placeholder acknowledged."}
+
+
 def execute_task(task):
     """
     Route a task to the appropriate executor based on proposed_action.action_type.
@@ -802,7 +1363,9 @@ def execute_task(task):
     """
 
     details = _get_action_details(task)
-    action_type = _normalize_status(details.get("action_type"))
+    action_type = _normalize_status(
+        details.get("action_type") or details.get("action")
+    )
 
     executors = {
         "send_late_notice": execute_send_late_notice,
@@ -814,6 +1377,16 @@ def execute_task(task):
         "flag_for_review": execute_flag_for_review,
         "create_journal_entry": execute_create_journal_entry,
         "send_lease_renewal_notice": execute_send_lease_renewal_notice,
+        "create_listing": execute_create_listing,
+        "create_listings_bulk": execute_create_listings_bulk,
+        "send_screening_consent": execute_send_screening_consent,
+        "send_screening_consent_bulk": execute_send_screening_consent_bulk,
+        "send_lease_document": execute_send_lease_document,
+        "approve_application": execute_approve_application,
+        "create_work_order": execute_create_work_order,
+        "generate_rent_charges": execute_generate_rent_charges,
+        "send_rent_reminder_bulk": execute_send_rent_reminder_bulk,
+        "create_task": execute_create_task_only,
     }
 
     executor = executors.get(action_type)

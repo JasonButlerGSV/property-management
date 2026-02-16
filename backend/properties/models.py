@@ -428,9 +428,11 @@ class MaintenanceRequest(models.Model):
 class UserProfile(models.Model):
     ROLE_LANDLORD = "landlord"
     ROLE_TENANT = "tenant"
+    ROLE_VENDOR = "vendor"
     ROLE_CHOICES = [
         (ROLE_LANDLORD, "Landlord"),
         (ROLE_TENANT, "Tenant"),
+        (ROLE_VENDOR, "Vendor"),
     ]
 
     user = models.OneToOneField(
@@ -949,6 +951,7 @@ class Vendor(models.Model):
         ("plumbing", "Plumbing"),
         ("electrical", "Electrical"),
         ("hvac", "HVAC"),
+        ("appliance_repair", "Appliance Repair"),
         ("landscaping", "Landscaping"),
         ("cleaning", "Cleaning"),
         ("roofing", "Roofing"),
@@ -966,7 +969,7 @@ class Vendor(models.Model):
     ]
 
     organization = models.ForeignKey(
-        "Organization", on_delete=models.CASCADE, related_name="vendors"
+        "Organization", on_delete=models.CASCADE, related_name="vendors", null=True, blank=True
     )
     user = models.OneToOneField(
         "auth.User",
@@ -1198,6 +1201,76 @@ class WorkOrder(models.Model):
 
     def __str__(self):
         return f"WO-{self.id}: {self.title} ({self.vendor.name})"
+
+
+class VendorInvitation(models.Model):
+    STATUS_PENDING = "pending"
+    STATUS_ACCEPTED = "accepted"
+    STATUS_EXPIRED = "expired"
+
+    STATUS_CHOICES = [
+        (STATUS_PENDING, "Pending"),
+        (STATUS_ACCEPTED, "Accepted"),
+        (STATUS_EXPIRED, "Expired"),
+    ]
+
+    organization = models.ForeignKey(
+        "Organization",
+        on_delete=models.CASCADE,
+        related_name="vendor_invitations",
+    )
+    email = models.EmailField()
+    token = models.CharField(max_length=255, unique=True)
+    invited_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+    )
+    vendor = models.ForeignKey(Vendor, on_delete=models.SET_NULL, null=True, blank=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_PENDING)
+    message = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+
+    def __str__(self):
+        return f"Vendor invite to {self.email}"
+
+
+class VendorInvoice(models.Model):
+    STATUS_SUBMITTED = "submitted"
+    STATUS_APPROVED = "approved"
+    STATUS_PAID = "paid"
+    STATUS_REJECTED = "rejected"
+
+    STATUS_CHOICES = [
+        (STATUS_SUBMITTED, "Submitted"),
+        (STATUS_APPROVED, "Approved"),
+        (STATUS_PAID, "Paid"),
+        (STATUS_REJECTED, "Rejected"),
+    ]
+
+    organization = models.ForeignKey(
+        "Organization",
+        on_delete=models.CASCADE,
+        related_name="vendor_invoices",
+    )
+    work_order = models.ForeignKey(WorkOrder, on_delete=models.CASCADE, related_name="invoices")
+    vendor = models.ForeignKey(Vendor, on_delete=models.CASCADE, related_name="invoices")
+    invoice_number = models.CharField(max_length=50, blank=True)
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    description = models.TextField(blank=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_SUBMITTED)
+    submitted_at = models.DateTimeField(auto_now_add=True)
+    approved_at = models.DateTimeField(null=True, blank=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+    rejection_reason = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["-submitted_at"]
+
+    def __str__(self):
+        return f"Invoice #{self.invoice_number} - ${self.amount}"
 
 
 class WorkOrderNote(models.Model):
@@ -2198,6 +2271,12 @@ class AgentTask(models.Model):
         ("high", "High"),
     ]
 
+    SOURCE_CHOICES = [
+        ("scan", "Skill Scan"),
+        ("chat", "Chat"),
+        ("manual", "Manual"),
+    ]
+
     organization = models.ForeignKey(
         Organization, on_delete=models.CASCADE, related_name="agent_tasks"
     )
@@ -2217,6 +2296,7 @@ class AgentTask(models.Model):
     created_by = models.ForeignKey(
         User, on_delete=models.SET_NULL, null=True, blank=True, related_name="created_agent_tasks"
     )
+    source = models.CharField(max_length=20, choices=SOURCE_CHOICES, default="scan")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     completed_at = models.DateTimeField(null=True, blank=True)

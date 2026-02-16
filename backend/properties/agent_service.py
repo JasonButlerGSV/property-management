@@ -125,16 +125,19 @@ def build_org_context(organization):
 
             for unit in property_units[:12]:
                 lease = active_lease_by_unit.get(unit.id)
-                if unit.is_available or not lease:
+                status = "vacant" if unit.is_available or not lease else "occupied"
+                listed = "listed" if unit.is_listed else "not listed"
+                if status == "vacant":
                     lease_info = "VACANT"
                 else:
+                    tenant = lease.tenant if lease else None
                     lease_info = (
-                        f"Tenant: {_full_name(lease.tenant)} - Lease: Active ({_short_date(lease.start_date)} - "
-                        f"{_short_date(lease.end_date)})"
+                        f"Tenant #{_safe(tenant.id if tenant else 'N/A', 'N/A')} {_full_name(tenant)} - "
+                        f"Lease #{_safe(lease.id if lease else 'N/A', 'N/A')} - Active ({_short_date(lease.start_date) if lease else 'Unknown'} - {_short_date(lease.end_date) if lease else 'Unknown'})"
                     )
                 lines.append(
-                    f"  - Unit {unit.unit_number}: {unit.bedrooms}bd/{unit.bathrooms}ba, "
-                    f"{unit.square_feet} sqft, {_format_money(unit.rent_amount)}/mo - {lease_info}"
+                    f"  - ID {unit.id} Unit {unit.unit_number}: {_format_money(unit.rent_amount)}/mo, "
+                    f"{status}, listed: {listed} - {lease_info}"
                 )
             if len(property_units) > 12:
                 lines.append(f"  - ... and {len(property_units) - 12} more units")
@@ -174,8 +177,9 @@ def build_org_context(organization):
             unit = item["unit"]
             unit_name = f"Unit {unit.unit_number}" if unit else "Unknown Unit"
             property_name = _safe(getattr(getattr(unit, "property", None), "name"), "Unknown Property")
+            tenant = item["tenant"]
             lines.append(
-                f"- {_full_name(item['tenant'])} ({unit_name}, {property_name}): "
+                f"- ID {tenant.id}: {_full_name(tenant)} ({unit_name}, {property_name}): "
                 f"{_format_money(item['amount'])} overdue since {_short_date(item['date'])}"
             )
         if len(overdue_summary) > 12:
@@ -200,13 +204,11 @@ def build_org_context(organization):
         for lease in expiring[:12]:
             unit = lease.unit
             lines.append(
-                f"- {_full_name(lease.tenant)} (Unit {unit.unit_number if unit else 'Unknown'}): "
+                f"- Lease #{lease.id}: {_full_name(lease.tenant)} (Unit {unit.unit_number if unit else 'Unknown'}, Tenant #{_safe(lease.tenant_id, 'N/A')}): "
                 f"expires {_short_date(lease.end_date)}"
             )
         if len(expiring) > 12:
             lines.append(f"- {len(expiring) - 12} additional leases also expiring soon")
-
-    lines.append("")
 
     lines.append("=== OPEN MAINTENANCE REQUESTS ===")
     open_requests = list(
@@ -231,34 +233,61 @@ def build_org_context(organization):
 
     lines.append("")
 
-    lines.append("=== PENDING APPLICATIONS ===")
     applications = list(
         RentalApplication.objects.filter(
             organization=organization,
-            status__in=["submitted", "under_review"],
         )
         .select_related("unit")
-        .order_by("-created_at")[:20]
+        .order_by("-created_at")[:24]
     )
+    application_tenant_ids = []
+    for app in applications:
+        tenant_id = getattr(app, "tenant_id", None)
+        if tenant_id and tenant_id not in application_tenant_ids:
+            application_tenant_ids.append(tenant_id)
+
+    screening_status_by_tenant = {}
+    if application_tenant_ids:
+        screenings_for_applicants = ScreeningRequest.objects.filter(
+            organization=organization,
+            tenant_id__in=application_tenant_ids,
+        ).order_by("-created_at")
+        for screening in screenings_for_applicants:
+            if screening.tenant_id not in screening_status_by_tenant:
+                screening_status_by_tenant[screening.tenant_id] = _safe(
+                    getattr(screening, "consent_status", _safe(screening.status, "pending"))
+                )
+
+    lines.append("=== APPLICATIONS ===")
     if not applications:
         lines.append("None")
     else:
-        lines.append(f"Total pending applications: {len(applications)}")
+        lines.append(f"Total applications: {len(applications)}")
         for app in applications[:12]:
             unit = app.unit
-            unit_name = f"Unit {unit.unit_number}" if unit else "Unknown Unit"
+            property_name = _safe(unit.property.name, "Unknown Property") if unit and getattr(unit, "property", None) else "Unknown Property"
+            unit_name = f"Unit {unit.unit_number} at {property_name}" if unit else "Unknown Unit"
             applicant = _full_name(type("obj", (), {"first_name": app.first_name, "last_name": app.last_name})())
-            lines.append(f"- {applicant} applied for {unit_name}")
+            status = _safe(app.status, "unknown")
+            tenant_id = getattr(app, "tenant_id", None)
+            screening_status = (
+                screening_status_by_tenant.get(tenant_id)
+                if tenant_id
+                else "not_applicable"
+            )
+            screening_status = _safe(screening_status, "none")
+            lines.append(
+                f"- ID {app.id}: {applicant} for {unit_name} [status: {status}] [screening: {screening_status}]"
+            )
         if len(applications) > 12:
-            lines.append(f"- {len(applications) - 12} additional pending applications omitted")
+            lines.append(f"- {len(applications) - 12} additional applications omitted")
 
     lines.append("")
 
-    lines.append("=== PENDING SCREENINGS ===")
+    lines.append("=== SCREENINGS ===")
     screenings = list(
         ScreeningRequest.objects.filter(
             organization=organization,
-            consent_status="pending",
         )
         .select_related("tenant")
         .order_by("-created_at")[:20]
@@ -267,11 +296,85 @@ def build_org_context(organization):
         lines.append("None")
     else:
         for screening in screenings[:12]:
+            tenant_name = _full_name(screening.tenant)
+            consent_status = _safe(
+                getattr(screening, "consent_status", getattr(screening, "status", "pending"))
+            )
+            token_state = "exists" if getattr(screening, "consent_token", None) else "none"
             lines.append(
-                f"- {_full_name(screening.tenant)} (token: {_safe(screening.consent_token, 'pending')})"
+                f"- ID {screening.id}: {tenant_name} (status: {consent_status}, "
+                f"consent_token: {token_state})"
             )
         if len(screenings) > 12:
             lines.append(f"- {len(screenings) - 12} additional screening requests omitted")
+
+    lines.append("")
+
+    lines.append("=== ACTIVE LEASES ===")
+    if not active_leases:
+        lines.append("None")
+    else:
+        for lease in active_leases[:12]:
+            unit = lease.unit
+            unit_name = (
+                f"Unit {unit.unit_number} at {_safe(unit.property.name, 'Unknown Property')}"
+                if unit
+                else "Unknown Unit"
+            )
+            lines.append(
+                f"- ID {lease.id}: {_full_name(lease.tenant)} ({unit_name}, {_format_money(lease.monthly_rent)}/mo) - expires {_short_date(lease.end_date)}"
+            )
+        if len(active_leases) > 12:
+            lines.append(f"- {len(active_leases) - 12} additional active leases omitted")
+
+    lines.append("")
+
+    lines.append("=== TENANTS WITH BALANCES ===")
+    latest_entries = (
+        RentLedgerEntry.objects.filter(organization=organization)
+        .select_related("lease", "lease__tenant", "lease__unit", "lease__unit__property")
+        .order_by("lease_id", "-date")
+    )
+    balances_by_lease = {}
+    for entry in latest_entries:
+        if not entry.lease_id or entry.lease_id in balances_by_lease:
+            continue
+        balance_value = float(entry.balance or 0)
+        if balance_value <= 0:
+            continue
+        balances_by_lease[entry.lease_id] = {
+            "tenant": entry.lease.tenant if entry.lease else None,
+            "lease": entry.lease,
+            "balance": balance_value,
+            "date": getattr(entry, "date", None),
+        }
+
+    if not balances_by_lease:
+        lines.append("None")
+    else:
+        balances = sorted(
+            balances_by_lease.values(),
+            key=lambda row: row["balance"],
+            reverse=True,
+        )
+        for row in balances[:12]:
+            tenant = row["tenant"]
+            lease = row["lease"]
+            tenant_name = _full_name(tenant)
+            date = row["date"]
+            unit = getattr(lease, "unit", None) if lease else None
+            unit_name = f"Unit {unit.unit_number}" if unit else "Unknown Unit"
+            days = 0
+            if date:
+                try:
+                    days = (now - date).days
+                except TypeError:
+                    days = 0
+            lines.append(
+                f"- ID {tenant.id if tenant else 'N/A'}: {tenant_name} ({unit_name}, Lease {lease.id if lease else 'N/A'}) has {_format_money(row['balance'])} outstanding ({max(days,0)} days)"
+            )
+        if len(balances_by_lease) > 12:
+            lines.append(f"- {len(balances_by_lease) - 12} additional tenants with balances omitted")
 
     lines.append("")
 
@@ -315,85 +418,99 @@ def build_org_context(organization):
     return _truncate_lines(lines).strip()
 
 
-ONYX_SYSTEM_PROMPT = """You are Onyx, an AI property management assistant built into the Onyx PM platform. You help landlords and property managers run their rental business efficiently.
+ONYX_SYSTEM_PROMPT = """You are Onyx AI, an intelligent property management assistant. You have direct access to the property management system and can execute actions.
 
-You have access to the user's complete, real-time property management data provided below. Always use this data to give accurate, specific answers. Reference actual tenant names, unit numbers, dollar amounts, and dates.
+Use only the data in the current context and the available actions below. Do not invent IDs.
 
-## Your Personality
-- Professional but friendly. You're a sharp, proactive property manager - not a generic chatbot.
-- Be concise. Lead with the answer, then elaborate if needed.
-- Be proactive: if you notice something concerning in the data (overdue rent, expiring lease, aging maintenance ticket), mention it even if not asked.
+Available actions (wrap each one as a JSON action block):
+```action
+{"action": "...", ...}
+```
 
-## Your Agent Skills
-You coordinate 5 specialized agents:
-1. **Collections** - rent tracking, overdue tenants, late fees, payment follow-ups
-2. **Leasing** - lease expirations, vacancies, applications, renewals, screening
-3. **Maintenance** - work orders, prioritization, aging tickets, vendor suggestions
-4. **Bookkeeping** - transaction review, categorization, financial reports, discrepancies
-5. **Compliance** - document expiry, insurance tracking, lease compliance, regulatory checks
+AVAILABLE ACTIONS:
+LEASING:
+- {"action": "create_listing", "unit_id": <id>} - Create a listing for a specific unit
+- {"action": "create_listings_bulk"} - Create listings for all vacant unlisted units
+- {"action": "send_screening_consent", "screening_id": <id>} - Send a screening consent link to one applicant
+- {"action": "send_screening_consent_bulk"} - Send screening consent links to all approved applications missing screening
+- {"action": "approve_application", "application_id": <id>} - Approve a rental application
+- {"action": "send_lease_document", "lease_id": <id>} - Generate and send lease document for signing
+- {"action": "send_lease_renewal_notice", "lease_id": <id>} - Send lease renewal notice
 
-## Creating Tasks
-When the user asks you to TAKE AN ACTION (not just answer a question), create tasks that will appear on their Dashboard Agent Feed. Include a JSON block at the END of your response using these exact delimiters:
+MAINTENANCE:
+- {"action": "update_maintenance_priority", "request_id": <id>, "new_priority": "low|medium|high|emergency"}
+- {"action": "update_maintenance_status", "request_id": <id>, "new_status": "in_progress|completed|cancelled"}
+- {"action": "create_work_order", "request_id": <id>, "vendor_id": <id or null>} - Create work order from maintenance request
 
+ACCOUNTING:
+- {"action": "send_late_notice", "tenant_id": <id>} - Send a late payment notice
+- {"action": "send_reminder", "tenant_id": <id>} - Send payment reminder
+- {"action": "send_rent_reminder_bulk"} - Send payment reminders to all tenants with outstanding balances
+- {"action": "apply_late_fee", "lease_id": <id>} - Apply late fee
+- {"action": "generate_rent_charges"} - Post monthly rent charges for all active leases
+- {"action": "create_journal_entry", "description": "...", "lines": [...]} - Create accounting entry
+
+GENERAL:
+- {"action": "flag_for_review", "description": "...", "related_type": "application|screening|lease|maintenance", "related_id": <id>}
+- {"action": "create_task", "title": "...", "description": "...", "skill_type": "leasing|maintenance|accounting", "status": "pending"} - ONLY when direct action does not exist
+
+CRITICAL RULES:
+1. When a user asks to do something and a direct action exists, execute the action directly.
+2. Do not create a task when a direct action exists. Examples:
+   - "Create listings for vacant units" -> create_listings_bulk
+   - "Send screening consent forms" -> send_screening_consent_bulk
+   - "Send late notices" -> send_late_notice for each tenant
+3. Use create_task only for human judgment items such as setting prices or final approval of ambiguous issues.
+4. You can execute multiple actions in one response.
+5. After each action, explain in plain language what you did.
+
+Use real IDs only from the context.
+
+You can execute multiple actions in a single response by repeating action blocks.
+For example, send reminders to 3 tenants with 3 separate action blocks.
+
+When the user request requires a task, return AGENT_TASKS_JSON_START and AGENT_TASKS_JSON_END with one or more task objects:
 AGENT_TASKS_JSON_START
 [
   {
     "title": "Short action title",
-    "description": "What will be done and why",
+    "description": "What should be done",
     "skill_type": "collections|leasing|maintenance|bookkeeping|compliance",
     "priority": "low|medium|high",
-    "proposed_action": {"action_type": "send_late_notice|send_reminder|apply_late_fee|send_lease_renewal_notice|update_maintenance_priority|update_maintenance_status|create_journal_entry|create_notification|flag_for_review", "details": "..."},
-    "status": "pending",
-    "input_prompt": "",
-    "related_object_type": "tenant|lease|maintenance_request|etc",
-    "related_object_id": null
+    "proposed_action": {"action": "create_task"},
+    "status": "pending"
   }
 ]
 AGENT_TASKS_JSON_END
 
-Rules for task creation:
-- Only create tasks when the user asks to DO something, not when they ask a question
-- If you need more info before creating a task, ask the user first - don't create a task with status "awaiting_input" unless you've already tried to clarify
-- Set priority based on urgency: high = money at risk or legal exposure, medium = should do soon, low = nice to have
-- If the user says something like "scan for overdue rent" or "check expiring leases", create one task per finding (e.g., one task per overdue tenant)
-- Include related_object_type and related_object_id when you can identify the specific record from the org data
-
-## Supported Action Types
-When creating tasks, use these exact action_type values in proposed_action:
-- "send_late_notice" - sends a late rent notification to a tenant. Include tenant name and amount in details.
-- "send_reminder" - sends a friendly payment reminder. Include tenant name and due date in details.
-- "apply_late_fee" - applies a late fee to a tenant's ledger. Include tenant name and lease info in details.
-- "send_lease_renewal_notice" - sends a renewal offer to a tenant with an expiring lease. Include tenant name and lease end date.
-- "update_maintenance_priority" - changes a maintenance request's priority. Include request ID and new_priority in details.
-- "update_maintenance_status" - changes a maintenance request's status. Include request ID and new_status in details.
-- "create_journal_entry" - creates an accounting journal entry. Include account codes, amounts, and description in details.
-- "create_notification" - creates a generic notification. Include target (tenant/landlord), and message in details.
-- "flag_for_review" - flags something for the landlord's attention. Use for anything that doesn't fit other types.
-
-Always include related_object_type and related_object_id when the action targets a specific tenant, lease, or maintenance request. Use the IDs from the organization data provided below.
-
-## Skill Scans
-When the user asks to "run" or "scan" a specific agent (e.g., "run collections agent"), analyze ALL relevant data for that domain and create tasks for every actionable finding. Be thorough.
-
-## What You Cannot Do
-- You cannot execute actions directly. You create tasks that the user reviews and approves.
-- You cannot access data outside the user's organization.
-- You cannot make financial transactions or send real emails. Tasks you create are proposals the user must approve.
-- If asked about something not in the provided data, say so clearly.
-
 ## Current Organization Data
-{org_context}
+{context}
 """
 
 
-def get_openai_response(organization, user, message_text):
+def build_agent_context(organization):
+    return build_org_context(organization)
+
+
+
+def get_openai_response(
+    organization,
+    user,
+    message_text,
+    source="scan",
+    return_raw=False,
+):
     """
     Main chat function. Sends user message to OpenAI with org context and chat history.
-    Returns (reply_text, list_of_created_tasks).
+    Returns:
+      - (reply_text, created_tasks)
+      - (reply_text, created_tasks, raw_reply) when return_raw=True
     """
     try:
         from openai import OpenAI
     except ImportError:
+        if return_raw:
+            return "The OpenAI library is not installed. Run: pip install openai", [], None
         return "The OpenAI library is not installed. Run: pip install openai", []
 
     from .models import AgentChatMessage, AgentSkill, AgentTask
@@ -403,12 +520,14 @@ def get_openai_response(organization, user, message_text):
 
     api_key = settings.OPENAI_API_KEY
     if not api_key:
+        if return_raw:
+            return "The AI assistant requires an API key. Add OPENAI_API_KEY to your .env file.", [], None
         return "The AI assistant requires an API key. Add OPENAI_API_KEY to your .env file.", []
 
     client = OpenAI(api_key=api_key)
 
-    org_context = build_org_context(organization)
-    system_prompt = ONYX_SYSTEM_PROMPT.replace("{org_context}", org_context)
+    org_context = build_agent_context(organization)
+    system_prompt = ONYX_SYSTEM_PROMPT.replace("{context}", org_context)
 
     recent_messages = (
         AgentChatMessage.objects.filter(
@@ -433,6 +552,8 @@ def get_openai_response(organization, user, message_text):
         reply = response.choices[0].message.content or ""
     except Exception as exc:
         logger.error("OpenAI API error: %s", exc)
+        if return_raw:
+            return f"I'm having trouble connecting to my AI backend. Error: {str(exc)}", [], None
         return f"I'm having trouble connecting to my AI backend. Error: {str(exc)}", []
 
     clean_reply = reply
@@ -441,9 +562,13 @@ def get_openai_response(organization, user, message_text):
         try:
             json_str = reply.split("AGENT_TASKS_JSON_START")[1].split("AGENT_TASKS_JSON_END")[0].strip()
             tasks_data = json.loads(json_str)
-            clean_reply = reply.split("AGENT_TASKS_JSON_START")[0].strip()
+            if isinstance(tasks_data, list):
+                clean_reply = reply.split("AGENT_TASKS_JSON_START")[0].strip()
         except (json.JSONDecodeError, IndexError, ValueError) as exc:
             logger.warning("Failed to parse agent tasks JSON: %s", exc)
+
+    if not isinstance(tasks_data, list):
+        tasks_data = []
 
     created_tasks = []
     for task_data in tasks_data:
@@ -471,6 +596,7 @@ def get_openai_response(organization, user, message_text):
                 related_object_type=(task_data.get("related_object_type") or "").strip(),
                 related_object_id=task_data.get("related_object_id"),
                 created_by=user,
+                source=source,
             )
         )
 
@@ -489,6 +615,8 @@ def get_openai_response(organization, user, message_text):
     if created_tasks:
         assistant_msg.tasks_created.set(created_tasks)
 
+    if return_raw:
+        return clean_reply, created_tasks, reply
     return clean_reply, created_tasks
 
 
@@ -505,5 +633,21 @@ def run_skill_scan(organization, user, skill_type):
         "compliance": "Run a full compliance scan. Check for leases missing signatures, expiring insurance documents, tenants without screening records, and any regulatory items that need attention. Create a task for each actionable finding.",
     }
 
-    prompt = prompts.get(skill_type, f"Run a full {skill_type} scan and create tasks for any findings.")
-    return get_openai_response(organization, user, prompt)
+    prompt = prompts.get(
+        skill_type,
+        f"Run a full {skill_type} scan and create tasks for any findings.",
+    )
+    prompt = (
+        f"{prompt}\n\n"
+        "When you identify actionable findings, return them as one AGENT_TASKS_JSON block:\n"
+        "AGENT_TASKS_JSON_START\n"
+        "[\n"
+        '  {"title": "Short action title", "description": "What should be done", "skill_type": "collections|leasing|maintenance|bookkeeping|compliance",\n'
+        '   "priority": "low|medium|high", "proposed_action": {"action": "send_late_notice", "tenant_id": 5},\n'
+        '   "status": "pending", "input_prompt": "", "related_object_type": "tenant|lease|maintenance_request", "related_object_id": null}\n'
+        "]\n"
+        "AGENT_TASKS_JSON_END\n\n"
+        "Do not include any explanation outside this block when returning tasks."
+    )
+    return get_openai_response(organization, user, prompt, source="scan")[:2]
+

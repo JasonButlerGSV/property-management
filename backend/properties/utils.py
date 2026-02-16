@@ -1,4 +1,4 @@
-﻿from datetime import date
+from datetime import date
 
 from django.db.models import Q
 from django.utils import timezone

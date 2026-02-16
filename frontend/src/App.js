@@ -50,14 +50,15 @@ import ListingsIndex from "./pages/ListingsIndex";
 import MyListings from "./pages/MyListings";
 import UnitForm from "./pages/UnitForm";
 import ListingApply from "./pages/ListingApply";
-  import LeaseSigning from "./pages/LeaseSigning";
-  import Leads from "./pages/Leads";
-  import VendorPortal from "./pages/VendorPortal";
-  import VendorRegister from "./pages/VendorRegister";
+import LeaseSigning from "./pages/LeaseSigning";
+import Leads from "./pages/Leads";
+import Vendors from "./pages/Vendors";
+import VendorPortal from "./pages/VendorPortal";
+import VendorRegister from "./pages/VendorRegister";
 import LandingPage from "./pages/LandingPage";
-  import ListingsFeature from "./pages/features/ListingsFeature";
-  import VerifyEmail from "./pages/VerifyEmail";
-  import Onboarding from "./pages/Onboarding";
+import ListingsFeature from "./pages/features/ListingsFeature";
+import VerifyEmail from "./pages/VerifyEmail";
+import Onboarding from "./pages/Onboarding";
 import LeasingFeature from "./pages/features/LeasingFeature";
 import AccountingFeature from "./pages/features/AccountingFeature";
 import PaymentsFeature from "./pages/features/PaymentsFeature";
@@ -289,6 +290,7 @@ function AppContent() {
                 <Route path="/tenants/new" element={<TenantForm />} />
                 <Route path="/tenants/:id/edit" element={<TenantForm />} />
                 <Route path="/listings" element={<MyListings />} />
+                <Route path="/vendors" element={<Vendors />} />
                 <Route path="/screening" element={<Navigate to="/screenings" replace />} />
                 <Route path="/screenings" element={<ScreeningList />} />
                 <Route path="/screenings/new" element={<ScreeningRequest />} />

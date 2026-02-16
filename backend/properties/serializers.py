@@ -19,9 +19,11 @@ from .models import (
     RentalApplication,
     Tenant,
     Unit,
-    UserProfile,
-    Vendor,
-    Bill,
+  UserProfile,
+  Vendor,
+  VendorInvoice,
+  VendorInvitation,
+  Bill,
     BillPayment,
     Document,
     Expense,
@@ -665,6 +667,7 @@ class BillCreateSerializer(serializers.ModelSerializer):
 class VendorListSerializer(serializers.ModelSerializer):
     total_bills = serializers.SerializerMethodField(read_only=True)
     outstanding_balance = serializers.SerializerMethodField(read_only=True)
+    active_work_orders = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = Vendor
@@ -679,6 +682,7 @@ class VendorListSerializer(serializers.ModelSerializer):
             "is_active",
             "total_bills",
             "outstanding_balance",
+            "active_work_orders",
         ]
         read_only_fields = ["organization"]
 
@@ -690,12 +694,22 @@ class VendorListSerializer(serializers.ModelSerializer):
             total=Sum("balance_due")
         )["total"] or 0
 
+    def get_active_work_orders(self, obj):
+        return obj.work_orders.filter(
+            status__in=[
+                WorkOrder.STATUS_ASSIGNED,
+                WorkOrder.STATUS_ACCEPTED,
+                WorkOrder.STATUS_IN_PROGRESS,
+            ]
+        ).count()
+
 
 class VendorSerializer(serializers.ModelSerializer):
     total_bills = serializers.SerializerMethodField(read_only=True)
     total_paid = serializers.SerializerMethodField(read_only=True)
     outstanding_balance = serializers.SerializerMethodField(read_only=True)
     bill_count_by_status = serializers.SerializerMethodField(read_only=True)
+    active_work_orders = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = Vendor
@@ -718,6 +732,7 @@ class VendorSerializer(serializers.ModelSerializer):
             "total_paid",
             "outstanding_balance",
             "bill_count_by_status",
+            "active_work_orders",
         ]
         read_only_fields = ["organization"]
 
@@ -746,6 +761,15 @@ class VendorSerializer(serializers.ModelSerializer):
             Bill.STATUS_OVERDUE: counts.get(Bill.STATUS_OVERDUE, 0),
             Bill.STATUS_CANCELLED: counts.get(Bill.STATUS_CANCELLED, 0),
         }
+
+    def get_active_work_orders(self, obj):
+        return obj.work_orders.filter(
+            status__in=[
+                WorkOrder.STATUS_ASSIGNED,
+                WorkOrder.STATUS_ACCEPTED,
+                WorkOrder.STATUS_IN_PROGRESS,
+            ]
+        ).count()
 
 
 class WorkOrderNoteSerializer(serializers.ModelSerializer):
@@ -795,6 +819,7 @@ class WorkOrderSerializer(serializers.ModelSerializer):
 
 class WorkOrderListSerializer(serializers.ModelSerializer):
     vendor_name = serializers.CharField(source="vendor.name", read_only=True)
+    vendor_id = serializers.IntegerField(source="vendor_id", read_only=True)
     property_name = serializers.CharField(source="property.name", read_only=True)
     unit_number = serializers.CharField(source="unit.unit_number", read_only=True)
 
@@ -804,6 +829,7 @@ class WorkOrderListSerializer(serializers.ModelSerializer):
             "id",
             "title",
             "vendor_name",
+            "vendor_id",
             "status",
             "priority",
             "property_name",
@@ -899,7 +925,67 @@ class VendorWorkOrderSerializer(serializers.ModelSerializer):
         return instance
 
 
-class VendorInvoiceSerializer(serializers.Serializer):
+class VendorInvitationSerializer(serializers.ModelSerializer):
+    invited_by_detail = UserSummarySerializer(source="invited_by", read_only=True)
+    vendor_name = serializers.CharField(source="vendor.name", read_only=True)
+    organization_name = serializers.CharField(source="organization.name", read_only=True)
+    is_expired = serializers.SerializerMethodField()
+
+    class Meta:
+        model = VendorInvitation
+        fields = "__all__"
+        read_only_fields = [
+            "token",
+            "status",
+            "created_at",
+            "expires_at",
+            "invited_by",
+            "organization",
+        ]
+
+    def get_is_expired(self, obj):
+        if not obj.expires_at:
+            return False
+        return timezone.now() > obj.expires_at
+
+
+class VendorInvoiceSerializer(serializers.ModelSerializer):
+    organization_name = serializers.CharField(source="organization.name", read_only=True)
+    vendor_name = serializers.CharField(source="vendor.name", read_only=True)
+    work_order_title = serializers.CharField(source="work_order.title", read_only=True)
+
+    class Meta:
+        model = VendorInvoice
+        fields = "__all__"
+        read_only_fields = [
+            "submitted_at",
+            "approved_at",
+            "paid_at",
+            "organization",
+        ]
+
+
+class VendorInvoiceCreateSerializer(serializers.ModelSerializer):
+    work_order = serializers.PrimaryKeyRelatedField(queryset=WorkOrder.objects.all())
+
+    class Meta:
+        model = VendorInvoice
+        fields = ["work_order", "invoice_number", "amount", "description"]
+
+    def validate_amount(self, value):
+        if value <= 0:
+            raise serializers.ValidationError("amount must be greater than 0.")
+        return value
+
+    def validate_work_order(self, value):
+        request = self.context.get("request")
+        vendor = getattr(request.user, "vendor_profile", None) if request else None
+        if vendor and value.vendor_id != vendor.id:
+            raise serializers.ValidationError("You can only submit invoices for your assigned work orders.")
+        return value
+
+
+class LegacyVendorInvoiceSerializer(serializers.Serializer):
     work_order = serializers.PrimaryKeyRelatedField(queryset=WorkOrder.objects.all())
     amount = serializers.DecimalField(max_digits=12, decimal_places=2)
     description = serializers.CharField(required=False, allow_blank=True, default="")
@@ -1668,6 +1754,7 @@ class AgentTaskSerializer(serializers.ModelSerializer):
             "description",
             "priority",
             "status",
+            "source",
             "proposed_action",
             "result",
             "input_prompt",
@@ -1685,6 +1772,7 @@ class AgentTaskSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = [
             "id",
+            "source",
             "skill",
             "skill_name",
             "skill_type",
@@ -1708,6 +1796,7 @@ class AgentTaskSerializerSummary(serializers.ModelSerializer):
             "title",
             "status",
             "priority",
+            "source",
             "skill",
             "skill_name",
             "skill_type",
@@ -1926,7 +2015,7 @@ class PaymentHistorySerializer(serializers.ModelSerializer):
         except Exception:
             month = ""
         if property_name and unit_name:
-            return f"{month} rent — Unit {unit_name}, {property_name}".strip()
+            return f"{month} rent Unit {unit_name}, {property_name}"
         return f"{month} rent"
 
     def get_receipt_url(self, obj):

@@ -322,7 +322,7 @@ class AiChatView(APIView):
 
         context, context_summary = gather_context(organization)
         system_prompt = (
-            "You are the Onyx PM AI Assistant — a helpful, knowledgeable property management assistant.\n"
+            "You are the Onyx PM AI Assistant, a helpful, knowledgeable property management assistant.\n"
             "You have access to the landlord's real portfolio data. Use it to answer questions accurately.\n"
             "Be concise and direct. Use specific numbers and names from the data.\n"
             "If you don't have enough data to answer, say so honestly.\n"

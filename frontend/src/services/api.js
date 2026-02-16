@@ -331,9 +331,25 @@ export const getVendor = (id) => api.get(`vendors/${id}/`);
 export const createVendor = (data) => api.post("vendors/", data);
 export const updateVendor = (id, data) => api.patch(`vendors/${id}/`, data);
 export const deleteVendor = (id) => api.delete(`vendors/${id}/`);
-export const inviteVendor = (vendorId) => api.post(`vendors/${vendorId}/invite/`);
+export const inviteVendor = (payloadOrVendorId) => {
+  if (
+    typeof payloadOrVendorId === "number" ||
+    (typeof payloadOrVendorId === "string" && /^\d+$/.test(payloadOrVendorId))
+  ) {
+    return api.post(`vendors/${payloadOrVendorId}/invite/`);
+  }
+  return api.post("vendors/invite/", payloadOrVendorId);
+};
+export const getVendorInvitations = () => api.get("vendors/invitations/");
 export const getVendorBills = (id) => api.get(`vendors/${id}/bills/`);
 export const getVendorSummary = () => api.get("vendors/summary/");
+export const getVendorInvoices = () => api.get("vendor-invoices/");
+export const approveVendorInvoice = (id) => api.post(`vendor-invoices/${id}/approve/`);
+export const rejectVendorInvoice = (id, reason) =>
+  api.post(`vendor-invoices/${id}/reject/`, { reason });
+export const markVendorInvoicePaid = (id) => api.post(`vendor-invoices/${id}/mark-paid/`);
+export const getMyInvoices = () => api.get("vendor-portal/invoices/");
+export const submitInvoice = (data) => api.post("vendor-portal/invoices/", data);
 
 export const getBills = (params) => api.get("bills/", { params });
 export const getBill = (id) => api.get(`bills/${id}/`);

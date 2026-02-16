@@ -164,6 +164,22 @@ export default function AiAgent() {
   }, [isOpen, messages.length]);
 
   useEffect(() => {
+    const openFromEvent = () => {
+      setIsOpen(true);
+      setHasUnread(false);
+      setTimeout(() => {
+        if (inputRef.current) {
+          inputRef.current.focus();
+        }
+      }, 0);
+    };
+    window.addEventListener("onyx-open-chat", openFromEvent);
+    return () => {
+      window.removeEventListener("onyx-open-chat", openFromEvent);
+    };
+  }, []);
+
+  useEffect(() => {
     if (messagesEndRef.current) {
       messagesEndRef.current.scrollIntoView({ behavior: "smooth" });
     }
@@ -215,17 +231,22 @@ export default function AiAgent() {
     try {
       const response = await agentChat(trimmed);
       const payload = response?.data || {};
-      const reply = payload.reply || "Sorry, I could not generate a response.";
+      const reply = payload.reply || payload.message || "Sorry, I could not generate a response.";
       const tasksCreated = Array.isArray(payload.tasks_created) ? payload.tasks_created : [];
-      setMessages((prev) => [
-        ...prev,
+      const assistantMessages = [
         {
           role: "assistant",
           content: reply,
           timestamp: new Date().toISOString(),
           tasksCreatedCount: tasksCreated.length,
         },
-      ]);
+      ];
+
+      setMessages((prev) => [...prev, ...assistantMessages]);
+
+      if (tasksCreated.length > 0) {
+        window.dispatchEvent(new Event("onyx-tasks-updated"));
+      }
     } catch (error) {
       setMessages((prev) => [
         ...prev,
@@ -463,7 +484,7 @@ export default function AiAgent() {
                           alignItems: "center",
                         }}
                       >
-                        ✨ Created {message.tasksCreatedCount}{" "}
+                        ✓ Created {message.tasksCreatedCount}{" "}
                         <Link to="/dashboard" style={{ color: "#7C5CFC" }}>
                           tasks
                         </Link>{" "}
@@ -589,3 +610,4 @@ export default function AiAgent() {
     </>
   );
 }
+
