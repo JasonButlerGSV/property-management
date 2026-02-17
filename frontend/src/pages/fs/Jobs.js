@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+﻿import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Alert,
   Box,
@@ -36,7 +36,7 @@ import {
   getMaintenanceRequests,
   getVendors,
   getWorkOrderSummary,
-  getWorkOrders,
+  getFSWorkOrders,
   updateWorkOrder,
 } from "../../services/api";
 import { useUser } from "../../services/userContext";
@@ -177,7 +177,7 @@ function FSJobs() {
       const title = request.title || `Request #${request.id}`;
       const property = request.unit_detail?.property_name || request.property_name || request.property?.name;
       const unit = request.unit_detail?.unit_number || request.unit_number;
-      const suffix = [property, unit].filter(Boolean).join(" � ");
+      const suffix = [property, unit].filter(Boolean).join(" · ");
       return {
         id: asId(request.id),
         label: suffix ? `${title} (${suffix})` : title,
@@ -232,7 +232,7 @@ function FSJobs() {
     if (statusFilter) params.status = statusFilter;
     if (priorityFilter) params.priority = priorityFilter;
     try {
-      const jobsRes = await getWorkOrders(params);
+      const jobsRes = await getFSWorkOrders(params);
       setJobs(parseList(jobsRes.data || jobsRes));
     } catch (err) {
       console.error(err);
@@ -532,7 +532,7 @@ function FSJobs() {
           <TableHead>
             <TableRow>
               <TableCell>Job / Description</TableCell>
-              <TableCell>Request</TableCell>
+              <TableCell>Customer</TableCell>
               <TableCell>Technician</TableCell>
               <TableCell>Priority</TableCell>
               <TableCell>Status</TableCell>
@@ -567,13 +567,13 @@ function FSJobs() {
                   </TableCell>
                   <TableCell>
                     <Typography sx={{ color: "text.primary" }}>
-                      {String(job.maintenance_request_detail?.title || requestOptions.find((request) => request.id === asId(job.maintenance_request))?.label || `Request #${job.maintenance_request || "-"}`)}
+                      {job.customer_name || job.customer?.full_name || job.customer_name || "—"}
                     </Typography>
                     <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                      {job.property_name ? `${job.property_name}${job.unit_number ? ` � ${job.unit_number}` : ""}` : "Location unavailable"}
+                      {job.job_address || job.property_name || "—"}
                     </Typography>
                   </TableCell>
-                  <TableCell>{job.vendor_name || `Vendor #${job.vendor || "-"}`}</TableCell>
+                  <TableCell>{job.assigned_to_name || job.vendor_name || "Unassigned"}</TableCell>
                   <TableCell>
                     <Chip
                       size="small"
@@ -812,3 +812,6 @@ function FSJobs() {
 }
 
 export default FSJobs;
+
+
+

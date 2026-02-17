@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+﻿import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   Avatar,
@@ -199,18 +199,10 @@ const formatClock = (value) => {
   });
 };
 
-const jobAddress = (job) => {
+const getJobAddress = (job) => {
   if (job.job_address) return job.job_address;
-
-  const parts = [
-    job.job_address_line1,
-    job.job_address_line2,
-    job.job_city,
-    job.job_state,
-    job.job_zip_code,
-  ].filter(Boolean);
-
-  return parts.length ? parts.join(", ") : "No address provided";
+  const parts = [job.job_address_line1, job.job_city, job.job_state, job.job_zip_code].filter(Boolean);
+  return parts.join(", ") || "";
 };
 
 const getCustomerName = (job) =>
@@ -701,7 +693,7 @@ function FSDispatch() {
                     textAlign: "center",
                   }}
                 >
-                  <Typography sx={{ color: "#22c55e", fontSize: 13 }}>✓ All jobs assigned</Typography>
+                  <Typography sx={{ color: "#22c55e", fontSize: 13 }}>âœ“ All jobs assigned</Typography>
                 </Box>
               ) : (
                 unassignedJobs.map((job) => (
@@ -737,7 +729,7 @@ function FSDispatch() {
                           {getCustomerName(job)}
                         </Typography>
                         <Typography variant="caption" color="#94a3b8">
-                          {jobAddress(job)}
+                          {getJobAddress(job)}
                         </Typography>
                         <Stack direction="row" spacing={1} alignItems="center">
                           <Chip
@@ -946,7 +938,7 @@ function FSDispatch() {
                                       {getCustomerName(job)}
                                     </Typography>
                                     <Typography variant="caption" color="#94a3b8">
-                                      {jobAddress(job)}
+                                      {getJobAddress(job)}
                                     </Typography>
                                     <Stack direction="row" spacing={1}>
                                       <Chip
@@ -1160,7 +1152,7 @@ function FSDispatch() {
                 </Stack>
 
                 <Typography variant="body2" color="#94a3b8">
-                  {jobAddress(detailJob)}
+                  {getJobAddress(detailJob)}
                 </Typography>
 
                 <Stack direction="row" spacing={1}>
@@ -1175,7 +1167,7 @@ function FSDispatch() {
                 </Stack>
 
                 <Typography color="#94a3b8">
-                  Scheduled: {formatDateTime(detailJob.scheduled_date)} · Window: {timeWindow(detailJob)}
+                  Scheduled: {formatDateTime(detailJob.scheduled_date)} Â· Window: {timeWindow(detailJob)}
                 </Typography>
               </Stack>
 
@@ -1351,3 +1343,4 @@ function FSDispatch() {
 }
 
 export default FSDispatch;
+

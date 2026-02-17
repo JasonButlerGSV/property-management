@@ -274,7 +274,7 @@ const roundToNearestSlot = (date) => {
   return rounded;
 };
 
-function FSSchedule() {
+function FSSchedule({ onOpenJobDetails } = {}) {
   const [viewMode, setViewMode] = useState("week");
   const [cursorDate, setCursorDate] = useState(new Date());
   const [jobs, setJobs] = useState([]);
@@ -400,10 +400,10 @@ function FSSchedule() {
     return map;
   }, [requests]);
 
-const technicianOptions = useMemo(() => {
-  const map = new Map();
+  const technicianOptions = useMemo(() => {
+    const map = new Map();
 
-  parseList(technicians).forEach((technician) => {
+    parseList(technicians).forEach((technician) => {
       const id = toIdString(technician.id);
       if (!id) return;
       if (map.has(id)) return;
@@ -413,35 +413,35 @@ const technicianOptions = useMemo(() => {
           `${String(technician.first_name || "").trim()} ${String(technician.last_name || "").trim()}`.trim() ||
           `Technician ${id}`,
       ).trim();
-    map.set(id, {
-      id,
-      name,
-      type: String(technician.type || "member"),
+      map.set(id, {
+        id,
+        name,
+        type: String(technician.type || "member"),
+      });
     });
-  });
 
-  parseList(vendors).forEach((vendor) => {
-    const id = toIdString(vendor.id);
-    if (!id) return;
-    const vendorTechId = `vendor-${id}`;
-    if (map.has(vendorTechId)) return;
-    const name = String(
-      vendor.name ||
-        vendor.company_name ||
-        `${String(vendor.first_name || "").trim()} ${String(vendor.last_name || "").trim()}`.trim() ||
-        `Vendor ${id}`,
-    ).trim();
-    map.set(vendorTechId, {
-      id: vendorTechId,
-      name,
-      type: "vendor",
+    parseList(vendors).forEach((vendor) => {
+      const id = toIdString(vendor.id);
+      if (!id) return;
+      const vendorTechId = `vendor-${id}`;
+      if (map.has(vendorTechId)) return;
+      const name = String(
+        vendor.name ||
+          vendor.company_name ||
+          `${String(vendor.first_name || "").trim()} ${String(vendor.last_name || "").trim()}`.trim() ||
+          `Vendor ${id}`,
+      ).trim();
+      map.set(vendorTechId, {
+        id: vendorTechId,
+        name,
+        type: "vendor",
+      });
     });
-  });
 
-  return Array.from(map.values()).sort((left, right) => {
-    if (left.type !== right.type) return left.type.localeCompare(right.type);
-    return left.name.localeCompare(right.name);
-  });
+    return Array.from(map.values()).sort((left, right) => {
+      if (left.type !== right.type) return left.type.localeCompare(right.type);
+      return left.name.localeCompare(right.name);
+    });
 }, [technicians, vendors]);
 
   const allTechSelected = selectedTechnicianIds.length === 0;
@@ -543,7 +543,6 @@ const technicianOptions = useMemo(() => {
       const ids = job.filterTechnicianIds || [];
       ids.forEach((id) => {
         if (!id || id === "unassigned") return;
-        if (map.has(id)) return;
         if (id.startsWith("vendor-")) {
           const numericId = id.replace("vendor-", "");
           map.set(id, {
@@ -553,6 +552,7 @@ const technicianOptions = useMemo(() => {
           });
           return;
         }
+        if (map.has(id)) return;
         map.set(id, {
           id,
           name: `Technician ${id}`,
@@ -855,6 +855,14 @@ const technicianOptions = useMemo(() => {
     setRescheduleOpen(true);
   };
 
+  const openJobDetailsView = (job) => {
+    if (typeof onOpenJobDetails === "function") {
+      onOpenJobDetails(job);
+      return;
+    }
+    openRescheduleDialog(job);
+  };
+
   const closeReschedule = () => {
     setRescheduleOpen(false);
     setRescheduleJob(null);
@@ -993,7 +1001,14 @@ const technicianOptions = useMemo(() => {
     };
   };
 
-  const renderSlotContainer = (day, jobsInCell, onClickSlot, leftAccent = false, includeRightSpace = false) => {
+  const renderSlotContainer = (
+    day,
+    jobsInCell,
+    onClickSlot,
+    leftAccent = false,
+    includeRightSpace = false,
+    onClickJob = openJobDetailsView,
+  ) => {
     return (
       <Box
         sx={{
@@ -1036,7 +1051,7 @@ const technicianOptions = useMemo(() => {
               elevation={0}
               onClick={(event) => {
                 event.stopPropagation();
-                openRescheduleDialog(job);
+                onClickJob(job);
               }}
               sx={{
                 position: "absolute",
@@ -1073,18 +1088,6 @@ const technicianOptions = useMemo(() => {
                     color: statusStyle.chip,
                   }}
                 />
-                <Button
-                  size="small"
-                  variant="text"
-                  sx={{ minWidth: 0, p: 0 }}
-                  startIcon={<EventIcon sx={{ fontSize: 12 }} />}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    openRescheduleDialog(job);
-                  }}
-                >
-                  Reschedule
-                </Button>
               </Stack>
             </Paper>
           );
@@ -1173,6 +1176,7 @@ const technicianOptions = useMemo(() => {
                     (slot) => openQuickCreateFromSlot(dayStart, slot, technician.id),
                     false,
                     true,
+                    openJobDetailsView,
                   )}
                 </Box>
               );
@@ -1188,7 +1192,6 @@ const technicianOptions = useMemo(() => {
     for (let i = 0; i < 7; i++) {
       weekDays.push(addDays(weekStart, i));
     }
-
     const techMap = {};
     displayedJobs.forEach((job) => {
       if (!job?.technicianKey || job.technicianKey === "unassigned") return;
@@ -1308,12 +1311,12 @@ const technicianOptions = useMemo(() => {
                         }}
                         onClick={(event) => {
                           event.stopPropagation();
-                          openRescheduleDialog(job);
+                          openJobDetailsView(job);
                         }}
                       >
-                          <Typography sx={{ fontSize: 10, fontWeight: 600, color: style.chip }}>
-                            {job.timeRange}
-                          </Typography>
+                        <Typography sx={{ fontSize: 10, fontWeight: 600, color: style.chip }}>
+                          {job.timeRange}
+                        </Typography>
                         <Typography sx={{ fontSize: 11, fontWeight: 500, color: "text.primary" }} noWrap>
                           {job.title}
                         </Typography>
@@ -1387,10 +1390,15 @@ const technicianOptions = useMemo(() => {
             const dateJobs = monthBuckets.get(key) || [];
             const isCurrentMonth = date.getMonth() === monthStart.getMonth();
             const isToday = key === todayKey;
+            const previewJobs = dateJobs.slice(0, 2);
             return (
               <Paper
                 key={key}
                 elevation={0}
+                onClick={() => {
+                  setCursorDate(startOfDay(date));
+                  setViewMode("day");
+                }}
                 sx={{
                   minHeight: 130,
                   borderRadius: 1.5,
@@ -1403,25 +1411,27 @@ const technicianOptions = useMemo(() => {
                       : "rgba(15, 23, 42, 0.05)",
                   opacity: isCurrentMonth ? 1 : 0.5,
                   borderColor: isToday ? "rgba(59, 130, 246, 0.85)" : "rgba(148, 163, 184, 0.35)",
+                  cursor: "pointer",
                 }}
               >
                 <Typography sx={{ fontWeight: 700, fontSize: 12, color: "text.primary" }}>
                   {date.getDate()}
                 </Typography>
-                <Stack direction="row" spacing={0.4} mt={0.6} flexWrap="wrap">
-                  {dateJobs.map((job) => (
-                    <Chip
+                <Stack direction="column" spacing={0.4} mt={0.6} flexWrap="wrap">
+                  {previewJobs.map((job) => (
+                    <Typography
                       key={job.id}
-                      size="small"
-                      label={job.statusLabel}
-                      sx={{
-                        fontSize: 10,
-                        height: 18,
-                        backgroundColor: `${job.statusStyle.border}22`,
-                        color: job.statusStyle.chip,
-                      }}
-                    />
+                      sx={{ fontSize: 10.5, color: "text.primary", lineHeight: 1.2 }}
+                      noWrap
+                    >
+                      - {job.title}
+                    </Typography>
                   ))}
+                  {dateJobs.length > previewJobs.length ? (
+                    <Typography sx={{ fontSize: 10.2, color: "text.secondary", lineHeight: 1.2 }}>
+                      +{dateJobs.length - previewJobs.length} more
+                    </Typography>
+                  ) : null}
                 </Stack>
                 <Typography sx={{ mt: 0.5, color: "text.secondary", fontSize: 11 }}>
                   {dateJobs.length} {dateJobs.length === 1 ? "job" : "jobs"}
