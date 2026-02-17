@@ -69,6 +69,8 @@ from .bill_views import BillPaymentViewSet, BillViewSet, VendorViewSet
 from .workorder_views import WorkOrderViewSet
 from .fs_views import (
     CustomerViewSet,
+    ReviewViewSet,
+    CampaignViewSet,
     FSWorkOrderViewSet,
     EstimatePublicView,
     EstimateViewSet,
@@ -135,6 +137,8 @@ router.register(
 router.register("work-orders", WorkOrderViewSet, basename="work-order")
 router.register("fs/customers", CustomerViewSet, basename="fs-customer")
 router.register("fs/work-orders", FSWorkOrderViewSet, basename="fs-work-order")
+router.register("fs/reviews", ReviewViewSet, basename="fs-review")
+router.register("fs/campaigns", CampaignViewSet, basename="fs-campaign")
 router.register("fs/pricebook/categories", PricebookCategoryViewSet, basename="fs-pricebook-category")
 router.register("fs/pricebook/items", PricebookItemViewSet, basename="fs-pricebook-item")
 router.register("fs/estimates", EstimateViewSet, basename="fs-estimate")

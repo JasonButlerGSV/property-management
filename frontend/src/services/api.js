@@ -121,8 +121,29 @@ export const getLeadSummary = () => api.get("leads/summary/");
 export const getLeadPipeline = () => api.get("leads/pipeline/");
 
 export const getCustomers = () => api.get("/fs/customers/");
+export const getReviews = () => api.get("/fs/reviews/");
+export const getReviewSummary = () => api.get("/fs/reviews/summary/");
+export const respondToReview = (id, data) => api.post(`/fs/reviews/${id}/respond/`, data);
+export const requestReview = async (data) => {
+  try {
+    return await api.post("/fs/reviews/request_review/", data);
+  } catch (error) {
+    if (error?.response?.status === 404) {
+      return api.post("/fs/reviews/request-review/", data);
+    }
+    throw error;
+  }
+};
 export const createCustomer = (data) => api.post("/fs/customers/", data);
 export const updateCustomer = (id, data) => api.patch(`/fs/customers/${id}/`, data);
+export const getCampaigns = () => api.get("/fs/campaigns/");
+export const getCampaignSummary = () => api.get("/fs/campaigns/summary/");
+export const createCampaign = (data) => api.post("/fs/campaigns/", data);
+export const updateCampaign = (id, data) => api.patch(`/fs/campaigns/${id}/`, data);
+export const sendCampaign = (id) => api.post(`/fs/campaigns/${id}/send/`);
+export const duplicateCampaign = (id) => api.post(`/fs/campaigns/${id}/duplicate/`);
+export const getCampaignTemplates = () => api.get("/fs/campaigns/templates/");
+export const deleteCampaign = (id) => api.delete(`/fs/campaigns/${id}/`);
 export const getDispatchBoard = (params = {}) => api.get("fs/work-orders/dispatch_board/", { params });
 export const getFSWorkOrders = (params = {}) => api.get("fs/work-orders/", { params });
 export const assignWorkOrder = (id, data) => api.post(`fs/work-orders/${id}/assign/`, data);

@@ -13,9 +13,11 @@ from properties.models import (
     Estimate,
     EstimateLine,
     Organization,
+    Campaign,
     PricebookCategory,
     PricebookItem,
     WorkOrderNote,
+    Review,
     WorkOrder,
 )
 
@@ -136,8 +138,195 @@ class Command(BaseCommand):
         "Work completed according to scope; no parts were required.",
     ]
 
+    REVIEW_PLATFORM_WEIGHTS = [
+        (Review.PLATFORM_GOOGLE, 15),
+        (Review.PLATFORM_YELP, 6),
+        (Review.PLATFORM_FACEBOOK, 4),
+    ]
+
+    REVIEW_RATING_WEIGHTS = [
+        (5, 10),
+        (4, 6),
+        (3, 4),
+        (2, 3),
+        (1, 2),
+    ]
+
+    REVIEW_TEXT_BY_RATING = {
+        5: [
+            "Technician traced a refrigerant line issue in our HVAC system and fixed it fast with no more hot/cold swings.",
+            "Our AC and water heater both got checked, and both are now running smoothly.",
+            "Great communication throughout, and the plumber resolved a slow-drain issue immediately.",
+            "Excellent workmanship on the HVAC tune-up, plus a clear explanation of maintenance to prevent future failure.",
+            "The technician identified a bad thermostat early and fixed our heating issue in one visit.",
+            "Reliable follow-up and professional work on both the boiler and bathroom plumbing overflow line.",
+            "Very knowledgeable plumber and HVAC specialist team; job looked great from day one.",
+            "The repair was fast, detailed, and the system has stayed stable since.",
+            "Our plumbing inspection was thorough, and our AC noise level dropped after balancing the ducts.",
+            "Top-tier service from dispatch through completion, with clear notes and clean work area.",
+        ],
+        4: [
+            "Technician fixed the thermostat and a minor drain issue. Good work, only a small delay on arrival.",
+            "Plumbing and HVAC both looked solidly serviced, with clear recommendations for next season.",
+            "Job was completed and explained well, though the cleanup around the mechanical room could improve.",
+            "Professional team with fair pricing, and our heating issue has not reappeared yet.",
+            "A good visit for a boiler and sink repair, with transparent updates and useful tips.",
+            "Service quality was good overall and the follow-up call was helpful.",
+        ],
+        3: [
+            "AC performance improved, but we still notice some noise and needed a quick follow-up.",
+            "Plumbing fix was completed, yet another leak check was requested the next day.",
+            "Service was fine, though technician arrival and final cleanup were delayed.",
+            "Helpful team, but communication around repair progress could be tighter.",
+            "Works as expected for now, though I'd like one more check-in on the pressure fluctuation.",
+        ],
+        2: [
+            "Technician diagnosed our furnace issue quickly, but we still needed another update for parts.",
+            "Plumbing service was polite but the initial cleanup was incomplete and had to be rechecked.",
+            "We got delayed a few times; still, the HVAC repair seems mostly stable now.",
+            "The leak was fixed but there was a missed detail around valve pressure that needs follow-up.",
+            "Value was fair, but scheduling and communication were too inconsistent.",
+        ],
+        1: [
+            "Technician was late, then missed an obvious HVAC issue and left no clear closure note.",
+            "Plumbing team patched our pipe but the repair did not last beyond a few days.",
+            "Communication was slow and the team left a mess in the service area.",
+            "The repair did not hold under pressure and we are still dealing with the issue.",
+            "Unclear summary and poor follow-up after a major heating diagnosis.",
+        ],
+    }
+
+    REVIEWER_NAMES = [
+        "Maya Torres",
+        "Daniel Keller",
+        "Carter Miles",
+        "Jordan Lee",
+        "Alex Harper",
+        "Morgan Blake",
+        "Samira Quinn",
+        "Riley Carter",
+        "Taylor Brooks",
+        "Drew Simmons",
+        "Nora Diaz",
+        "Kira Stone",
+        "Chris Palmer",
+        "Maya Grant",
+        "Lena Park",
+        "Savannah Miles",
+        "Michael Ortiz",
+    ]
+
+    REVIEW_RESPONSE_TEXTS = [
+        "Thank you for the feedback. We're sorry the experience fell short and have shared this with our team.",
+        "We appreciate the kind words and are glad the service met your expectations.",
+        "Thanks for your review. We are reviewing this feedback to improve our process.",
+    ]
+
+    CAMPAIGNS = [
+        {
+            "name": "Spring HVAC Tune-Up Special",
+            "campaign_type": Campaign.CAMPAIGN_TYPE_EMAIL,
+            "status": Campaign.STATUS_SENT,
+            "subject": "Spring HVAC Tune-Up Special",
+            "body": "Schedule your annual tune-up and keep your home comfortable this season.",
+            "template": "seasonal_maintenance_reminder",
+            "audience_type": Campaign.AUDIENCE_TYPE_ALL_CUSTOMERS,
+            "audience_count": 18,
+            "sent_count": 18,
+            "opened_count": 12,
+            "clicked_count": 3,
+            "sent_date_offset_days": -30,
+        },
+        {
+            "name": "Service Agreement Renewal",
+            "campaign_type": Campaign.CAMPAIGN_TYPE_EMAIL,
+            "status": Campaign.STATUS_SENT,
+            "subject": "Service Agreement Renewal",
+            "body": "Keep your service agreement active and stay protected through the season.",
+            "template": "service_agreement_renewal",
+            "audience_type": Campaign.AUDIENCE_TYPE_ALL_CUSTOMERS,
+            "audience_count": 5,
+            "sent_count": 5,
+            "opened_count": 4,
+            "clicked_count": 2,
+            "sent_date_offset_days": -14,
+        },
+        {
+            "name": "Winter Pipe Protection Tips",
+            "campaign_type": Campaign.CAMPAIGN_TYPE_EMAIL_SMS,
+            "status": Campaign.STATUS_SENT,
+            "subject": "Winter Pipe Protection Tips",
+            "body": "Quick steps to avoid frozen pipes before cold weather arrives.",
+            "template": "pipe_protection_tips",
+            "audience_type": Campaign.AUDIENCE_TYPE_ALL_CUSTOMERS,
+            "audience_count": 18,
+            "sent_count": 18,
+            "opened_count": 9,
+            "clicked_count": 1,
+            "sent_date_offset_days": -60,
+        },
+        {
+            "name": "Referral Bonus Program",
+            "campaign_type": Campaign.CAMPAIGN_TYPE_EMAIL,
+            "status": Campaign.STATUS_SCHEDULED,
+            "subject": "Referral Bonus Program",
+            "body": "Refer a friend and both of you can earn a service credit.",
+            "template": "referral_bonus",
+            "audience_type": Campaign.AUDIENCE_TYPE_RECENT_CUSTOMERS,
+            "audience_count": 10,
+            "sent_count": 0,
+            "opened_count": 0,
+            "clicked_count": 0,
+            "scheduled_date_offset_days": 7,
+        },
+        {
+            "name": "Emergency Service Reminder",
+            "campaign_type": Campaign.CAMPAIGN_TYPE_SMS,
+            "status": Campaign.STATUS_DRAFT,
+            "subject": "Emergency Service Reminder",
+            "body": "Your annual reminder for priority emergency service coverage.",
+            "template": "emergency_service",
+            "audience_type": Campaign.AUDIENCE_TYPE_ALL_CUSTOMERS,
+            "sent_count": 0,
+            "opened_count": 0,
+            "clicked_count": 0,
+            "audience_count": 0,
+        },
+        {
+            "name": "Holiday Schedule Notice",
+            "campaign_type": Campaign.CAMPAIGN_TYPE_EMAIL,
+            "status": Campaign.STATUS_DRAFT,
+            "subject": "Holiday Schedule Notice",
+            "body": "Here is our updated schedule for the holiday season.",
+            "template": "holiday_schedule",
+            "audience_type": Campaign.AUDIENCE_TYPE_ALL_CUSTOMERS,
+            "sent_count": 0,
+            "opened_count": 0,
+            "clicked_count": 0,
+            "audience_count": 0,
+        },
+    ]
+
+    def add_arguments(self, pythonparser):
+        pythonparser.add_argument(
+            "--only",
+            type=str,
+            help="Seed only a specific section: reviews, campaigns, marketing",
+        )
+
     def handle(self, *args, **options):
         random.seed(2026)
+        only = (options.get("only") or "").strip().lower()
+
+        if only and only not in {"reviews", "campaigns", "marketing"}:
+            self.stdout.write(
+                self.style.ERROR(
+                    "Invalid --only value. Use one of: reviews, campaigns, marketing."
+                )
+            )
+            return
+
+        full_seed = not bool(only)
 
         with transaction.atomic():
             organization = self._resolve_organization()
@@ -145,12 +334,37 @@ class Command(BaseCommand):
                 self.stdout.write(self.style.WARNING("No Field Services organization found. Run create_admin first."))
                 return
 
-            if self._seed_exists(organization):
+            if full_seed and self._seed_exists(organization):
                 self.stdout.write(
                     self.style.WARNING(
                         "Field Services seed data already exists for this organization. Skipping."
                     )
                 )
+                return
+
+            if not full_seed:
+                customers = list(Customer.objects.filter(organization=organization))
+                if not customers:
+                    self.stdout.write(
+                        self.style.WARNING(
+                            "No existing customers found for the organization. Reviews will be seeded without customer links."
+                        )
+                    )
+
+                work_orders = list(
+                    WorkOrder.objects.filter(organization=organization).order_by("id")
+                )
+                if only in {"reviews", "marketing"}:
+                    reviews = self._seed_reviews(
+                        organization=organization,
+                        customers=customers,
+                        work_orders=work_orders,
+                    )
+                    self.stdout.write(self.style.SUCCESS(f"Created {len(reviews)} reviews."))
+
+                if only in {"campaigns", "marketing"}:
+                    campaigns = self._seed_campaigns(organization=organization)
+                    self.stdout.write(self.style.SUCCESS(f"Created {len(campaigns)} campaigns."))
                 return
 
             customers = self._seed_customers(organization)
@@ -196,11 +410,20 @@ class Command(BaseCommand):
                     assigned_user=demo_fs_user,
                 )
 
+            reviews = self._seed_reviews(
+                organization=organization,
+                customers=customers,
+                work_orders=work_orders,
+            )
+            campaigns = self._seed_campaigns(organization=organization)
+
             self.stdout.write(self.style.SUCCESS(f"Created {len(customers)} FS customers."))
             self.stdout.write(self.style.SUCCESS(f"Created {len(categories)} pricebook categories."))
             self.stdout.write(self.style.SUCCESS(f"Created {len(items)} pricebook items."))
             self.stdout.write(self.style.SUCCESS(f"Created {len(estimates)} estimates."))
             self.stdout.write(self.style.SUCCESS(f"Created {len(work_orders)} work orders."))
+            self.stdout.write(self.style.SUCCESS(f"Created {len(reviews)} reviews."))
+            self.stdout.write(self.style.SUCCESS(f"Created {len(campaigns)} campaigns."))
 
     def _resolve_organization(self):
         return (
@@ -218,6 +441,8 @@ class Command(BaseCommand):
             or PricebookItem.objects.filter(organization=organization, name__in=[
                 item["name"] for item in self.PRICEBOOK_ITEMS
             ]).exists()
+            or Review.objects.filter(organization=organization).exists()
+            or Campaign.objects.filter(organization=organization).exists()
         )
 
     def _seed_customers(self, organization):
@@ -393,6 +618,110 @@ class Command(BaseCommand):
                     update_fields.append("converted_job")
                 estimate.save(update_fields=update_fields)
                 created.append(estimate)
+
+        return created
+
+    def _seed_reviews(self, *, organization, customers, work_orders):
+        Review.objects.filter(organization=organization).delete()
+
+        ratings = []
+        for rating, count in self.REVIEW_RATING_WEIGHTS:
+            ratings.extend([rating] * count)
+
+        platforms = []
+        for platform, count in self.REVIEW_PLATFORM_WEIGHTS:
+            platforms.extend([platform] * count)
+
+        random.shuffle(ratings)
+        random.shuffle(platforms)
+        response_review_indexes = set(random.sample(range(len(ratings)), 10))
+
+        now = timezone.now()
+        created = []
+        work_order_choices = list(work_orders)
+
+        for index in range(len(ratings)):
+            customer = (
+                random.choice(customers)
+                if customers and random.random() < 0.9
+                else None
+            )
+            reviewer_name = (
+                customer.full_name
+                if customer and random.random() < 0.8
+                else random.choice(self.REVIEWER_NAMES)
+            )
+
+            review_date = now - timedelta(
+                days=random.randint(0, 89),
+                hours=random.randint(0, 23),
+                minutes=random.randint(0, 59),
+            )
+
+            payload = {
+                "organization": organization,
+                "customer": customer,
+                "work_order": random.choice(work_order_choices) if (
+                    work_order_choices and random.random() < 0.5
+                ) else None,
+                "platform": platforms[index % len(platforms)],
+                "rating": ratings[index],
+                "review_text": random.choice(self.REVIEW_TEXT_BY_RATING[ratings[index]]),
+                "reviewer_name": reviewer_name,
+                "review_date": review_date,
+            }
+
+            if index in response_review_indexes:
+                payload["status"] = Review.STATUS_RESPONDED
+                payload["response_text"] = random.choice(self.REVIEW_RESPONSE_TEXTS)
+                payload["response_date"] = review_date + timedelta(
+                    hours=random.randint(2, 72),
+                    minutes=random.randint(0, 30),
+                )
+                if payload["response_date"] > now:
+                    payload["response_date"] = now
+            else:
+                payload["status"] = Review.STATUS_NEW
+                payload["response_text"] = ""
+
+            review = Review.objects.create(**payload)
+            created.append(review)
+
+        return created
+
+    def _seed_campaigns(self, organization):
+        now = timezone.now()
+        created = []
+        Campaign.objects.filter(organization=organization).delete()
+
+        for payload in self.CAMPAIGNS:
+            campaign_payload = dict(payload)
+            sent_date_offset_days = campaign_payload.pop("sent_date_offset_days", None)
+            scheduled_date_offset_days = campaign_payload.pop("scheduled_date_offset_days", None)
+            campaign_payload["scheduled_date"] = (
+                now + timedelta(days=scheduled_date_offset_days)
+                if scheduled_date_offset_days is not None
+                else None
+            )
+            campaign_payload["sent_date"] = (
+                now + timedelta(days=sent_date_offset_days)
+                if sent_date_offset_days is not None
+                else None
+            )
+
+            campaign_payload["organization"] = organization
+            campaign, created_flag = Campaign.objects.get_or_create(
+                organization=organization,
+                name=campaign_payload["name"],
+                defaults=campaign_payload,
+            )
+
+            if not created_flag:
+                for field, value in campaign_payload.items():
+                    setattr(campaign, field, value)
+                campaign.save(update_fields=list(campaign_payload.keys()))
+
+            created.append(campaign)
 
         return created
 
@@ -647,4 +976,5 @@ class Command(BaseCommand):
         if unit_type == "linear_ft":
             return Decimal(str(random.randint(20, 140)))
         return Decimal(str(random.randint(1, 5)))
+
 

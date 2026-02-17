@@ -3,6 +3,7 @@ from datetime import date
 from decimal import Decimal
 from django.db import models
 from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db.models import Q, Sum
 from django.template.defaultfilters import slugify
 from django.utils import timezone
@@ -2461,6 +2462,113 @@ class Customer(models.Model):
         if city_state_zip:
             parts.append(city_state_zip)
         return ", ".join(part for part in parts if part)
+
+
+class Review(models.Model):
+    PLATFORM_GOOGLE = "google"
+    PLATFORM_YELP = "yelp"
+    PLATFORM_FACEBOOK = "facebook"
+    PLATFORM_CHOICES = [
+        (PLATFORM_GOOGLE, "Google"),
+        (PLATFORM_YELP, "Yelp"),
+        (PLATFORM_FACEBOOK, "Facebook"),
+    ]
+
+    STATUS_NEW = "new"
+    STATUS_RESPONDED = "responded"
+    STATUS_FLAGGED = "flagged"
+    STATUS_CHOICES = [
+        (STATUS_NEW, "New"),
+        (STATUS_RESPONDED, "Responded"),
+        (STATUS_FLAGGED, "Flagged"),
+    ]
+
+    organization = models.ForeignKey(
+        Organization, on_delete=models.CASCADE, related_name="reviews"
+    )
+    customer = models.ForeignKey(
+        "Customer", on_delete=models.SET_NULL, null=True, blank=True, related_name="reviews"
+    )
+    work_order = models.ForeignKey(
+        "WorkOrder", on_delete=models.SET_NULL, null=True, blank=True, related_name="reviews"
+    )
+    platform = models.CharField(max_length=20, choices=PLATFORM_CHOICES)
+    rating = models.IntegerField(validators=[MinValueValidator(1), MaxValueValidator(5)])
+    review_text = models.TextField(blank=True)
+    reviewer_name = models.CharField(max_length=100)
+    review_date = models.DateTimeField()
+    response_text = models.TextField(blank=True)
+    response_date = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_NEW)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-review_date"]
+
+    def __str__(self):
+        return f"{self.reviewer_name} ({self.platform}) - {self.rating}★"
+
+
+class Campaign(models.Model):
+    CAMPAIGN_TYPE_EMAIL = "email"
+    CAMPAIGN_TYPE_SMS = "sms"
+    CAMPAIGN_TYPE_EMAIL_SMS = "email_sms"
+    CAMPAIGN_TYPE_CHOICES = [
+        (CAMPAIGN_TYPE_EMAIL, "Email"),
+        (CAMPAIGN_TYPE_SMS, "SMS"),
+        (CAMPAIGN_TYPE_EMAIL_SMS, "Email & SMS"),
+    ]
+
+    STATUS_DRAFT = "draft"
+    STATUS_SCHEDULED = "scheduled"
+    STATUS_SENDING = "sending"
+    STATUS_SENT = "sent"
+    STATUS_PAUSED = "paused"
+    STATUS_CHOICES = [
+        (STATUS_DRAFT, "Draft"),
+        (STATUS_SCHEDULED, "Scheduled"),
+        (STATUS_SENDING, "Sending"),
+        (STATUS_SENT, "Sent"),
+        (STATUS_PAUSED, "Paused"),
+    ]
+
+    AUDIENCE_TYPE_ALL_CUSTOMERS = "all_customers"
+    AUDIENCE_TYPE_RECENT_CUSTOMERS = "recent_customers"
+    AUDIENCE_TYPE_INACTIVE_CUSTOMERS = "inactive_customers"
+    AUDIENCE_TYPE_AGREEMENT_HOLDERS = "agreement_holders"
+    AUDIENCE_TYPE_CUSTOM = "custom"
+    AUDIENCE_TYPE_CHOICES = [
+        (AUDIENCE_TYPE_ALL_CUSTOMERS, "All Customers"),
+        (AUDIENCE_TYPE_RECENT_CUSTOMERS, "Recent Customers"),
+        (AUDIENCE_TYPE_INACTIVE_CUSTOMERS, "Inactive Customers"),
+        (AUDIENCE_TYPE_AGREEMENT_HOLDERS, "Agreement Holders"),
+        (AUDIENCE_TYPE_CUSTOM, "Custom Selection"),
+    ]
+
+    organization = models.ForeignKey(
+        Organization, on_delete=models.CASCADE, related_name="campaigns"
+    )
+    name = models.CharField(max_length=200)
+    campaign_type = models.CharField(max_length=30, choices=CAMPAIGN_TYPE_CHOICES)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_DRAFT)
+    subject = models.CharField(max_length=300, blank=True)
+    body = models.TextField(blank=True)
+    template = models.CharField(max_length=50, blank=True)
+    audience_type = models.CharField(max_length=30, choices=AUDIENCE_TYPE_CHOICES, default=AUDIENCE_TYPE_ALL_CUSTOMERS)
+    audience_count = models.IntegerField(default=0)
+    scheduled_date = models.DateTimeField(null=True, blank=True)
+    sent_date = models.DateTimeField(null=True, blank=True)
+    sent_count = models.IntegerField(default=0)
+    opened_count = models.IntegerField(default=0)
+    clicked_count = models.IntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return self.name
 
 
 class PricebookCategory(models.Model):

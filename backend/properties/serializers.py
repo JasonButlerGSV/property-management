@@ -51,6 +51,8 @@ from .models import (
     AgentChatMessage,
     AutoPayEnrollment,
     Customer,
+    Review,
+    Campaign,
     PricebookCategory,
     PricebookItem,
     Estimate,
@@ -2126,6 +2128,38 @@ class CustomerSerializer(serializers.ModelSerializer):
         model = Customer
         fields = "__all__"
         read_only_fields = ["organization", "created_at", "updated_at"]
+
+
+class ReviewSerializer(serializers.ModelSerializer):
+    customer_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Review
+        fields = "__all__"
+
+    def get_customer_name(self, obj):
+        if not obj.customer:
+            return None
+        return obj.customer.full_name
+
+
+class CampaignSerializer(serializers.ModelSerializer):
+    open_rate = serializers.SerializerMethodField()
+    click_rate = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Campaign
+        fields = "__all__"
+
+    def get_open_rate(self, obj):
+        if not obj.sent_count:
+            return 0
+        return round((obj.opened_count / obj.sent_count) * 100, 2)
+
+    def get_click_rate(self, obj):
+        if not obj.sent_count:
+            return 0
+        return round((obj.clicked_count / obj.sent_count) * 100, 2)
 
 
 class PricebookCategorySerializer(serializers.ModelSerializer):
