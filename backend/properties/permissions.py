@@ -1,16 +1,17 @@
 from rest_framework.permissions import BasePermission
 
 from .mixins import resolve_request_organization
+from .models import UserProfile
 
 
-class IsLandlord(BasePermission):
+class IsAdmin(BasePermission):
     def has_permission(self, request, view):
         profile = getattr(request.user, "profile", None)
         return bool(
             request.user
             and request.user.is_authenticated
             and profile
-            and profile.role == "landlord"
+            and profile.role == UserProfile.ROLE_ADMIN
         )
 
 
@@ -19,7 +20,35 @@ class IsVendor(BasePermission):
         if not request.user or not request.user.is_authenticated:
             return False
         profile = getattr(request.user, "profile", None)
-        return profile is not None and profile.role == "vendor"
+        return profile is not None and profile.role == UserProfile.ROLE_STAFF
+
+
+class IsLandlord(IsAdmin):
+    """Backward-compatible alias for IsAdmin."""
+    pass
+
+
+class IsLandlordOrFSOrgAdmin(BasePermission):
+    def has_permission(self, request, view):
+        if not request.user or not request.user.is_authenticated:
+            return False
+
+        profile = getattr(request.user, "profile", None)
+        if not profile:
+            return False
+
+        if profile.role == UserProfile.ROLE_ADMIN:
+            return True
+
+        if profile.role != UserProfile.ROLE_STAFF or not profile.is_org_admin:
+            return False
+
+        organization = resolve_request_organization(request)
+        return bool(
+            profile.organization_id is not None
+            and organization
+            and profile.organization_id == organization.id
+        )
 
 
 class IsTenant(BasePermission):

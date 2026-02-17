@@ -96,7 +96,7 @@ function FinancialReports() {
     URL.revokeObjectURL(url);
   };
 
-  if (role !== "landlord") {
+  if (role !== "admin") {
     return (
       <Paper sx={{ p: 2, bgcolor: "background.paper" }}>
         <Typography sx={{ fontSize: 13, color: "text.secondary" }}>Financial reports are available to landlord accounts only.</Typography>

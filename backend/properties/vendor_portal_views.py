@@ -169,7 +169,12 @@ class VendorPortalProfileView(APIView):
     permission_classes = [IsAuthenticated, IsVendor]
 
     def get(self, request):
-        vendor = request.user.vendor_profile
+        vendor = getattr(request.user, "vendor_profile", None)
+        if not vendor:
+            return Response(
+                {"detail": "Vendor profile not found."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         work_orders = vendor.work_orders.all()
         stats = {
             "total_work_orders": work_orders.count(),
@@ -184,13 +189,19 @@ class VendorPortalProfileView(APIView):
                 "name": vendor.name,
                 "email": vendor.email,
                 "phone": vendor.phone,
+                "address": vendor.address,
                 "category": vendor.category,
                 "stats": stats,
             }
         )
 
     def patch(self, request):
-        vendor = request.user.vendor_profile
+        vendor = getattr(request.user, "vendor_profile", None)
+        if not vendor:
+            return Response(
+                {"detail": "Vendor profile not found."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         fields = []
         for key in ("contact_name", "email", "phone"):
             if key in request.data:
@@ -209,7 +220,12 @@ class VendorPortalDashboardView(APIView):
     permission_classes = [IsAuthenticated, IsVendor]
 
     def get(self, request):
-        vendor = request.user.vendor_profile
+        vendor = getattr(request.user, "vendor_profile", None)
+        if not vendor:
+            return Response(
+                {"detail": "Vendor profile not found."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         work_orders = vendor.work_orders.all()
         bills = vendor.bills.all()
 
@@ -222,14 +238,16 @@ class VendorPortalDashboardView(APIView):
         )
         if pending_payment is None:
             pending_payment = 0
+        total_earned_value = float(total_earned)
+        pending_payment_value = float(pending_payment)
 
         return Response(
             {
                 "assigned_count": work_orders.filter(status=WorkOrder.STATUS_ASSIGNED).count(),
                 "in_progress_count": work_orders.filter(status=WorkOrder.STATUS_IN_PROGRESS).count(),
                 "completed_count": work_orders.filter(status=WorkOrder.STATUS_COMPLETED).count(),
-                "total_earned": total_earned,
-                "pending_payment": pending_payment,
+                "total_earned": total_earned_value,
+                "pending_payment": pending_payment_value,
             }
         )
 

@@ -13,7 +13,7 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         today = timezone.now().date()
         landlords = User.objects.filter(
-            profile__role=UserProfile.ROLE_LANDLORD,
+            profile__role=UserProfile.ROLE_ADMIN,
             profile__organization__isnull=False,
         )
         tenant_user_map = {

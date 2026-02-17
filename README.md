@@ -4,6 +4,8 @@
 
 `onyx` is a full-stack property-management application with a Django REST Framework backend and a React SPA frontend.  
 The code base is already organized around tenant-facing flows, landlord operations, accounting, and document/signature workflows.
+  
+**Last Context Refresh:** February 17, 2026
 
 Primary references for onboarding and planning:
 
@@ -16,6 +18,7 @@ Primary references for onboarding and planning:
 - **Frontend**: React + Material UI in `frontend/`
 - **Data model boundary**: Organization-level tenancy isolation using `Organization` + `UserProfile`
 - **Auth**: JWT via `djangorestframework-simplejwt`
+- **Organization dimensioning**: `Organization.vertical` supports `property_management`, `field_services`, `point_of_sale`, and `nonprofit`; frontend branding/nav adapts via vertical config
 - **Background/automation**: Django management commands + model signals
 
 ## Backend architecture
@@ -23,10 +26,11 @@ Primary references for onboarding and planning:
 ### Core domains
 
 - `backend/properties/models.py`
-  - `Organization` with plan/max_units, owner, membership via `UserProfile.organization`
+  - `Organization` with plan/max_units, owner, `vertical`, and membership via `UserProfile.organization`
   - `Property` and `Unit` (including listing metadata for public marketing)
   - `Tenant`, `Lease`, `RentalApplication`, `ScreeningRequest`
   - `Payment`, `Transaction`, `RentLedgerEntry`, `LateFeeRule`
+  - `UserProfile` with role values `admin`, `tenant`, `staff` plus compatibility aliases for historical role names
   - `AccountingCategory`, `JournalEntry`, `JournalEntryLine`, `AccountingPeriod`, `RecurringTransaction`
   - `MaintenanceRequest`, `Notification`, `Message`
   - `AutoPayEnrollment`
@@ -101,6 +105,9 @@ Protected/admin endpoints are under `/api/` (JWT required unless noted), served 
   - `/api/leads/`, `/api/leads/<id>/add_activity/`, `/api/leads/<id>/schedule_tour/`, `/api/leads/<id>/complete_tour/`, `/api/leads/<id>/mark_lost/`, `/api/leads/<id>/convert_to_application/`
   - `/api/leads/summary/`, `/api/leads/pipeline/`
   - `/api/agent/skills/`, `/api/agent/tasks/`, `/api/agent/tasks/<id>/approve/`, `/api/agent/tasks/<id>/dismiss/`, `/api/agent/tasks/<id>/execute/`, `/api/agent/tasks/<id>/provide-input/`
+  - `/api/agent/tasks/summary/`
+  - `/api/agent/chat/`, `/api/agent/chat/history/`, `DELETE /api/agent/chat/history/`
+  - Compatibility aliases for `/agent/tasks/...` routes are still exposed
 - **Vendors + work orders**
   - `/api/vendors/`, `/api/vendors/<id>/invite/`, `/api/vendors/invitations/`, `/api/vendors/<id>/bills/`
   - `/api/work-orders/`, `/api/work-orders/<id>/add-note/`, `/api/work-orders/summary/`
@@ -177,16 +184,17 @@ Protected/admin endpoints are under `/api/` (JWT required unless noted), served 
   - `/payments`, `/accounting*`, `/maintenance`, `/messages`, `/documents`, `/templates`
   - `/my-lease`, `/pay-rent`, `/listings`, `/settings`, `/leads`, `/vendors`, `/work-orders` etc.
   - `/vendor-portal`, `/vendor-portal/work-orders`, `/vendor-portal/invoices`
+  - `/fs/dashboard`, `/fs/jobs`, `/fs/customers`, `/fs/technicians`, `/fs/estimates`, `/fs/reviews`, `/fs/campaigns`, `/fs/pricebook`, `/fs/schedule`, `/fs/dispatch`, `/fs/bills`, `/fs/service-agreements`
 - `frontend/src/services/auth.js`
   - In-memory token handling and register/login/refresh/logout helpers
 - `frontend/src/services/api.js`
   - Central API client (axios) with request/refresh interceptors
   - Dedicated methods for each backend endpoint including public + tenant/landlord flows
-  - Agent API helper methods for dashboard automation (`getAgentSkills`, `getAgentTaskFeed`, `approveAgentTask`, `dismissAgentTask`, `executeAgentTask`, `previewAgentTask`, `runAgentSkill`, `getAgentTaskSummary`)
+  - Agent API helper methods for dashboard automation (`agentChat`, `getAgentTasks`, `getAgentTaskDetail`, `approveAgentTask`, `dismissAgentTask`, `executeAgentTask`, `provideAgentTaskInput`, `getAgentSkills`, `runAgentSkill`, `getAgentTaskSummary`, `getAgentChatHistory`)
   - Autopay helpers (`autoPaySetupIntent`, `autoPayEnroll`, `autoPayUpdate`, `autoPayCancel`, `getAutopayEnrollments`, `getAutoPayStatus`)
   - Lead, vendor, and reconciliation helpers (`getLeads`, `getVendors`, `getWorkOrders`, `getVendorPortalWorkOrders`, `getImportedTransactions`, `getReconciliations`, `createReconciliation`, `addReconciliationMatch`)
 - `frontend/src/services/userContext.js`
-  - User + organization context + role flags (`isTenant`, `isLandlord`, `isOrgAdmin`, `isVendor`)
+  - User + organization context + role/vertical flags (`isTenant`, `isLandlord`, `isOrgAdmin`, `isVendor`, `isFS`, `isPOS`, `isNP`)
 - `frontend/src/services/themeContext.js`
   - Session-scoped dark/light theme
 - `frontend/src/components/Layout.js`
@@ -313,7 +321,8 @@ Configured as Django management commands (callable manually, suitable for schedu
 - `backend/properties/management/commands/process_autopay.py`
   - enqueues and processes automated autopay charges from active enrollments
 - `backend/properties/management/commands/run_agents.py`
-  - generates recurring AgentTask entries for collections, leasing, and maintenance scenarios
+  - runs active skill scanners and generates AgentTask entries for collections, leasing, maintenance, bookkeeping, and compliance
+  - optional `--with-ai` flag enriches task recommendations via executor previews
 - `backend/properties/management/commands/seed_vendors.py`
   - creates vendor, bill, and work-order sample data
 - `backend/properties/management/commands/seed_leads.py`
@@ -322,6 +331,13 @@ Configured as Django management commands (callable manually, suitable for schedu
   - creates recurring vendor work-order fixtures
 - `backend/properties/management/commands/create_admin.py`
   - creates default admin + org (used by backend startup config)
+
+### Current work snapshot (as of 2026-02-17)
+
+- `Organization.vertical` is active and influences UI shell rendering through `frontend/src/services/verticalConfig.js`; `isFS`/`isPOS`/`isNP` are derived from org context in `userContext`.
+- `backend/properties/agent_executors.py` and `backend/properties/management/commands/run_agents.py` now provide agent action execution and preview generation for command center tasks.
+- Field-Services is scaffolded in frontend route surface and nav (`/fs/*`) with core pages like `FSDashboard`, `FSJobs`, and `FSCustomers`; many FS pages remain placeholders and need API integration.
+- `backend/properties/migrations/0033_add_organization_vertical.py` and `0034_rename_user_profile_roles.py` are the active role/vertical migrations; role aliases `landlord`/`vendor` map to `admin`/`staff`.
 
 ## Environment and run notes
 

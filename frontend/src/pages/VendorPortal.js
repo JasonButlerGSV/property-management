@@ -24,7 +24,6 @@ import ExpandLessIcon from "@mui/icons-material/ExpandLess";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import SendIcon from "@mui/icons-material/Send";
 import {
-  getVendorBills,
   getVendorPortalDashboard,
   getVendorPortalProfile,
   getVendorPortalWorkOrders,
@@ -36,6 +35,7 @@ import {
   vendorRejectWorkOrder,
   vendorStartWork,
   vendorSubmitInvoice,
+  getMyInvoices,
 } from "../services/api";
 import { useUser } from "../services/userContext";
 
@@ -190,11 +190,6 @@ function VendorPortal() {
     address: "",
   });
 
-  const vendorProfileId = useMemo(() => {
-    const rawVendor = user?.vendor_profile;
-    return String(rawVendor?.id || rawVendor?.vendor_id || rawVendor?.pk || "");
-  }, [user]);
-
   const vendorName = useMemo(() => {
     return (
       profile?.name ||
@@ -290,18 +285,21 @@ function VendorPortal() {
         address: profileData.address || "",
       });
       setWorkOrders(parseList(workOrdersRes.data || []));
-      if (vendorProfileId) {
-        const billsRes = await getVendorBills(vendorProfileId);
-        setInvoices(parseList(billsRes.data || []));
-      } else {
-        setInvoices([]);
-      }
     } catch (error) {
       setLoadingError(formatErrorMessage(error, "Failed to load vendor portal data."));
+      setLoading(false);
+      return;
+    }
+
+    try {
+      const invoicesRes = await getMyInvoices();
+      setInvoices(parseList(invoicesRes.data || []));
+    } catch (error) {
+      console.warn("Failed to load vendor invoices:", error);
     } finally {
       setLoading(false);
     }
-  }, [user, userLoading, vendorProfileId]);
+  }, [user, userLoading]);
 
   const refreshWorkOrders = useCallback(async () => {
     if (!user || userLoading) return;
@@ -309,13 +307,10 @@ function VendorPortal() {
     setWorkOrders(parseList(workOrdersRes.data || []));
   }, [user, userLoading]);
   const refreshInvoices = useCallback(async () => {
-    if (!vendorProfileId) {
-      setInvoices([]);
-      return;
-    }
-    const billsRes = await getVendorBills(vendorProfileId);
-    setInvoices(parseList(billsRes.data || []));
-  }, [vendorProfileId]);
+    if (!user || userLoading) return;
+    const invoicesRes = await getMyInvoices();
+    setInvoices(parseList(invoicesRes.data || []));
+  }, [user, userLoading]);
 
   const setOrderBusy = useCallback((orderId, busy) => {
     setIsSubmitting((current) => ({ ...current, [orderId]: busy }));

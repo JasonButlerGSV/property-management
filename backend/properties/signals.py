@@ -17,7 +17,7 @@ def create_user_profile(sender, instance, created, **kwargs):
     if created:
         logger.info("Creating default user profile for new user id=%s", instance.id)
         UserProfile.objects.create(
-            user=instance, role=UserProfile.ROLE_LANDLORD
+            user=instance, role=UserProfile.ROLE_ADMIN
         )
 
 

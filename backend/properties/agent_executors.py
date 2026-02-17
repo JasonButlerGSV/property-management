@@ -856,6 +856,15 @@ def execute_create_journal_entry(task):
     if not entry_date:
         return False, {"error": "A valid entry_date is required for journal entry creation."}
 
+    journal_entry_property_id = None
+    for line in lines:
+        raw_property_id = line.get("property_id")
+        try:
+            journal_entry_property_id = int(raw_property_id)
+            break
+        except (TypeError, ValueError):
+            continue
+
     with db_transaction.atomic():
         journal_entry = JournalEntry.objects.create(
             organization=task.organization,
@@ -864,6 +873,7 @@ def execute_create_journal_entry(task):
             status=JournalEntry.STATUS_POSTED,
             source_type="agent_task",
             source_id=task.id,
+            property_id=journal_entry_property_id,
             posted_at=timezone.now(),
             created_by=_landlord_user(task.organization),
         )

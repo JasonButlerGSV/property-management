@@ -69,6 +69,18 @@ import Blog from "./pages/Blog";
 import Careers from "./pages/Careers";
 import BlogPost from "./pages/BlogPost";
 import WhyOnyx from "./pages/WhyOnyx";
+import FSDashboard from "./pages/fs/FSDashboard";
+import FSCustomers from "./pages/fs/Customers";
+import FSTechnicians from "./pages/fs/Technicians";
+import FSJobs from "./pages/fs/Jobs";
+import FSEstimates from "./pages/fs/Estimates";
+import FSReviews from "./pages/fs/Reviews";
+import FSCampaigns from "./pages/fs/Campaigns";
+import FSPricebook from "./pages/fs/Pricebook";
+import FSServiceAgreements from "./pages/fs/ServiceAgreements";
+import FSSchedule from "./pages/fs/Schedule";
+import FSDispatch from "./pages/fs/Dispatch";
+import FSBills from "./pages/fs/Bills";
 import { UserProvider, useUser } from "./services/userContext";
 import { ThemeModeProvider, useThemeMode } from "./services/themeContext";
 
@@ -270,14 +282,26 @@ function AppContent() {
                 <Route
                   element={
                     <ProtectedRoute>
-                    <Layout>
-                      <Outlet />
-                    </Layout>
-                  </ProtectedRoute>
-                }
+                      <Layout>
+                        <Outlet />
+                      </Layout>
+                    </ProtectedRoute>
+                  }
                 >
                 <Route path="/dashboard" element={<Dashboard />} />
                 <Route path="/vendor-portal/*" element={<VendorPortal />} />
+                <Route path="/fs/dashboard" element={<FSDashboard />} />
+                <Route path="/fs/reviews" element={<FSReviews />} />
+                <Route path="/fs/campaigns" element={<FSCampaigns />} />
+                <Route path="/fs/customers" element={<FSCustomers />} />
+                <Route path="/fs/jobs" element={<FSJobs />} />
+                <Route path="/fs/estimates" element={<FSEstimates />} />
+                <Route path="/fs/pricebook" element={<FSPricebook />} />
+                <Route path="/fs/service-agreements" element={<FSServiceAgreements />} />
+                <Route path="/fs/schedule" element={<FSSchedule />} />
+                <Route path="/fs/dispatch" element={<FSDispatch />} />
+                <Route path="/fs/bills" element={<FSBills />} />
+                <Route path="/fs/technicians" element={<FSTechnicians />} />
                 <Route path="/welcome" element={<Welcome />} />
                 <Route path="/leads" element={<Leads />} />
                 <Route path="/properties" element={<PropertyList />} />

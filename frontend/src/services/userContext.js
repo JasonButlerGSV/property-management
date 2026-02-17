@@ -43,17 +43,30 @@ export function UserProvider({ children }) {
     }
   }, [loading, refreshUser, user]);
 
+  const role = user?.role ? String(user.role).toLowerCase() : null;
+  const vertical = user?.organization?.vertical
+    ? String(user.organization.vertical).toLowerCase()
+    : null;
+  const isFS = vertical === "field_services";
+
   const value = useMemo(
     () => ({
       user,
       loading,
       refreshUser,
       clearUser,
+      isStaff: role === "staff",
+      isVendor: role === "staff" && !isFS && Boolean(user?.vendor_profile),
+      isAdmin: role === "admin",
+      isLandlord: role === "admin",
+      isTenant: role === "tenant",
+      isPM: vertical === "property_management",
+      isFS,
+      isPOS: vertical === "point_of_sale",
+      isNP: vertical === "nonprofit",
       organization: user?.organization || null,
-      role: user?.role || null,
-      isVendor: user?.vendor_profile !== undefined && user?.vendor_profile !== null,
-      isTenant: user?.role === "tenant",
-      isLandlord: user?.role === "landlord",
+      role,
+      vertical,
       isOrgAdmin: Boolean(user?.is_org_admin),
       orgMaxUnits: user?.organization?.max_units,
     }),

@@ -45,7 +45,6 @@
 } from "@mui/material";
 import {
   Add,
-  AccountBalance,
   ChevronRight,
   ExpandLess,
   ExpandMore,
@@ -53,7 +52,6 @@ import {
   Delete,
   TrendingDown,
   TrendingUp,
-  BarChart as BarChartIcon,
   Print,
   PostAdd,
   Upload,
@@ -81,7 +79,7 @@ import {
   PieChart,
   Cell,
 } from "recharts";
-import { Link as RouteLink, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import {
   createAccountingCategory,
   createJournalEntry,
@@ -346,6 +344,85 @@ const reportPrintButtonSx = {
   color: "rgba(255,255,255,0.75)",
 };
 
+const monthAbbrev = (date) => new Intl.DateTimeFormat("en-US", { month: "short" }).format(date);
+const monthKey = (value) => {
+  if (!value && value !== 0) return "";
+  if (typeof value === "string") {
+    const normalized = value.trim();
+    if (/^\d{4}-\d{2}$/.test(normalized)) return normalized;
+    if (/^\d{4}-\d{2}-\d{2}/.test(normalized)) return normalized.slice(0, 7);
+  }
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return "";
+  return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, "0")}`;
+};
+
+const monthWindowBounds = (offsetMonths = 0, date = new Date()) => {
+  const start = new Date(date.getFullYear(), date.getMonth() + offsetMonths, 1);
+  const end = new Date(start.getFullYear(), start.getMonth() + 1, 0);
+  return {
+    start: toDateStr(start),
+    end: toDateStr(end),
+  };
+};
+
+const normalizedAccountCode = (value) => String(value || "").replace(/\D/g, "");
+const trialBalanceBucket = (rows) => {
+  const totals = { cash: 0, ar: 0, ap: 0 };
+  parseList(rows).forEach((row) => {
+    const code = normalizedAccountCode(row.account_code || row.account?.account_code);
+    if (!code) return;
+    const amount = parseNumber(row.net_balance ?? row.balance ?? parseNumber(row.total_debits) - parseNumber(row.total_credits));
+    const codeNum = parseInt(code.slice(0, 4), 10);
+    if (code.startsWith("1010") || code.startsWith("1020")) totals.cash += amount;
+    if (code.startsWith("1100")) totals.ar += amount;
+    const rowAccountType = String(row.account_type || row.account?.account_type).toLowerCase();
+    if ((rowAccountType === "liability" || (Number.isFinite(codeNum) && codeNum >= 2000 && codeNum < 3000)) && Number.isFinite(codeNum)) totals.ap += amount;
+  });
+  return totals;
+};
+
+const agingBucketValue = (row) => {
+  const candidates = [
+    row.days_past_due,
+    row.days_overdue,
+    row.days_since_last_payment,
+    row.days_until_due,
+    row.days_due,
+    row.daysLate,
+    row.days_outstanding,
+    row.days_past_due_days,
+  ];
+  const parsedCandidate = candidates.find((value) => {
+    if (value === undefined || value === null || value === "") return false;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) && !Number.isNaN(parsed) && parsed >= 0;
+  });
+  if (parsedCandidate !== undefined) return parseNumber(parsedCandidate);
+  const lastDate = row.last_payment_date || row.last_payment || row.last_payment_date_str;
+  if (lastDate) {
+    const now = new Date();
+    const last = new Date(lastDate);
+    if (!Number.isNaN(last.getTime())) return Math.max(0, Math.floor((now.getTime() - last.getTime()) / (1000 * 60 * 60 * 24)));
+  }
+  return 0;
+};
+
+const agingBuckets = (rows) => {
+  const totals = { current: 0, days1to30: 0, days31to60: 0, days61to90: 0, days90Plus: 0 };
+  parseList(rows).forEach((row) => {
+    const balance = parseNumber(row.balance_due || row.outstanding_balance || row.outstanding || row.amount_due || 0);
+    if (balance <= 0) return;
+    const days = agingBucketValue(row);
+    if (days <= 0) totals.current += balance;
+    else if (days <= 30) totals.days1to30 += balance;
+    else if (days <= 60) totals.days31to60 += balance;
+    else if (days <= 90) totals.days61to90 += balance;
+    else totals.days90Plus += balance;
+  });
+  return totals;
+};
+
 const incomeFormInitial = { amount: "", revenue_account_id: "", date: toDateStr(new Date()), property_id: "", deposit_to_account_id: "1020", description: "" };
 const expenseFormInitial = { amount: "", expense_account_id: "", date: toDateStr(new Date()), property_id: "", paid_from_account_id: "1020", vendor: "", description: "" };
 const transferFormInitial = { amount: "", from_account_id: "", to_account_id: "", date: toDateStr(new Date()), description: "", property_id: "" };
@@ -496,6 +573,7 @@ function Accounting() {
   const [dashboardCashflow, setDashboardCashflow] = useState([]);
   const [rentRoll, setRentRoll] = useState({ rows: [], summary: {} });
   const [accountBalances, setAccountBalances] = useState([]);
+  const [dashboardPrevCashPosition, setDashboardPrevCashPosition] = useState(0);
   const [journalEntries, setJournalEntries] = useState([]);
   const [journalBusy, setJournalBusy] = useState({});
   const [expandedJournal, setExpandedJournal] = useState({});
@@ -508,7 +586,7 @@ function Accounting() {
     cashflow: { date_from: bounds.start, date_to: bounds.end, property_id: "" },
     trial: { as_of: bounds.today, property_id: "" },
     gl: { date_from: bounds.start, date_to: bounds.end, property_id: "", account_id: "" },
-    rent: {},
+    rent: { property_id: "" },
     tax: { year: String(new Date().getFullYear()), property_id: "" },
     owner: { date_from: bounds.start, date_to: bounds.end, property_id: "" },
   });
@@ -579,6 +657,34 @@ function Accounting() {
   const [activeReconciliation, setActiveReconciliation] = useState(null);
   const [reconBankSelection, setReconBankSelection] = useState([]);
   const [reconBookSelection, setReconBookSelection] = useState([]);
+
+  const setReportProperty = (reportKey, propertyId) => {
+    setReportFilters((prev) => ({
+      ...prev,
+      [reportKey]: {
+        ...(prev[reportKey] || {}),
+        property_id: propertyId,
+      },
+    }));
+  };
+
+  const reportPropertySelect = (reportKey) => (
+    <FormControl size="small" sx={{ minWidth: 220 }}>
+      <InputLabel>Property</InputLabel>
+      <Select
+        value={String(reportFilters[reportKey]?.property_id || "")}
+        label="Property"
+        onChange={(e) => setReportProperty(reportKey, e.target.value)}
+      >
+        <MenuItem value="">All Properties</MenuItem>
+        {properties.map((property) => (
+          <MenuItem key={property.id} value={String(property.id)}>
+            {property.name}
+          </MenuItem>
+        ))}
+      </Select>
+    </FormControl>
+  );
 
 const [periods, setPeriods] = useState([]);
   const [periodsLoading, setPeriodsLoading] = useState(false);
@@ -772,16 +878,21 @@ const [periods, setPeriods] = useState([]);
   };
 
   const loadDashboardData = async () => {
-    const [pnlRes, cashflowRes, rentRes, trialRes] = await Promise.all([
+    const sixMonthWindow = monthWindowBounds(-5);
+    const prevMonthWindow = monthWindowBounds(-1);
+    const [pnlRes, cashflowRes, rentRes, trialRes, priorTrialRes] = await Promise.all([
       getAccountingPnL({ date_from: bounds.start, date_to: bounds.end }),
-      getAccountingCashflow({ date_from: bounds.start, date_to: bounds.end }),
+      getAccountingCashflow({ date_from: sixMonthWindow.start, date_to: sixMonthWindow.end }),
       getAccountingRentRoll(),
       getTrialBalanceReport({ as_of: bounds.today }),
+      getTrialBalanceReport({ as_of: prevMonthWindow.end }),
     ]);
     setDashboardPnL(pnlRes.data || null);
     setDashboardCashflow(cashflowRes.data || []);
     setRentRoll(parseRent(rentRes.data || {}));
     setAccountBalances(parseList(trialRes.data));
+    const priorTrialTotals = trialBalanceBucket(priorTrialRes?.data || []);
+    setDashboardPrevCashPosition(parseNumber(priorTrialTotals.cash));
   };
 
   const loadClassificationRules = async () => {
@@ -1267,7 +1378,7 @@ const [periods, setPeriods] = useState([]);
       setReportData((prev) => ({ ...prev, owner: parseList(res.data) }));
     }
     if (type === "rent") {
-      const res = await getAccountingRentRoll();
+      const res = await getAccountingRentRoll(clean(reportFilters.rent));
       setRentRoll(parseRent(res.data));
       setReportData((prev) => ({ ...prev, rent: parseRent(res.data) }));
     }
@@ -1781,7 +1892,14 @@ const [periods, setPeriods] = useState([]);
     parseNumber(dashboardPnL?.total_expenses_current_month) ||
     parseNumber(dashboardPnL?.total_expenses);
   const summaryNet = summaryIncome - summaryExpense;
-  const summaryCash = parseNumber(accountBalanceById["1020"]) + parseNumber(accountBalanceById["1010"]);
+  const summaryMonth = new Intl.DateTimeFormat("en-US", { month: "long" }).format(new Date());
+  const dashboardTrialTotals = trialBalanceBucket(accountBalances);
+  const summaryCash = parseNumber(dashboardTrialTotals.cash);
+  const summaryReceivable = Math.abs(parseNumber(dashboardTrialTotals.ar));
+  const summaryPayable = Math.abs(parseNumber(dashboardTrialTotals.ap));
+  const summaryCashChange = summaryCash - parseNumber(dashboardPrevCashPosition);
+  const summaryCashPositive = summaryCashChange >= 0;
+  const dashboardCashMovement = summaryCashPositive ? "up" : "down";
   const summaryCollectionRate = (() => {
     const summary = rentRoll?.summary || {};
     const collected = parseNumber(summary.total_collected_rent);
@@ -1791,31 +1909,55 @@ const [periods, setPeriods] = useState([]);
     return (collected / expected) * 100;
   })();
 
-  const monthRows = parseList(dashboardCashflow).slice(-12).map((row) => ({
-    ...row,
-    month: row.month || row.period || row.date,
-    income: parseNumber(row.income),
-    expenses: parseNumber(row.expenses),
-  }));
+  const cashflowByMonth = useMemo(() => {
+    const rows = {};
+    parseList(dashboardCashflow).forEach((row) => {
+      const key = monthKey(row.month || row.period || row.date);
+      if (!key) return;
+      const target = rows[key] || { income: 0, expenses: 0 };
+      target.income += parseNumber(row.income || row.total_income || row.revenue || row.total_revenue);
+      target.expenses += parseNumber(row.expenses || row.total_expenses || row.expense || row.total_expense);
+      rows[key] = target;
+    });
+    return rows;
+  }, [dashboardCashflow]);
 
-  const expenseTop = parseList(dashboardPnL?.expense_breakdown || dashboardPnL?.expense_by_account)
-    .map((row) => ({
-      name: row.account_name || row.name || row.category || "Expense",
-      value: Math.abs(parseNumber(row.total || row.amount)),
-    }))
-    .sort((a, b) => b.value - a.value)
-    .slice(0, 5);
+  const dashboardCashflowSeries = useMemo(() => {
+    const now = new Date();
+    const rows = [];
+    let hasData = false;
+    for (let i = 5; i >= 0; i--) {
+      const monthDate = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const key = `${monthDate.getFullYear()}-${String(monthDate.getMonth() + 1).padStart(2, "0")}`;
+      const entry = cashflowByMonth[key] || {};
+      const income = parseNumber(entry.income);
+      const expenses = parseNumber(entry.expenses);
+      if (income || expenses) hasData = true;
+      rows.push({
+        key,
+        month: monthAbbrev(monthDate),
+        income,
+        expenses,
+        netIncome: income - expenses,
+      });
+    }
+    return { rows, hasData };
+  }, [cashflowByMonth]);
 
-  const hasCashflowData = monthRows.length > 0;
+  const dashboardHasTransactions = parseList(journalEntries).length > 0;
   const recentDashboardTransactions = useMemo(
     () =>
-      parseList(journalEntries).map((entry) => ({
-        id: entry.id,
-        date: formatTransactionDate(entry.entry_date || entry.date),
-        memo: entry.memo || "-",
-        amount: parseNumber(entry.total_debits || entry.total_credits),
-        status: String(entry.status || "draft").toLowerCase(),
-      })).slice(0, 5),
+      parseList(journalEntries)
+        .map((entry) => ({
+          id: entry.id,
+          date: formatTransactionDate(entry.entry_date || entry.date),
+          description: entry.memo || entry.description || entry.reference || "-",
+          amount: parseNumber(entry.total_debits || entry.total_credits || entry.amount),
+          status: String(entry.status || "draft").toLowerCase(),
+          sortValue: new Date(entry.entry_date || entry.date || 0).getTime(),
+        }))
+        .sort((a, b) => b.sortValue - a.sortValue)
+        .slice(0, 10),
     [journalEntries]
   );
   const topAccountBalances = useMemo(
@@ -1823,8 +1965,10 @@ const [periods, setPeriods] = useState([]);
       parseList(accountBalances)
         .map((line) => {
           const account = accountById[String(line.account_id || line.account?.id)] || {};
+          if (account.is_header || line.is_header) return null;
           const balance = parseNumber(line.net_balance ?? line.balance ?? parseNumber(line.total_debits) - parseNumber(line.total_credits));
           const name = formatAccountWithCode(account) || line.account_name || line.account?.name || line.name || "-";
+          if (name === "-") return null;
           return {
             id: String(line.account_id || line.account?.id || line.id || name),
             name,
@@ -1832,10 +1976,26 @@ const [periods, setPeriods] = useState([]);
             balance,
           };
         })
-        .filter((row) => row.balance !== 0 || row.name !== "-")
+        .filter(Boolean)
+        .filter((row) => row.balance !== 0)
         .sort((a, b) => Math.abs(b.balance) - Math.abs(a.balance))
-        .slice(0, 5),
+        .slice(0, 10),
     [accountBalances, accountById]
+  );
+
+  const receivableAging = useMemo(() => {
+    const rows = agingBuckets(rentRoll.rows);
+    return [
+      { label: "Current", value: rows.current, color: "#22c55e" },
+      { label: "1-30 days", value: rows.days1to30, color: "#eab308" },
+      { label: "31-60 days", value: rows.days31to60, color: "#f97316" },
+      { label: "61-90 days", value: rows.days61to90, color: "#ef4444" },
+      { label: "90+ days", value: rows.days90Plus, color: "#b91c1c" },
+    ];
+  }, [rentRoll.rows]);
+  const totalReceivableOutstanding = useMemo(
+    () => receivableAging.reduce((sum, row) => sum + parseNumber(row.value), 0),
+    [receivableAging]
   );
   const pnlRevenueRows = parseList(reportData.pnl?.revenue_accounts || reportData.pnl?.revenue);
   const pnlExpenseRows = parseList(reportData.pnl?.expense_accounts || reportData.pnl?.expenses);
@@ -1894,13 +2054,13 @@ const [periods, setPeriods] = useState([]);
   );
 
   useEffect(() => {
-    if (role === "landlord") {
+    if (role === "admin") {
       loadAll();
     }
   }, [role]);
 
   useEffect(() => {
-    if (role === "landlord") {
+    if (role === "admin") {
       loadTransactions();
     }
   }, [txFilters]);
@@ -2024,7 +2184,7 @@ const [periods, setPeriods] = useState([]);
   const canMatchSelection = reconBankSelection.length === 1 && reconBookSelection.length === 1;
   const canExcludeSelection = reconBankSelection.length === 1 && !reconMatchByBank[String(reconBankSelection[0])];
 
-  if (role !== "landlord") {
+  if (role !== "admin") {
     return (
       <Paper sx={{ p: 2 }}>
         <Typography variant="body2" color="text.secondary">
@@ -2063,212 +2223,198 @@ const [periods, setPeriods] = useState([]);
 
       {!loading && tab === 0 ? (
         <Box sx={{ display: "grid", gap: 1.5 }}>
-          <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: { xs: "1fr", md: "repeat(3, 1fr)" } }}>
-            <Card sx={{ backgroundColor: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)", borderRadius: "16px", p: 3 }}>
-              <CardContent>
-                <Typography sx={{ fontSize: 12, color: "text.secondary" }}>Total Income</Typography>
-                <Typography variant="caption" sx={{ color: "text.disabled", display: "block" }}>
-                  Current Month
-                </Typography>
-                <Box sx={{ alignItems: "center", display: "flex", gap: 1, mt: 1 }}>
-                  <TrendingUp sx={{ color: "#27ca40", fontSize: 20 }} />
-                  <Typography sx={{ fontSize: 24, color: "#27ca40", fontWeight: 700 }}>{money(summaryIncome)}</Typography>
-                </Box>
-                {summaryIncome === 0 ? (
-                  <Typography variant="caption" sx={{ color: "text.disabled", display: "block", mt: 0.5 }}>
-                    No transactions this period
-                  </Typography>
-                ) : null}
-              </CardContent>
-            </Card>
-            <Card sx={{ backgroundColor: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)", borderRadius: "16px", p: 3 }}>
-              <CardContent>
-                <Typography sx={{ fontSize: 12, color: "text.secondary" }}>Total Expenses</Typography>
-                <Typography variant="caption" sx={{ color: "text.disabled", display: "block" }}>
-                  Current Month
-                </Typography>
-                <Box sx={{ alignItems: "center", display: "flex", gap: 1, mt: 1 }}>
-                  <TrendingDown sx={{ color: "#ef4444", fontSize: 20 }} />
-                  <Typography sx={{ fontSize: 24, color: "#ef4444", fontWeight: 700 }}>{money(summaryExpense)}</Typography>
-                </Box>
-                {summaryExpense === 0 ? (
-                  <Typography variant="caption" sx={{ color: "text.disabled", display: "block", mt: 0.5 }}>
-                    No transactions this period
-                  </Typography>
-                ) : null}
-              </CardContent>
-            </Card>
-            <Card sx={{ backgroundColor: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)", borderRadius: "16px", p: 3 }}>
-              <CardContent>
-                <Typography sx={{ fontSize: 12, color: "text.secondary" }}>Net Income</Typography>
-                <Typography variant="caption" sx={{ color: "text.disabled", display: "block" }}>
-                  Current Month
-                </Typography>
-                <Box sx={{ alignItems: "center", display: "flex", gap: 1, mt: 1 }}>
-                  <AccountBalance sx={{ color: summaryNet >= 0 ? "#7C5CFC" : "#ef4444", fontSize: 20 }} />
-                  <Typography sx={{ fontSize: 24, color: summaryNet >= 0 ? "#7C5CFC" : "#ef4444", fontWeight: 700 }}>
-                    {money(summaryNet)}
-                  </Typography>
-                </Box>
-                {summaryNet === 0 ? (
-                  <Typography variant="caption" sx={{ color: "text.disabled", display: "block", mt: 0.5 }}>
-                    No transactions this period
-                  </Typography>
-                ) : null}
-              </CardContent>
-            </Card>
-          </Box>
-
-          <Paper sx={{ p: 1.5 }}>
-            <Typography sx={{ mb: 1, fontWeight: 700, color: "text.secondary" }}>Monthly Cash Flow</Typography>
-            {hasCashflowData ? (
-              <Box sx={{ height: 260 }}>
-                <ResponsiveContainer>
-                  <BarChart data={monthRows}>
-                    <CartesianGrid strokeDasharray="3 3" />
-                    <XAxis dataKey="month" />
-                    <YAxis tickFormatter={(value) => `$${value.toLocaleString()}`} />
-                    <RechartsTooltip contentStyle={{ backgroundColor: theme.palette.background.paper }} />
-                    <Bar dataKey="income" fill={debitColor} />
-                    <Bar dataKey="expenses" fill={creditColor} />
-                  </BarChart>
-                </ResponsiveContainer>
+          {!dashboardHasTransactions ? (
+            <Paper sx={{ border: "1px solid rgba(255,255,255,0.08)", p: 6, textAlign: "center", borderRadius: "16px", bgcolor: "rgba(255,255,255,0.03)" }}>
+              <Typography sx={{ fontSize: 24, fontWeight: 700, mb: 1 }}>Set up your books</Typography>
+              <Typography sx={{ color: "text.secondary", mb: 2 }}>
+                Record your first transaction to start tracking your finances
+              </Typography>
+              <Box sx={{ display: "inline-flex", gap: 1, mb: 2 }}>
+                <Button variant="contained" sx={{ bgcolor: "#22c55e", "&:hover": { bgcolor: "#16a34a" } }} onClick={() => setShowIncome(true)}>
+                  Record Income
+                </Button>
+                <Button variant="contained" sx={{ bgcolor: "#ef4444", "&:hover": { bgcolor: "#dc2626" } }} onClick={() => setShowExpense(true)}>
+                  Record Expense
+                </Button>
               </Box>
-            ) : (
-              <Box
-                sx={{
-                  backgroundColor: "rgba(255,255,255,0.02)",
-                  borderRadius: "16px",
-                  border: "1px solid rgba(255,255,255,0.06)",
-                  p: 4,
-                  textAlign: "center",
-                  mt: 3,
-                }}
-              >
-                <BarChartIcon sx={{ fontSize: 48, color: "rgba(255,255,255,0.08)", mb: 2 }} />
-                <Typography variant="body1" sx={{ color: "rgba(255,255,255,0.3)" }}>
-                  Cash flow chart will appear here
-                </Typography>
-                <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.15)" }}>
-                  Record income and expenses to see your monthly trends
-                </Typography>
-              </Box>
-            )}
-          </Paper>
-
-          <Box sx={{ display: "flex", gap: 3, flexWrap: "wrap", mt: 3 }}>
-            <Paper sx={{ backgroundColor: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)", borderRadius: "16px", p: 3, flex: 1 }}>
-              <Typography sx={{ fontWeight: 700, mb: 1 }}>Recent Transactions</Typography>
-              {recentDashboardTransactions.length === 0 ? (
-                <Typography sx={{ color: "text.secondary" }}>No recent transactions</Typography>
-              ) : (
-                <TableContainer>
-                  <Table size="small">
-                    <TableHead>
-                      <TableRow>
-                        <TableCell sx={headerCellStyle}>Date</TableCell>
-                        <TableCell sx={headerCellStyle}>Memo</TableCell>
-                        <TableCell sx={headerCellStyle} align="right">Amount</TableCell>
-                        <TableCell sx={headerCellStyle}>Status</TableCell>
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {recentDashboardTransactions.map((entry) => (
-                        <TableRow key={entry.id}>
-                          <TableCell>{entry.date || "-"}</TableCell>
-                          <TableCell sx={{ maxWidth: 220, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                            {entry.memo}
-                          </TableCell>
-                          <TableCell align="right" sx={{ fontFamily: "monospace" }}>
-                            {money(entry.amount)}
-                          </TableCell>
-                          <TableCell>
-                            <Chip size="small" label={entry.status} sx={statusColor(entry.status)} />
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </TableContainer>
-              )}
+              <Typography sx={{ color: "text.secondary" }}>
+                Or import transactions from a bank statement{" "}
+                <Link component="button" onClick={() => setShowImportDialog(true)} sx={{ color: accent }}>
+                  Import
+                </Link>
+              </Typography>
             </Paper>
-            <Paper sx={{ backgroundColor: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)", borderRadius: "16px", p: 3, flex: 1 }}>
-              <Typography sx={{ fontWeight: 700, mb: 1 }}>Account Balances</Typography>
-              {topAccountBalances.length === 0 ? (
-                <Typography sx={{ color: "text.secondary" }}>No account activity yet</Typography>
-              ) : (
-                <TableContainer>
-                  <Table size="small">
-                    <TableHead>
-                      <TableRow>
-                        <TableCell sx={headerCellStyle}>Account</TableCell>
-                        <TableCell sx={headerCellStyle}>Type</TableCell>
-                        <TableCell sx={headerCellStyle} align="right">Balance</TableCell>
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {topAccountBalances.map((row) => {
-                        const typeStyle = accountTypeChipStyle(row.type);
+          ) : (
+            <>
+              <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: { xs: "1fr", md: "repeat(4, 1fr)" } }}>
+                <Card sx={{ border: "1px solid rgba(255,255,255,0.08)", p: 3, borderRadius: "16px", bgcolor: "rgba(255,255,255,0.03)" }}>
+                  <CardContent sx={{ p: 0 }}>
+                    <Typography sx={{ fontSize: 12, color: "text.secondary", mb: 1 }}>Cash Position</Typography>
+                    <Box sx={{ alignItems: "center", display: "flex", gap: 1 }}>
+                      {dashboardCashMovement === "up" ? <TrendingUp sx={{ color: "#22c55e" }} /> : <TrendingDown sx={{ color: "#ef4444" }} />}
+                      <Typography sx={{ fontSize: 28, color: "#fff", fontWeight: 700 }}>{money(summaryCash)}</Typography>
+                    </Box>
+                    <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                      {dashboardPrevCashPosition !== 0 ? `${dashboardCashMovement === "up" ? "+" : "-"}${money(Math.abs(summaryCashChange))} vs last month` : "vs last month"}
+                    </Typography>
+                  </CardContent>
+                </Card>
+                <Card sx={{ border: "1px solid rgba(255,255,255,0.08)", p: 3, borderRadius: "16px", bgcolor: "rgba(255,255,255,0.03)" }}>
+                  <CardContent sx={{ p: 0 }}>
+                    <Typography sx={{ fontSize: 12, color: "text.secondary", mb: 1 }}>Receivable</Typography>
+                    <Typography sx={{ fontSize: 11, color: "text.secondary", mb: 1 }}>Outstanding rent & charges</Typography>
+                    <Typography sx={{ fontSize: 28, color: "#fbbf24", fontWeight: 700 }}>{money(summaryReceivable)}</Typography>
+                  </CardContent>
+                </Card>
+                <Card sx={{ border: "1px solid rgba(255,255,255,0.08)", p: 3, borderRadius: "16px", bgcolor: "rgba(255,255,255,0.03)" }}>
+                  <CardContent sx={{ p: 0 }}>
+                    <Typography sx={{ fontSize: 12, color: "text.secondary", mb: 1 }}>Payable</Typography>
+                    <Typography sx={{ fontSize: 11, color: "text.secondary", mb: 1 }}>Unpaid bills & expenses</Typography>
+                    <Typography sx={{ fontSize: 28, color: "#fb7185", fontWeight: 700 }}>{money(summaryPayable)}</Typography>
+                  </CardContent>
+                </Card>
+                <Card sx={{ border: "1px solid rgba(255,255,255,0.08)", p: 3, borderRadius: "16px", bgcolor: "rgba(255,255,255,0.03)" }}>
+                  <CardContent sx={{ p: 0 }}>
+                    <Typography sx={{ fontSize: 12, color: "text.secondary", mb: 1 }}>Net Income</Typography>
+                    <Typography sx={{ fontSize: 11, color: "text.secondary", mb: 1 }}>{summaryMonth}</Typography>
+                    <Typography sx={{ fontSize: 28, color: summaryNet >= 0 ? "#22c55e" : "#ef4444", fontWeight: 700 }}>{money(summaryNet)}</Typography>
+                  </CardContent>
+                </Card>
+              </Box>
+
+              <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: { xs: "1fr", md: "3fr 2fr" } }}>
+                <Paper sx={{ border: "1px solid rgba(255,255,255,0.08)", p: 1.5, borderRadius: "16px", bgcolor: "rgba(255,255,255,0.03)" }}>
+                  <Typography sx={{ mb: 1, fontWeight: 700, color: "text.secondary" }}>Income vs Expenses - Last 6 Months</Typography>
+                  {dashboardCashflowSeries.hasData ? (
+                    <Box sx={{ height: 280 }}>
+                      <ResponsiveContainer>
+                        <BarChart data={dashboardCashflowSeries.rows}>
+                          <CartesianGrid strokeDasharray="3 3" />
+                          <XAxis dataKey="month" />
+                          <YAxis tickFormatter={(value) => `$${value.toLocaleString()}`} />
+                          <RechartsTooltip contentStyle={{ backgroundColor: theme.palette.background.paper }} />
+                          <Bar dataKey="income" fill={accent} />
+                          <Bar dataKey="expenses" fill="#6b7280" />
+                          <Line dataKey="netIncome" stroke="#22d3ee" />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </Box>
+                  ) : (
+                    <Typography sx={{ color: "text.secondary" }}>No income or expense activity in the last 6 months</Typography>
+                  )}
+                </Paper>
+
+                <Paper sx={{ border: "1px solid rgba(255,255,255,0.08)", p: 1.5, borderRadius: "16px", bgcolor: "rgba(255,255,255,0.03)" }}>
+                  <Typography sx={{ mb: 1, fontWeight: 700, color: "text.secondary" }}>Accounts Receivable Aging</Typography>
+                  {summaryReceivable === 0 ? (
+                    <Typography sx={{ color: "text.secondary" }}>No outstanding receivables</Typography>
+                  ) : (
+                    <Box sx={{ display: "grid", gap: 1 }}>
+                        {receivableAging.map((row) => {
+                        const pct = totalReceivableOutstanding ? (parseNumber(row.value) / totalReceivableOutstanding) * 100 : 0;
                         return (
-                          <TableRow key={row.id}>
-                            <TableCell sx={{ fontSize: 12, maxWidth: 280 }}>{row.name}</TableCell>
-                            <TableCell>
-                              <Chip size="small" label={String(row.type || "").toUpperCase()} sx={typeStyle} />
-                            </TableCell>
-                            <TableCell
-                              align="right"
-                              sx={{ fontFamily: "monospace", color: row.balance > 0 ? "#27ca40" : row.balance < 0 ? "#ef4444" : "text.secondary" }}
-                            >
-                              {money(row.balance)}
-                            </TableCell>
-                          </TableRow>
+                          <Box key={row.label} sx={{ display: "grid", gap: 0.5 }}>
+                            <Box sx={{ display: "flex", justifyContent: "space-between", gap: 1, alignItems: "center" }}>
+                              <Typography sx={{ fontSize: 12 }}>{row.label}</Typography>
+                              <Typography sx={{ fontSize: 12, color: "text.secondary" }}>{money(row.value)}</Typography>
+                            </Box>
+                            <Box sx={{ bgcolor: "rgba(255,255,255,0.08)", borderRadius: "999px", height: 8, overflow: "hidden" }}>
+                              <Box sx={{ bgcolor: row.color, height: "100%", width: `${pct}%` }} />
+                            </Box>
+                          </Box>
                         );
                       })}
-                    </TableBody>
-                  </Table>
-                </TableContainer>
-              )}
-            </Paper>
-          </Box>
+                    </Box>
+                  )}
+                </Paper>
+              </Box>
 
-          <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" } }}>
-            <Paper sx={{ p: 1.5 }}>
-              <Typography sx={{ mb: 1, fontWeight: 700, color: "text.secondary" }}>Rent Collection Rate</Typography>
-              <Box sx={{ height: 220 }}>
-                <ResponsiveContainer>
-                  <PieChart>
-                    <Pie
-                      innerRadius={55}
-                      outerRadius={85}
-                      data={[
-                        { name: "Collected", value: summaryCollectionRate },
-                        { name: "Outstanding", value: Math.max(0, 100 - summaryCollectionRate) },
-                      ]}
-                      dataKey="value"
-                    >
-                      <Cell fill={accent} />
-                      <Cell fill={theme.palette.error.main} />
-                    </Pie>
-                  </PieChart>
-                </ResponsiveContainer>
-                <Typography sx={{ textAlign: "center", fontWeight: 700, mt: 1 }}>{summaryCollectionRate.toFixed(1)}%</Typography>
+              <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" } }}>
+                <Paper sx={{ border: "1px solid rgba(255,255,255,0.08)", p: 1.5, borderRadius: "16px", bgcolor: "rgba(255,255,255,0.03)" }}>
+                  <Typography sx={{ mb: 1, fontWeight: 700 }}>Recent Transactions</Typography>
+                  {recentDashboardTransactions.length === 0 ? (
+                    <Typography sx={{ color: "text.secondary" }}>No transactions found</Typography>
+                  ) : (
+                    <TableContainer>
+                      <Table size="small">
+                        <TableHead>
+                          <TableRow>
+                            <TableCell sx={headerCellStyle}>Date</TableCell>
+                            <TableCell sx={headerCellStyle}>Description</TableCell>
+                            <TableCell sx={headerCellStyle} align="right">Amount</TableCell>
+                            <TableCell sx={headerCellStyle}>Status</TableCell>
+                          </TableRow>
+                        </TableHead>
+                        <TableBody>
+                          {recentDashboardTransactions.map((entry) => (
+                            <TableRow key={entry.id}>
+                              <TableCell>{entry.date}</TableCell>
+                              <TableCell sx={{ maxWidth: 250, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                                {entry.description}
+                              </TableCell>
+                              <TableCell align="right" sx={{ fontFamily: "monospace", color: entry.amount >= 0 ? "#22c55e" : "#ef4444" }}>
+                                {money(entry.amount)}
+                              </TableCell>
+                              <TableCell>
+                                <Chip size="small" label={entry.status} sx={statusColor(entry.status)} />
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </TableContainer>
+                  )}
+                  <Box sx={{ mt: 1, textAlign: "right" }}>
+                    <Link component="button" onClick={() => setTab(1)} sx={{ color: accent }}>
+                      View All
+                    </Link>
+                  </Box>
+                </Paper>
+                <Paper sx={{ border: "1px solid rgba(255,255,255,0.08)", p: 1.5, borderRadius: "16px", bgcolor: "rgba(255,255,255,0.03)" }}>
+                  <Typography sx={{ mb: 1, fontWeight: 700 }}>Account Balances</Typography>
+                  {topAccountBalances.length === 0 ? (
+                    <Typography sx={{ color: "text.secondary" }}>No account activity yet</Typography>
+                  ) : (
+                    <TableContainer>
+                      <Table size="small">
+                        <TableHead>
+                          <TableRow>
+                            <TableCell sx={headerCellStyle}>Account</TableCell>
+                            <TableCell sx={headerCellStyle}>Type</TableCell>
+                            <TableCell sx={headerCellStyle} align="right">Balance</TableCell>
+                          </TableRow>
+                        </TableHead>
+                        <TableBody>
+                          {topAccountBalances.map((row) => {
+                            const typeStyle = accountTypeChipStyle(row.type);
+                            return (
+                              <TableRow key={row.id}>
+                                <TableCell sx={{ fontSize: 12, maxWidth: 260 }}>{row.name}</TableCell>
+                                <TableCell>
+                                  <Chip size="small" label={String(row.type || "").toUpperCase()} sx={typeStyle} />
+                                </TableCell>
+                                <TableCell
+                                  align="right"
+                                  sx={{ fontFamily: "monospace", color: row.balance > 0 ? "#22c55e" : row.balance < 0 ? "#ef4444" : "text.secondary" }}
+                                >
+                                  {money(row.balance)}
+                                </TableCell>
+                              </TableRow>
+                            );
+                          })}
+                        </TableBody>
+                      </Table>
+                    </TableContainer>
+                  )}
+                  <Box sx={{ mt: 1, textAlign: "right" }}>
+                    <Link component="button" onClick={() => setTab(2)} sx={{ color: accent }}>
+                      View All
+                    </Link>
+                  </Box>
+                </Paper>
               </Box>
-            </Paper>
-            <Paper sx={{ p: 1.5 }}>
-              <Typography sx={{ mb: 1, fontWeight: 700, color: "text.secondary" }}>Top 5 Expense Categories</Typography>
-              <Box sx={{ height: 220 }}>
-                <ResponsiveContainer>
-                  <PieChart>
-                    <Pie data={expenseTop} dataKey="value" nameKey="name" outerRadius={80} label>
-                      {expenseTop.map((_, idx) => (
-                        <Cell key={idx} fill={idx % 2 ? theme.palette.info.main : accent} />
-                      ))}
-                    </Pie>
-                  </PieChart>
-                </ResponsiveContainer>
-              </Box>
-            </Paper>
-          </Box>
+            </>
+          )}
         </Box>
       ) : null}
 
@@ -2831,6 +2977,7 @@ const [periods, setPeriods] = useState([]);
                     }
                     InputLabelProps={{ shrink: true }}
                   />
+                  {reportPropertySelect("pnl")}
                   <Button size="small" variant="contained" sx={{ bgcolor: accent }} onClick={() => loadReports("pnl")}>
                     Refresh
                   </Button>
@@ -2875,18 +3022,21 @@ const [periods, setPeriods] = useState([]);
             {activeReport === "balance" ? (
               <Box>
                 <Typography sx={{ fontWeight: 700, mb: 1 }}>Balance Sheet</Typography>
-                <Button size="small" variant="contained" sx={{ bgcolor: accent }} onClick={() => loadReports("balance")}>
-                  Refresh
-                </Button>
-                <Button
-                  size="small"
-                  variant="outlined"
-                  startIcon={<Print />}
-                  onClick={() => window.print()}
-                  sx={reportPrintButtonSx}
-                >
-                  Print Report
-                </Button>
+                <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
+                  {reportPropertySelect("balance")}
+                  <Button size="small" variant="contained" sx={{ bgcolor: accent }} onClick={() => loadReports("balance")}>
+                    Refresh
+                  </Button>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    startIcon={<Print />}
+                    onClick={() => window.print()}
+                    sx={reportPrintButtonSx}
+                  >
+                    Print Report
+                  </Button>
+                </Box>
                 {reportHasData.balance ? (
                   <>
                     <Typography sx={{ mt: 1, fontWeight: 700 }}>Assets</Typography>
@@ -2913,18 +3063,21 @@ const [periods, setPeriods] = useState([]);
             {activeReport === "cashflow" ? (
               <Box>
                 <Typography sx={{ fontWeight: 700, mb: 1 }}>Cash Flow</Typography>
-                <Button size="small" variant="contained" sx={{ bgcolor: accent }} onClick={() => loadReports("cashflow")}>
-                  Refresh
-                </Button>
-                <Button
-                  size="small"
-                  variant="outlined"
-                  startIcon={<Print />}
-                  onClick={() => window.print()}
-                  sx={reportPrintButtonSx}
-                >
-                  Print Report
-                </Button>
+                <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
+                  {reportPropertySelect("cashflow")}
+                  <Button size="small" variant="contained" sx={{ bgcolor: accent }} onClick={() => loadReports("cashflow")}>
+                    Refresh
+                  </Button>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    startIcon={<Print />}
+                    onClick={() => window.print()}
+                    sx={reportPrintButtonSx}
+                  >
+                    Print Report
+                  </Button>
+                </Box>
                 {reportHasData.cashflow ? (
                   <Box sx={{ height: 240, mt: 1 }}>
                     <ResponsiveContainer>
@@ -2946,18 +3099,21 @@ const [periods, setPeriods] = useState([]);
             {activeReport === "trial" ? (
               <Box>
                 <Typography sx={{ fontWeight: 700, mb: 1 }}>Trial Balance</Typography>
-                <Button size="small" variant="contained" sx={{ bgcolor: accent }} onClick={() => loadReports("trial")}>
-                  Refresh
-                </Button>
-                <Button
-                  size="small"
-                  variant="outlined"
-                  startIcon={<Print />}
-                  onClick={() => window.print()}
-                  sx={reportPrintButtonSx}
-                >
-                  Print Report
-                </Button>
+                <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
+                  {reportPropertySelect("trial")}
+                  <Button size="small" variant="contained" sx={{ bgcolor: accent }} onClick={() => loadReports("trial")}>
+                    Refresh
+                  </Button>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    startIcon={<Print />}
+                    onClick={() => window.print()}
+                    sx={reportPrintButtonSx}
+                  >
+                    Print Report
+                  </Button>
+                </Box>
                 {reportHasData.trial ? (
                   <TableContainer>
                     <Table size="small">
@@ -2994,18 +3150,21 @@ const [periods, setPeriods] = useState([]);
             {activeReport === "gl" ? (
               <Box>
                 <Typography sx={{ fontWeight: 700, mb: 1 }}>General Ledger</Typography>
-                <Button size="small" onClick={() => loadReports("gl")} variant="contained" sx={{ bgcolor: accent }}>
-                  Refresh
-                </Button>
-                <Button
-                  size="small"
-                  variant="outlined"
-                  startIcon={<Print />}
-                  onClick={() => window.print()}
-                  sx={reportPrintButtonSx}
-                >
-                  Print Report
-                </Button>
+                <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
+                  {reportPropertySelect("gl")}
+                  <Button size="small" onClick={() => loadReports("gl")} variant="contained" sx={{ bgcolor: accent }}>
+                    Refresh
+                  </Button>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    startIcon={<Print />}
+                    onClick={() => window.print()}
+                    sx={reportPrintButtonSx}
+                  >
+                    Print Report
+                  </Button>
+                </Box>
                 {reportHasData.gl ? (
                   <Box sx={{ mt: 1 }}>
                     {(glRows || []).map((section) => (
@@ -3048,18 +3207,21 @@ const [periods, setPeriods] = useState([]);
             {activeReport === "rent" ? (
               <Box>
                 <Typography sx={{ fontWeight: 700, mb: 1 }}>Rent Roll</Typography>
-                <Button onClick={() => loadReports("rent")} size="small" variant="contained" sx={{ bgcolor: accent, mr: 1 }}>
-                  Refresh
-                </Button>
-                <Button
-                  size="small"
-                  variant="outlined"
-                  startIcon={<Print />}
-                  onClick={() => window.print()}
-                  sx={reportPrintButtonSx}
-                >
-                  Print Report
-                </Button>
+                <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
+                  {reportPropertySelect("rent")}
+                  <Button onClick={() => loadReports("rent")} size="small" variant="contained" sx={{ bgcolor: accent }}>
+                    Refresh
+                  </Button>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    startIcon={<Print />}
+                    onClick={() => window.print()}
+                    sx={reportPrintButtonSx}
+                  >
+                    Print Report
+                  </Button>
+                </Box>
                 {reportHasData.rent ? (
                   <TableContainer>
                     <Table size="small">
@@ -3130,18 +3292,33 @@ const [periods, setPeriods] = useState([]);
             {activeReport === "tax" ? (
               <Box>
                 <Typography sx={{ fontWeight: 700, mb: 1 }}>Tax Summary</Typography>
-                <Button onClick={() => loadReports("tax")} size="small" variant="contained" sx={{ bgcolor: accent, mr: 1 }}>
-                  Refresh
-                </Button>
-                <Button
-                  size="small"
-                  variant="outlined"
-                  startIcon={<Print />}
-                  onClick={() => window.print()}
-                  sx={reportPrintButtonSx}
-                >
-                  Print Report
-                </Button>
+                <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
+                  <TextField
+                    size="small"
+                    label="Year"
+                    type="number"
+                    value={reportFilters.tax.year}
+                    onChange={(e) =>
+                      setReportFilters((prev) => ({ ...prev, tax: { ...prev.tax, year: e.target.value } }))
+                    }
+                    InputLabelProps={{ shrink: true }}
+                    InputProps={{ inputProps: { min: 2000, max: 9999 } }}
+                    sx={{ maxWidth: 140 }}
+                  />
+                  {reportPropertySelect("tax")}
+                  <Button onClick={() => loadReports("tax")} size="small" variant="contained" sx={{ bgcolor: accent }}>
+                    Refresh
+                  </Button>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    startIcon={<Print />}
+                    onClick={() => window.print()}
+                    sx={reportPrintButtonSx}
+                  >
+                    Print Report
+                  </Button>
+                </Box>
                 {reportHasData.tax ? (
                   <TableContainer>
                     <Table size="small">
@@ -3189,21 +3366,7 @@ const [periods, setPeriods] = useState([]);
                     }
                     InputLabelProps={{ shrink: true }}
                   />
-                  <FormControl size="small" sx={{ minWidth: 240 }}>
-                    <InputLabel>Property</InputLabel>
-                    <Select
-                      value={reportFilters.owner.property_id}
-                      label="Property"
-                      onChange={(e) => setReportFilters((prev) => ({ ...prev, owner: { ...prev.owner, property_id: e.target.value }}))}
-                    >
-                      <MenuItem value="">All</MenuItem>
-                      {properties.map((property) => (
-                        <MenuItem key={property.id} value={String(property.id)}>
-                          {property.name}
-                        </MenuItem>
-                    ))}
-                    </Select>
-                  </FormControl>
+                  {reportPropertySelect("owner")}
                   <Button size="small" variant="contained" sx={{ bgcolor: accent }} onClick={() => loadReports("owner")}>
                     Refresh
                   </Button>

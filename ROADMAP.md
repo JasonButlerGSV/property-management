@@ -1,14 +1,29 @@
 # Onyx PM — Product Roadmap
 
-**Last Updated:** February 16, 2026
+**Last Updated:** February 17, 2026
 
 ---
 
 ## Completed ✅
 
+### Post-README delta (February 17, 2026)
+
+- [x] Add organization vertical support (`property_management`, `field_services`, `point_of_sale`, `nonprofit`) with UI config and branding hooks (`verticalConfig`, `Layout`, `userContext`)
+- [x] Introduce role modernization (`admin`, `tenant`, `staff`) and migration path from legacy role labels (`landlord`/`vendor`)
+- [x] Expand agent command center to include task preview/execute/review flow and dashboard batch controls
+- [x] Add `/api/agent/chat`, task summary endpoints, and `/agent/tasks/*` compatibility routes
+- [x] Add `run_agents` management command for automated AgentTask scans with optional preview enrichment
+- [x] Expand `create_admin` seeding to include demo tenant/vendor + Field Services org/profile scaffolding
+- [x] Add `/fs/*` route surface and workspace shell pages in `frontend/src/pages/fs`
+
+### In-progress (this cycle)
+
+- [ ] Replace Field Services placeholder screens with connected backend-backed CRUD flows
+- [ ] Add agent execution safety/audit behavior for bulk actions before broader rollout
+
 ### Core Platform
 - [x] Multi-tenant Django + React app with JWT auth
-- [x] Role-based access (landlord/tenant)
+- [x] Role-based access (admin/tenant/staff)
 - [x] Organization-scoped data isolation
 - [x] Production deployment on Railway (www.onyx-pm.com)
 - [x] Dark theme UI with MUI components

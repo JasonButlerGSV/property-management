@@ -73,6 +73,7 @@ class OrganizationSerializer(serializers.ModelSerializer):
             "owner",
             "owner_detail",
             "plan",
+            "vertical",
             "max_units",
             "is_active",
             "stripe_connect_account_id",
@@ -90,7 +91,7 @@ class OrganizationSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
-        read_only_fields = ["owner", "slug", "owner_detail", "member_count"]
+        read_only_fields = ["owner", "slug", "owner_detail", "member_count", "vertical"]
 
     def get_member_count(self, obj):
         return obj.members.count()
@@ -878,7 +879,7 @@ class WorkOrderCreateSerializer(serializers.ModelSerializer):
 class VendorWorkOrderSerializer(serializers.ModelSerializer):
     property_name = serializers.CharField(source="property.name", read_only=True)
     unit_number = serializers.CharField(source="unit.unit_number", read_only=True)
-    notes = WorkOrderNoteSerializer(source="notes", many=True, read_only=True)
+    notes = WorkOrderNoteSerializer(many=True, read_only=True)
 
     class Meta:
         model = WorkOrder
@@ -1155,12 +1156,20 @@ class JournalEntrySerializer(serializers.ModelSerializer):
     total_debits = serializers.SerializerMethodField()
     total_credits = serializers.SerializerMethodField()
     is_balanced = serializers.SerializerMethodField()
+    property = serializers.PrimaryKeyRelatedField(
+        queryset=Property.objects.all(),
+        required=False,
+        allow_null=True,
+    )
+    property_name = serializers.SerializerMethodField()
 
     class Meta:
         model = JournalEntry
         fields = [
             "id",
             "organization",
+            "property",
+            "property_name",
             "entry_date",
             "memo",
             "status",
@@ -1201,6 +1210,11 @@ class JournalEntrySerializer(serializers.ModelSerializer):
 
     def get_is_balanced(self, obj):
         return self.get_total_debits(obj) == self.get_total_credits(obj)
+
+    def get_property_name(self, obj):
+        if not obj.property_id:
+            return None
+        return obj.property.name
 
 
 class AccountingPeriodSerializer(serializers.ModelSerializer):

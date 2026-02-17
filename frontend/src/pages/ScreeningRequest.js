@@ -35,7 +35,7 @@ function ScreeningRequest() {
         setLoading(false);
       }
     };
-    if (role === "landlord") {
+    if (role === "admin") {
       loadTenants();
     } else {
       setLoading(false);
@@ -98,7 +98,7 @@ function ScreeningRequest() {
     }
   };
 
-  if (role !== "landlord") {
+  if (role !== "admin") {
     return (
       <Paper sx={{ p: 2, bgcolor: "background.paper" }}>
         <Typography sx={{ fontSize: 13, color: "text.secondary" }}>

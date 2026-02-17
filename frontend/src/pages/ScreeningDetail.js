@@ -86,7 +86,7 @@ function ScreeningDetail() {
         setLoading(false);
       }
     };
-    if (role === "landlord") {
+    if (role === "admin") {
       load();
     } else {
       setLoading(false);
@@ -107,7 +107,7 @@ function ScreeningDetail() {
     return Number(screening.monthly_income) >= incomeThreshold;
   }, [incomeThreshold, screening?.monthly_income]);
 
-  if (role !== "landlord") {
+  if (role !== "admin") {
     return (
       <Paper sx={{ p: 2, bgcolor: "background.paper" }}>
         <Typography sx={{ fontSize: 13, color: "text.secondary" }}>

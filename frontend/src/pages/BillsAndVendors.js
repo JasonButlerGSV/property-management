@@ -37,7 +37,6 @@ import {
   Checkbox,
 } from "@mui/material";
 import Add from "@mui/icons-material/Add";
-import ContentCopy from "@mui/icons-material/ContentCopy";
 import CalendarMonth from "@mui/icons-material/CalendarMonth";
 import CancelIcon from "@mui/icons-material/Cancel";
 import CheckCircleOutline from "@mui/icons-material/CheckCircleOutline";
@@ -65,7 +64,6 @@ import {
   getVendorBills,
   getVendorSummary,
   getVendors,
-  inviteVendor,
   payBill,
   updateBill,
   updateVendor,
@@ -162,11 +160,11 @@ const AGING_LABELS = [
 ];
 
 const AGING_THEMES = [
-  { bg: "rgba(39,202,64,0.08)", borderColor: "rgba(39,202,64,0.15)", color: "#27ca40" },
-  { bg: "rgba(251,191,36,0.08)", borderColor: "rgba(251,191,36,0.15)", color: "#fbbf24" },
-  { bg: "rgba(251,191,36,0.08)", borderColor: "rgba(251,191,36,0.15)", color: "#fbbf24" },
-  { bg: "rgba(239,68,68,0.08)", borderColor: "rgba(239,68,68,0.15)", color: "#ef4444" },
-  { bg: "rgba(239,68,68,0.08)", borderColor: "rgba(239,68,68,0.15)", color: "#ef4444" },
+  { valueColor: "#22c55e" },
+  { valueColor: "#f59e0b" },
+  { valueColor: "#f97316" },
+  { valueColor: "#ef4444" },
+  { valueColor: "#dc2626" },
 ];
 
 const CATEGORY_PALETTE = [
@@ -457,12 +455,6 @@ function BillsAndVendors() {
   const [vendorDrawerTab, setVendorDrawerTab] = useState(0);
   const [vendorDrawerLoading, setVendorDrawerLoading] = useState(false);
 
-  const [inviteDialogOpen, setInviteDialogOpen] = useState(false);
-  const [inviteVendorName, setInviteVendorName] = useState("");
-  const [inviteVendorId, setInviteVendorId] = useState("");
-  const [inviteLoading, setInviteLoading] = useState(false);
-  const [generatedInviteLink, setGeneratedInviteLink] = useState("");
-
   const [submitting, setSubmitting] = useState(false);
   const [snackbar, setSnackbar] = useState({ open: false, message: "", severity: "success" });
 
@@ -471,65 +463,6 @@ function BillsAndVendors() {
   }, []);
 
   const closeSnackbar = () => setSnackbar((prev) => ({ ...prev, open: false }));
-  const closeInviteDialog = () => {
-    setInviteDialogOpen(false);
-    setInviteVendorName("");
-    setInviteVendorId("");
-    setGeneratedInviteLink("");
-    setInviteLoading(false);
-  };
-
-  const openInviteDialog = useCallback(
-    async (vendor) => {
-      const resolvedId = resolveId(vendor?.id);
-      if (!resolvedId) {
-        showMessage("Invalid vendor selected", "error");
-        return;
-      }
-      const vendorName = vendor?.name || "Vendor";
-      setInviteVendorId(resolvedId);
-      setInviteVendorName(vendorName);
-      setGeneratedInviteLink("");
-      setInviteDialogOpen(true);
-      setInviteLoading(true);
-      try {
-        const inviteRes = await inviteVendor(resolvedId);
-        const inviteUrl = inviteRes?.data?.invite_url || "";
-        if (!inviteUrl) {
-          showMessage("Invite URL was not returned", "error");
-          return;
-        }
-        const normalized = inviteUrl.startsWith("http")
-          ? inviteUrl
-          : `${window.location.origin}${inviteUrl.startsWith("/") ? inviteUrl : `/${inviteUrl}`}`;
-        setGeneratedInviteLink(normalized);
-      } catch (error) {
-        showMessage(
-          error?.response?.data?.detail || "Unable to generate a portal invite link. Please try again.",
-          "error"
-        );
-      } finally {
-        setInviteLoading(false);
-      }
-    },
-    [showMessage]
-  );
-
-  const copyInviteLink = useCallback(async () => {
-    if (!generatedInviteLink) {
-      return;
-    }
-    try {
-      if (navigator?.clipboard) {
-        await navigator.clipboard.writeText(generatedInviteLink);
-        showMessage("Invite link copied");
-      } else {
-        showMessage("Clipboard access is not available in this browser", "warning");
-      }
-    } catch {
-      showMessage("Could not copy invite link", "error");
-    }
-  }, [generatedInviteLink, showMessage]);
 
   const vendorLookup = useMemo(() => {
     const map = new Map();
@@ -1139,50 +1072,40 @@ function BillsAndVendors() {
     {
       title: "Total Outstanding",
       value: billSummary.totalOutstanding,
-      icon: <Receipt />,
-      tint: "rgba(239,68,68,0.12)",
-      borderColor: "rgba(239,68,68,0.35)",
-      valueColor: "#ef4444",
+      icon: <Receipt fontSize="small" />,
+      valueColor: "#fff",
     },
     {
       title: "Due This Week",
       value: billSummary.dueThisWeek,
-      icon: <CalendarMonth />,
-      tint: "rgba(251,191,36,0.12)",
-      borderColor: "rgba(251,191,36,0.35)",
+      icon: <CalendarMonth fontSize="small" />,
       valueColor: "#fbbf24",
     },
     {
       title: "Overdue",
       value: billSummary.overdue,
-      icon: <CancelIcon />,
-      tint: "rgba(239,68,68,0.12)",
-      borderColor: "rgba(239,68,68,0.35)",
+      icon: <CancelIcon fontSize="small" />,
       valueColor: "#ef4444",
     },
     {
       title: "Paid This Month",
       value: billSummary.paidThisMonth,
-      icon: <CheckCircleOutline />,
-      tint: "rgba(39,202,64,0.12)",
-      borderColor: "rgba(39,202,64,0.35)",
+      icon: <CheckCircleOutline fontSize="small" />,
       valueColor: "#22c55e",
     },
     {
       title: "Total Bills",
       value: billSummary.totalBills,
-      icon: <Paid />,
-      tint: "rgba(59,130,246,0.12)",
-      borderColor: "rgba(59,130,246,0.35)",
-      valueColor: "#60a5fa",
+      icon: <Paid fontSize="small" />,
+      valueColor: "#fff",
     },
   ];
 
   const vendorStatCards = [
-    { title: "Total Vendors", value: vendorSummaryFromLoaded.totalVendors, tint: "rgba(148,163,184,0.12)", borderColor: "rgba(148,163,184,0.35)", valueColor: "#9ca3af" },
-    { title: "Active", value: vendorSummaryFromLoaded.activeVendors, tint: "rgba(39,202,64,0.12)", borderColor: "rgba(39,202,64,0.35)", valueColor: "#22c55e" },
-    { title: "Total Outstanding", value: vendorSummaryFromLoaded.outstanding, tint: "rgba(239,68,68,0.12)", borderColor: "rgba(239,68,68,0.35)", valueColor: "#ef4444" },
-    { title: "1099 Vendors", value: vendorSummaryFromLoaded.vendors1099, tint: "rgba(124,92,252,0.12)", borderColor: "rgba(124,92,252,0.35)", valueColor: "#a78bfa" },
+    { title: "Total Vendors", value: vendorSummaryFromLoaded.totalVendors, valueColor: "#fff" },
+    { title: "Active", value: vendorSummaryFromLoaded.activeVendors, valueColor: "#22c55e" },
+    { title: "Total Outstanding", value: vendorSummaryFromLoaded.outstanding, valueColor: "#ef4444" },
+    { title: "1099 Vendors", value: vendorSummaryFromLoaded.vendors1099, valueColor: "#a78bfa" },
   ];
 
   const billStatusLabel = (status) => BILL_STATUS_LABELS[status] || "Pending";
@@ -1289,15 +1212,17 @@ function BillsAndVendors() {
                 flex: 1,
                 p: 2,
                 borderRadius: "16px",
-                border: `1px solid ${card.borderColor}`,
-                backgroundColor: card.tint,
+                border: "1px solid rgba(255,255,255,0.06)",
+                backgroundColor: "rgba(255,255,255,0.03)",
               }}
             >
               <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", mb: 1 }}>
-                <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.6)" }}>
+                <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.58)" }}>
                   {card.title}
                 </Typography>
-                <Box sx={{ color: card.valueColor, display: "flex" }}>{card.icon}</Box>
+                <Box sx={{ color: card.valueColor, display: "flex" }}>
+                  {card.icon}
+                </Box>
               </Box>
               <Typography variant="h5" sx={{ color: card.valueColor, fontWeight: 700 }}>
                 {card.title === "Total Bills" ? `${toNumber(card.value).toFixed(0)}` : formatMoney(card.value)}
@@ -1310,6 +1235,7 @@ function BillsAndVendors() {
           {AGING_LABELS.map((label, i) => {
             const bucket = agingBuckets[i] || AGING_FALLBACK[i];
             const style = AGING_THEMES[i];
+            const valueColor = style?.valueColor || "rgba(255,255,255,0.8)";
             return (
               <Box
                 key={label}
@@ -1318,16 +1244,15 @@ function BillsAndVendors() {
                   p: 2,
                   borderRadius: "12px",
                   textAlign: "center",
-                  backgroundColor: style.bg,
-                  border: "1px solid",
-                  borderColor: style.borderColor,
+                  backgroundColor: "rgba(255,255,255,0.03)",
+                  border: "1px solid rgba(255,255,255,0.06)",
                   minWidth: 120,
                 }}
               >
-                <Typography variant="h6" sx={{ fontWeight: 700, color: "#fff" }}>
+                <Typography variant="h6" sx={{ fontWeight: 700, color: valueColor }}>
                   {formatMoney(bucket.amount)}
                 </Typography>
-                <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.5)" }}>
+                <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.58)" }}>
                   {label}
                 </Typography>
                 <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.3)", display: "block" }}>
@@ -1539,11 +1464,11 @@ function BillsAndVendors() {
                 flex: 1,
                 p: 2,
                 borderRadius: "16px",
-                border: `1px solid ${card.borderColor}`,
-                backgroundColor: card.tint,
+                border: "1px solid rgba(255,255,255,0.06)",
+                backgroundColor: "rgba(255,255,255,0.03)",
               }}
             >
-              <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.6)" }}>
+              <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.58)" }}>
                 {card.title}
               </Typography>
               <Typography variant="h5" sx={{ color: card.valueColor, fontWeight: 700 }}>
@@ -1623,37 +1548,6 @@ function BillsAndVendors() {
                     <Button size="small" startIcon={<Edit />} onClick={() => openVendorDialog("edit", vendor)} variant="outlined">
                       Edit
                     </Button>
-                    {(() => {
-                      const isPortalEnabled =
-                        vendor?.portal_enabled === true ||
-                        String(vendor?.portal_enabled).toLowerCase() === "true" ||
-                        vendor?.portalEnabled === true ||
-                        String(vendor?.portalEnabled).toLowerCase() === "true";
-                      return isPortalEnabled ? (
-                        <Chip
-                          size="small"
-                          label="Portal Active"
-                          sx={{
-                            mt: 0.3,
-                            color: "#22c55e",
-                            backgroundColor: "rgba(34,197,94,0.16)",
-                            border: "1px solid rgba(34,197,94,0.32)",
-                          }}
-                        />
-                      ) : (
-                        <Button
-                          size="small"
-                          variant="outlined"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            openInviteDialog(vendor);
-                          }}
-                          sx={{ borderColor: "#22c55e", color: "#22c55e" }}
-                        >
-                          Invite to Portal
-                        </Button>
-                      );
-                    })()}
                     <IconButton size="small" onClick={() => openVendorDrawer(vendor)}>
                       <Visibility />
                     </IconButton>
@@ -1690,41 +1584,6 @@ function BillsAndVendors() {
         <MenuItem onClick={() => doVendorAction("deactivate")}>Deactivate</MenuItem>
         <MenuItem onClick={() => doVendorAction("delete")}>Delete</MenuItem>
       </Menu>
-
-      <Dialog open={inviteDialogOpen} onClose={closeInviteDialog} maxWidth="sm" fullWidth>
-        <DialogTitle>Vendor Portal Invite</DialogTitle>
-        <DialogContent>
-          <Typography variant="subtitle2" sx={{ mb: 1.5, color: "rgba(255,255,255,0.8)" }}>
-            {inviteVendorName}
-          </Typography>
-          <Typography sx={{ color: "rgba(255,255,255,0.72)", mb: 1 }} variant="body2">
-            {inviteLoading
-              ? "Generating invite link..."
-              : generatedInviteLink
-                ? "Copy this link and share with the vendor."
-                : "No invite link was returned. Try again."}
-          </Typography>
-          {generatedInviteLink ? (
-            <TextField
-              fullWidth
-              size="small"
-              value={generatedInviteLink}
-              onClick={(event) => event.target.select()}
-              InputProps={{ readOnly: true }}
-            />
-          ) : (
-            <Alert severity="info" sx={{ mt: 0.6 }}>
-              Invite link is being prepared.
-            </Alert>
-          )}
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={copyInviteLink} variant="contained" disabled={!generatedInviteLink || inviteLoading}>
-            Copy Invite Link
-          </Button>
-          <Button onClick={closeInviteDialog}>Close</Button>
-        </DialogActions>
-      </Dialog>
 
       <Drawer
         anchor="right"

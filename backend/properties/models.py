@@ -15,6 +15,16 @@ class Organization(models.Model):
     PLAN_FREE = "free"
     PLAN_PRO = "pro"
     PLAN_CHOICES = [(PLAN_FREE, "Free"), (PLAN_PRO, "Pro")]
+    VERTICAL_PM = "property_management"
+    VERTICAL_FS = "field_services"
+    VERTICAL_POS = "point_of_sale"
+    VERTICAL_NP = "nonprofit"
+    VERTICAL_CHOICES = [
+        (VERTICAL_PM, "Property Management"),
+        (VERTICAL_FS, "Field Services"),
+        (VERTICAL_POS, "Point of Sale"),
+        (VERTICAL_NP, "Nonprofit"),
+    ]
 
     name = models.CharField(max_length=255)
     slug = models.SlugField(unique=True)
@@ -45,6 +55,11 @@ class Organization(models.Model):
         decimal_places=2,
         default=0.30,
         help_text="Flat convenience fee charged to tenant if not absorbed",
+    )
+    vertical = models.CharField(
+        max_length=30,
+        choices=VERTICAL_CHOICES,
+        default=VERTICAL_PM,
     )
     screening_fee_amount = models.DecimalField(
         max_digits=6,
@@ -426,20 +441,23 @@ class MaintenanceRequest(models.Model):
 
 
 class UserProfile(models.Model):
-    ROLE_LANDLORD = "landlord"
+    ROLE_ADMIN = "admin"
     ROLE_TENANT = "tenant"
-    ROLE_VENDOR = "vendor"
+    ROLE_STAFF = "staff"
+    # Backward-compatibility aliases for the transition period
+    ROLE_LANDLORD = ROLE_ADMIN
+    ROLE_VENDOR = ROLE_STAFF
     ROLE_CHOICES = [
-        (ROLE_LANDLORD, "Landlord"),
+        (ROLE_ADMIN, "Admin"),
         (ROLE_TENANT, "Tenant"),
-        (ROLE_VENDOR, "Vendor"),
+        (ROLE_STAFF, "Staff"),
     ]
 
     user = models.OneToOneField(
         User, on_delete=models.CASCADE, related_name="profile"
     )
     role = models.CharField(
-        max_length=20, choices=ROLE_CHOICES, default=ROLE_LANDLORD
+        max_length=20, choices=ROLE_CHOICES, default=ROLE_ADMIN
     )
     tenant = models.ForeignKey(
         Tenant,
@@ -1687,6 +1705,13 @@ class JournalEntry(models.Model):
     )
     source_type = models.CharField(max_length=50, blank=True)
     source_id = models.IntegerField(null=True, blank=True)
+    property = models.ForeignKey(
+        Property,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="journal_entries",
+    )
     is_adjusting = models.BooleanField(default=False)
     reversed_by = models.ForeignKey(
         "self",

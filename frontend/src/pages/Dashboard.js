@@ -1,238 +1,729 @@
-﻿import { useCallback, useEffect, useMemo, useState } from "react";
+﻿
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Box,
   Button,
   CircularProgress,
-  Divider,
   Snackbar,
   Typography,
 } from "@mui/material";
-import { keyframes } from "@mui/system";
-import {
-  BarChart,
-  Build,
-  Check,
-  CreditCard,
-  HomeWork,
-  PersonAdd,
-  PlayArrow,
-  Receipt,
-  Replay,
-} from "@mui/icons-material";
 import { Navigate, useNavigate } from "react-router-dom";
 import {
   approveAgentTask,
   dismissAgentTask,
   executeAgentTask,
+  agentChat,
   getAgentSkills,
   getAgentTaskSummary,
   getAgentTasks,
-  getNotifications,
   provideAgentTaskInput,
   runAgentSkill,
 } from "../services/api";
 import { useUser } from "../services/userContext";
+import "./Dashboard.css";
 
 const C = {
   bg: "#09090b",
   surface: "#111113",
-  surfaceHover: "#1c1c1f",
   border: "#222225",
-  borderSubtle: "#1a1a1d",
-  purple: "#8b5cf6",
-  purpleDim: "rgba(139, 92, 246, 0.08)",
-  purpleBorder: "rgba(139, 92, 246, 0.15)",
-  green: "#4ade80",
-  greenDim: "rgba(74, 222, 128, 0.08)",
-  greenBorder: "rgba(74, 222, 128, 0.15)",
-  amber: "#fbbf24",
-  amberDim: "rgba(251, 191, 36, 0.08)",
-  amberBorder: "rgba(251, 191, 36, 0.15)",
-  red: "#f87171",
-  blue: "#60a5fa",
-  white: "#e4e4e7",
+  borderSubtle: "#1f1f24",
   text: "#e4e4e7",
   textSub: "#71717a",
-  textFaint: "#3f3f46",
+  purple: "#7c3aed",
+  purpleDim: "rgba(124, 58, 237, 0.12)",
+  purpleBorder: "rgba(124, 58, 237, 0.4)",
+  green: "#10b981",
+  amber: "#f59e0b",
+  red: "#ef4444",
+  blue: "#60a5fa",
 };
+const CHAT_FEED_TIMESTAMP_STYLE = {
+  minWidth: "65px",
+  display: "inline-flex",
+  flex: "0 0 65px",
+  whiteSpace: "nowrap",
+};
+const CHAT_ERROR_MESSAGE = "Sorry, I couldn't process that request.";
 
-const DOT_PULSE = keyframes`
-  0%, 100% { transform: scale(1); opacity: 0.25; }
-  50% { transform: scale(1.8); opacity: 0; }
-`;
-
-function timeAgo(dateString) {
-  const now = new Date();
-  const date = new Date(dateString);
-  const seconds = Math.floor((now - date) / 1000);
-  if (!Number.isFinite(seconds) || seconds < 0) return "";
-  if (seconds < 60) return "Just now";
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h`;
-  const days = Math.floor(hours / 24);
-  return `${days} day${days > 1 ? "s" : ""} ago`;
+const AGENT_ACTIVATE_MS = 300;
+const AGENT_CARD_ANIMATION_STYLE = `
+@keyframes agentActivate {
+  0% { transform: translateX(0); border-color: rgba(255, 255, 255, 0.16); }
+  15% { transform: translateX(-2px); border-color: rgba(124, 58, 237, 0.3); }
+  30% { transform: translateX(2px); border-color: rgba(124, 58, 237, 0.3); }
+  45% { transform: translateX(-1.5px); border-color: rgba(124, 58, 237, 0.3); }
+  60% { transform: translateX(1.5px); border-color: rgba(124, 58, 237, 0.3); }
+  75% { transform: translateX(-0.5px); border-color: rgba(124, 58, 237, 0.3); }
+  100% { transform: translateX(0); border-color: rgba(255, 255, 255, 0.16); }
 }
 
-function parseList(payload) {
+.agent-activate-flash {
+  animation: agentActivate ${AGENT_ACTIVATE_MS}ms linear;
+}
+`;
+
+const IconFrame = ({ children, size = 18, color = "currentColor", style = {} }) => (
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+    style={{ width: `${size}px`, height: `${size}px`, display: "block", color, ...style }}
+  >
+    {children}
+  </svg>
+);
+
+const IconSparkle = ({ size = 18, color, style }) => (
+  <IconFrame size={size} color={color} style={style}>
+    <path d="M12 2.25l2.1 4.9 5.25-.75-4 3.95.9 5.25-4.25-2.6-4.25 2.6.9-5.25L4.65 6.4l5.25.75L12 2.25z" />
+  </IconFrame>
+);
+
+const IconArrow = (props) => (
+  <IconFrame {...props}>
+    <path d="M4 12h13" />
+    <path d="m13 8 4 4-4 4" />
+  </IconFrame>
+);
+
+const IconCollections = (props) => (
+  <IconFrame {...props}>
+    <path d="M12 3v18" />
+    <path d="M7.5 7a4.5 4.5 0 109 0c0 4.2-3.9 4-4.5 8" />
+  </IconFrame>
+);
+
+const IconLeasing = (props) => (
+  <IconFrame {...props}>
+    <path d="M3.5 15.5 8 9l5 5 6.7-6.7" />
+    <path d="M20 20.5H4a1 1 0 01-1-1V8.7A1 1 0 014 7.7h5" />
+    <circle cx="7" cy="7" r="1" />
+    <circle cx="19" cy="7" r="1" />
+  </IconFrame>
+);
+
+const IconMaintenance = (props) => (
+  <IconFrame {...props}>
+    <path d="M21 8.5a5.5 5.5 0 01-8.3 4.9L7.2 20.5 3.6 16.9l7.1-5.5A5.5 5.5 0 1116.8 8L21 6v2.5" />
+    <path d="M16.9 7l1.8 1.8" />
+    <path d="M15.2 9.7l2 2" />
+  </IconFrame>
+);
+
+const IconBookkeeping = (props) => (
+  <IconFrame {...props}>
+    <path d="M3 3h18" />
+    <path d="M4 4h16v17H4z" />
+    <path d="M7 8h3v12H7zM12 4h3v12h-3zM17 11h3v7h-3z" />
+  </IconFrame>
+);
+
+const IconCompliance = (props) => (
+  <IconFrame {...props}>
+    <path d="M5 4h8l1.5 2H19a1 1 0 011 1v13a1 1 0 01-1 1H5z" />
+    <path d="M9 4v17" />
+    <path d="M12 8h5M12 12h4" />
+  </IconFrame>
+);
+
+const IconMarketing = (props) => (
+  <IconFrame {...props}>
+    <path d="M3 10 12 5.5 21 10 12 15z" />
+    <path d="M5.8 10.5 5.8 16a6 6 0 0012.4 0V10.5" />
+    <path d="M8 11h2M14 11h2M8 14h8" />
+  </IconFrame>
+);
+
+const IconCreditCard = (props) => (
+  <IconFrame {...props}>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <path d="M3 9h18" />
+    <path d="M7 14h4" />
+    <path d="M15 14h1.5" />
+  </IconFrame>
+);
+
+const IconFile = (props) => (
+  <IconFrame {...props}>
+    <path d="M14 3H8.5a2 2 0 00-2 2v14a2 2 0 002 2h7a2 2 0 002-2V8l-3.5-5z" />
+    <path d="M14 3v4.5h4.5" />
+    <path d="M7 10h10M7 14h8" />
+  </IconFrame>
+);
+
+const IconUserPlus = (props) => (
+  <IconFrame {...props}>
+    <path d="M16 19v-1a4 4 0 00-8 0v1" />
+    <path d="M12 11a3 3 0 100-6 3 3 0 000 6z" />
+    <path d="M18 10v4M16 12h4" />
+  </IconFrame>
+);
+
+const IconTool = (props) => (
+  <IconFrame {...props}>
+    <path d="M21 7.5 17 11.5l-2.5-.2 2-2.5-4.5-4.5-2.5 2-3.7-3.7a2.2 2.2 0 00-3.1 3.1l3.7 3.7L6.8 13l.1 2.5L3 20.5" />
+  </IconFrame>
+);
+
+const IconBars = (props) => (
+  <IconFrame {...props}>
+    <path d="M4 6h10M4 12h16M4 18h12" />
+    <path d="M16 18h4" />
+  </IconFrame>
+);
+
+const IconHome = (props) => (
+  <IconFrame {...props}>
+    <path d="M3 10.5l9-7 9 7" />
+    <path d="M5 11v9h5v-5h6v5h5V11" />
+  </IconFrame>
+);
+
+const QUICK_ACTIONS = [
+  { label: "Record Payment", icon: IconCreditCard, to: "/payments/new" },
+  { label: "New Bill", icon: IconFile, to: "/accounting/expenses/new" },
+  { label: "Add Tenant", icon: IconUserPlus, to: "/tenants/new" },
+  { label: "New Request", icon: IconTool, to: "/maintenance/new" },
+  { label: "Reports", icon: IconBars, to: "/accounting/reports" },
+  { label: "View Properties", icon: IconHome, to: "/properties" },
+];
+
+const SUGGESTIONS = ["Scan all agents", "What's my vacancy rate?", "Approve all", "Show overdue tenants"];
+
+const TABS = [
+  { key: "all", label: "ALL" },
+  { key: "active", label: "Active" },
+  { key: "COL", label: "Collections" },
+  { key: "LEA", label: "Leasing" },
+  { key: "MNT", label: "Maintenance" },
+  { key: "ACC", label: "Accounting" },
+];
+
+export const PM_AGENT_FEED_CONFIG = {
+  agentTypes: [
+    {
+      code: "COL",
+      tabLabel: "COL",
+      badgeLabel: "COL",
+      matchers: ["collections", "invoice", "payment", "col"],
+      color: C.amber,
+      badgeBg: "rgba(251,191,36,0.16)",
+      badgeBorder: "rgba(251,191,36,0.35)",
+    },
+    {
+      code: "LEA",
+      tabLabel: "LEA",
+      badgeLabel: "LEA",
+      matchers: ["leasing", "lease", "lea"],
+      color: C.blue,
+      badgeBg: "rgba(96,165,250,0.16)",
+      badgeBorder: "rgba(96,165,250,0.35)",
+    },
+    {
+      code: "MNT",
+      tabLabel: "MNT",
+      badgeLabel: "MNT",
+      matchers: ["maintenance", "dispatch", "mnt"],
+      color: C.green,
+      badgeBg: "rgba(74,222,128,0.16)",
+      badgeBorder: "rgba(74,222,128,0.35)",
+    },
+    {
+      code: "ACC",
+      tabLabel: "ACC",
+      badgeLabel: "ACC",
+      matchers: ["bookkeeping", "accounting", "acct"],
+      color: C.purple,
+      badgeBg: C.purpleDim,
+      badgeBorder: C.purpleBorder,
+    },
+    {
+      code: "CMP",
+      tabLabel: "CMP",
+      badgeLabel: "CMP",
+      matchers: ["compliance", "license", "certificate"],
+      color: C.red,
+      badgeBg: "rgba(248,113,113,0.16)",
+      badgeBorder: "rgba(248,113,113,0.35)",
+    },
+    {
+      code: "MKT",
+      tabLabel: "MKT",
+      badgeLabel: "MKT",
+      matchers: ["marketing", "campaign", "promotion"],
+      color: "#a78bfa",
+      badgeBg: "rgba(167,139,250,0.16)",
+      badgeBorder: "rgba(167,139,250,0.35)",
+    },
+  ],
+  runOrder: ["COL", "LEA", "MNT", "ACC", "CMP"],
+  summaryCardAccentColor: C.purple,
+};
+
+export const FS_AGENT_FEED_CONFIG = {
+  agentTypes: [
+    {
+      code: "SLS",
+      tabLabel: "Sales Agent",
+      badgeLabel: "SLS",
+      matchers: ["sales", "quote", "estimate", "follow-up", "follow up", "lea"],
+      color: C.blue,
+      badgeBg: "rgba(96,165,250,0.1)",
+      badgeBorder: "rgba(96,165,250,0.15)",
+    },
+    {
+      code: "DSP",
+      tabLabel: "Dispatch Agent",
+      badgeLabel: "DSP",
+      matchers: ["dispatch", "maintenance", "sched", "technician"],
+      color: C.green,
+      badgeBg: "rgba(74,222,128,0.1)",
+      badgeBorder: "rgba(74,222,128,0.15)",
+    },
+    {
+      code: "COL",
+      tabLabel: "Collections Agent",
+      badgeLabel: "COL",
+      matchers: ["collections", "invoice", "payment"],
+      color: C.amber,
+      badgeBg: "rgba(251,191,36,0.1)",
+      badgeBorder: "rgba(251,191,36,0.15)",
+    },
+    {
+      code: "BOK",
+      tabLabel: "Bookkeeping Agent",
+      badgeLabel: "BOK",
+      matchers: ["bookkeeping", "accounting", "transaction", "reconcil"],
+      color: C.purple,
+      badgeBg: "rgba(139,92,246,0.1)",
+      badgeBorder: "rgba(139,92,246,0.15)",
+    },
+    {
+      code: "CMP",
+      tabLabel: "Compliance Agent",
+      badgeLabel: "CMP",
+      matchers: ["compliance", "license", "insurance", "certif"],
+      color: C.red,
+      badgeBg: "rgba(248,113,113,0.1)",
+      badgeBorder: "rgba(248,113,113,0.25)",
+    },
+  ],
+  runOrder: ["SLS", "DSP", "COL", "BOK", "CMP"],
+  summaryCardAccentColor: C.amber,
+};
+
+const AGENT_LIBRARY = {
+  COL: {
+    code: "COL",
+    label: "Collections",
+    icon: IconCollections,
+    color: C.amber,
+    summary: "Review late payment follow ups and collection flow.",
+  },
+  LEA: {
+    code: "LEA",
+    label: "Leasing",
+    icon: IconLeasing,
+    color: C.blue,
+    summary: "Review lease changes and tenant onboarding tasks.",
+  },
+  MNT: {
+    code: "MNT",
+    label: "Maintenance",
+    icon: IconMaintenance,
+    color: C.green,
+    summary: "Prioritize maintenance requests and repairs.",
+  },
+  ACC: {
+    code: "ACC",
+    label: "Bookkeeping",
+    icon: IconBookkeeping,
+    color: C.purple,
+    summary: "Review bookkeeping and ledger completion tasks.",
+  },
+  CMP: {
+    code: "CMP",
+    label: "Compliance",
+    icon: IconCompliance,
+    color: C.red,
+    summary: "Monitor compliance checks and required updates.",
+  },
+  MKT: {
+    code: "MKT",
+    label: "Marketing",
+    icon: IconMarketing,
+    color: "#a78bfa",
+    summary: "Track outreach, campaign and promotion tasks.",
+  },
+};
+
+const SKILL_TO_CODE = {
+  collections: "COL",
+  leasing: "LEA",
+  maintenance: "MNT",
+  bookkeeping: "ACC",
+  compliance: "CMP",
+};
+
+const CODE_TO_SKILL = {
+  COL: "collections",
+  LEA: "leasing",
+  MNT: "maintenance",
+  ACC: "bookkeeping",
+  CMP: "compliance",
+  MKT: "marketing",
+};
+
+const normalizeAgentConfig = (agentFeedConfig = PM_AGENT_FEED_CONFIG) => {
+  const base = PM_AGENT_FEED_CONFIG;
+  const config = agentFeedConfig || base;
+  const agentTypes =
+    Array.isArray(config.agentTypes) && config.agentTypes.length > 0
+      ? config.agentTypes
+      : base.agentTypes;
+
+  return {
+    ...base,
+    ...config,
+    agentTypes,
+    runOrder: Array.isArray(config.runOrder) && config.runOrder.length > 0
+      ? config.runOrder
+      : agentTypes.map((agentType) => agentType.code),
+    summaryCardAccentColor: config.summaryCardAccentColor || base.summaryCardAccentColor,
+  };
+};
+
+export const buildAgentDisplayConfig = (agentFeedConfig = PM_AGENT_FEED_CONFIG) => {
+  const normalized = normalizeAgentConfig(agentFeedConfig);
+  return normalized.agentTypes.map((agentType) => {
+    const base = AGENT_LIBRARY[agentType.code] || {
+      code: agentType.code,
+      label: agentType.tabLabel || agentType.badgeLabel || "Agent",
+      icon: IconBookkeeping,
+      color: C.blue,
+      summary: "Operational agent channel.",
+    };
+
+    return {
+      ...base,
+      ...agentType,
+      badgeBg: agentType.badgeBg || "rgba(255,255,255,0.1)",
+      badgeBorder: agentType.badgeBorder || "rgba(255,255,255,0.2)",
+      matchers: Array.isArray(agentType.matchers) ? agentType.matchers : [],
+    };
+  });
+};
+
+const parseList = (payload) => {
   if (!payload) return [];
   if (Array.isArray(payload)) return payload;
   if (Array.isArray(payload.results)) return payload.results;
   return [];
-}
-
-function normalizeTaskStatus(raw) {
-  const status = `${raw || ""}`.toLowerCase();
-  if (status === "awaiting_input" || status === "needs_input") return "needs_input";
-  if (status === "executing" || status === "approved") return "running";
-  if (status === "dismissed") return "completed";
-  return status || "pending";
-}
-
-function normalizeTaskSkill(name, type) {
-  const raw = `${type || name || ""}`.toLowerCase();
-  if (raw.includes("leasing") || raw.includes("compliance")) return "LEA";
-  if (raw.includes("maintenance")) return "MNT";
-  if (raw.includes("bookkeeping") || raw.includes("accounting") || raw.includes("collections")) return "ACC";
-  if (raw.includes("lea")) return "LEA";
-  if (raw.includes("mnt")) return "MNT";
-  if (raw.includes("acc")) return "ACC";
-  return "ACC";
-}
-
-function getSkillBadge(code) {
-  if (code === "LEA") {
-    return {
-      label: "LEA",
-      color: C.blue,
-      bg: "rgba(96,165,250,0.1)",
-      border: "rgba(96,165,250,0.15)",
-    };
-  }
-  if (code === "MNT") {
-    return {
-      label: "MNT",
-      color: C.green,
-      bg: "rgba(74,222,128,0.1)",
-      border: "rgba(74,222,128,0.15)",
-    };
-  }
-  return {
-    label: "ACC",
-    color: C.purple,
-    bg: "rgba(139,92,246,0.1)",
-    border: "rgba(139,92,246,0.15)",
-  };
-}
-
-function taskRowVisual(status) {
-  if (status === "running") {
-    return {
-      dot: C.green,
-      pulse: true,
-      opacity: 1,
-      rowHover: C.surfaceHover,
-      titleColor: C.text,
-      strike: false,
-    };
-  }
-  if (status === "needs_input") {
-    return {
-      dot: C.amber,
-      pulse: true,
-      opacity: 1,
-      rowHover: C.surfaceHover,
-      titleColor: C.text,
-      strike: false,
-    };
-  }
-  if (status === "completed") {
-    return {
-      dot: C.white,
-      pulse: false,
-      opacity: 0.35,
-      rowHover: "transparent",
-      titleColor: C.textFaint,
-      strike: true,
-    };
-  }
-  if (status === "failed") {
-    return {
-      dot: C.red,
-      pulse: false,
-      opacity: 0.55,
-      rowHover: C.surfaceHover,
-      titleColor: C.red,
-      strike: false,
-    };
-  }
-  return {
-    dot: C.textFaint,
-    pulse: false,
-    opacity: 1,
-    rowHover: C.surfaceHover,
-    titleColor: C.text,
-    strike: false,
-  };
-}
-
-const STATUS_ORDER = {
-  running: 0,
-  executing: 0,
-  needs_input: 1,
-  awaiting_input: 1,
-  pending: 2,
-  failed: 3,
-  completed: 4,
-  dismissed: 5,
 };
 
-function Dashboard() {
+const normalizeTaskStatus = (raw) => {
+  const status = `${raw || ""}`.toLowerCase();
+  if (status === "needs_input") return "awaiting_input";
+  if (status === "approved" || status === "executing") return "running";
+  if (status === "dismissed") return "dismissed";
+  return status || "pending";
+};
+
+const formatTime = (value) => {
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return "--:--";
+  return parsed.toLocaleTimeString([], {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  });
+};
+
+const isPendingTaskStatus = (status) =>
+  status === "pending" || status === "awaiting_input" || status === "running";
+
+const isCompletedTask = (status) =>
+  status === "completed" || status === "dismissed" || status === "failed";
+
+const buildSummaryFromSkillBucket = (bucket = {}) => ({
+  pending: Number(bucket.pending || 0),
+  awaitingInput: Number(bucket.awaiting_input || 0),
+  completed: Number(bucket.completed || 0),
+  failed: Number(bucket.failed || 0),
+});
+
+const parseInlineBold = (text) => {
+  const source = `${text || ""}`;
+  const segments = [];
+  const regex = /\*\*(.+?)\*\*/g;
+  let lastIndex = 0;
+  let match;
+
+  while ((match = regex.exec(source)) !== null) {
+    if (match.index > lastIndex) {
+      segments.push({ type: "text", value: source.slice(lastIndex, match.index) });
+    }
+    segments.push({ type: "bold", value: match[1] || "" });
+    lastIndex = match.index + match[0].length;
+  }
+
+  if (lastIndex < source.length) {
+    segments.push({ type: "text", value: source.slice(lastIndex) });
+  }
+
+  if (segments.length === 0) {
+    segments.push({ type: "text", value: source });
+  }
+
+  return segments;
+};
+
+const renderRichText = (text) => {
+  const lines = `${text || ""}`.split(/\r?\n/);
+  return lines.map((line, lineIndex) => (
+      <span key={`line-${lineIndex}`} style={{ display: "block" }}>
+      {parseInlineBold(line).map((segment, segmentIndex) =>
+        segment.type === "bold" ? (
+          <strong key={`${lineIndex}-${segmentIndex}`}>{segment.value}</strong>
+        ) : (
+          <span key={`${lineIndex}-${segmentIndex}`}>{segment.value}</span>
+        )
+      )}
+    </span>
+  ));
+};
+
+const resolveAgentType = (name, type, configItems) => {
+  const normalized = `${type || name || ""}`.toLowerCase();
+  if (SKILL_TO_CODE[normalized]) {
+    return SKILL_TO_CODE[normalized];
+  }
+  if (Array.isArray(configItems)) {
+    for (const item of configItems) {
+      const matchers = item?.matchers || [];
+      if (matchers.some((matcher) => normalized.includes(matcher))) {
+        return item.code;
+      }
+    }
+  }
+
+  return "ACC";
+};
+
+export function normalizeTasksToLogEntries(tasks, messages, filterKey) {
+  const normalizedTasks = Array.isArray(tasks) ? tasks : [];
+  const normalizedMessages = Array.isArray(messages) ? messages : [];
+
+  const filteredTasks = normalizedTasks.filter((task) => {
+    if (filterKey === "all" || !filterKey) return true;
+    if (filterKey === "active") return isPendingTaskStatus(task.status);
+    return task.agentType === filterKey;
+  });
+
+  const rows = [...filteredTasks.map((entry) => ({ ...entry, entryType: "agent-task" })), ...normalizedMessages];
+
+  const getSortGroup = (entry) => {
+    if (entry.entryType === "system-message") return 0;
+    if (entry.entryType === "agent-task") {
+      if (isCompletedTask(entry.status)) return 4;
+      if (isPendingTaskStatus(entry.status) && entry.priority === "high") return 1;
+      if (isPendingTaskStatus(entry.status)) return 2;
+      return 3;
+    }
+    if (entry.entryType === "user-message" || entry.entryType === "agent-response") return 3;
+    return 4;
+  };
+
+  return rows.sort((a, b) => {
+    const priorityA = getSortGroup(a);
+    const priorityB = getSortGroup(b);
+    if (priorityA !== priorityB) return priorityA - priorityB;
+
+    const timeA = new Date(a.createdAt || Date.now()).getTime();
+    const timeB = new Date(b.createdAt || Date.now()).getTime();
+    return timeA - timeB;
+  });
+}
+
+export function resolveDemoResponse(query) {
+  const input = `${query || ""}`.toLowerCase();
+
+  if (input.includes("approve all") || input.includes("run all")) {
+    return {
+      command: "approve_all",
+      text: "**Approve all**: I will mark every pending task in the command center as complete.",
+    };
+  }
+
+  if (input.includes("vacancy")) {
+    return {
+      command: "vacancy",
+      text: "**Vacancy**: **7.4%** across active inventory. Average vacancy age is **8 days**.",
+    };
+  }
+
+  if (input.includes("outstanding") || input.includes("overdue")) {
+    return {
+      command: "ar",
+      text: "**Outstanding AR** is approximately **$12,120**.\n**Overdue** accounts: **4** with **$2,060** past due.",
+    };
+  }
+
+  if (input.includes("scan") || input.includes("run")) {
+    return {
+      command: "scan",
+      text: "**Agent scan summary**: Collections, Leasing, Maintenance, and Bookkeeping each reported current pending activity.",
+    };
+  }
+
+  if (input.includes("revenue") || input.includes("collected")) {
+    return {
+      command: "revenue",
+      text: "**Revenue snapshot**: This month collected **$74,260**, with **82%** auto-pay capture.",
+    };
+  }
+
+  if (input.includes("lease expir")) {
+    return {
+      command: "lease",
+      text: "**Lease expirations**: 3 leases expire in 14 days, 2 in 30 days. One renewal requires follow-up.",
+    };
+  }
+
+  return {
+    command: "ack",
+    text: "I captured that request. Ask another operational query and I will respond.",
+  };
+}
+
+const initialMessages = [
+  {
+    id: "system-boot",
+    entryType: "system-message",
+    createdAt: new Date().toISOString(),
+    text: "System connected. Command center is ready for input.",
+  },
+];
+
+function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   const navigate = useNavigate();
   const { isLandlord, isTenant, role, loading: userLoading } = useUser();
+  const dashboardConfig = useMemo(() => normalizeAgentConfig(agentFeedConfig), [agentFeedConfig]);
+  const displayConfig = useMemo(() => buildAgentDisplayConfig(dashboardConfig), [dashboardConfig]);
 
   const [tasks, setTasks] = useState([]);
   const [skills, setSkills] = useState([]);
-  const [activities, setActivities] = useState([]);
+  const [summary, setSummary] = useState({
+    pending: 0,
+    awaiting_input: 0,
+    completed_today: 0,
+    total_active: 0,
+    by_skill: {},
+  });
+  const [messages, setMessages] = useState(initialMessages);
   const [taskLoading, setTaskLoading] = useState(true);
-  const [activityLoading, setActivityLoading] = useState(true);
+  const [runAllLoading, setRunAllLoading] = useState(false);
+  const [chatInput, setChatInput] = useState("");
+  const [chatThinking, setChatThinking] = useState(false);
   const [taskFilter, setTaskFilter] = useState("all");
   const [rowBusy, setRowBusy] = useState({});
-  const [runAllLoading, setRunAllLoading] = useState(false);
-  const [lastScanAt, setLastScanAt] = useState(null);
+  const [expandedTasks, setExpandedTasks] = useState({});
   const [toastMessage, setToastMessage] = useState("");
+  const [channelScan, setChannelScan] = useState({
+    COL: null,
+    LEA: null,
+    MNT: null,
+    ACC: null,
+    CMP: null,
+    MKT: null,
+  });
+  const [channelEnabled, setChannelEnabled] = useState({
+    COL: true,
+    LEA: true,
+    MNT: true,
+    ACC: true,
+    CMP: true,
+    MKT: true,
+  });
+  const [justActivatedChannel, setJustActivatedChannel] = useState(null);
+  const activateTimerRef = useRef(null);
+  const activeAgentChannels = useMemo(
+    () => displayConfig.filter((item) => ["COL", "LEA", "MNT", "ACC", "CMP", "MKT"].includes(item.code)),
+    [displayConfig]
+  );
 
   useEffect(() => {
-    if (document.getElementById("onyx-dashboard-fonts")) return;
+    if (document.getElementById("onyx-dashboard-fonts")) {
+      return;
+    }
     const link = document.createElement("link");
     link.id = "onyx-dashboard-fonts";
     link.rel = "stylesheet";
     link.href =
-      "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap";
+      "https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap";
     document.head.appendChild(link);
   }, []);
 
-  const normalizeTask = useCallback((task) => {
-    const normalizedStatus = normalizeTaskStatus(task?.status);
-    const skillCode = normalizeTaskSkill(task?.skill_name, task?.skill_type);
-  return {
-    ...task,
-    status: normalizedStatus,
-    skillCode,
-    title: task?.title || task?.description || "Unnamed task",
-    createdAt: task?.created_at || task?.updated_at || new Date().toISOString(),
-    prompt: task?.input_prompt || task?.proposed_action?.input_prompt || "",
-    promptTask: normalizedStatus === "needs_input",
-  };
-}, []);
+  useEffect(() => {
+    return () => {
+      if (activateTimerRef.current) {
+        clearTimeout(activateTimerRef.current);
+      }
+    };
+  }, []);
+  const normalizeTask = useCallback(
+    (task) => {
+      const normalizedStatus = normalizeTaskStatus(task?.status);
+      const agentType = resolveAgentType(task?.skill_name, task?.skill_type, displayConfig);
+      const base = AGENT_LIBRARY[agentType] || AGENT_LIBRARY.ACC;
+
+      return {
+        ...task,
+        id: task?.id ?? `${Math.random()}`,
+        status: normalizedStatus,
+        agentType,
+        priority: `${task?.priority || "medium"}`.toLowerCase(),
+        summary: task?.title || task?.description || "Untitled task",
+        details: task?.description || task?.input_prompt || "No details yet.",
+        suggestion:
+          task?.result?.suggestion ||
+          task?.proposed_action?.title ||
+          "Validate the context and execute only after confirming dependent objects.",
+        actionTaken:
+          task?.result?.message ||
+          task?.result?.action ||
+          "No action text yet.",
+        createdAt: task?.created_at || task?.updated_at || new Date().toISOString(),
+        updatedAt: task?.updated_at || task?.created_at || new Date().toISOString(),
+        icon: base.icon,
+      };
+    },
+    [displayConfig]
+  );
 
   const loadTasks = useCallback(async () => {
     try {
-      const tasksResponse = await getAgentTasks();
-      await getAgentTaskSummary();
-      const list = parseList(tasksResponse.data).map((task) => normalizeTask(task));
-      setTasks(list);
+      const [taskResponse, summaryResponse] = await Promise.all([
+        getAgentTasks(),
+        getAgentTaskSummary(),
+      ]);
+
+      const loaded = parseList(taskResponse.data).map(normalizeTask);
+      setTasks(loaded);
+
+      const nextSummary = summaryResponse?.data || {};
+      setSummary({
+        pending: Number(nextSummary.pending || 0),
+        awaiting_input: Number(nextSummary.awaiting_input || 0),
+        completed_today: Number(nextSummary.completed_today || 0),
+        total_active: Number(nextSummary.total_active || 0),
+        by_skill: nextSummary.by_skill || {},
+      });
     } catch (error) {
       console.error("Failed to load tasks", error);
       setTasks([]);
@@ -240,19 +731,6 @@ function Dashboard() {
       setTaskLoading(false);
     }
   }, [normalizeTask]);
-
-  const loadNotifications = useCallback(async () => {
-    try {
-      const response = await getNotifications();
-      const list = parseList(response.data).slice(0, 12);
-      setActivities(list);
-    } catch (error) {
-      console.error("Failed to load notifications", error);
-      setActivities([]);
-    } finally {
-      setActivityLoading(false);
-    }
-  }, []);
 
   const loadSkills = useCallback(async () => {
     try {
@@ -268,9 +746,8 @@ function Dashboard() {
 
   const loadDashboardData = useCallback(async () => {
     setTaskLoading(true);
-    setActivityLoading(true);
-    await Promise.all([loadTasks(), loadNotifications(), loadSkills()]);
-  }, [loadTasks, loadNotifications, loadSkills]);
+    await Promise.all([loadTasks(), loadSkills()]);
+  }, [loadSkills, loadTasks]);
 
   useEffect(() => {
     if (!isLandlord) return;
@@ -279,254 +756,323 @@ function Dashboard() {
 
   useEffect(() => {
     if (!isLandlord) return;
-    const timer = setInterval(() => {
-      loadTasks();
-    }, 30000);
+    const timer = setInterval(() => loadTasks(), 30000);
     return () => clearInterval(timer);
   }, [isLandlord, loadTasks]);
 
   useEffect(() => {
     if (!isLandlord) return;
-    const onTasksUpdated = () => {
-      loadTasks();
-    };
-    window.addEventListener("onyx-tasks-updated", onTasksUpdated);
-    return () => window.removeEventListener("onyx-tasks-updated", onTasksUpdated);
+    const onUpdated = () => loadTasks();
+    window.addEventListener("onyx-tasks-updated", onUpdated);
+    return () => window.removeEventListener("onyx-tasks-updated", onUpdated);
   }, [isLandlord, loadTasks]);
 
-  const setTaskBusy = (id, busy) => {
-    setRowBusy((prev) => {
+  const setBusy = (id, busy) => {
+    setRowBusy((previous) => {
       if (busy) {
-        return { ...prev, [id]: true };
+        return { ...previous, [id]: true };
       }
-      const next = { ...prev };
+      const next = { ...previous };
       delete next[id];
       return next;
     });
   };
 
-  const filteredTasks = useMemo(() => {
-    if (taskFilter === "all") return tasks;
-    if (taskFilter === "active") {
-      return tasks.filter((task) => task.status !== "completed" && task.status !== "failed");
-    }
-    return tasks.filter((task) => task.skillCode === taskFilter);
-  }, [tasks, taskFilter]);
+  const markTaskDoneLocal = (taskId, actionText) => {
+    setTasks((prev) =>
+      prev.map((task) =>
+        task.id !== taskId
+          ? task
+          : {
+              ...task,
+              status: "completed",
+              actionTaken: actionText,
+              updatedAt: new Date().toISOString(),
+            }
+      )
+    );
+  };
 
-  const sortedTasks = useMemo(() => {
-    return [...filteredTasks].sort((a, b) => {
-      const orderA = STATUS_ORDER[a.status] ?? 3;
-      const orderB = STATUS_ORDER[b.status] ?? 3;
-      if (orderA !== orderB) return orderA - orderB;
-      return new Date(b.createdAt) - new Date(a.createdAt);
-    });
-  }, [filteredTasks]);
-
-  const counts = useMemo(() => {
-    const pending = tasks.filter((task) => task.status === "pending").length;
-    const running = tasks.filter((task) => task.status === "running").length;
-    const completed = tasks.filter((task) => task.status === "completed").length;
-    const failed = tasks.filter((task) => task.status === "failed").length;
-    return { pending, running, completed, failed };
-  }, [tasks]);
-
-  const lastScanLabel = lastScanAt ? `Last scan: ${timeAgo(lastScanAt.toISOString())}` : "Last scan: --";
-  const runTask = async (id) => {
-    setTaskBusy(id, true);
+  const completeTask = async (task) => {
+    if (!task?.id) return;
+    setBusy(task.id, true);
+    markTaskDoneLocal(task.id, "Completed via command action");
     try {
-      setTasks((previous) =>
-        previous.map((task) => (task.id === id ? { ...task, status: "executing" } : task))
-      );
-      await approveAgentTask(id);
-      const response = await executeAgentTask(id);
-      const resultMessage = response?.data?.result?.message || response?.data?.message;
-      if (resultMessage) {
-        setToastMessage(resultMessage);
-      }
+      await approveAgentTask(task.id);
+      await executeAgentTask(task.id);
       await loadTasks();
     } catch (error) {
       console.error("Failed to run task", error);
       await loadTasks();
-      setToastMessage("Could not run that task.");
+      setToastMessage("Task could not be run. Re-synced after fallback.");
     } finally {
-      setTaskBusy(id, false);
+      setBusy(task.id, false);
     }
   };
 
-  const dismissTask = async (id) => {
-    setTaskBusy(id, true);
+  const completeTaskWithInput = async (task) => {
+    if (!task?.id) return;
+    setBusy(task.id, true);
+    markTaskDoneLocal(task.id, "Completed with manual input");
     try {
-      await dismissAgentTask(id);
-      setTasks((prev) => prev.filter((task) => task.id !== id));
-    } catch (error) {
-      console.error("Failed to dismiss task", error);
+      await provideAgentTaskInput(task.id, {
+        input: "Executed from command center. Confirming completion.",
+      });
+      await executeAgentTask(task.id);
       await loadTasks();
+    } catch (error) {
+      console.error("Failed to provide input", error);
+      await loadTasks();
+      setToastMessage("Could not send input + execute.");
     } finally {
-      setTaskBusy(id, false);
+      setBusy(task.id, false);
     }
   };
 
-  const respondTask = async (id, response) => {
-    setTaskBusy(id, true);
+  const dismissTask = async (task) => {
+    if (!task?.id) return;
+    setBusy(task.id, true);
+    markTaskDoneLocal(task.id, "Dismissed from command panel");
     try {
-      await provideAgentTaskInput(id, { input: response });
-      if (response === "yes") {
-        const executeResponse = await executeAgentTask(id);
-        const resultMessage = executeResponse?.data?.result?.message || executeResponse?.data?.message;
-        if (resultMessage) {
-          setToastMessage(resultMessage);
-        }
-      }
+      await dismissAgentTask(task.id);
       await loadTasks();
     } catch (error) {
-      console.error("Failed to respond to task", error);
+      console.error("Failed to dismiss", error);
       await loadTasks();
+      setToastMessage("Could not dismiss task.");
     } finally {
-      setTaskBusy(id, false);
+      setBusy(task.id, false);
     }
   };
 
-  const retryTask = async (id) => {
-    setTaskBusy(id, true);
-    try {
-      setTasks((previous) =>
-        previous.map((task) => (task.id === id ? { ...task, status: "executing" } : task))
-      );
-      let response = null;
-      try {
-        response = await executeAgentTask(id);
-      } catch {
-        await approveAgentTask(id);
-        response = await executeAgentTask(id);
-      }
-      const resultMessage = response?.data?.result?.message || response?.data?.message;
-      if (resultMessage) {
-        setToastMessage(resultMessage);
-      }
-      await loadTasks();
-    } catch (error) {
-      console.error("Failed to retry task", error);
-      await loadTasks();
-      setToastMessage("Could not retry that task.");
-    } finally {
-      setTaskBusy(id, false);
+  const executePanelAction = (task, action) => {
+    setExpandedTasks((prev) => ({ ...prev, [task.id]: false }));
+
+    if (action === "run") {
+      return completeTask(task);
     }
+
+    if (action === "input") {
+      return completeTaskWithInput(task);
+    }
+
+    return dismissTask(task);
+  };
+
+  const toggleTaskExpansion = (taskId) => {
+    setExpandedTasks((prev) => ({ ...prev, [taskId]: !prev[taskId] }));
   };
 
   const runAll = async () => {
     if (runAllLoading) return;
-    const runOrder = ["LEA", "MNT", "ACC"];
-    let totalNewTasks = 0;
-    const failedScans = [];
-
     setRunAllLoading(true);
+    setToastMessage("");
+
     try {
-      setToastMessage("");
       const loadedSkills = skills.length ? skills : await loadSkills();
-      const skillByCode = {};
+      const byCode = {};
       parseList(loadedSkills).forEach((skill) => {
-        const code = normalizeTaskSkill(skill?.name, skill?.skill_type);
-        if (!skillByCode[code]) {
-          skillByCode[code] = skill;
+        const code = resolveAgentType(skill?.name, skill?.skill_type, displayConfig);
+        if (code && !byCode[code]) {
+          byCode[code] = skill;
         }
       });
 
-      for (const code of runOrder) {
-        const skill = skillByCode[code];
-        if (skill?.id) {
-          try {
-            const response = await runAgentSkill(skill.id);
-            const scanResult = parseList(response?.data?.tasks_created);
-            const createdCount =
-              Number.isInteger(response?.data?.tasks_created_count) && response.data.tasks_created_count >= 0
-                ? response.data.tasks_created_count
-                : scanResult.length;
-            totalNewTasks += createdCount;
-          } catch (error) {
-            console.error(`Failed to run ${code} scan`, error);
-            failedScans.push(code);
-          } finally {
-            await loadTasks();
-          }
-        } else {
-          failedScans.push(code);
+      const errors = [];
+      const now = new Date().toISOString();
+
+      for (const code of dashboardConfig.runOrder) {
+        if (channelEnabled[code] === false) {
+          continue;
+        }
+
+        const skill = byCode[code];
+        if (!skill?.id) {
+          errors.push(code);
+          continue;
+        }
+
+        try {
+          await runAgentSkill(skill.id);
+          setChannelScan((prev) => ({ ...prev, [code]: now }));
+        } catch (error) {
+          console.error(`Failed to run ${code} scan`, error);
+          errors.push(code);
         }
       }
 
-      setLastScanAt(new Date());
-      const failNote = failedScans.length ? ` Errors: ${failedScans.join(", ")}` : "";
-      if (failedScans.length > 0) {
-        setToastMessage(`Scan completed with errors.${failNote} ${totalNewTasks} new tasks found`);
+      await loadTasks();
+      if (errors.length > 0) {
+        setToastMessage(`Scan attempted with issues: ${errors.join(", ")}`);
       } else {
-        setToastMessage(`Scan complete - ${totalNewTasks} new tasks found`);
+        setToastMessage("All enabled channels scanned.");
       }
     } catch (error) {
-      console.error("Failed to run all skills", error);
-      setToastMessage("Scan failed. Please try again.");
+      console.error("Failed run all", error);
+      setToastMessage("Scan failed. Retry in a moment.");
     } finally {
       setRunAllLoading(false);
     }
   };
 
-  const handleQuickAction = (action) => {
-    if (action === "payment") {
-      navigate("/payments/new");
-      return;
+  const activePendingTasks = useMemo(
+    () => tasks.filter((task) => isPendingTaskStatus(task.status)),
+    [tasks]
+  );
+
+  const approveAllPending = async () => {
+    const pending = activePendingTasks;
+    if (!pending.length) {
+      return "No pending tasks to approve.";
     }
-    if (action === "bill") {
-      navigate("/accounting/expenses/new");
-      return;
+
+    for (const task of pending) {
+      setBusy(task.id, true);
+      markTaskDoneLocal(task.id, "Approved via batch command");
+      try {
+        await approveAgentTask(task.id);
+        await executeAgentTask(task.id);
+      } catch (error) {
+        console.error("Batch task error", error);
+      } finally {
+        setBusy(task.id, false);
+      }
     }
-    if (action === "tenant") {
-      navigate("/tenants/new");
-      return;
-    }
-    if (action === "request") {
-      navigate("/maintenance/new");
-      return;
-    }
-    if (action === "reports") {
-      navigate("/accounting/reports");
-      return;
-    }
-    if (action === "properties") {
-      navigate("/properties");
+
+    await loadTasks();
+    return `${pending.length} tasks marked complete.`;
+  };
+
+  const onSendMessage = async () => {
+    const trimmed = chatInput.trim();
+    if (!trimmed) return;
+
+    const now = new Date();
+    const userMessageId = `user-${now.toISOString()}`;
+    const thinkingMessageId = `thinking-${now.getTime()}`;
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: userMessageId,
+        entryType: "user-message",
+        createdAt: now,
+        text: trimmed,
+      },
+      {
+        id: thinkingMessageId,
+        entryType: "thinking",
+        createdAt: new Date().toISOString(),
+        text: "Onyx is thinking...",
+      },
+    ]);
+    setChatInput("");
+    setChatThinking(true);
+
+    try {
+      const response = await agentChat(trimmed);
+      const reply = (response?.data?.response || "").trim();
+      const responseText = reply || CHAT_ERROR_MESSAGE;
+
+      setMessages((prev) => [
+        ...prev.filter((entry) => entry.id !== thinkingMessageId),
+        {
+          id: `agent-${new Date().toISOString()}`,
+          entryType: "response",
+          createdAt: new Date().toISOString(),
+          text: responseText,
+        },
+      ]);
+    } catch (error) {
+      console.error("Failed to get Onyx response", error);
+      const isNetworkError = !error?.response;
+      const resolved = isNetworkError ? resolveDemoResponse(trimmed) : null;
+      const fallbackText = isNetworkError
+        ? resolved?.command === "approve_all"
+          ? `${resolved.text}\n${await approveAllPending()}`
+          : resolved?.text || CHAT_ERROR_MESSAGE
+        : CHAT_ERROR_MESSAGE;
+
+      setMessages((prev) => [
+        ...prev.filter((entry) => entry.id !== thinkingMessageId),
+        {
+          id: `agent-${new Date().toISOString()}`,
+          entryType: "response",
+          createdAt: new Date().toISOString(),
+          text: fallbackText,
+        },
+      ]);
+    } finally {
+      setChatThinking(false);
     }
   };
 
-  const openOnyxChat = () => {
-    if (typeof window !== "undefined") {
-      window.dispatchEvent(new Event("onyx-open-chat"));
+  const onKeyDown = async (event) => {
+    if (event.key === "Enter" && !event.shiftKey) {
+      if (chatThinking) return;
+      event.preventDefault();
+      await onSendMessage();
     }
   };
 
-  const notifDotColor = (notification) => {
-    const type = `${notification?.notification_type || notification?.type || ""}`.toLowerCase();
-    const search = `${notification?.title || ""} ${notification?.message || ""}`.toLowerCase();
-    if (type === "rent_due") return C.green;
-    if (type === "rent_overdue") return C.red;
-    if (type === "lease_expiring") return C.purple;
-    if (type === "maintenance_update") return C.amber;
-    if (search.includes("application") || search.includes("lease") || search.includes("tenant")) return C.blue;
-    if (search.includes("maintenance")) return C.amber;
-    if (search.includes("late") || search.includes("overdue")) return C.red;
-    if (search.includes("payment") || search.includes("invoice")) return C.green;
-    return C.textSub;
+  const onSuggestion = (text) => {
+    setChatInput(text);
   };
+
+  const onAgentChannelToggle = (code, checked) => {
+    setChannelEnabled((previous) => ({
+      ...previous,
+      [code]: checked,
+    }));
+
+    if (!checked) {
+      setJustActivatedChannel((current) => (current === code ? null : current));
+      return;
+    }
+
+    if (activateTimerRef.current) {
+      clearTimeout(activateTimerRef.current);
+    }
+
+    setJustActivatedChannel(code);
+
+    activateTimerRef.current = setTimeout(() => {
+      setJustActivatedChannel((current) => (current === code ? null : current));
+      activateTimerRef.current = null;
+    }, AGENT_ACTIVATE_MS);
+  };
+
+  const getChannelCounts = (code) => {
+    const skillType = CODE_TO_SKILL[code];
+    const bucket = skillType ? summary.by_skill?.[skillType] : null;
+    const parsed = buildSummaryFromSkillBucket(bucket);
+    return {
+      pending: parsed.pending + parsed.awaitingInput,
+      statusText:
+        parsed.failed > 0 ? `Failed ${parsed.failed}` : `Active ${parsed.pending + parsed.awaitingInput}`,
+    };
+  };
+
+  const pendingCount =
+    Number(summary.pending || 0) + Number(summary.awaiting_input || 0);
+
+  const onlineAgentChannels = useMemo(
+    () =>
+      activeAgentChannels.reduce(
+        (count, channel) => count + (channelEnabled[channel.code] ? 1 : 0),
+        0
+      ),
+    [activeAgentChannels, channelEnabled]
+  );
+
+  const logRows = useMemo(
+    () => normalizeTasksToLogEntries(tasks, messages, taskFilter),
+    [tasks, messages, taskFilter]
+  );
 
   if (userLoading) {
     return (
-      <Box
-        sx={{
-          minHeight: 500,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          color: C.text,
-          fontFamily: "Inter, sans-serif",
-        }}
-      >
-        <CircularProgress size={22} sx={{ color: C.purple }} />
+      <Box className="dashboard-loading-state">
+        <CircularProgress size={20} sx={{ color: C.purple }} />
       </Box>
     );
   }
@@ -535,746 +1081,366 @@ function Dashboard() {
     return <Navigate to="/my-lease" replace />;
   }
 
-  const quickActions = [
-    { label: "Record Payment", icon: <CreditCard />, action: "payment" },
-    { label: "New Bill", icon: <Receipt />, action: "bill" },
-    { label: "Add Tenant", icon: <PersonAdd />, action: "tenant" },
-    { label: "New Request", icon: <Build />, action: "request" },
-    { label: "Reports", icon: <BarChart />, action: "reports" },
-    { label: "View Properties", icon: <HomeWork />, action: "properties" },
-  ];
-
-  const tabs = [
-    { key: "all", label: "All" },
-    { key: "active", label: "Active" },
-    { key: "LEA", label: "LEA" },
-    { key: "MNT", label: "MNT" },
-    { key: "ACC", label: "ACC" },
-  ];
-
   return (
-    <Box
-      sx={{
-        width: "100%",
-        display: "flex",
-        flexDirection: "column",
-        gap: 2,
-        p: { xs: 2, md: 2.5 },
-        backgroundColor: "transparent",
-        color: C.text,
-        fontFamily: "Inter, sans-serif",
-      }}
-    >
-      <Box
-        sx={{
-          display: "grid",
-          gridTemplateColumns: "repeat(6, 1fr)",
-          gap: 1,
-          backgroundColor: C.surface,
-          border: `1px solid ${C.borderSubtle}`,
-          borderRadius: "12px",
-          p: 1,
-        }}
-      >
-        {quickActions.map((action) => (
+    <Box className="dashboard-page">
+      <style>{AGENT_CARD_ANIMATION_STYLE}</style>
+      <Box className="dashboard-top-row">
+        <Typography className="dashboard-page-title">Command Center</Typography>
+      </Box>
+      <Box className="dashboard-command-center">
+        <Box className="dashboard-command-header" sx={{ display: "flex", flexDirection: "column", gap: 1, alignItems: "stretch" }}>
+          <Box className="dashboard-command-header-row" sx={{ display: "flex", alignItems: "center", width: "100%", gap: 0.75 }}>
+            <Box
+              className="dashboard-command-filters"
+              sx={{ display: "inline-flex", alignItems: "center", gap: 0.5, flex: "1 1 auto", minWidth: 0, overflowX: "auto" }}
+            >
+              {TABS.map((tab) => (
+                <Button
+                  key={tab.key}
+                  size="small"
+                  className={`dashboard-filter-chip ${taskFilter === tab.key ? "selected" : ""}`}
+                  onClick={() => setTaskFilter(tab.key)}
+                >
+                  {tab.label}
+                </Button>
+              ))}
+            </Box>
+            <Box sx={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 0.5 }}>
+              <Typography className="dashboard-pending-pill">{`${pendingCount} pending`}</Typography>
+            </Box>
+          </Box>
+        </Box>
+
+        <Box className="dashboard-scroll dashboard-scroll-area" aria-live="polite">
+          {taskLoading && !tasks.length ? (
+            <Box className="dashboard-empty-log">
+              <CircularProgress size={18} sx={{ color: C.purple }} />
+            </Box>
+          ) : logRows.length === 0 ? (
+            <Box className="dashboard-empty-log">No entries in this view</Box>
+          ) : (
+            logRows.map((entry, index) => {
+                if (entry.entryType === "system-message") {
+                  return (
+                    <Box
+                      className="log-entry log-entry-system"
+                      key={entry.id || `${entry.createdAt}-${index}`}
+                      style={{ animationDelay: `${index * 45}ms` }}
+                    >
+                      <span className="log-entry-time log-entry-time-system" style={CHAT_FEED_TIMESTAMP_STYLE}>
+                        {formatTime(entry.createdAt)}
+                      </span>
+                      <span className="log-entry-icon log-entry-system-icon"><IconSparkle size={11} /></span>
+                      <Typography className="log-entry-text-system">{entry.text}</Typography>
+                    </Box>
+                  );
+                }
+
+                if (entry.entryType === "thinking" || entry.entryType === "agent-thinking") {
+                  return (
+                    <Box
+                      className="log-entry log-entry-agent log-entry-thinking"
+                      key={entry.id || `${entry.createdAt}-${index}`}
+                      style={{ animationDelay: `${index * 45}ms` }}
+                    >
+                      <span className="log-entry-time" style={CHAT_FEED_TIMESTAMP_STYLE}>
+                        {formatTime(entry.createdAt)}
+                      </span>
+                      <span className="log-entry-icon log-entry-thinking-icon">
+                        <IconSparkle size={11} />
+                      </span>
+                      <Typography className="log-entry-text-agent log-entry-text-thinking">
+                        Onyx is thinking<span className="thinking-dots">
+                          <span className="thinking-dot">.</span>
+                        <span className="thinking-dot">.</span>
+                        <span className="thinking-dot">.</span>
+                      </span>
+                    </Typography>
+                  </Box>
+                );
+              }
+
+                if (entry.entryType === "user-message") {
+                  return (
+                    <Box
+                      className="log-entry log-entry-user"
+                      key={entry.id || `${entry.createdAt}-${index}`}
+                      style={{ animationDelay: `${index * 45}ms` }}
+                    >
+                      <span className="log-entry-time log-entry-time-user" style={CHAT_FEED_TIMESTAMP_STYLE}>
+                        {formatTime(entry.createdAt)}
+                      </span>
+                      <span className="log-entry-icon log-entry-user-icon">â–¸</span>
+                      <Typography className="log-entry-text-user">{entry.text}</Typography>
+                    </Box>
+                  );
+                }
+
+                if (entry.entryType === "response" || entry.entryType === "agent-response") {
+                  return (
+                    <Box
+                      className="log-entry log-entry-agent"
+                      key={entry.id || `${entry.createdAt}-${index}`}
+                      style={{ animationDelay: `${index * 45}ms` }}
+                    >
+                      <span className="log-entry-time" style={CHAT_FEED_TIMESTAMP_STYLE}>
+                        {formatTime(entry.createdAt)}
+                      </span>
+                      <span className="log-entry-icon"><IconSparkle size={11} /></span>
+                      <Typography className="log-entry-text-agent">
+                        {renderRichText(entry.text)}
+                      </Typography>
+                    </Box>
+                  );
+                }
+
+              const isPending = isPendingTaskStatus(entry.status);
+              const isDone = isCompletedTask(entry.status);
+              const IconComponent = entry.icon || IconBookkeeping;
+              const config = displayConfig.find((item) => item.code === entry.agentType);
+              const isUrgent = isPending && entry.priority === "high";
+              const urgentColor = isUrgent ? "#EF4444" : "#7C3AED";
+
+                return (
+                  <Box
+                    key={entry.id || `${entry.createdAt}-${index}`}
+                    className="log-task-wrapper"
+                    style={{ animationDelay: `${index * 45}ms` }}
+                  >
+                    <Box
+                      className={`log-entry log-entry-task ${isDone ? "done" : "pending"}`}
+                      onClick={() => isPending && toggleTaskExpansion(entry.id)}
+                      sx={{ cursor: isPending ? "pointer" : "default" }}
+                    >
+                    <Typography className="task-time" style={CHAT_FEED_TIMESTAMP_STYLE}>
+                      {formatTime(entry.createdAt)}
+                    </Typography>
+                    <span
+                      className={`task-dot ${isPending ? "pulse" : ""}`}
+                      style={{
+                        borderColor: isDone
+                          ? "#10B981"
+                          : isPending
+                            ? "#F59E0B"
+                            : "transparent",
+                        backgroundColor: isDone
+                          ? "#10B981"
+                          : isPending
+                            ? "#F59E0B"
+                          : "#6B6B80",
+                      }}
+                    />
+                    <span className="task-icon" style={{ color: config?.color || C.text }}>
+                      <IconComponent size={13} />
+                    </span>
+                    <Typography className="task-agent-name">{config?.label || entry.agentType}</Typography>
+                    <Typography
+                      className="task-summary"
+                      sx={{
+                        color: isDone ? "#6B6B80" : "#B8B8CC",
+                        opacity: isDone ? 0.6 : 1,
+                      }}
+                      title={entry.summary}
+                    >
+                      {entry.summary}
+                    </Typography>
+
+                    {isDone ? (
+                      <Typography className="task-action" title={entry.actionTaken}>
+                        {entry.actionTaken}
+                      </Typography>
+                    ) : (
+                      <Box
+                        className={`task-status-badge ${isUrgent ? "urgent" : "input"}`}
+                        style={{
+                          background: isUrgent ? "rgba(239,68,68,0.12)" : "rgba(245,158,11,0.12)",
+                          color: isUrgent ? "#EF4444" : "#F59E0B",
+                        }}
+                      >
+                        {isUrgent ? "Urgent" : "Input Needed"}
+                      </Box>
+                    )}
+                  </Box>
+
+                  {expandedTasks[entry.id] && isPending ? (
+                    <Box className="task-context" style={{ borderLeft: `3px solid ${urgentColor}` }}>
+                      <Typography className="task-context-block">{entry.content || entry.summary}</Typography>
+                      <Box className="task-context-suggestion">
+                        <IconSparkle size={11} />
+                        <Typography className="task-context-text" sx={{ fontStyle: "italic" }}>
+                          {entry.suggestion}
+                        </Typography>
+                      </Box>
+                      <Box className="task-context-actions">
+                        <Button
+                          className="context-action-primary"
+                          disabled={Boolean(rowBusy[entry.id])}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            executePanelAction(entry, "run");
+                          }}
+                        >
+                          Execute
+                        </Button>
+                        <Button
+                          className="context-action-outline"
+                          disabled={Boolean(rowBusy[entry.id])}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            executePanelAction(entry, "input");
+                          }}
+                        >
+                          Add Input
+                        </Button>
+                        <Button
+                          className="context-action-outline"
+                          disabled={Boolean(rowBusy[entry.id])}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            executePanelAction(entry, "dismiss");
+                          }}
+                        >
+                          Dismiss
+                        </Button>
+                      </Box>
+                    </Box>
+                  ) : null}
+                </Box>
+              );
+            })
+          )}
+        </Box>
+
+        <Box className="dashboard-chat-box">
+          <Box className="dashboard-chat-input-row">
+            <span className="dashboard-chat-icon"><IconSparkle size={14} /></span>
+            <span className="dashboard-chat-input-wrap">
+              <input
+                className="dashboard-chat-input"
+                value={chatInput}
+                placeholder="Ask Onyx anything or give a command..."
+                onChange={(event) => setChatInput(event.target.value)}
+                onKeyDown={onKeyDown}
+              />
+            </span>
+            <Button
+              className={`dashboard-send-btn ${chatInput.trim() ? "active" : ""}`}
+              disabled={!chatInput.trim() || chatThinking}
+              onClick={onSendMessage}
+            >
+              Send
+            </Button>
+          </Box>
+          <Box className="dashboard-suggestion-chips">
+            {SUGGESTIONS.map((suggestion) => (
+              <button
+                key={suggestion}
+                type="button"
+                onClick={() => onSuggestion(suggestion)}
+                className="dashboard-suggestion-chip"
+              >
+                {suggestion}
+              </button>
+            ))}
+          </Box>
+        </Box>
+      </Box>
+
+      <Box className="dashboard-quick-grid">
+        {QUICK_ACTIONS.map((action) => (
           <Button
             key={action.label}
-            onClick={() => handleQuickAction(action.action)}
-            startIcon={action.icon}
+            className="dashboard-quick-btn"
+            onClick={() => navigate(action.to)}
+            variant="text"
+            disableRipple
             sx={{
-              minHeight: 48,
-              justifyContent: "flex-start",
-              alignItems: "center",
-              gap: 1,
-              textAlign: "left",
-              textTransform: "none",
-              fontFamily: "Inter, sans-serif",
-              fontSize: "11px",
-              fontWeight: 500,
               color: C.text,
-              borderRadius: "10px",
-              border: `1px solid ${C.borderSubtle}`,
-              backgroundColor: C.surface,
-              wordBreak: "break-word",
-              px: 1,
-              paddingRight: 1,
-              "& .MuiButton-startIcon": {
-                margin: 0,
-                minWidth: 22,
-                width: 22,
-                justifyContent: "center",
-              },
+              border: "none",
+              backgroundColor: "transparent",
+              boxShadow: "none",
+              minWidth: 0,
+              borderRadius: 0,
+              textTransform: "none",
+              justifyContent: "flex-start",
               "&:hover": {
-                backgroundColor: C.surfaceHover,
-                borderColor: C.border,
-                color: C.text,
+                backgroundColor: "transparent",
+                borderColor: "transparent",
+                boxShadow: "none",
+              },
+              "&:focus-visible": {
+                outline: "none",
+              },
+              "& .MuiTouchRipple-root": {
+                display: "none",
               },
             }}
           >
-            {action.label}
+            <span className="dashboard-quick-icon">
+              <action.icon size={14} />
+            </span>
+            <span>{action.label}</span>
           </Button>
         ))}
       </Box>
 
-      <Box
-        sx={{
-          backgroundColor: C.surface,
-          border: `1px solid ${C.borderSubtle}`,
-          borderRadius: "12px",
-          overflow: "hidden",
-        }}
-      >
-        <Box sx={{ p: 1.2, px: 1.4 }}>
-          <Box
-            sx={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 1,
-              mb: 1,
-            }}
-          >
-            <Box sx={{ display: "flex", alignItems: "center", gap: 0.8, flexWrap: "wrap" }}>
-              <Typography
-                sx={{
-                  fontSize: 14,
-                  fontWeight: 700,
-                  color: C.text,
-                  fontFamily: "Inter, sans-serif",
-                }}
+      <Box className="dashboard-agent-channels">
+        <Box className="dashboard-agent-channels-header">
+          <Typography className="dashboard-agent-channels-title">Agent Channels</Typography>
+          <Typography className="dashboard-agent-channels-count">{`${onlineAgentChannels} of ${activeAgentChannels.length} online`}</Typography>
+        </Box>
+        <Box className="dashboard-agent-grid">
+          {activeAgentChannels.map((channel) => {
+              const counts = getChannelCounts(channel.code);
+              const isEnabled = channelEnabled[channel.code];
+              const scanValue = channelScan[channel.code];
+              const isActivated = justActivatedChannel === channel.code;
+
+              return (
+              <Box
+                key={channel.code}
+                className={`dashboard-agent-card ${isEnabled ? "" : "offline"} ${isActivated ? "agent-activate-flash" : ""}`}
+                sx={{ transition: isActivated ? "border-color 220ms ease" : undefined }}
               >
-                Tasks
-              </Typography>
-              {tabs.map((tab) => {
-                const isActive = taskFilter === tab.key;
-                const isGlobal = tab.key === "all" || tab.key === "active";
-                const color =
-                  tab.key === "LEA" ? C.blue : tab.key === "MNT" ? C.green : tab.key === "ACC" ? C.purple : C.text;
-                const bg =
-                  tab.key === "LEA"
-                    ? "rgba(96,165,250,0.1)"
-                    : tab.key === "MNT"
-                    ? "rgba(74,222,128,0.1)"
-                    : tab.key === "ACC"
-                    ? "rgba(139,92,246,0.1)"
-                    : "rgba(228,228,231,0.05)";
-                const globalText = C.bg;
-                const globalBg = C.text;
-
-                return (
-                  <Button
-                    key={tab.key}
-                    size="small"
-                    onClick={() => setTaskFilter(tab.key)}
-                    sx={{
-                      minWidth: "auto",
-                      px: "8px",
-                      py: "3px",
-                      borderRadius: "6px",
-                      border: isActive ? `1px solid ${isGlobal ? globalText : color}` : "1px solid transparent",
-                      backgroundColor: isActive ? (isGlobal ? globalBg : bg) : "transparent",
-                      color: isActive ? (isGlobal ? globalText : color) : C.textFaint,
-                      fontSize: "10px",
-                      fontFamily: "JetBrains Mono, monospace",
-                      fontWeight: isActive ? 700 : 500,
-                      textTransform: "none",
+                <Box className="dashboard-agent-card-top">
+                  <span className="dashboard-agent-card-icon" style={{ color: channel.color || C.purple }}>
+                    <channel.icon size={13} />
+                  </span>
+                  <Typography>{channel.label}</Typography>
+                  {counts.pending > 0 ? <Box className="agent-pending-badge">{counts.pending}</Box> : null}
+                  <button
+                    type="button"
+                    className={`dashboard-agent-toggle ${isEnabled ? "on" : "off"}`}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onAgentChannelToggle(channel.code, !isEnabled);
                     }}
+                    aria-label={`Toggle ${channel.label} channel`}
                   >
-                    {tab.label}
-                  </Button>
-                );
-              })}
-            </Box>
-
-            <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-              {counts.running > 0 ? (
-                <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-                  <Box
-                    sx={{
-                      width: 6,
-                      height: 6,
-                      borderRadius: "50%",
-                      backgroundColor: C.green,
-                      boxShadow: `0 0 0 3px ${C.greenDim}`,
-                      animation: `${DOT_PULSE} 2.1s ease-out infinite`,
-                    }}
-                  />
-                  <Typography
-                    sx={{
-                      color: C.green,
-                      fontSize: "11px",
-                      fontFamily: "JetBrains Mono, monospace",
-                    }}
-                  >
-                    {counts.running} running
+                    <span className="dashboard-agent-toggle-knob" />
+                  </button>
+                </Box>
+                <Typography className="agent-card-summary">{channel.summary}</Typography>
+                <Box className="agent-card-status">
+                  <span className="agent-status-dot" style={{ backgroundColor: isEnabled ? C.green : C.textSub }} />
+                  <Typography>
+                    {isEnabled
+                      ? scanValue
+                        ? `Last scan: ${formatTime(scanValue)}`
+                        : "Last scan: --"
+                      : "Offline"}
                   </Typography>
                 </Box>
-              ) : null}
-              <Button
-                size="small"
-                onClick={openOnyxChat}
-                sx={{
-                  px: 1,
-                  py: 0.4,
-                  borderRadius: "6px",
-                  border: `1px solid ${C.purpleBorder}`,
-                  backgroundColor: C.purpleDim,
-                  color: C.purple,
-                  minWidth: 0,
-                  textTransform: "none",
-                  fontFamily: "Inter, sans-serif",
-                  fontSize: "11px",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 0.6,
-                }}
-              >
-                ✦ Ask Onyx
-              </Button>
-              <Button
-                size="small"
-                onClick={runAll}
-                disabled={runAllLoading || taskLoading}
-                sx={{
-                  px: 1,
-                  py: 0.4,
-                  borderRadius: "6px",
-                  border: `1px solid ${C.purpleBorder}`,
-                  backgroundColor: C.purpleDim,
-                  color: C.purple,
-                  minWidth: 0,
-                  textTransform: "none",
-                  fontFamily: "Inter, sans-serif",
-                  fontSize: "11px",
-                fontWeight: 600,
-              }}
-            >
-                {runAllLoading ? (
-                  <>
-                    <CircularProgress size={13} sx={{ color: C.purple, mr: 0.4 }} />
-                    Scanning...
-                  </>
-                ) : (
-                  <>
-                    <PlayArrow sx={{ fontSize: 13, mr: 0.4 }} />
-                    ▶ Run All
-                  </>
-                )}
-              </Button>
-            </Box>
-          </Box>
-
-          <Divider sx={{ borderColor: C.borderSubtle }} />
-
-          <Box
-            sx={{
-              maxHeight: 400,
-              overflowY: "auto",
-              mt: 0.8,
-              pb: 0.4,
-              pr: 0.6,
-              "&::-webkit-scrollbar": { width: "5px" },
-              "&::-webkit-scrollbar-track": { backgroundColor: "transparent" },
-              "&::-webkit-scrollbar-thumb": {
-                backgroundColor: C.border,
-                borderRadius: "6px",
-                border: `1px solid ${C.borderSubtle}`,
-              },
-            }}
-          >
-            {sortedTasks.length === 0 ? (
-              <Box
-                sx={{
-                  minHeight: 150,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  flexDirection: "column",
-                  gap: 1,
-                  color: C.textSub,
-                }}
-              >
-                <Typography
-                  sx={{
-                    textAlign: "center",
-                    fontSize: 13,
-                    color: C.textSub,
-                    fontFamily: "Inter, sans-serif",
-                  }}
-                >
-                  {tasks.length === 0
-                    ? "No tasks — run a scan to get started"
-                    : "No tasks match this filter"}
-                </Typography>
-                {tasks.length === 0 ? (
-                  <Button
-                    size="small"
-                    onClick={runAll}
-                    startIcon={<Replay sx={{ fontSize: 13 }} />}
-                    sx={{
-                      color: C.purple,
-                      border: `1px solid ${C.purpleBorder}`,
-                      backgroundColor: C.purpleDim,
-                      fontFamily: "JetBrains Mono, monospace",
-                      fontSize: "10px",
-                      borderRadius: "6px",
-                      minWidth: "auto",
-                      px: 1,
-                    }}
-                    >
-                    Scan Now
-                  </Button>
-                ) : null}
               </Box>
-            ) : (
-              sortedTasks.map((task, index) => {
-                const visual = taskRowVisual(task.status);
-                const badge = getSkillBadge(task.skillCode);
-                const busy = Boolean(rowBusy[task.id]);
-
-                return (
-                  <Box
-                    key={task.id}
-                    sx={{
-                      display: "grid",
-                      gridTemplateColumns: "12px auto 1fr auto auto",
-                      alignItems: "center",
-                      gap: 1,
-                      py: 0.8,
-                      px: 1,
-                      minWidth: 0,
-                      opacity: visual.opacity,
-                      borderTop: index ? `1px solid ${C.borderSubtle}` : "none",
-                      "&:hover .task-actions": {
-                        opacity: task.status === "completed" ? 0 : 1,
-                        visibility: task.status === "completed" ? "hidden" : "visible",
-                      },
-                      "&:hover": {
-                        backgroundColor: task.status === "completed" ? "transparent" : visual.rowHover,
-                      },
-                    }}
-                  >
-                    <Box
-                      sx={{
-                        position: "relative",
-                        width: 12,
-                        height: 12,
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                      }}
-                    >
-                      {visual.pulse ? (
-                        <Box
-                          sx={{
-                            position: "absolute",
-                            inset: -3,
-                            borderRadius: "50%",
-                            backgroundColor: `${visual.dot}1f`,
-                            animation: `${DOT_PULSE} 2.1s ease-out infinite`,
-                          }}
-                        />
-                      ) : null}
-                      <Box
-                        sx={{
-                          width: 9,
-                          height: 9,
-                          borderRadius: "50%",
-                          backgroundColor: visual.dot,
-                          zIndex: 1,
-                        }}
-                      />
-                    </Box>
-
-                    <Box
-                      sx={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 0.5,
-                        flexWrap: "wrap",
-                        flexShrink: 0,
-                        minWidth: 0,
-                      }}
-                    >
-                      <Box
-                        sx={{
-                          fontSize: "9px",
-                          fontWeight: 700,
-                          fontFamily: "JetBrains Mono, monospace",
-                          px: "5px",
-                          py: "1px",
-                          borderRadius: "4px",
-                          color: badge.color,
-                          backgroundColor: badge.bg,
-                          border: `1px solid ${badge.border}`,
-                        }}
-                      >
-                        {badge.label}
-                      </Box>
-                      {task.status === "needs_input" ? (
-                        <Box
-                          sx={{
-                            fontSize: "9px",
-                            fontWeight: 700,
-                            fontFamily: "JetBrains Mono, monospace",
-                            px: "5px",
-                            py: "1px",
-                            borderRadius: "4px",
-                            color: C.amber,
-                            backgroundColor: C.amberDim,
-                            border: `1px solid ${C.amberBorder}`,
-                          }}
-                        >
-                          INPUT
-                        </Box>
-                      ) : null}
-                      {task.status === "failed" ? (
-                        <Box
-                          sx={{
-                            fontSize: "9px",
-                            fontWeight: 700,
-                            fontFamily: "JetBrains Mono, monospace",
-                            px: "5px",
-                            py: "1px",
-                            borderRadius: "4px",
-                            color: C.red,
-                            backgroundColor: "rgba(248,113,113,0.1)",
-                            border: "1px solid rgba(248,113,113,0.25)",
-                          }}
-                        >
-                          FAILED
-                        </Box>
-                      ) : null}
-                    </Box>
-
-                    <Typography
-                      sx={{
-                        minWidth: 0,
-                        fontSize: 13,
-                        color: visual.titleColor,
-                        fontFamily: "Inter, sans-serif",
-                        whiteSpace: "nowrap",
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        textDecoration: visual.strike ? "line-through" : "none",
-                        lineHeight: 1.25,
-                      }}
-                      title={task.title}
-                    >
-                      {task.title}
-                      {task.promptTask && task.prompt ? (
-                        <Box
-                          component="span"
-                          sx={{
-                            ml: 0.5,
-                            color: C.textSub,
-                            fontSize: 12,
-                            fontWeight: 400,
-                            fontFamily: "Inter, sans-serif",
-                          }}
-                        >
-                          — {task.prompt}
-                        </Box>
-                      ) : null}
-                    </Typography>
-
-                    <Typography
-                      sx={{
-                        flexShrink: 0,
-                        fontSize: 11,
-                        color: C.textFaint,
-                        fontFamily: "JetBrains Mono, monospace",
-                      }}
-                    >
-                      {timeAgo(task.createdAt)}
-                    </Typography>
-
-                    <Box
-                      className="task-actions"
-                      sx={{
-                        display: "flex",
-                        justifyContent: "flex-end",
-                        alignItems: "center",
-                        gap: 0.5,
-                        minWidth: 80,
-                        flexShrink: 0,
-                        visibility: "hidden",
-                        opacity: 0,
-                        transition: "opacity 0.15s ease",
-                      }}
-                    >
-                      {task.status === "pending" ? (
-                        <>
-                          <Button
-                            size="small"
-                            onClick={() => runTask(task.id)}
-                            disabled={busy}
-                            startIcon={<Check sx={{ fontSize: 12 }} />}
-                            sx={{
-                              px: "10px",
-                              py: "3px",
-                              borderRadius: "6px",
-                              fontSize: "11px",
-                              fontWeight: 600,
-                              fontFamily: "Inter, sans-serif",
-                              color: C.green,
-                              border: `1px solid ${C.greenBorder}`,
-                              backgroundColor: C.greenDim,
-                              minWidth: 0,
-                            }}
-                          >
-                            Run
-                          </Button>
-                          <Button
-                            size="small"
-                            onClick={() => dismissTask(task.id)}
-                            disabled={busy}
-                            sx={{
-                              px: "10px",
-                              py: "3px",
-                              borderRadius: "6px",
-                              fontSize: "11px",
-                              fontWeight: 600,
-                              fontFamily: "Inter, sans-serif",
-                              color: C.textFaint,
-                              border: `1px solid ${C.border}`,
-                              backgroundColor: "transparent",
-                              minWidth: 0,
-                            }}
-                            >
-                              {String.fromCharCode(0x2715)}
-                            </Button>
-                        </>
-                      ) : task.status === "needs_input" ? (
-                        <>
-                          <Button
-                            size="small"
-                            onClick={() => respondTask(task.id, "yes")}
-                            disabled={busy}
-                            sx={{
-                              px: "10px",
-                              py: "3px",
-                              borderRadius: "6px",
-                              fontSize: "11px",
-                              fontWeight: 600,
-                              fontFamily: "Inter, sans-serif",
-                              color: C.amber,
-                              border: `1px solid ${C.amberBorder}`,
-                              backgroundColor: C.amberDim,
-                              minWidth: 0,
-                            }}
-                          >
-                            Yes
-                          </Button>
-                          <Button
-                            size="small"
-                            onClick={() => dismissTask(task.id)}
-                            disabled={busy}
-                            sx={{
-                              px: "10px",
-                              py: "3px",
-                              borderRadius: "6px",
-                              fontSize: "11px",
-                              fontWeight: 600,
-                              fontFamily: "Inter, sans-serif",
-                              color: C.textFaint,
-                              border: `1px solid ${C.border}`,
-                              backgroundColor: "transparent",
-                              minWidth: 0,
-                            }}
-                          >
-                            {String.fromCharCode(0x2715)}
-                          </Button>
-                        </>
-                      ) : task.status === "failed" ? (
-                        <Button
-                          size="small"
-                          onClick={() => retryTask(task.id)}
-                          disabled={busy}
-                          startIcon={<Replay sx={{ fontSize: 12 }} />}
-                          sx={{
-                            px: "10px",
-                            py: "3px",
-                            borderRadius: "6px",
-                            fontSize: "11px",
-                            fontWeight: 600,
-                            fontFamily: "Inter, sans-serif",
-                            color: C.red,
-                            border: "1px solid rgba(248,113,113,0.35)",
-                            backgroundColor: "rgba(248,113,113,0.1)",
-                            minWidth: 0,
-                          }}
-                        >
-                          Retry
-                        </Button>
-                      ) : null}
-                    </Box>
-                  </Box>
-                );
-              })
-            )}
-          </Box>
-
-          <Divider sx={{ borderColor: C.borderSubtle }} />
-          <Box
-            sx={{
-              p: 0.7,
-              px: 1,
-              display: "flex",
-              justifyContent: "space-between",
-              fontFamily: "JetBrains Mono, monospace",
-              fontSize: 10,
-              color: C.textFaint,
-            }}
-          >
-            <Box>
-              {counts.pending} pending · {counts.running} running · {counts.completed} done
-              {counts.failed ? ` · ${counts.failed} failed` : ""}
-            </Box>
-            <Box>{lastScanLabel}</Box>
-          </Box>
-        </Box>
-      </Box>
-
-      <Box
-        sx={{
-          backgroundColor: C.surface,
-          border: `1px solid ${C.borderSubtle}`,
-          borderRadius: "12px",
-          overflow: "hidden",
-        }}
-      >
-        <Box
-          sx={{
-            p: 1.1,
-            px: 1.4,
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-          }}
-        >
-          <Typography
-            sx={{
-              fontSize: 13,
-              fontWeight: 700,
-              color: C.text,
-              fontFamily: "Inter, sans-serif",
-            }}
-          >
-            Recent Activity
-          </Typography>
-          <Button
-            size="small"
-            onClick={() => navigate("/messages")}
-            sx={{
-              minWidth: "auto",
-              p: 0,
-              fontSize: 10,
-              color: C.textFaint,
-              fontFamily: "JetBrains Mono, monospace",
-              textTransform: "none",
-            }}
-          >
-            {`View all \u2192`}
-          </Button>
-        </Box>
-        <Divider sx={{ borderColor: C.borderSubtle }} />
-        <Box
-          sx={{
-            maxHeight: 340,
-            overflowY: "auto",
-            pr: 0.5,
-            "&::-webkit-scrollbar": { width: "5px" },
-            "&::-webkit-scrollbar-track": { backgroundColor: "transparent" },
-            "&::-webkit-scrollbar-thumb": {
-              backgroundColor: C.border,
-              borderRadius: "6px",
-              border: `1px solid ${C.borderSubtle}`,
-            },
-          }}
-        >
-          {activityLoading ? (
-            <Box sx={{ py: 3, display: "flex", justifyContent: "center" }}>
-              <CircularProgress size={18} sx={{ color: C.purple }} />
-            </Box>
-          ) : activities.length === 0 ? (
-            <Box
-              sx={{
-                minHeight: 140,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                color: C.textSub,
-              }}
-            >
-              No recent activity
-            </Box>
-          ) : (
-            activities.map((activity) => (
-              <Box
-                key={activity.id}
-                sx={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 1.5,
-                  px: 1.1,
-                  py: 1,
-                  borderBottom: `1px solid ${C.borderSubtle}`,
-                  minHeight: 44,
-                  "&:hover": {
-                    backgroundColor: C.surfaceHover,
-                  },
-                  "&:last-of-type": {
-                    borderBottom: "none",
-                  },
-                }}
-              >
-                <Box
-                  sx={{
-                    width: 8,
-                    height: 8,
-                    borderRadius: "50%",
-                    flexShrink: 0,
-                    backgroundColor: notifDotColor(activity),
-                  }}
-                />
-                <Typography
-                  sx={{
-                    minWidth: 0,
-                    flex: 1,
-                    fontSize: 13,
-                    color: C.text,
-                    fontFamily: "Inter, sans-serif",
-                    whiteSpace: "nowrap",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                  }}
-                  title={activity.message || activity.title || ""}
-                >
-                  {activity.message || activity.title || "Notification"}
-                </Typography>
-                <Typography
-                  sx={{
-                    flexShrink: 0,
-                    fontSize: 11,
-                    color: C.textFaint,
-                    fontFamily: "JetBrains Mono, monospace",
-                  }}
-                >
-                  {timeAgo(activity.created_at || "")}
-                </Typography>
-              </Box>
-            ))
-          )}
+            );
+            })}
         </Box>
       </Box>
 
       <Snackbar
         open={Boolean(toastMessage)}
-        message={toastMessage}
         autoHideDuration={2200}
+        message={toastMessage}
         onClose={() => setToastMessage("")}
       />
     </Box>
@@ -1282,4 +1448,3 @@ function Dashboard() {
 }
 
 export default Dashboard;
-

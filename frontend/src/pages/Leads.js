@@ -63,6 +63,7 @@ import {
   scheduleTour,
   updateLead,
 } from "../services/api";
+import { useUser } from "../services/userContext";
 
 const ACCENT = "#7C5CFC";
 const MUTED = "rgba(255,255,255,0.5)";
@@ -412,6 +413,7 @@ function LeadCard({ lead, onClick }) {
 
 function Leads() {
   const navigate = useNavigate();
+  const { isFS } = useUser();
   const [loading, setLoading] = useState(true);
   const [loadingSummary, setLoadingSummary] = useState(true);
   const [error, setError] = useState("");
@@ -471,6 +473,10 @@ function Leads() {
   const [inFlight, setInFlight] = useState(false);
   const [formLoading, setFormLoading] = useState(false);
 
+  const leadSubtitle = isFS
+    ? "Track inquiries and convert prospects to customers"
+    : "Track inquiries, schedule tours, and convert prospects to tenants";
+
   const sourceFilterOptions = useMemo(() => {
     if (!leads) return [];
     const values = new Set(DEFAULT_SOURCES);
@@ -498,15 +504,21 @@ function Leads() {
   }, []);
 
   const loadBase = useCallback(async () => {
-    const [leadResponse, propertyResponse, unitResponse] = await Promise.all([
-      getLeads(),
-      getProperties(),
-      getUnits(),
-    ]);
+    const leadResponse = await getLeads();
     setLeads(parseList(leadResponse));
+
+    const [propertyResponse, unitResponse] = await Promise.all([
+      getProperties().catch(() => ({ data: [] })),
+      getUnits().catch(() => ({ data: [] })),
+    ]);
     setProperties(parseList(propertyResponse));
     setUnits(parseList(unitResponse));
-    await loadSummary();
+
+    try {
+      await loadSummary();
+    } catch {
+      setSummary({});
+    }
   }, [loadSummary]);
 
   const loadAll = useCallback(async () => {
@@ -1014,9 +1026,9 @@ function Leads() {
           <Typography variant="h5" sx={{ fontWeight: 700, color: "#fff" }}>
             Leads
           </Typography>
-          <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.5)" }}>
-            Track inquiries, schedule tours, and convert prospects to tenants
-          </Typography>
+            <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.5)" }}>
+              {leadSubtitle}
+            </Typography>
         </Box>
         <Box sx={{ display: "flex", gap: 1.5 }}>
           <Box

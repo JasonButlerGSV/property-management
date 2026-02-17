@@ -10,6 +10,7 @@ import {
   clearAgentChatHistory,
   getAgentChatHistory,
 } from "../services/api";
+import { useUser } from "../services/userContext";
 
 const quickActions = [
   "Summarize my portfolio",
@@ -92,6 +93,7 @@ function formatMessageText(content) {
 
 export default function AiAgent() {
   const logoSrc = `${process.env.PUBLIC_URL || ""}/logo-icon.png`;
+  const { isLandlord } = useUser();
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState([]);
   const [inputValue, setInputValue] = useState("");
@@ -104,6 +106,18 @@ export default function AiAgent() {
   const inputRef = useRef(null);
 
   useEffect(() => {
+    if (!isLandlord) {
+      setMessages([
+        {
+          role: "assistant",
+          content: welcomeMessage,
+          timestamp: new Date().toISOString(),
+          isWelcome: true,
+        },
+      ]);
+      return;
+    }
+
     const loadHistory = async () => {
       try {
         const response = await getAgentChatHistory();
@@ -134,7 +148,7 @@ export default function AiAgent() {
     };
 
     loadHistory();
-  }, []);
+  }, [isLandlord]);
 
   useEffect(() => {
     messagesRef.current = messages;
@@ -195,6 +209,18 @@ export default function AiAgent() {
   );
 
   const clearChat = async () => {
+    if (!isLandlord) {
+      setMessages([
+        {
+          role: "assistant",
+          content: welcomeMessage,
+          timestamp: new Date().toISOString(),
+          isWelcome: true,
+        },
+      ]);
+      return;
+    }
+
     try {
       await clearAgentChatHistory();
     } catch (error) {
@@ -213,7 +239,7 @@ export default function AiAgent() {
 
   const sendMessage = async (text) => {
     const trimmed = (text || "").trim();
-    if (!trimmed || isLoading) {
+    if (!trimmed || isLoading || !isLandlord) {
       return;
     }
 

@@ -66,18 +66,6 @@ from .views import (
     sitemap_xml_view,
 )
 from .bill_views import BillPaymentViewSet, BillViewSet, VendorViewSet
-from .vendor_portal_views import (
-    InvoiceActionView,
-    LandlordInvoiceListView,
-    VendorInvitationCheckView,
-    VendorInvitationView,
-    VendorInvoiceListView,
-    VendorInviteView,
-    VendorPortalDashboardView,
-    VendorPortalProfileView,
-    VendorPortalWorkOrderViewSet,
-    VendorRegisterView,
-)
 from .workorder_views import WorkOrderViewSet
 from .lead_views import LeadViewSet
 from .ai_views import AiChatView
@@ -136,11 +124,6 @@ router.register(
     basename="maintenance-request",
 )
 router.register("work-orders", WorkOrderViewSet, basename="work-order")
-router.register(
-    "vendor-portal/work-orders",
-    VendorPortalWorkOrderViewSet,
-    basename="vendor-portal-work-order",
-)
 
 urlpatterns = [
     path(
@@ -380,51 +363,6 @@ urlpatterns = [
         "accounting/owner-statements/generate/",
         GenerateOwnerStatementView.as_view(),
         name="accounting-generate-owner-statement",
-    ),
-    path(
-        "api/vendor-portal/profile/",
-        VendorPortalProfileView.as_view(),
-        name="vendor-portal-profile",
-    ),
-    path(
-        "api/vendor-portal/dashboard/",
-        VendorPortalDashboardView.as_view(),
-        name="vendor-portal-dashboard",
-    ),
-    path(
-        "api/vendors/invite/",
-        VendorInvitationView.as_view(),
-        name="vendor-invite-bulk",
-    ),
-    path(
-        "api/vendors/invitations/",
-        VendorInvitationView.as_view(),
-        name="vendor-invitations",
-    ),
-    path(
-        "api/vendors/<int:pk>/invite/",
-        VendorInviteView.as_view(),
-        name="vendor-invite",
-    ),
-    path(
-        "api/vendor-portal/invoices/",
-        VendorInvoiceListView.as_view(),
-        name="vendor-portal-invoices",
-    ),
-    path(
-        "api/vendor-invoices/",
-        LandlordInvoiceListView.as_view(),
-        name="landlord-vendor-invoices",
-    ),
-    path(
-        "api/vendor-invoices/<int:pk>/<str:action>/",
-        InvoiceActionView.as_view(),
-        name="vendor-invoice-action",
-    ),
-    path(
-        "api/vendor/register/<str:token>/",
-        VendorInvitationCheckView.as_view(),
-        name="vendor-register",
     ),
     path("api/ai/chat/", AiChatView.as_view(), name="ai-chat"),
     path("api/agent/chat/", AgentChatView.as_view(), name="agent-chat"),

@@ -162,7 +162,7 @@ function Documents({ templateOnly = false }) {
   const [droppedFile, setDroppedFile] = useState(null);
   const [dragging, setDragging] = useState(false);
 
-  const canDelete = role === "landlord";
+  const canDelete = role === "admin";
 
   const loadDocuments = useCallback(async () => {
     try {
@@ -319,7 +319,7 @@ function Documents({ templateOnly = false }) {
             </MenuItem>
           ))}
         </Select>
-        {role === "landlord" ? (
+        {role === "admin" ? (
           <Button variant="outlined" size="small" onClick={() => setUploadOpen(true)}>
             Upload Document
           </Button>

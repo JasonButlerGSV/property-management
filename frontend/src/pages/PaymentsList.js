@@ -479,32 +479,37 @@ function PaymentsList() {
       {
         label: "Total Collected",
         value: formatMoney(totalCollected),
-        icon: <AttachMoney sx={{ color: "#27ca40" }} />,
-        iconTint: "rgba(39,202,64,0.18)",
+        valueColor: "#fff",
+        icon: AttachMoney,
+        iconColor: "rgba(255,255,255,0.65)",
       },
       {
         label: "This Month",
         value: formatMoney(thisMonthCollected),
-        icon: <AttachMoney sx={{ color: "#a78bfa" }} />,
-        iconTint: "rgba(124,92,252,0.18)",
+        valueColor: "#22c55e",
+        icon: AttachMoney,
+        iconColor: "#22c55e",
       },
       {
         label: "Pending",
         value: String(pendingCount),
-        icon: <Search sx={{ color: "#eab308" }} />,
-        iconTint: "rgba(234,179,8,0.18)",
+        valueColor: "#eab308",
+        icon: Search,
+        iconColor: "#eab308",
       },
       {
         label: "Failed",
         value: String(failedCount),
-        icon: <Search sx={{ color: "#ef4444" }} />,
-        iconTint: "rgba(239,68,68,0.18)",
+        valueColor: "#ef4444",
+        icon: Close,
+        iconColor: "#ef4444",
       },
       {
         label: "Avg Payment",
         value: formatMoney(avgPayment),
-        icon: <AttachMoney sx={{ color: "#60a5fa" }} />,
-        iconTint: "rgba(96,165,250,0.18)",
+        valueColor: "#fff",
+        icon: AttachMoney,
+        iconColor: "rgba(255,255,255,0.65)",
       },
     ],
     [totalCollected, thisMonthCollected, pendingCount, failedCount, avgPayment]
@@ -931,7 +936,7 @@ function PaymentsList() {
       ) : null}
 
       <Box sx={{ display: "flex", gap: 2, mb: 3, flexWrap: "wrap" }}>
-        {statCards.map((stat) => (
+      {statCards.map((stat) => (
           <Paper
             key={stat.label}
             sx={{
@@ -943,29 +948,22 @@ function PaymentsList() {
               borderRadius: 3,
             }}
           >
-            <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", mb: 1 }}>
-              <Box>
-                <Typography variant="h5" sx={{ color: "#fff", fontWeight: 700 }}>
-                  {stat.value}
-                </Typography>
-                <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.5)" }}>
-                  {stat.label}
-                </Typography>
-              </Box>
-              <Box
-                sx={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: "50%",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  backgroundColor: stat.iconTint,
-                }}
-              >
-                {stat.icon}
-              </Box>
-            </Box>
+            {(() => {
+              const LabelIcon = stat.icon;
+              return (
+                <Box sx={{ display: "flex", flexDirection: "column", gap: 0.75 }}>
+                  <Typography variant="h5" sx={{ color: stat.valueColor, fontWeight: 700 }}>
+                    {stat.value}
+                  </Typography>
+                  <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
+                    <LabelIcon sx={{ color: stat.iconColor, fontSize: "0.95rem" }} />
+                    <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.55)" }}>
+                      {stat.label}
+                    </Typography>
+                  </Box>
+                </Box>
+              );
+            })()}
           </Paper>
         ))}
       </Box>
@@ -1063,6 +1061,7 @@ function PaymentsList() {
         </Typography>
         <Box
           sx={{
+            position: "relative",
             display: "flex",
             alignItems: "flex-end",
             gap: 1,
@@ -1071,6 +1070,22 @@ function PaymentsList() {
             px: 1,
           }}
         >
+          {Array.from({ length: 4 }).map((_, index) => {
+            const ratio = ((index + 1) / 4) * 100;
+            return (
+              <Box
+                key={`gridline-${index}`}
+                sx={{
+                  position: "absolute",
+                  left: 8,
+                  right: 8,
+                  top: `${100 - ratio}%`,
+                  borderTop: "1px solid rgba(255,255,255,0.08)",
+                  pointerEvents: "none",
+                }}
+              />
+            );
+          })}
           {monthlyTotals.map((month, index) => (
             <Box
               key={index}
@@ -1089,17 +1104,21 @@ function PaymentsList() {
                   fontSize: "0.6rem",
                 }}
               >
-                ${(month.total / 1000).toFixed(1)}k
+                {month.total > 0 ? `${(month.total / 1000).toFixed(1)}k` : "—"}
               </Typography>
               <Box
                 sx={{
                   width: "100%",
                   maxWidth: 48,
-                  height: Math.max((month.total / maxMonthTotal) * 80, 4),
-                  minHeight: 4,
+                  height: month.total > 0 ? Math.max((month.total / maxMonthTotal) * 82, 10) : 4,
                   backgroundColor: index === monthlyTotals.length - 1 ? "#7C5CFC" : "rgba(124,92,252,0.3)",
                   borderRadius: "4px 4px 0 0",
                   transition: "height 0.3s",
+                  borderTop: month.total > 0 ? "1px solid rgba(124,92,252,0.35)" : "1px solid rgba(255,255,255,0.18)",
+                  backgroundImage:
+                    month.total > 0
+                      ? "linear-gradient(180deg, rgba(255,255,255,0.08), rgba(255,255,255,0))"
+                      : "none",
                 }}
               />
               <Typography

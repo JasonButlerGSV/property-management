@@ -104,10 +104,19 @@ function Login() {
 
       await login(values.username.trim(), values.password);
       const refreshedUser = await refreshUser();
-      const shouldWelcome = Boolean(location.state?.showWelcome) && refreshedUser?.role === "landlord";
+      const normalizedRole = String(refreshedUser?.role || "").toLowerCase();
+      const shouldWelcome = Boolean(location.state?.showWelcome) && normalizedRole === "admin";
+      const defaultPath = normalizedRole === "tenant" ? "/my-lease" : "/dashboard";
       const from = location.state?.from?.pathname;
-      const nextPath = shouldWelcome ? "/welcome" : from && from !== "/welcome" ? from : "/dashboard";
+      let nextPath = shouldWelcome
+        ? "/welcome"
+        : from && from !== "/welcome"
+          ? from
+          : defaultPath;
 
+      if (normalizedRole === "tenant" && nextPath === "/dashboard") {
+        nextPath = "/my-lease";
+      }
       setLoginSuccess(true);
       setTimeout(() => {
         navigate(nextPath, { replace: true });

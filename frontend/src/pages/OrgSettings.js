@@ -376,7 +376,7 @@ function OrgSettings() {
                           <Chip
                             label={member.role}
                             size="small"
-                            color={member.role === "landlord" ? "primary" : "default"}
+                            color={member.role === "admin" ? "primary" : "default"}
                           />
                         </TableCell>
                         <TableCell>

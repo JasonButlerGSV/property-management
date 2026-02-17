@@ -237,7 +237,7 @@ function ScreeningList() {
   }, []);
 
   useEffect(() => {
-    if (role === "landlord") {
+    if (role === "admin") {
       loadScreenings();
     } else {
       setLoading(false);
@@ -440,7 +440,7 @@ function ScreeningList() {
     }
   };
 
-  if (role !== "landlord") {
+  if (role !== "admin") {
     return (
       <Paper sx={{ p: 2, bgcolor: "background.paper" }}>
         <Typography sx={{ fontSize: 13, color: "text.secondary" }}>

@@ -194,11 +194,11 @@ class Command(BaseCommand):
         profile, _ = UserProfile.objects.get_or_create(
             user=admin,
             defaults={
-                "role": UserProfile.ROLE_LANDLORD,
+                "role": UserProfile.ROLE_ADMIN,
                 "is_org_admin": True,
             },
         )
-        profile.role = UserProfile.ROLE_LANDLORD
+        profile.role = UserProfile.ROLE_ADMIN
         profile.is_org_admin = True
         profile.tenant = None
         profile.save(update_fields=["role", "is_org_admin", "tenant"])

@@ -14,7 +14,7 @@ function ProtectedRoute({ children }) {
     if (location.pathname === "/onboarding") {
       return false;
     }
-    if (!user || user.role !== "landlord") {
+    if (!user || user.role !== "admin") {
       return false;
     }
     if (!user.organization?.id) {

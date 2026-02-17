@@ -15,6 +15,7 @@ import {
   Chip,
   Fade,
   Link as MuiLink,
+  TextField,
   Stack,
   Typography,
 } from "@mui/material";
@@ -195,7 +196,175 @@ function SectionFadeIn({ id, visibleSections, children, sx = {}, ref }) {
   );
 }
 
-const tabLabels = ["Marketing", "Leasing", "Maintenance", "Accounting"];
+const tabLabels = ["Command Center", "Marketing", "Leasing", "Maintenance", "Accounting"];
+
+function CommandCenterMockup() {
+  const filters = ["All", "Collections", "Leasing", "Maintenance", "Bookkeeping"];
+  const tasks = [
+    {
+      skill: "Collections",
+      message: "Tenant Ava Taylor is 5 days overdue on rent — send reminder?",
+      color: "#22c55e",
+    },
+    {
+      skill: "Leasing",
+      message: "Lead Maya Lopez completed tour — schedule follow-up?",
+      color: "#7c5cfc",
+    },
+    {
+      skill: "Maintenance",
+      message: "Work order #1042 completed — approve vendor invoice?",
+      color: "#f59e0b",
+    },
+    {
+      skill: "Bookkeeping",
+      message: "Utility bill upload received for Unit 201 — post to expenses?",
+      color: "#7dd3fc",
+    },
+  ];
+
+  return (
+    <Box sx={{ width: "100%", height: "100%", p: 2.5, display: "flex", flexDirection: "column", gap: 1.5 }}>
+      <Typography variant="subtitle2" sx={{ color: "rgba(255,255,255,0.55)", fontWeight: 600 }}>
+        AI Command Center
+      </Typography>
+      <Box sx={{ display: "flex", gap: 0.8, flexWrap: "wrap" }}>
+        {filters.map((filter, index) => (
+          <Chip
+            key={filter}
+            size="small"
+            label={filter}
+            sx={{
+              height: 24,
+              fontSize: "0.62rem",
+              textTransform: "none",
+              backgroundColor: index === 0 ? "rgba(124,92,252,0.18)" : "rgba(255,255,255,0.05)",
+              color: index === 0 ? "#c4b5fd" : "rgba(255,255,255,0.6)",
+              border: index === 0 ? "none" : "1px solid rgba(255,255,255,0.08)",
+              "& .MuiChip-label": { px: 0.4 },
+            }}
+          />
+        ))}
+      </Box>
+      <Box
+        sx={{
+          flex: 1,
+          minHeight: 0,
+          display: "flex",
+          flexDirection: "column",
+          gap: 1,
+          overflow: "auto",
+          pr: 0.4,
+          "&::-webkit-scrollbar": { width: "4px" },
+          "&::-webkit-scrollbar-thumb": {
+            background: "rgba(255,255,255,0.12)",
+            borderRadius: 4,
+          },
+        }}
+      >
+        {tasks.map((task) => (
+          <Box
+            key={task.message}
+            sx={{
+              borderRadius: 1.5,
+              border: "1px solid rgba(255,255,255,0.08)",
+              backgroundColor: "rgba(255,255,255,0.02)",
+              p: 1.3,
+              display: "flex",
+              flexDirection: "column",
+              gap: 0.9,
+            }}
+          >
+            <Chip
+              size="small"
+              label={task.skill}
+              sx={{
+                width: "fit-content",
+                fontSize: "0.62rem",
+                backgroundColor: `${task.color}20`,
+                color: task.color,
+                border: `1px solid ${task.color}40`,
+                height: 24,
+              }}
+            />
+            <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.72)", lineHeight: 1.35 }}>
+              {task.message}
+            </Typography>
+            <Box sx={{ display: "flex", gap: 1 }}>
+              <Button
+                size="small"
+                sx={{
+                  borderRadius: "999px",
+                  textTransform: "none",
+                  py: 0.4,
+                  px: 1.4,
+                  minWidth: 0,
+                  fontSize: "0.7rem",
+                  fontWeight: 600,
+                  backgroundColor: "#7c5cfc",
+                  color: "#fff",
+                  "&:hover": { backgroundColor: "#714dfa" },
+                }}
+              >
+                Approve &amp; Run
+              </Button>
+              <Button
+                size="small"
+                variant="outlined"
+                sx={{
+                  borderRadius: "999px",
+                  textTransform: "none",
+                  py: 0.4,
+                  px: 1.4,
+                  minWidth: 0,
+                  fontSize: "0.7rem",
+                  fontWeight: 600,
+                  borderColor: "rgba(255,255,255,0.2)",
+                  color: "rgba(255,255,255,0.75)",
+                  "&:hover": { borderColor: "rgba(255,255,255,0.5)" },
+                }}
+              >
+                Skip
+              </Button>
+            </Box>
+          </Box>
+        ))}
+      </Box>
+      <Box
+        sx={{
+          display: "flex",
+          alignItems: "center",
+          borderRadius: 1.5,
+          px: 1.3,
+          py: 0.8,
+          border: "1px solid rgba(255,255,255,0.08)",
+          backgroundColor: "rgba(255,255,255,0.03)",
+        }}
+      >
+        <TextField
+          fullWidth
+          variant="standard"
+          placeholder="Type a command... (e.g., scan collections, run leasing)"
+          InputProps={{
+            disableUnderline: true,
+            sx: {
+              color: "#fff",
+              "& .MuiInputBase-input": {
+                color: "#fff",
+                fontSize: "0.78rem",
+                "&::placeholder": { color: "rgba(255,255,255,0.45)" },
+              },
+            },
+          }}
+          sx={{
+            minHeight: 34,
+            "& .MuiInputBase-root": { mt: 0 },
+          }}
+        />
+      </Box>
+    </Box>
+  );
+}
 
 function MarketingMockup() {
   const stats = [
@@ -799,27 +968,32 @@ function LandingPage() {
                   <Box sx={{ width: 8, height: 8, borderRadius: "50%", backgroundColor: "#27ca40" }} />
                 </Box>
                 <Box sx={{ height: "calc(100% - 32px)", overflow: "hidden" }}>
-                  <Fade in={activeTab === 0} timeout={300} unmountOnExit>
-                    <Box sx={{ height: "100%" }}>
-                    <MarketingMockup />
-                    </Box>
-                  </Fade>
-                  <Fade in={activeTab === 1} timeout={300} unmountOnExit>
-                    <Box sx={{ height: "100%" }}>
-                      <LeasingMockup />
-                    </Box>
-                  </Fade>
-                <Fade in={activeTab === 2} timeout={300} unmountOnExit>
-                  <Box sx={{ height: "100%" }}>
-                    <MaintenanceMockup />
-                  </Box>
-                </Fade>
-                <Fade in={activeTab === 3} timeout={300} unmountOnExit>
-                  <Box sx={{ height: "100%" }}>
-                    <AccountingMockup />
-                  </Box>
-                </Fade>
-                </Box>
+          <Fade in={activeTab === 0} timeout={300} unmountOnExit>
+            <Box sx={{ height: "100%" }}>
+              <CommandCenterMockup />
+            </Box>
+          </Fade>
+          <Fade in={activeTab === 1} timeout={300} unmountOnExit>
+            <Box sx={{ height: "100%" }}>
+              <MarketingMockup />
+            </Box>
+          </Fade>
+          <Fade in={activeTab === 2} timeout={300} unmountOnExit>
+            <Box sx={{ height: "100%" }}>
+              <LeasingMockup />
+            </Box>
+          </Fade>
+          <Fade in={activeTab === 3} timeout={300} unmountOnExit>
+            <Box sx={{ height: "100%" }}>
+              <MaintenanceMockup />
+            </Box>
+          </Fade>
+          <Fade in={activeTab === 4} timeout={300} unmountOnExit>
+            <Box sx={{ height: "100%" }}>
+              <AccountingMockup />
+            </Box>
+          </Fade>
+        </Box>
               </Box>
             </Box>
           </SectionFadeIn>

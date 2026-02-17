@@ -16,7 +16,6 @@ from rest_framework.views import APIView
 from .mixins import resolve_request_organization
 from .models import AutoPayEnrollment, Lease, MaintenanceRequest, Notification, Payment, RentLedgerEntry, Tenant, UserProfile
 from .permissions import IsLandlord, IsTenant
-from .receipt_generator import generate_payment_receipt_pdf
 from .serializers import (
     AutoPayEnrollmentSerializer,
     MaintenanceCommentSerializer,
@@ -293,6 +292,13 @@ class PaymentReceiptView(APIView):
         payment_method = payment.payment_method.replace("_", " ").title()
         if payment.notes:
             payment_method = payment.notes
+        try:
+            from .receipt_generator import generate_payment_receipt_pdf
+        except ImportError:
+            return Response(
+                {"detail": "Receipt generation is unavailable: reportlab dependency is missing."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
 
         pdf = generate_payment_receipt_pdf(
             payment,

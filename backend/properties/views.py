@@ -578,7 +578,11 @@ def _posted_line_queryset(
     ).select_related("journal_entry", "account", "property", "unit", "tenant", "lease")
 
     if property_id:
-        queryset = queryset.filter(property_id=property_id)
+        property_id = _coerce_int(property_id)
+    if property_id:
+        queryset = queryset.filter(
+            Q(property_id=property_id) | Q(journal_entry__property_id=property_id)
+        )
     if account_id:
         queryset = queryset.filter(account_id=account_id)
     if date_from:
@@ -641,6 +645,7 @@ def _create_posted_journal_entry(
     resolved_lines = []
     total_debit = Decimal("0.00")
     total_credit = Decimal("0.00")
+    journal_entry_property_id = None
 
     for line in lines:
         account = _resolve_chart_account(
@@ -661,13 +666,14 @@ def _create_posted_journal_entry(
 
         total_debit += debit
         total_credit += credit
+        line_property_id = _coerce_int(line.get("property_id"))
         resolved_lines.append(
             {
                 "account": account,
                 "debit_amount": debit,
                 "credit_amount": credit,
                 "description": line.get("description", ""),
-                "property_id": line.get("property_id"),
+                "property_id": line_property_id,
                 "unit_id": line.get("unit_id"),
                 "tenant_id": line.get("tenant_id"),
                 "lease_id": line.get("lease_id"),
@@ -675,6 +681,8 @@ def _create_posted_journal_entry(
                 "reference": line.get("reference", ""),
             }
         )
+        if line_property_id and not journal_entry_property_id:
+            journal_entry_property_id = line_property_id
 
     if total_debit != total_credit:
         raise ValidationError("Journal entry must be balanced.")
@@ -687,6 +695,7 @@ def _create_posted_journal_entry(
             status=status,
             source_type=source_type,
             source_id=source_id,
+            property_id=journal_entry_property_id,
             is_adjusting=is_adjusting,
             created_by=user,
         )
@@ -762,13 +771,33 @@ def _transaction_to_journal_entry(transaction_obj):
 
     if transaction_obj.transaction_type == Transaction.TYPE_INCOME:
         lines = [
-            {"account_id": cash_account.id, "debit_amount": transaction_obj.amount, "credit_amount": "0.00"},
-            {"account_id": account.id, "debit_amount": "0.00", "credit_amount": transaction_obj.amount},
+            {
+                "account_id": cash_account.id,
+                "debit_amount": transaction_obj.amount,
+                "credit_amount": "0.00",
+                "property_id": transaction_obj.property_id,
+            },
+            {
+                "account_id": account.id,
+                "debit_amount": "0.00",
+                "credit_amount": transaction_obj.amount,
+                "property_id": transaction_obj.property_id,
+            },
         ]
     else:
         lines = [
-            {"account_id": account.id, "debit_amount": transaction_obj.amount, "credit_amount": "0.00"},
-            {"account_id": cash_account.id, "debit_amount": "0.00", "credit_amount": transaction_obj.amount},
+            {
+                "account_id": account.id,
+                "debit_amount": transaction_obj.amount,
+                "credit_amount": "0.00",
+                "property_id": transaction_obj.property_id,
+            },
+            {
+                "account_id": cash_account.id,
+                "debit_amount": "0.00",
+                "credit_amount": transaction_obj.amount,
+                "property_id": transaction_obj.property_id,
+            },
         ]
 
     return _create_posted_journal_entry(
@@ -861,8 +890,12 @@ class OrganizationInviteView(APIView):
         errors = {}
         if not email:
             errors["email"] = "Email is required."
-        if role not in {UserProfile.ROLE_LANDLORD, UserProfile.ROLE_TENANT, UserProfile.ROLE_VENDOR}:
-            errors["role"] = "Role must be landlord, tenant, or vendor."
+        if role not in {
+            UserProfile.ROLE_ADMIN,
+            UserProfile.ROLE_TENANT,
+            UserProfile.ROLE_STAFF,
+        }:
+            errors["role"] = "Role must be admin, tenant, or staff."
         if errors:
             return Response(errors, status=status.HTTP_400_BAD_REQUEST)
 
@@ -2669,7 +2702,7 @@ class AccountingCategoryViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet
         account = self.get_object()
         date_from = _parse_date_value(request.query_params.get("date_from"))
         date_to = _parse_date_value(request.query_params.get("date_to"))
-        property_id = request.query_params.get("property_id")
+        property_id = _coerce_int(request.query_params.get("property_id"))
 
         lines = _posted_line_queryset(
             organization=organization,
@@ -2820,7 +2853,11 @@ class JournalEntryViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
             queryset = queryset.filter(source_type=source_type)
         property_id = params.get("property_id")
         if property_id:
-            queryset = queryset.filter(lines__property_id=property_id).distinct()
+            property_id = _coerce_int(property_id)
+            if property_id:
+                queryset = queryset.filter(
+                    Q(lines__property_id=property_id) | Q(property_id=property_id)
+                ).distinct()
         return queryset.prefetch_related("lines", "lines__account", "lines__property", "lines__unit", "lines__tenant", "lines__lease")
 
     def create(self, request, *args, **kwargs):
@@ -3881,7 +3918,7 @@ class ReportingTrialBalanceView(APIView):
             return Response({"detail": "No organization assigned."}, status=status.HTTP_404_NOT_FOUND)
 
         as_of = _parse_date_value(request.query_params.get("as_of")) or timezone.now().date()
-        property_id = request.query_params.get("property_id")
+        property_id = _coerce_int(request.query_params.get("property_id"))
         lines = _posted_line_queryset(organization, property_id=property_id, date_to=as_of)
         rows = lines.values(
             "account_id",
@@ -3936,7 +3973,7 @@ class ReportingBalanceSheetView(APIView):
             return Response({"detail": "No organization assigned."}, status=status.HTTP_404_NOT_FOUND)
 
         as_of = _parse_date_value(request.query_params.get("as_of")) or timezone.now().date()
-        property_id = request.query_params.get("property_id")
+        property_id = _coerce_int(request.query_params.get("property_id"))
         lines = _posted_line_queryset(organization, property_id=property_id, date_to=as_of)
 
         by_account_type = defaultdict(lambda: [])
@@ -4004,7 +4041,7 @@ class ReportingGeneralLedgerView(APIView):
             return Response({"detail": "No organization assigned."}, status=status.HTTP_404_NOT_FOUND)
 
         account_id = _coerce_int(request.query_params.get("account_id"))
-        property_id = request.query_params.get("property_id")
+        property_id = _coerce_int(request.query_params.get("property_id"))
         date_from = _parse_date_value(request.query_params.get("date_from"))
         date_to = _parse_date_value(request.query_params.get("date_to"))
 
@@ -4154,7 +4191,7 @@ class AccountingDashboardView(APIView):
         today = timezone.now().date()
         month_start = date(today.year, today.month, 1)
         ytd_start = date(today.year, 1, 1)
-        property_id = request.query_params.get("property_id")
+        property_id = _coerce_int(request.query_params.get("property_id"))
 
         base_transactions = Transaction.objects.filter(organization=organization)
         if property_id:
@@ -4302,7 +4339,7 @@ class AccountingPnLView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        property_id = request.query_params.get("property_id")
+        property_id = _coerce_int(request.query_params.get("property_id"))
         date_from = _parse_date_value(request.query_params.get("date_from")) or date(
             timezone.now().year,
             1,
@@ -4380,11 +4417,14 @@ class AccountingCashflowView(APIView):
 
         today = timezone.now().date()
         start = date(today.year - 1, today.month, 1)
+        property_id = _coerce_int(request.query_params.get("property_id"))
         queryset = Transaction.objects.filter(
             organization=organization,
             date__gte=start,
             date__lte=today,
         )
+        if property_id:
+            queryset = queryset.filter(property_id=property_id)
 
         cashflow = []
         for month_key, month_label in _month_labels(start, today):
@@ -4610,6 +4650,21 @@ class OwnerStatementViewSet(OrganizationQuerySetMixin, viewsets.ReadOnlyModelVie
     queryset = OwnerStatement.objects.select_related("property", "generated_by")
     serializer_class = OwnerStatementSerializer
     permission_classes = [IsLandlord]
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        property_id = _coerce_int(self.request.query_params.get("property_id"))
+        date_from = _parse_date_value(self.request.query_params.get("date_from"))
+        date_to = _parse_date_value(self.request.query_params.get("date_to"))
+
+        if property_id:
+            queryset = queryset.filter(property_id=property_id)
+        if date_from:
+            queryset = queryset.filter(period_start__gte=date_from)
+        if date_to:
+            queryset = queryset.filter(period_end__lte=date_to)
+
+        return queryset
 
 
 class GenerateOwnerStatementView(APIView):
@@ -4884,6 +4939,27 @@ class MeView(APIView):
         profile, _ = UserProfile.objects.get_or_create(user=request.user)
         organization = profile.organization
         organization_payload = None
+        vendor_payload = None
+
+        if profile.role == UserProfile.ROLE_STAFF:
+            vendor_record = None
+            try:
+                vendor_record = request.user.vendor_profile
+            except Vendor.DoesNotExist:
+                vendor_record = None
+
+            if vendor_record:
+                vendor_payload = {
+                    "id": vendor_record.id,
+                    "name": vendor_record.name,
+                    "contact_name": vendor_record.contact_name,
+                    "email": vendor_record.email,
+                    "phone": vendor_record.phone,
+                    "address": vendor_record.address,
+                    "category": vendor_record.category,
+                    "vendor_name": vendor_record.name,
+                }
+
         if organization:
             organization_payload = {
                 "id": organization.id,
@@ -4891,6 +4967,7 @@ class MeView(APIView):
                 "slug": organization.slug,
                 "plan": organization.plan,
                 "max_units": organization.max_units,
+                "vertical": organization.vertical,
                 "stripe_connect_account_id": organization.stripe_connect_account_id,
                 "stripe_connect_onboarding_complete": organization.stripe_connect_onboarding_complete,
                 "stripe_customer_id": organization.stripe_customer_id,
@@ -4916,6 +4993,7 @@ class MeView(APIView):
                 "tenant_id": profile.tenant_id,
                 "is_org_admin": profile.is_org_admin,
                 "organization": organization_payload,
+                "vendor_profile": vendor_payload,
             }
         )
 
@@ -4990,7 +5068,7 @@ class RegisterView(APIView):
         password = request.data.get("password") or ""
         first_name = (request.data.get("first_name") or "").strip()
         last_name = (request.data.get("last_name") or "").strip()
-        role = (request.data.get("role") or UserProfile.ROLE_LANDLORD).strip().lower()
+        role = (request.data.get("role") or UserProfile.ROLE_ADMIN).strip().lower()
         tenant_id = request.data.get("tenant_id")
         vendor_invite = (request.data.get("vendor_invite") or request.data.get("invite") or request.data.get("invite_token") or "").strip()
 
@@ -5001,8 +5079,12 @@ class RegisterView(APIView):
             errors["email"] = "Email is required."
         if not password:
             errors["password"] = "Password is required."
-        if role not in {UserProfile.ROLE_LANDLORD, UserProfile.ROLE_TENANT, UserProfile.ROLE_VENDOR}:
-            errors["role"] = "Role must be landlord, tenant, or vendor."
+        if role not in {
+            UserProfile.ROLE_ADMIN,
+            UserProfile.ROLE_TENANT,
+            UserProfile.ROLE_STAFF,
+        }:
+            errors["role"] = "Role must be admin, tenant, or staff."
         if errors:
             return Response(errors, status=status.HTTP_400_BAD_REQUEST)
 
@@ -5011,7 +5093,7 @@ class RegisterView(APIView):
         invitation = None
         vendor_organization = None
 
-        if role == UserProfile.ROLE_VENDOR:
+        if role == UserProfile.ROLE_STAFF:
             if vendor_invite:
                 invitation = VendorInvitation.objects.filter(token=vendor_invite).first()
                 if not invitation:
@@ -5070,12 +5152,12 @@ class RegisterView(APIView):
             profile, _ = UserProfile.objects.get_or_create(user=user)
             profile.role = role
             profile.tenant = tenant
-            profile.is_org_admin = role == UserProfile.ROLE_LANDLORD
+            profile.is_org_admin = role == UserProfile.ROLE_ADMIN
             profile.email_verified = False
             profile.email_verification_token = generate_verification_token()
             profile.email_verification_sent_at = timezone.now()
 
-            if role == UserProfile.ROLE_LANDLORD:
+            if role == UserProfile.ROLE_ADMIN:
                 organization = Organization.objects.filter(owner=user).first()
                 if not organization:
                     organization = Organization.objects.create(name=org_name, owner=user)
@@ -5104,7 +5186,7 @@ class RegisterView(APIView):
                 ]
             )
 
-            if role == UserProfile.ROLE_VENDOR:
+            if role == UserProfile.ROLE_STAFF:
                 vendor_name = (
                     (request.data.get("name") or request.data.get("business_name") or "").strip()
                     or f"{user.first_name} {user.last_name}".strip()

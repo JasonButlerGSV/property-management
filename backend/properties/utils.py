@@ -146,6 +146,7 @@ def run_recurring_transaction(recurring_txn):
             status=JournalEntry.STATUS_POSTED,
             source_type="recurring",
             source_id=recurring_txn.id,
+            property_id=recurring_txn.property_id,
             created_by=None,
             posted_at=timezone.now(),
         )

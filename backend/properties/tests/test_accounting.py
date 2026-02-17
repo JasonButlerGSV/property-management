@@ -55,10 +55,11 @@ class AccountingTestBase(TestCase):
         profile, _ = UserProfile.objects.get_or_create(
             user=self.user,
         )
-        profile.role = UserProfile.ROLE_LANDLORD
+        profile.role = UserProfile.ROLE_ADMIN
         profile.organization = self.organization
         profile.is_org_admin = True
-        profile.save(update_fields=["role", "organization", "is_org_admin"])
+        profile.email_verified = True
+        profile.save(update_fields=["role", "organization", "is_org_admin", "email_verified"])
 
         seed_chart_of_accounts(self.organization)
 
@@ -87,6 +88,51 @@ class AccountingTestBase(TestCase):
             organization=self.organization,
             account_code=account_code,
         )
+
+    def create_property(self, name="Southpoint Residence"):
+        return Property.objects.create(
+            organization=self.organization,
+            name=name,
+            address_line1=f"{name} Address",
+            address_line2="",
+            city="Metropolis",
+            state="CA",
+            zip_code="90001",
+            property_type=Property.PROPERTY_TYPE_RESIDENTIAL,
+            description="Test property",
+        )
+
+    def create_posted_journal_entry(
+        self,
+        payload_lines,
+        memo="Manual Journal Entry",
+        entry_date="2026-02-14",
+        source_type="manual",
+        entry_status=JournalEntry.STATUS_POSTED,
+    ):
+        response = self.client.post(
+            "/api/accounting/journal-entries/",
+            {
+                "organization": self.organization.id,
+                "entry_date": entry_date,
+                "memo": memo,
+                "status": entry_status,
+                "source_type": source_type,
+                "lines": payload_lines,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
+        return response.data
+
+    def create_accounting_period(self, period_start=date(2026, 2, 1), period_end=date(2026, 2, 28)):
+        response = self.client.post(
+            "/api/accounting/periods/",
+            {"period_start": str(period_start), "period_end": str(period_end)},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        return response.data
 
     def get_payload_headers(self):
         return {"HTTP_AUTHORIZATION": self.client.defaults.get("HTTP_AUTHORIZATION")}
@@ -186,6 +232,38 @@ class TestRecordIncome(AccountingTestBase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn("revenue_account_id", response.data)
 
+    def test_record_income_returns_journal_entry_and_transaction_payload(self):
+        response = self.client.post(
+            "/api/accounting/record-income/",
+            {
+                "amount": "250.00",
+                "revenue_account_id": self.get_account("4100").id,
+                "deposit_to_account_id": self.get_account("1020").id,
+                "date": "2026-02-14",
+                "property_id": self.property.id,
+                "description": "Monthly rent payment",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
+
+        journal = response.data["journal_entry"]
+        transaction = response.data["transaction"]
+
+        self.assertEqual(journal["status"], JournalEntry.STATUS_POSTED)
+        self.assertEqual(int(transaction["category"]), self.get_account("4100").id)
+        self.assertEqual(int(transaction["property"]), self.property.id)
+        self.assertEqual(transaction["transaction_type"], Transaction.TYPE_INCOME)
+        self.assertEqual(transaction["journal_entry"], journal["id"])
+        self.assertEqual(_to_decimal(transaction["amount"]), Decimal("250.00"))
+        self.assertEqual(transaction["description"], "Monthly rent payment")
+
+        line_accounts = {line["account"] for line in journal["lines"]}
+        self.assertSetEqual(
+            line_accounts,
+            {self.get_account("4100").id, self.get_account("1020").id},
+        )
+
 
 class TestRecordExpense(AccountingTestBase):
     def test_record_expense_creates_posted_journal_entry(self):
@@ -234,6 +312,35 @@ class TestRecordExpense(AccountingTestBase):
         self.assertIn("Repairs & Maintenance", categories)
         self.assertEqual(categories["Repairs & Maintenance"], Decimal("75.00"))
 
+    def test_record_expense_persists_vendor_and_property_on_payload(self):
+        property_obj = self.create_property("Northpoint Apartments")
+        response = self.client.post(
+            "/api/accounting/record-expense/",
+            {
+                "amount": "160.00",
+                "expense_account_id": self.get_account("5100").id,
+                "paid_from_account_id": self.get_account("1020").id,
+                "date": "2026-02-14",
+                "property_id": property_obj.id,
+                "vendor": "FixIt Co",
+                "description": "AC service",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
+
+        journal = response.data["journal_entry"]
+        transaction = response.data["transaction"]
+
+        self.assertEqual(int(transaction["property"]), property_obj.id)
+        self.assertEqual(transaction["vendor"], "FixIt Co")
+        self.assertEqual(transaction["transaction_type"], Transaction.TYPE_EXPENSE)
+        self.assertEqual(transaction["category"], self.get_account("5100").id)
+        for line in journal["lines"]:
+            self.assertEqual(line["property"], property_obj.id)
+        self.assertEqual(journal["lines"][0]["account"], self.get_account("5100").id)
+        self.assertEqual(journal["lines"][1]["account"], self.get_account("1020").id)
+
 
 class TestRecordTransfer(AccountingTestBase):
     def test_record_transfer_between_asset_accounts(self):
@@ -258,15 +365,31 @@ class TestRecordTransfer(AccountingTestBase):
         self.assertEqual(_to_decimal(journal["lines"][0]["credit_amount"]), Decimal("60.00"))
         self.assertEqual(_to_decimal(journal["lines"][1]["debit_amount"]), Decimal("60.00"))
 
+    def test_record_transfer_rejects_same_from_and_to_account(self):
+        response = self.client.post(
+            "/api/accounting/record-transfer/",
+            {
+                "amount": "50.00",
+                "from_account_id": self.get_account("1010").id,
+                "to_account_id": self.get_account("1010").id,
+                "date": "2026-02-14",
+                "description": "Invalid transfer",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("different", str(response.data.get("detail", "")).lower())
+
 
 class TestJournalEntryLifecycle(AccountingTestBase):
-    def _create_draft_entry(self, amount=Decimal("85.00"), memo="Draft JE"):
+    def _create_draft_entry(self, amount=Decimal("85.00"), memo="Draft JE", source_type="manual"):
         response = self.client.post(
             "/api/accounting/journal-entries/",
             {
                 "organization": self.organization.id,
                 "entry_date": "2026-02-14",
                 "memo": memo,
+                "source_type": source_type,
                 "status": JournalEntry.STATUS_DRAFT,
                 "lines": [
                     {
@@ -286,13 +409,14 @@ class TestJournalEntryLifecycle(AccountingTestBase):
         self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
         return response.data
 
-    def _create_posted_entry(self, amount=Decimal("90.00"), memo="Posted JE"):
+    def _create_posted_entry(self, amount=Decimal("90.00"), memo="Posted JE", source_type="manual"):
         response = self.client.post(
             "/api/accounting/journal-entries/",
             {
                 "organization": self.organization.id,
                 "entry_date": "2026-02-14",
                 "memo": memo,
+                "source_type": source_type,
                 "status": JournalEntry.STATUS_POSTED,
                 "lines": [
                     {
@@ -377,6 +501,46 @@ class TestJournalEntryLifecycle(AccountingTestBase):
         for source_line, reverse_line in zip(source_lines, reversal_lines):
             self.assertEqual(reverse_line.debit_amount, source_line.credit_amount)
             self.assertEqual(reverse_line.credit_amount, source_line.debit_amount)
+
+    def test_post_preserves_source_type(self):
+        draft = self._create_draft_entry(source_type="transfer")
+        response = self.client.post(f"/api/accounting/journal-entries/{draft['id']}/post/", format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        posted = JournalEntry.objects.get(id=draft["id"])
+        self.assertEqual(posted.source_type, "transfer")
+
+    def test_create_entry_rejected_in_locked_period(self):
+        period = self.create_accounting_period(date(2026, 2, 1), date(2026, 2, 28))
+        lock_resp = self.client.post(f"/api/accounting/periods/{period['id']}/lock/", format="json")
+        self.assertEqual(lock_resp.status_code, status.HTTP_200_OK)
+
+        for entry_status in (JournalEntry.STATUS_DRAFT, JournalEntry.STATUS_POSTED):
+            response = self.client.post(
+                "/api/accounting/journal-entries/",
+                {
+                    "organization": self.organization.id,
+                    "entry_date": "2026-02-14",
+                    "memo": "JE in locked period",
+                    "status": entry_status,
+                    "source_type": "manual",
+                    "lines": [
+                        {
+                            "account": self.get_account("1020").id,
+                            "debit_amount": "50.00",
+                            "credit_amount": "0.00",
+                        },
+                        {
+                            "account": self.get_account("4100").id,
+                            "debit_amount": "0.00",
+                            "credit_amount": "50.00",
+                        },
+                    ],
+                },
+                format="json",
+            )
+            self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+            self.assertIn("Cannot post or edit entries in a locked period", str(response.data.get("detail", "")))
 
     def test_void_draft_journal_entry(self):
         draft = self._create_draft_entry()
@@ -625,4 +789,192 @@ class TestReports(AccountingTestBase):
         self.assertEqual(income["Rental Income"], Decimal("200.00"))
         self.assertEqual(expense["Repairs & Maintenance"], Decimal("80.00"))
         self.assertEqual(_to_decimal(response.data["net_income"]), Decimal("120.00"))
+
+    def test_trial_balance_as_of_excludes_future_entries(self):
+        self.client.post(
+            "/api/accounting/record-income/",
+            {
+                "amount": "120.00",
+                "revenue_account_id": self.get_account("4100").id,
+                "deposit_to_account_id": self.get_account("1020").id,
+                "date": "2026-03-01",
+            },
+            format="json",
+        )
+
+        response = self.client.get(
+            "/api/accounting/reports/trial-balance/",
+            {"as_of": "2026-02-28"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["rows"], [])
+        self.assertEqual(_to_decimal(response.data["totals"]["total_debit"]), Decimal("0.00"))
+        self.assertEqual(_to_decimal(response.data["totals"]["total_credit"]), Decimal("0.00"))
+
+    def test_trial_balance_filters_by_property(self):
+        other_property = self.create_property("Other Property")
+        self.client.post(
+            "/api/accounting/record-income/",
+            {
+                "amount": "250.00",
+                "revenue_account_id": self.get_account("4100").id,
+                "deposit_to_account_id": self.get_account("1020").id,
+                "date": "2026-02-14",
+                "property_id": self.property.id,
+            },
+            format="json",
+        )
+        self.client.post(
+            "/api/accounting/record-income/",
+            {
+                "amount": "420.00",
+                "revenue_account_id": self.get_account("4100").id,
+                "deposit_to_account_id": self.get_account("1020").id,
+                "date": "2026-02-14",
+                "property_id": other_property.id,
+            },
+            format="json",
+        )
+
+        response = self.client.get(
+            "/api/accounting/reports/trial-balance/",
+            {"as_of": "2026-02-14", "property_id": self.property.id},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        rows = {row["account_code"]: row for row in response.data["rows"]}
+        self.assertIn("1020", rows)
+        self.assertIn("4100", rows)
+        self.assertEqual(_to_decimal(rows["1020"]["debit_total"]), Decimal("250.00"))
+        self.assertEqual(_to_decimal(rows["1020"]["credit_total"]), Decimal("0.00"))
+        self.assertEqual(_to_decimal(rows["4100"]["debit_total"]), Decimal("0.00"))
+        self.assertEqual(_to_decimal(rows["4100"]["credit_total"]), Decimal("250.00"))
+        self.assertEqual(_to_decimal(response.data["totals"]["total_debit"]), Decimal("250.00"))
+        self.assertEqual(_to_decimal(response.data["totals"]["total_credit"]), Decimal("250.00"))
+
+    def test_balance_sheet_and_pnl_consistency_with_manual_and_transaction_entries(self):
+        self.client.post(
+            "/api/accounting/record-income/",
+            {
+                "amount": "250.00",
+                "revenue_account_id": self.get_account("4100").id,
+                "deposit_to_account_id": self.get_account("1020").id,
+                "date": "2026-02-14",
+            },
+            format="json",
+        )
+        self.client.post(
+            "/api/accounting/record-expense/",
+            {
+                "amount": "50.00",
+                "expense_account_id": self.get_account("5100").id,
+                "paid_from_account_id": self.get_account("1020").id,
+                "date": "2026-02-14",
+                "vendor": "Vendor",
+            },
+            format="json",
+        )
+        self.create_posted_journal_entry(
+            [
+                {"account": self.get_account("1010").id, "debit_amount": "40.00", "credit_amount": "0.00", "property": self.property.id},
+                {"account": self.get_account("1020").id, "debit_amount": "0.00", "credit_amount": "40.00", "property": self.property.id},
+            ],
+            memo="Manual balance sample JE",
+            entry_date="2026-02-15",
+        )
+
+        trial = self.client.get("/api/accounting/reports/trial-balance/", {"as_of": "2026-02-28"}, format="json")
+        self.assertEqual(trial.status_code, status.HTTP_200_OK)
+
+        trial_rows = {row["account_code"]: row for row in trial.data["rows"]}
+        self.assertEqual(_to_decimal(trial_rows["1010"]["debit_total"]), Decimal("40.00"))
+        self.assertEqual(_to_decimal(trial_rows["1020"]["debit_total"]), Decimal("250.00"))
+        self.assertEqual(_to_decimal(trial_rows["1020"]["credit_total"]), Decimal("90.00"))
+        self.assertEqual(_to_decimal(trial_rows["4100"]["credit_total"]), Decimal("250.00"))
+        self.assertEqual(_to_decimal(trial_rows["5100"]["debit_total"]), Decimal("50.00"))
+
+        pnl = self.client.get(
+            "/api/accounting/pnl/",
+            {"date_from": "2026-01-01", "date_to": "2026-02-28"},
+            format="json",
+        )
+        self.assertEqual(pnl.status_code, status.HTTP_200_OK)
+
+        balance_sheet = self.client.get(
+            "/api/accounting/reports/balance-sheet/",
+            {"as_of": "2026-02-28"},
+            format="json",
+        )
+        self.assertEqual(balance_sheet.status_code, status.HTTP_200_OK)
+
+        totals = balance_sheet.data["totals"]
+        total_assets = _to_decimal(totals["total_assets"])
+        total_liabilities = _to_decimal(totals["total_liabilities"])
+        total_equity = _to_decimal(totals["total_equity"])
+        self.assertEqual(total_assets, total_liabilities + total_equity)
+        self.assertTrue(balance_sheet.data["verification"]["is_balanced"])
+        self.assertEqual(_to_decimal(pnl.data["net_income"]), Decimal("200.00"))
+        self.assertEqual(_to_decimal(pnl.data["net_income"]), _to_decimal(totals["retained_earnings"]))
+
+
+class TestAccountingSampleEntries(AccountingTestBase):
+    def test_manual_sample_journal_entries_appear_in_reporting(self):
+        first_entry = self.create_posted_journal_entry(
+            [
+                {"account": self.get_account("1020").id, "debit_amount": "100.00", "credit_amount": "0.00"},
+                {"account": self.get_account("5100").id, "debit_amount": "0.00", "credit_amount": "100.00"},
+            ],
+            memo="Sample JE 1",
+            entry_date="2026-02-12",
+        )
+        second_entry = self.create_posted_journal_entry(
+            [
+                {"account": self.get_account("1010").id, "debit_amount": "0.00", "credit_amount": "75.00"},
+                {"account": self.get_account("2010").id, "debit_amount": "75.00", "credit_amount": "0.00"},
+            ],
+            memo="Sample JE 2",
+            entry_date="2026-02-13",
+        )
+        self.assertEqual(first_entry["status"], JournalEntry.STATUS_POSTED)
+        self.assertEqual(second_entry["status"], JournalEntry.STATUS_POSTED)
+
+        trial = self.client.get(
+            "/api/accounting/reports/trial-balance/",
+            {"as_of": "2026-02-28"},
+            format="json",
+        )
+        self.assertEqual(trial.status_code, status.HTTP_200_OK)
+        trial_rows = {row["account_code"]: row for row in trial.data["rows"]}
+        self.assertEqual(_to_decimal(trial_rows["1020"]["debit_total"]), Decimal("100.00"))
+        self.assertEqual(_to_decimal(trial_rows["5100"]["credit_total"]), Decimal("100.00"))
+        self.assertEqual(_to_decimal(trial_rows["1010"]["credit_total"]), Decimal("75.00"))
+        self.assertEqual(_to_decimal(trial_rows["2010"]["debit_total"]), Decimal("75.00"))
+
+        pnl = self.client.get("/api/accounting/pnl/", {"date_from": "2026-01-01", "date_to": "2026-02-28"}, format="json")
+        self.assertEqual(pnl.status_code, status.HTTP_200_OK)
+        self.assertEqual(_to_decimal(pnl.data["net_income"]), Decimal("0.00"))
+        self.assertEqual(pnl.data["income"], [])
+        self.assertEqual(pnl.data["expenses"], [])
+
+        balance_sheet = self.client.get(
+            "/api/accounting/reports/balance-sheet/",
+            {"as_of": "2026-02-28"},
+            format="json",
+        )
+        self.assertEqual(balance_sheet.status_code, status.HTTP_200_OK)
+        self.assertIn("totals", balance_sheet.data)
+        self.assertIn("verification", balance_sheet.data)
+        self.assertIn("is_balanced", balance_sheet.data["verification"])
+
+
+class TestAccountingPlaceholderReconciliation(AccountingTestBase):
+    def test_import_mapping_and_booking_todo(self):
+        self.skipTest("TODO: add import mapping and booking transition assertions in next pass.")
+
+    def test_reconciliation_match_edge_cases_todo(self):
+        self.skipTest("TODO: add reconciliation match edge case coverage in next pass.")
+
+    def test_duplicate_and_ambiguous_match_todo(self):
+        self.skipTest("TODO: add duplicate/ambiguous-match coverage in next pass.")
 

@@ -9,7 +9,7 @@ from rest_framework.response import Response
 
 from .mixins import OrganizationQuerySetMixin
 from .models import Lead, LeadActivity
-from .permissions import IsLandlord
+from .permissions import IsLandlordOrFSOrgAdmin
 from .serializers import (
     LeadActivityCreateSerializer,
     LeadCreateSerializer,
@@ -26,7 +26,7 @@ class LeadViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
         "tenant",
         "assigned_to",
     ).prefetch_related("activities")
-    permission_classes = [IsAuthenticated, IsLandlord]
+    permission_classes = [IsAuthenticated, IsLandlordOrFSOrgAdmin]
 
     def get_queryset(self):
         queryset = super().get_queryset()

@@ -90,6 +90,7 @@ def _create_payment_journal_entry(payment, transaction_obj, user):
             status=JournalEntry.STATUS_POSTED,
             source_type="rent_payment",
             source_id=payment.id,
+            property=property_obj,
             created_by=user,
             posted_at=timezone.now(),
         )
