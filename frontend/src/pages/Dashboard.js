@@ -139,12 +139,6 @@ const IconMarketing = (props) => (
   </IconFrame>
 );
 
-const IconStar = (props) => (
-  <IconFrame {...props}>
-    <path d="m12 17.27 4.15 2.26-.79-4.61L19 10.97l-4.6-.4L12 6l-2.4 4.57-4.6.4 3.64 3.95-.79 4.62L12 17.27z" />
-  </IconFrame>
-);
-
 const IconCreditCard = (props) => (
   <IconFrame {...props}>
     <rect x="3" y="4" width="18" height="16" rx="2" />
@@ -243,7 +237,7 @@ const FS_TABS = [
   { key: "ACC", label: "Customers" },
 ];
 
-const CHANNEL_DISPLAY_ORDER = ["MKT", "LEA", "CMP", "MNT", "ACC", "COL", "BOK", "SLS", "DSP"];
+const CHANNEL_DISPLAY_ORDER = ["MKT", "LEA", "CMP", "MNT", "ACC", "COL"];
 
 export const PM_AGENT_FEED_CONFIG = {
   agentTypes: [
@@ -401,27 +395,6 @@ const AGENT_LIBRARY = {
     color: "#a78bfa",
     summary: "Track outreach, campaign and promotion tasks.",
   },
-  BOK: {
-    code: "BOK",
-    label: "Bookkeeping",
-    icon: IconBookkeeping,
-    color: C.purple,
-    summary: "Track expenses, invoices, and financial reports",
-  },
-  SLS: {
-    code: "SLS",
-    label: "Estimates",
-    icon: IconFile,
-    color: C.blue,
-    summary: "Generate and manage customer estimates",
-  },
-  DSP: {
-    code: "DSP",
-    label: "Reviews",
-    icon: IconStar,
-    color: C.amber,
-    summary: "Monitor and respond to customer reviews",
-  },
 };
 
 const SKILL_TO_CODE = {
@@ -512,19 +485,12 @@ const isPendingTaskStatus = (status) =>
 const isCompletedTask = (status) =>
   status === "completed" || status === "dismissed" || status === "failed";
 
-const buildSummaryFromSkillBucket = (bucket) => {
-  if (!bucket) {
-    return { pending: 0, awaitingInput: 0, completed: 0, failed: 0, total: 0 };
-  }
-
-  return {
-    pending: Number(bucket.pending || 0),
-    awaitingInput: Number(bucket.awaiting_input || 0),
-    completed: Number(bucket.completed || 0),
-    failed: Number(bucket.failed || 0),
-    total: Number(bucket.total || 0),
-  };
-};
+const buildSummaryFromSkillBucket = (bucket = {}) => ({
+  pending: Number(bucket.pending || 0),
+  awaitingInput: Number(bucket.awaiting_input || 0),
+  completed: Number(bucket.completed || 0),
+  failed: Number(bucket.failed || 0),
+});
 
 const parseInlineBold = (text) => {
   const source = `${text || ""}`;
@@ -707,33 +673,6 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
           };
         }
 
-        if (agentType.code === "BOK") {
-          return {
-            ...agentType,
-            label: "Bookkeeping",
-            summary: "Track expenses, invoices, and financial reports",
-            icon: IconBookkeeping,
-          };
-        }
-
-        if (agentType.code === "SLS") {
-          return {
-            ...agentType,
-            label: "Estimates",
-            summary: "Generate and manage customer estimates",
-            icon: IconFile,
-          };
-        }
-
-        if (agentType.code === "DSP") {
-          return {
-            ...agentType,
-            label: "Reviews",
-            summary: "Monitor and respond to customer reviews",
-            icon: IconStar,
-          };
-        }
-
         return agentType;
       }),
     };
@@ -768,9 +707,6 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     ACC: null,
     CMP: null,
     MKT: null,
-    BOK: null,
-    SLS: null,
-    DSP: null,
   });
   const [channelEnabled, setChannelEnabled] = useState({
     COL: true,
@@ -779,9 +715,6 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     ACC: true,
     CMP: true,
     MKT: true,
-    BOK: true,
-    SLS: true,
-    DSP: true,
   });
   const [justActivatedChannel, setJustActivatedChannel] = useState(null);
   const activateTimerRef = useRef(null);
@@ -1180,19 +1113,11 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   const getChannelCounts = (code) => {
     const skillType = CODE_TO_SKILL[code];
     const bucket = skillType ? summary.by_skill?.[skillType] : null;
-    const parsed = buildSummaryFromSkillBucket(bucket) || {
-      pending: 0,
-      awaitingInput: 0,
-      completed: 0,
-      failed: 0,
-      total: 0,
-    };
+    const parsed = buildSummaryFromSkillBucket(bucket);
     return {
       pending: parsed.pending + parsed.awaitingInput,
       statusText:
-        parsed.failed > 0
-          ? `Failed ${parsed.failed}`
-          : `Active ${parsed.pending + parsed.awaitingInput}`,
+        parsed.failed > 0 ? `Failed ${parsed.failed}` : `Active ${parsed.pending + parsed.awaitingInput}`,
     };
   };
 
@@ -1533,59 +1458,38 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
           <Typography className="dashboard-agent-channels-title">Agent Channels</Typography>
           <Typography className="dashboard-agent-channels-count">{`${onlineAgentChannels} of ${activeAgentChannels.length} online`}</Typography>
         </Box>
-          <Box
-            className="dashboard-agent-grid"
-            sx={{
-              display: "grid",
-              gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-              gap: "8px",
-              "@media (max-width: 900px)": {
-                gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-              },
-              "@media (max-width: 600px)": {
-                gridTemplateColumns: "1fr",
-              },
-            }}
-          >
+        <Box className="dashboard-agent-grid">
           {activeAgentChannels.map((channel) => {
-              const safeChannel = {
-                code: channel?.code,
-                label: channel?.label || "Operational agent channel.",
-                summary: channel?.summary || "Operational agent channel.",
-                icon: channel?.icon || IconBookkeeping,
-                color: channel?.color || C.purple,
-              };
-              const counts = getChannelCounts(safeChannel.code);
-              const isEnabled = channelEnabled[safeChannel.code];
-              const scanValue = channelScan[safeChannel.code];
-              const isActivated = justActivatedChannel === safeChannel.code;
-              const ariaLabel = `Toggle ${safeChannel.label} channel`;
+              const counts = getChannelCounts(channel.code);
+              const isEnabled = channelEnabled[channel.code];
+              const scanValue = channelScan[channel.code];
+              const isActivated = justActivatedChannel === channel.code;
 
               return (
               <Box
-                key={safeChannel.code}
+                key={channel.code}
                 className={`dashboard-agent-card ${isEnabled ? "" : "offline"} ${isActivated ? "agent-activate-flash" : ""}`}
                 sx={{ transition: isActivated ? "border-color 220ms ease" : undefined }}
               >
                 <Box className="dashboard-agent-card-top">
-                  <span className="dashboard-agent-card-icon" style={{ color: safeChannel.color }}>
-                    <safeChannel.icon size={13} />
+                  <span className="dashboard-agent-card-icon" style={{ color: channel.color || C.purple }}>
+                    <channel.icon size={13} />
                   </span>
-                  <Typography>{safeChannel.label}</Typography>
+                  <Typography>{channel.label}</Typography>
                   {counts.pending > 0 ? <Box className="agent-pending-badge">{counts.pending}</Box> : null}
                   <button
                     type="button"
                     className={`dashboard-agent-toggle ${isEnabled ? "on" : "off"}`}
                     onClick={(event) => {
                       event.stopPropagation();
-                      onAgentChannelToggle(safeChannel.code, !isEnabled);
+                      onAgentChannelToggle(channel.code, !isEnabled);
                     }}
-                    aria-label={ariaLabel}
+                    aria-label={`Toggle ${channel.label} channel`}
                   >
                     <span className="dashboard-agent-toggle-knob" />
                   </button>
                 </Box>
-                <Typography className="agent-card-summary">{safeChannel.summary}</Typography>
+                <Typography className="agent-card-summary">{channel.summary}</Typography>
                 <Box className="agent-card-status">
                   <span className="agent-status-dot" style={{ backgroundColor: isEnabled ? C.green : C.textSub }} />
                   <Typography>
