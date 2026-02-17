@@ -761,16 +761,22 @@ function FSSchedule({ onOpenJobDetails } = {}) {
     setLoading(true);
     setError("");
     try {
-      const [ordersRes, techniciansRes, customersRes, vendorsRes] = await Promise.all([
+      const [ordersRes, techniciansRes, customersRes] = await Promise.all([
         getFSWorkOrders({ ordering: "scheduled_date" }),
         getTechnicians(),
         getOrgMembers(),
-        getVendors(),
       ]);
+      let vendorsData = [];
+      try {
+        const vendorsRes = await getVendors();
+        vendorsData = parseList(vendorsRes?.data || vendorsRes);
+      } catch (err) {
+        console.warn("Vendors not available:", err.message);
+      }
       setJobs(parseList(ordersRes?.data || ordersRes));
       setTechnicians(parseList(techniciansRes?.data || techniciansRes));
       setCustomers(parseList(customersRes?.data || customersRes));
-      setVendors(parseList(vendorsRes?.data || vendorsRes));
+      setVendors(vendorsData);
       setRequests(parseList(ordersRes?.data || ordersRes));
     } catch (err) {
       console.error(err);
