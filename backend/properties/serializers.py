@@ -848,7 +848,7 @@ class FSWorkOrderSerializer(serializers.ModelSerializer):
 
 class WorkOrderListSerializer(serializers.ModelSerializer):
     vendor_name = serializers.CharField(source="vendor.name", read_only=True)
-    vendor_id = serializers.IntegerField(source="vendor_id", read_only=True)
+    vendor_id = serializers.IntegerField(read_only=True)
     property_name = serializers.CharField(source="property.name", read_only=True)
     unit_number = serializers.CharField(source="unit.unit_number", read_only=True)
 
