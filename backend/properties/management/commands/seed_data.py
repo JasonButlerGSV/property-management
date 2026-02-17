@@ -26,6 +26,17 @@ from properties.models import (
 )
 from properties.signals import recalculate_lease_balances
 
+STOCK_PROPERTY_PHOTOS = [
+    "https://images.unsplash.com/photo-1568605114967-8130f3a36994?w=800&q=80",
+    "https://images.unsplash.com/photo-1570129477492-45c003edd2be?w=800&q=80",
+    "https://images.unsplash.com/photo-1564013799919-ab600027ffc6?w=800&q=80",
+    "https://images.unsplash.com/photo-1583608205776-bfd35f0d9f83?w=800&q=80",
+    "https://images.unsplash.com/photo-1512917774080-9991f1c4c750?w=800&q=80",
+    "https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?w=800&q=80",
+    "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?w=800&q=80",
+    "https://images.unsplash.com/photo-1605276374104-dee2a0ed3cd6?w=800&q=80",
+]
+
 
 class Command(BaseCommand):
     help = "Populate Onyx PM with realistic demo data."
@@ -82,7 +93,7 @@ class Command(BaseCommand):
             )
 
             self._create_late_fee_rules(properties, organization)
-            self.stdout.write(self.style.SUCCESS("Created late fee rules for all properties"))
+            self.stdout.write(self.style.SUCCESS("Created late fee rules for organization"))
 
             payments = self._create_payments(leases, today, organization)
             completed_payments = [p for p in payments if p.status == Payment.STATUS_COMPLETED]
@@ -308,6 +319,7 @@ class Command(BaseCommand):
         units = []
         for prop, count in zip(properties, units_per_property):
             for idx in range(1, count + 1):
+                photo_url = STOCK_PROPERTY_PHOTOS[len(units) % len(STOCK_PROPERTY_PHOTOS)]
                 if prop.property_type == Property.PROPERTY_TYPE_COMMERCIAL:
                     unit = Unit.objects.create(
                         property=prop,
@@ -318,6 +330,7 @@ class Command(BaseCommand):
                         square_feet=random.randint(1100, 5000),
                         rent_amount=self._money(random.randint(1800, 6500)),
                         is_available=True,
+                        listing_photos=[photo_url],
                     )
                 else:
                     bedrooms = random.choice([1, 1, 2, 2, 3])
@@ -336,6 +349,7 @@ class Command(BaseCommand):
                         square_feet=sq_ft,
                         rent_amount=self._money(rent),
                         is_available=True,
+                        listing_photos=[photo_url],
                     )
                 units.append(unit)
 
@@ -441,19 +455,42 @@ class Command(BaseCommand):
         return leases
 
     def _create_late_fee_rules(self, properties, organization):
-        for prop in properties:
-            LateFeeRule.objects.create(
-                property=prop,
-                organization=organization,
-                grace_period_days=5,
-                fee_type=(
+        rule_configs = [
+            {
+                "name": "Standard Late Fee",
+                "grace_period_days": 5,
+                "fee_type": (
                     LateFeeRule.TYPE_PERCENTAGE
-                    if random.random() > 0.4
+                    if random.random() > 0.5
                     else LateFeeRule.TYPE_FLAT
                 ),
-                fee_amount=self._money(random.choice([5, 7, 8, 10, 75, 100])),
-                max_fee=self._money(150),
-                is_active=True,
+                "amount": self._money(random.choice([5, 7, 8, 10, 75, 100])),
+                "max_fee": self._money(150),
+                "is_active": True,
+            }
+        ]
+
+        if random.random() > 0.5:
+            rule_configs.append(
+                {
+                    "name": "Secondary Late Fee Rule",
+                    "grace_period_days": 3,
+                    "fee_type": (
+                        LateFeeRule.TYPE_FLAT
+                        if random.random() > 0.5
+                        else LateFeeRule.TYPE_PERCENTAGE
+                    ),
+                    "amount": self._money(random.choice([5, 7, 15, 20])),
+                    "max_fee": self._money(200),
+                    "is_active": True,
+                }
+            )
+
+        for config in rule_configs:
+            LateFeeRule.objects.create(
+                organization=organization,
+                apply_to_all=True,
+                **config,
             )
 
     def _create_payments(self, leases, today, organization):

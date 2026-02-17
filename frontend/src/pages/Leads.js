@@ -34,6 +34,7 @@ import {
   Typography,
   Chip,
 } from "@mui/material";
+import { DragDropContext, Droppable, Draggable } from "@hello-pangea/dnd";
 import Add from "@mui/icons-material/Add";
 import CalendarMonth from "@mui/icons-material/CalendarMonth";
 import Call from "@mui/icons-material/Call";
@@ -67,7 +68,7 @@ import { useUser } from "../services/userContext";
 
 const ACCENT = "#7C5CFC";
 const MUTED = "rgba(255,255,255,0.5)";
-const PIPELINE_STEPS = [
+const PM_PIPELINE_STEPS = [
   { key: "new", label: "New", color: "#3b82f6" },
   { key: "contacted", label: "Contacted", color: "#8b5cf6" },
   { key: "tour_scheduled", label: "Tour Scheduled", color: "#fbbf24" },
@@ -75,6 +76,15 @@ const PIPELINE_STEPS = [
   { key: "applied", label: "Applied", color: "#06b6d4" },
   { key: "leased", label: "Leased", color: "#27ca40" },
 ];
+const FS_PIPELINE_STEPS = [
+  { key: "new", label: "New", color: "#3b82f6" },
+  { key: "contacted", label: "Contacted", color: "#8b5cf6" },
+  { key: "estimate_sent", label: "Estimate Sent", color: "#fbbf24" },
+  { key: "job_scheduled", label: "Job Scheduled", color: "#f97316" },
+  { key: "completed", label: "Completed", color: "#06b6d4" },
+  { key: "invoiced", label: "Invoiced", color: "#27ca40" },
+];
+export const PIPELINE_STEPS = PM_PIPELINE_STEPS;
 const PROGRESS_STEPS = [
   { key: "new", label: "New" },
   { key: "contacted", label: "Contacted" },
@@ -316,14 +326,9 @@ const getConversionHistory = (lead = null) => {
     .filter((entry) => entry.label && entry.date);
 };
 
-const stageIndex = (stage = "new") => {
+const stageIndex = (stage = "new", steps = PIPELINE_STEPS) => {
   const normalized = normalize(stage);
-  if (normalized === "new") return 0;
-  if (normalized === "contacted") return 1;
-  if (normalized === "tour_scheduled" || normalized === "tour_completed") return 2;
-  if (normalized === "applied") return 3;
-  if (normalized === "leased") return 4;
-  return -1;
+  return (steps || []).findIndex((step) => step.key === normalized);
 };
 
 function TabPanel({ value, index, children }) {
@@ -414,6 +419,10 @@ function LeadCard({ lead, onClick }) {
 function Leads() {
   const navigate = useNavigate();
   const { isFS } = useUser();
+  const pipelineSteps = useMemo(() => {
+    const steps = isFS ? FS_PIPELINE_STEPS : PM_PIPELINE_STEPS;
+    return steps && steps.length ? steps : PM_PIPELINE_STEPS;
+  }, [isFS]);
   const [loading, setLoading] = useState(true);
   const [loadingSummary, setLoadingSummary] = useState(true);
   const [error, setError] = useState("");
@@ -631,17 +640,18 @@ function Leads() {
 
   const grouped = useMemo(() => {
     if (!filtered) return {};
-    const buckets = PIPELINE_STEPS.reduce((acc, step) => {
+    const buckets = pipelineSteps.reduce((acc, step) => {
       acc[step.key] = [];
       return acc;
     }, {});
+    const fallbackStage = pipelineSteps[0]?.key || "new";
     filtered.forEach((lead) => {
       const stage = normalize(lead.stage || "new");
       if (buckets[stage]) buckets[stage].push(lead);
-      else buckets.new.push(lead);
+      else if (buckets[fallbackStage]) buckets[fallbackStage].push(lead);
     });
     return buckets;
-  }, [filtered]);
+  }, [filtered, pipelineSteps]);
 
   const summaryCards = useMemo(() => {
     if (!filtered) return {};
@@ -677,8 +687,32 @@ function Leads() {
 
   const progressIndex = useCallback((lead) => {
     const stage = normalize(lead.stage);
-    return stageIndex(stage);
-  }, []);
+    return stageIndex(stage, pipelineSteps);
+  }, [pipelineSteps]);
+
+  const onDragEnd = useCallback(async (result) => {
+    const { source, destination, draggableId } = result || {};
+    if (!destination) return;
+    if (source.droppableId === destination.droppableId && source.index === destination.index) return;
+
+    const leadId = draggableId;
+    const newStage = destination.droppableId;
+
+    setLeads((prev) =>
+      prev.map((lead) =>
+        String(lead.id) === String(leadId) ? { ...lead, stage: newStage } : lead
+      )
+    );
+
+    try {
+      await updateLead(leadId, { stage: newStage });
+      await refreshLeads();
+      showSnackbar(`Lead moved to ${pipelineSteps.find((step) => step.key === newStage)?.label || newStage}`);
+    } catch {
+      await refreshLeads();
+      showSnackbar("Failed to update lead stage.", "error");
+    }
+  }, [pipelineSteps, refreshLeads, showSnackbar]);
 
   const runAction = useCallback(
     async (key, fn, successMessage, failMessage = "Action failed") => {
@@ -1213,47 +1247,105 @@ function Leads() {
               </Button>
             </Box>
           ) : viewMode === "pipeline" ? (
-            <Box sx={{ display: "flex", gap: 2, overflowX: "auto", pb: 2 }}>
-              {PIPELINE_STEPS.map((stage) => {
-                const stageLeads = grouped[stage.key] || [];
-                return (
-                  <Box
-                    key={stage.key}
-                    sx={{
-                      minWidth: 280,
-                      maxWidth: 280,
-                      flexShrink: 0,
-                      display: "flex",
-                      flexDirection: "column",
-                    }}
-                  >
-                    <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 2, px: 1 }}>
-                      <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-                        <Box sx={{ width: 8, height: 8, borderRadius: "50%", backgroundColor: stage.color }} />
-                        <Typography variant="subtitle2" sx={{ fontWeight: 600, color: "#fff" }}>
-                          {stage.label}
-                        </Typography>
+            <DragDropContext onDragEnd={onDragEnd}>
+              <Box sx={{ display: "flex", gap: 2, overflowX: "auto", pb: 2 }}>
+                {pipelineSteps.map((stage) => {
+                  const stageLeads = grouped[stage.key] || [];
+                  return (
+                    <Box
+                      key={stage.key}
+                      sx={{
+                        minWidth: 240,
+                        flex: "1 1 240px",
+                        maxWidth: 320,
+                        flexShrink: 0,
+                        display: "flex",
+                        flexDirection: "column",
+                      }}
+                    >
+                      <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 2, px: 1 }}>
+                        <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                          <Box sx={{ width: 8, height: 8, borderRadius: "50%", backgroundColor: stage.color }} />
+                          <Typography variant="subtitle2" sx={{ fontWeight: 600, color: "#fff" }}>
+                            {stage.label}
+                          </Typography>
+                        </Box>
+                        <Chip
+                          label={stageLeads.length}
+                          size="small"
+                          sx={{
+                            backgroundColor: "rgba(255,255,255,0.06)",
+                            color: "rgba(255,255,255,0.5)",
+                            height: 20,
+                            fontSize: "0.7rem",
+                          }}
+                        />
                       </Box>
-                      <Chip
-                        label={stageLeads.length}
-                        size="small"
-                        sx={{
-                          backgroundColor: "rgba(255,255,255,0.06)",
-                          color: "rgba(255,255,255,0.5)",
-                          height: 20,
-                          fontSize: "0.7rem",
-                        }}
-                      />
+                      <Droppable droppableId={stage.key}>
+                        {(provided, snapshot) => (
+                          <Box
+                            ref={provided.innerRef}
+                            {...provided.droppableProps}
+                            sx={{
+                              display: "flex",
+                              flexDirection: "column",
+                              gap: 1.5,
+                              minHeight: 80,
+                              borderRadius: 2,
+                              border: snapshot.isDraggingOver
+                                ? "1px dashed rgba(124,92,252,0.4)"
+                                : "1px dashed transparent",
+                              backgroundColor: snapshot.isDraggingOver ? "rgba(124,92,252,0.04)" : "transparent",
+                              transition: "all 0.15s ease",
+                              p: snapshot.isDraggingOver ? 1 : 0,
+                            }}
+                          >
+                            {stageLeads.map((lead, index) => (
+                              <Draggable key={lead.id} draggableId={String(lead.id)} index={index}>
+                                {(provided, snapshot) => (
+                                  <Box
+                                    ref={provided.innerRef}
+                                    {...provided.draggableProps}
+                                    {...provided.dragHandleProps}
+                                    style={{
+                                      ...provided.draggableProps.style,
+                                      transform: snapshot.isDragging
+                                        ? `${provided.draggableProps.style?.transform || ""} rotate(2deg)`.trim()
+                                        : provided.draggableProps.style?.transform,
+                                    }}
+                                    sx={{
+                                      opacity: snapshot.isDragging ? 0.85 : 1,
+                                      transition: snapshot.isDragging ? "none" : "transform 0.15s ease",
+                                    }}
+                                  >
+                                    <LeadCard lead={lead} onClick={openLead} />
+                                  </Box>
+                                )}
+                              </Draggable>
+                            ))}
+                            {stageLeads.length === 0 && !snapshot.isDraggingOver ? (
+                              <Box
+                                sx={{
+                                  py: 4,
+                                  textAlign: "center",
+                                  color: "rgba(255,255,255,0.2)",
+                                  fontSize: 12,
+                                  border: "1px dashed rgba(255,255,255,0.08)",
+                                  borderRadius: 2,
+                                }}
+                              >
+                                Drag leads here
+                              </Box>
+                            ) : null}
+                            {provided.placeholder}
+                          </Box>
+                        )}
+                      </Droppable>
                     </Box>
-                    <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
-                      {stageLeads.map((lead) => (
-                        <LeadCard key={lead.id} lead={lead} onClick={openLead} />
-                      ))}
-                    </Box>
-                  </Box>
-                );
-              })}
-            </Box>
+                  );
+                })}
+              </Box>
+            </DragDropContext>
           ) : (
             <TableContainer
               component={Paper}
@@ -1919,7 +2011,7 @@ function Leads() {
                               value={leadForm.stage || "new"}
                               onChange={(event) => setLeadForm((current) => ({ ...current, stage: event.target.value }))}
                             >
-                              {PIPELINE_STEPS.map((step) => (
+                              {pipelineSteps.map((step) => (
                                 <MenuItem key={step.key} value={step.key}>
                                   {step.label}
                                 </MenuItem>
