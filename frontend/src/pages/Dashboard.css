@@ -322,9 +322,10 @@
 }
 
 .task-agent-name {
-  min-width: 72px;
-  max-width: 72px;
-  flex: 0 0 72px;
+  min-width: 90px;
+  max-width: 90px;
+  flex: 0 0 90px;
+  margin-right: 4px;
   font-size: 11px;
   font-weight: 600;
   color: #7b7b90;

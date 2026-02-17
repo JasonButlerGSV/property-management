@@ -196,13 +196,15 @@ const QUICK_ACTIONS = [
 const SUGGESTIONS = ["Scan all agents", "What's my vacancy rate?", "Approve all", "Show overdue tenants"];
 
 const TABS = [
-  { key: "all", label: "ALL" },
+  { key: "all", label: "All" },
   { key: "active", label: "Active" },
   { key: "COL", label: "Collections" },
   { key: "LEA", label: "Leasing" },
   { key: "MNT", label: "Maintenance" },
   { key: "ACC", label: "Accounting" },
 ];
+
+const CHANNEL_DISPLAY_ORDER = ["MKT", "LEA", "CMP", "MNT", "ACC", "COL"];
 
 export const PM_AGENT_FEED_CONFIG = {
   agentTypes: [
@@ -653,7 +655,10 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   const [justActivatedChannel, setJustActivatedChannel] = useState(null);
   const activateTimerRef = useRef(null);
   const activeAgentChannels = useMemo(
-    () => displayConfig.filter((item) => ["COL", "LEA", "MNT", "ACC", "CMP", "MKT"].includes(item.code)),
+    () => {
+      const byCode = new Map(displayConfig.map((item) => [item.code, item]));
+      return CHANNEL_DISPLAY_ORDER.map((code) => byCode.get(code)).filter(Boolean);
+    },
     [displayConfig]
   );
 

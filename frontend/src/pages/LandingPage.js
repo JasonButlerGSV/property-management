@@ -199,49 +199,124 @@ function SectionFadeIn({ id, visibleSections, children, sx = {}, ref }) {
 const tabLabels = ["Command Center", "Marketing", "Leasing", "Maintenance", "Accounting"];
 
 function CommandCenterMockup() {
-  const filters = ["All", "Collections", "Leasing", "Maintenance", "Bookkeeping"];
-  const tasks = [
+  const filters = ["All", "Active", "COL", "LEA", "MNT", "ACC"];
+  const feedRows = [
     {
-      skill: "Collections",
-      message: "Tenant Ava Taylor is 5 days overdue on rent — send reminder?",
-      color: "#22c55e",
+      type: "system",
+      time: "1:51 AM",
+      text: "System connected. Command center is ready for input.",
     },
     {
-      skill: "Leasing",
-      message: "Lead Maya Lopez completed tour — schedule follow-up?",
-      color: "#7c5cfc",
+      type: "pending",
+      time: "2:14 PM",
+      agent: "Collections",
+      agentColor: "#f59e0b",
+      text: "Tenant Ava Taylor is 5 days overdue \u2014 send reminder?",
+      status: "Urgent",
+      statusType: "urgent",
     },
     {
-      skill: "Maintenance",
-      message: "Work order #1042 completed — approve vendor invoice?",
-      color: "#f59e0b",
+      type: "pending",
+      time: "1:48 PM",
+      agent: "Leasing",
+      agentColor: "#60a5fa",
+      text: "Lead Maya Lopez completed tour \u2014 schedule follow-up?",
+      status: "Input Needed",
+      statusType: "input",
     },
     {
-      skill: "Bookkeeping",
-      message: "Utility bill upload received for Unit 201 — post to expenses?",
-      color: "#7dd3fc",
+      type: "pending",
+      time: "12:30 PM",
+      agent: "Maintenance",
+      agentColor: "#10b981",
+      text: "Work order #1042 completed \u2014 approve vendor invoice?",
+      status: "Input Needed",
+      statusType: "input",
+    },
+    {
+      type: "completed",
+      time: "11:15 AM",
+      agent: "Bookkeeping",
+      agentColor: "#a78bfa",
+      text: "Monthly bank reconciliation completed.",
     },
   ];
 
+  const ClockIcon = ({ color }) => (
+    <Box component="span" sx={{ display: "inline-flex", width: 12, height: 12, flexShrink: 0 }}>
+      <svg
+        width="12"
+        height="12"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke={color}
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        style={{ color }}
+      >
+        <circle cx="12" cy="12" r="8" />
+        <path d="M12 7v5l3 2" />
+      </svg>
+    </Box>
+  );
+
   return (
-    <Box sx={{ width: "100%", height: "100%", p: 2.5, display: "flex", flexDirection: "column", gap: 1.5 }}>
-      <Typography variant="subtitle2" sx={{ color: "rgba(255,255,255,0.55)", fontWeight: 600 }}>
-        AI Command Center
-      </Typography>
-      <Box sx={{ display: "flex", gap: 0.8, flexWrap: "wrap" }}>
-        {filters.map((filter, index) => (
+    <Box sx={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", color: "#b8b8cc" }}>
+      <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", px: 1.5, py: 1 }}>
+        <Typography
+          sx={{
+            fontSize: "13px",
+            fontWeight: 600,
+            color: "#e2e2e8",
+            lineHeight: 1,
+          }}
+        >
+          Command Center
+        </Typography>
+        <Box
+          sx={{
+            fontSize: "11px",
+            lineHeight: 1,
+            color: "#a78bfa",
+            borderRadius: "14px",
+            px: 1.1,
+            py: 0.4,
+            backgroundColor: "rgba(124,92,252,0.08)",
+            border: "1px solid rgba(124,92,252,0.3)",
+            fontWeight: 500,
+          }}
+        >
+          3 pending
+        </Box>
+      </Box>
+      <Box
+        sx={{
+          borderBottom: "1px solid rgba(255,255,255,0.04)",
+          px: 1.5,
+          py: 0.65,
+          display: "flex",
+          alignItems: "center",
+          gap: 0.6,
+        }}
+      >
+        {filters.map((filter) => (
           <Chip
             key={filter}
             size="small"
             label={filter}
             sx={{
-              height: 24,
-              fontSize: "0.62rem",
-              textTransform: "none",
-              backgroundColor: index === 0 ? "rgba(124,92,252,0.18)" : "rgba(255,255,255,0.05)",
-              color: index === 0 ? "#c4b5fd" : "rgba(255,255,255,0.6)",
-              border: index === 0 ? "none" : "1px solid rgba(255,255,255,0.08)",
-              "& .MuiChip-label": { px: 0.4 },
+              height: 22,
+              px: 0.1,
+              fontSize: "10px",
+              fontWeight: 600,
+              textTransform: "uppercase",
+              letterSpacing: "0.03em",
+              borderRadius: "5px",
+              backgroundColor: filter === "All" ? "rgba(124,92,252,0.12)" : "transparent",
+              color: filter === "All" ? "#a78bfa" : "#5b5b70",
+              border: filter === "All" ? "1px solid rgba(124,92,252,0.3)" : "1px solid transparent",
+              "& .MuiChip-label": { px: 0.75 },
             }}
           />
         ))}
@@ -250,11 +325,12 @@ function CommandCenterMockup() {
         sx={{
           flex: 1,
           minHeight: 0,
+          overflowY: "auto",
           display: "flex",
           flexDirection: "column",
-          gap: 1,
-          overflow: "auto",
-          pr: 0.4,
+          gap: "1px",
+          px: 1.5,
+          py: 0.75,
           "&::-webkit-scrollbar": { width: "4px" },
           "&::-webkit-scrollbar-thumb": {
             background: "rgba(255,255,255,0.12)",
@@ -262,110 +338,254 @@ function CommandCenterMockup() {
           },
         }}
       >
-        {tasks.map((task) => (
-          <Box
-            key={task.message}
-            sx={{
-              borderRadius: 1.5,
-              border: "1px solid rgba(255,255,255,0.08)",
-              backgroundColor: "rgba(255,255,255,0.02)",
-              p: 1.3,
-              display: "flex",
-              flexDirection: "column",
-              gap: 0.9,
-            }}
-          >
-            <Chip
-              size="small"
-              label={task.skill}
+        {feedRows.map((row, index) => {
+          if (row.type === "system") {
+            return (
+              <Box
+                key={`system-${index}`}
+                sx={{
+                  display: "grid",
+                  gridTemplateColumns: "56px 14px 1fr",
+                  alignItems: "center",
+                  columnGap: 0.7,
+                }}
+              >
+                <Typography sx={{ minWidth: 56, fontFamily: "monospace", fontSize: "10px", color: "#4b4b60", lineHeight: 1.35 }}>
+                  {row.time}
+                </Typography>
+                <Typography sx={{ fontSize: "9px", color: "#4b4b60", lineHeight: 1, textAlign: "center" }}>
+                  {"\u2699"}
+                </Typography>
+                <Typography sx={{ fontSize: "11px", color: "#5b5b70", lineHeight: 1.35 }}>
+                  {row.text}
+                </Typography>
+              </Box>
+            );
+          }
+
+          if (row.type === "completed") {
+            return (
+              <Box
+                key={`completed-${index}`}
+                sx={{
+                  display: "grid",
+                  gridTemplateColumns: "56px 6px 12px 68px 1fr auto",
+                  alignItems: "center",
+                  columnGap: 0.6,
+                  py: 0.25,
+                  opacity: 0.5,
+                }}
+              >
+                <Typography sx={{ minWidth: 56, fontFamily: "monospace", fontSize: "10px", color: "#4b4b60", lineHeight: 1.35 }}>
+                  {row.time}
+                </Typography>
+                <Box sx={{ width: 6, height: 6, borderRadius: "50%", backgroundColor: "#10b981" }} />
+                <ClockIcon color={row.agentColor} />
+                <Typography sx={{ width: 68, fontSize: "10px", fontWeight: 700, color: "#6b6b80", lineHeight: 1.35 }}>
+                  {row.agent}
+                </Typography>
+                <Typography
+                  sx={{
+                    fontSize: "11px",
+                    color: "#5b5b70",
+                    lineHeight: 1.35,
+                    whiteSpace: "nowrap",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    minWidth: 0,
+                  }}
+                >
+                  {row.text}
+                </Typography>
+                <Typography
+                  sx={{
+                    fontSize: "9px",
+                    color: "#5b5b70",
+                    lineHeight: 1.35,
+                    fontStyle: "italic",
+                    ml: 1,
+                  }}
+                >
+                  Task completed
+                </Typography>
+              </Box>
+            );
+          }
+
+          return (
+            <Box
+              key={`pending-${index}`}
               sx={{
-                width: "fit-content",
-                fontSize: "0.62rem",
-                backgroundColor: `${task.color}20`,
-                color: task.color,
-                border: `1px solid ${task.color}40`,
-                height: 24,
+                display: "grid",
+                gridTemplateColumns: "56px 6px 12px 68px 1fr auto",
+                alignItems: "center",
+                columnGap: 0.6,
+                py: 0.25,
               }}
-            />
-            <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.72)", lineHeight: 1.35 }}>
-              {task.message}
-            </Typography>
-            <Box sx={{ display: "flex", gap: 1 }}>
-              <Button
-                size="small"
+            >
+              <Typography sx={{ minWidth: 56, fontFamily: "monospace", fontSize: "10px", color: "#4b4b60", lineHeight: 1.35 }}>
+                {row.time}
+              </Typography>
+              <Box sx={{ width: 6, height: 6, borderRadius: "50%", backgroundColor: "#f59e0b" }} />
+              <ClockIcon color={row.agentColor} />
+              <Typography sx={{ width: 68, fontSize: "10px", fontWeight: 700, color: "#6b6b80", lineHeight: 1.35 }}>
+                {row.agent}
+              </Typography>
+              <Typography
                 sx={{
-                  borderRadius: "999px",
-                  textTransform: "none",
-                  py: 0.4,
-                  px: 1.4,
+                  fontSize: "11px",
+                  color: "#b8b8cc",
+                  lineHeight: 1.35,
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
                   minWidth: 0,
-                  fontSize: "0.7rem",
-                  fontWeight: 600,
-                  backgroundColor: "#7c5cfc",
-                  color: "#fff",
-                  "&:hover": { backgroundColor: "#714dfa" },
                 }}
               >
-                Approve &amp; Run
-              </Button>
-              <Button
-                size="small"
-                variant="outlined"
+                {row.text}
+              </Typography>
+              <Box
                 sx={{
-                  borderRadius: "999px",
-                  textTransform: "none",
-                  py: 0.4,
-                  px: 1.4,
-                  minWidth: 0,
-                  fontSize: "0.7rem",
-                  fontWeight: 600,
-                  borderColor: "rgba(255,255,255,0.2)",
-                  color: "rgba(255,255,255,0.75)",
-                  "&:hover": { borderColor: "rgba(255,255,255,0.5)" },
+                  ml: 1,
+                  px: 0.55,
+                  py: 0.15,
+                  borderRadius: "4px",
+                  fontSize: "9px",
+                  fontWeight: 700,
+                  lineHeight: 1.35,
+                  backgroundColor:
+                    row.statusType === "urgent" ? "rgba(239,68,68,0.12)" : "rgba(245,158,11,0.12)",
+                  color: row.statusType === "urgent" ? "#ef4444" : "#f59e0b",
                 }}
               >
-                Skip
-              </Button>
+                {row.status}
+              </Box>
             </Box>
-          </Box>
-        ))}
+          );
+        })}
       </Box>
       <Box
         sx={{
-          display: "flex",
-          alignItems: "center",
-          borderRadius: 1.5,
-          px: 1.3,
-          py: 0.8,
-          border: "1px solid rgba(255,255,255,0.08)",
-          backgroundColor: "rgba(255,255,255,0.03)",
+          borderTop: "1px solid rgba(255,255,255,0.05)",
+          backgroundColor: "rgba(15,15,21,0.9)",
+          px: 1.5,
+          pt: 0.75,
+          pb: 0.75,
         }}
       >
-        <TextField
-          fullWidth
-          variant="standard"
-          placeholder="Type a command... (e.g., scan collections, run leasing)"
-          InputProps={{
-            disableUnderline: true,
-            sx: {
-              color: "#fff",
-              "& .MuiInputBase-input": {
-                color: "#fff",
-                fontSize: "0.78rem",
-                "&::placeholder": { color: "rgba(255,255,255,0.45)" },
-              },
-            },
-          }}
+        <Box
           sx={{
-            minHeight: 34,
-            "& .MuiInputBase-root": { mt: 0 },
+            display: "flex",
+            alignItems: "center",
+            gap: 0.75,
+            px: "12px",
+            py: "7px",
+            border: "1px solid rgba(255,255,255,0.07)",
+            borderRadius: "8px",
+            backgroundColor: "rgba(255,255,255,0.03)",
           }}
-        />
+        >
+          <Typography sx={{ fontSize: "12px", color: "#a78bfa", lineHeight: 1 }}>{"\u2736"}</Typography>
+          <TextField
+            fullWidth
+            variant="standard"
+            placeholder="Ask Onyx anything or give a command..."
+            InputProps={{
+              disableUnderline: true,
+              sx: {
+                color: "#4b4b60",
+                fontSize: "12px",
+                "& .MuiInputBase-input": {
+                  color: "#4b4b60",
+                  padding: 0,
+                  fontSize: "12px",
+                  "&::placeholder": {
+                    color: "#4b4b60",
+                  },
+                },
+              },
+            }}
+            sx={{ "& .MuiInputBase-root": { mt: 0 }, minWidth: 0 }}
+          />
+          <Button
+            size="small"
+            sx={{
+              minWidth: "42px",
+              backgroundColor: "rgba(255,255,255,0.05)",
+              color: "#5b5b70",
+              borderRadius: "6px",
+              fontSize: "10px",
+              fontWeight: 600,
+              lineHeight: 1,
+              textTransform: "none",
+              px: 1.1,
+              py: 0.2,
+            }}
+          >
+            Send
+          </Button>
+        </Box>
+        <Box sx={{ display: "flex", gap: "12px", mt: 0.75, pl: "22px", flexWrap: "wrap" }}>
+          {["Scan all agents", "Approve all", "Show overdue"].map((suggestion) => (
+            <Chip
+              key={suggestion}
+              label={suggestion}
+              size="small"
+              sx={{
+                height: 22,
+                fontSize: "10px",
+                color: "#3b3b50",
+                backgroundColor: "rgba(255,255,255,0.02)",
+                borderRadius: "12px",
+                border: "1px solid rgba(255,255,255,0.06)",
+                "& .MuiChip-label": { px: 1 },
+              }}
+            />
+          ))}
+        </Box>
+      </Box>
+      <Box
+        sx={{
+          borderTop: "1px solid rgba(255,255,255,0.04)",
+          backgroundColor: "rgba(11,11,16,0.6)",
+          px: "20px",
+          py: "8px",
+          pt: 1,
+          pb: "10px",
+        }}
+      >
+        <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 0.6 }}>
+          <Typography sx={{ fontSize: "10px", fontWeight: 600, color: "#6b6b80", lineHeight: 1 }}>
+            Agent Channels
+          </Typography>
+          <Typography sx={{ fontSize: "9px", color: "#3b3b50", lineHeight: 1 }}>6 of 6 online</Typography>
+        </Box>
+        <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "5px" }}>
+          {["Marketing", "Leasing", "Compliance", "Maintenance", "Bookkeep.", "Collections"].map((agent) => (
+            <Box
+              key={agent}
+              sx={{
+                display: "flex",
+                alignItems: "center",
+                gap: "6px",
+                px: "8px",
+                py: "5px",
+                borderRadius: "6px",
+                backgroundColor: "rgba(255,255,255,0.02)",
+                border: "1px solid rgba(255,255,255,0.04)",
+              }}
+            >
+              <Box sx={{ width: 5, height: 5, borderRadius: "50%", backgroundColor: "#10b981" }} />
+              <Typography sx={{ fontSize: "9px", fontWeight: 600, color: "#8b8ba0", lineHeight: 1 }}>
+                {agent}
+              </Typography>
+            </Box>
+          ))}
+        </Box>
       </Box>
     </Box>
   );
 }
-
 function MarketingMockup() {
   const stats = [
     { label: "Active Listings", value: "6", color: "#7C5CFC" },
