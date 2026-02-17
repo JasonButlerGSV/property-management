@@ -284,6 +284,7 @@ function FSSchedule({ onOpenJobDetails } = {}) {
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const filteredTechnicians = useMemo(() => technicians.filter((technician) => technician.type !== "vendor"), [technicians]);
 
   const [selectedTechnicianIds, setSelectedTechnicianIds] = useState([]);
   const [isUnassignedPanelOpen, setIsUnassignedPanelOpen] = useState(true);
@@ -403,7 +404,7 @@ function FSSchedule({ onOpenJobDetails } = {}) {
   const technicianOptions = useMemo(() => {
     const map = new Map();
 
-    parseList(technicians).forEach((technician) => {
+    parseList(filteredTechnicians).forEach((technician) => {
       const id = toIdString(technician.id);
       if (!id) return;
       if (map.has(id)) return;
@@ -442,7 +443,7 @@ function FSSchedule({ onOpenJobDetails } = {}) {
       if (left.type !== right.type) return left.type.localeCompare(right.type);
       return left.name.localeCompare(right.name);
     });
-}, [technicians, vendors]);
+  }, [filteredTechnicians, vendors]);
 
   const allTechSelected = selectedTechnicianIds.length === 0;
 
@@ -536,7 +537,8 @@ function FSSchedule({ onOpenJobDetails } = {}) {
     const map = new Map();
 
     technicianOptions.forEach((technician) => {
-      map.set(technician.id, technician);
+      const tid = String(technician.id);
+      map.set(tid, { ...technician, id: tid });
     });
 
     normalizedJobs.forEach((job) => {
@@ -564,15 +566,45 @@ function FSSchedule({ onOpenJobDetails } = {}) {
     return Array.from(map.values()).sort((left, right) => {
       if (left.type !== right.type) return left.type.localeCompare(right.type);
       return left.name.localeCompare(right.name);
-    });
+    }).filter((technician) => technician.type !== "vendor");
   }, [normalizedJobs, technicianOptions]);
 
-  const displayedJobs = useMemo(() => {
+  const filteredJobs = useMemo(() => {
     if (allTechSelected) return normalizedJobs;
     return normalizedJobs.filter((job) =>
       (job.filterTechnicianIds || []).some((id) => selectedTechnicianIds.includes(id)),
     );
   }, [normalizedJobs, allTechSelected, selectedTechnicianIds]);
+
+  const displayedJobs = useMemo(() => {
+    if (viewMode === "day") {
+      return filteredJobs.filter((job) => job.scheduledDateKey === dayKey);
+    }
+    if (viewMode === "week") {
+      const weekSet = new Set(weekDateKeys);
+      return filteredJobs.filter((job) => weekSet.has(job.scheduledDateKey));
+    }
+    const monthDateSet = new Set(monthDays.map(toDateKey));
+    return filteredJobs.filter((job) => monthDateSet.has(job.scheduledDateKey));
+  }, [filteredJobs, viewMode, dayKey, weekDateKeys, monthDays]);
+
+  const technicianOptionsMap = useMemo(() => {
+    const map = new Map();
+    technicianOptions.forEach((technician) => {
+      map.set(technician.id, technician);
+    });
+    return map;
+  }, [technicianOptions]);
+
+  const weekViewTechnicians = useMemo(() => {
+    const technicianIdsWithJobs = new Set(
+      displayedJobs
+        .filter((job) => job.technicianGridId && job.technicianGridId !== "unassigned")
+        .map((job) => job.technicianGridId),
+    );
+
+    return filterableTechnicians.filter((technician) => technicianIdsWithJobs.has(technician.id));
+  }, [displayedJobs, filterableTechnicians]);
 
   const unassignedJobs = useMemo(() => {
     return normalizedJobs.filter((job) => job.isUnassigned).sort((left, right) => {
@@ -639,6 +671,8 @@ function FSSchedule({ onOpenJobDetails } = {}) {
     return map;
   }, [displayedJobs, weekDateKeys, weekDates, filterableTechnicians]);
 
+  const weekViewData = weekBuckets;
+
   const monthBuckets = useMemo(() => {
     const keys = new Set(monthDays.map(toDateKey));
     const map = new Map();
@@ -701,11 +735,11 @@ function FSSchedule({ onOpenJobDetails } = {}) {
       const key = String(id);
       if (key.startsWith("vendor-")) {
         const label = key.replace("vendor-", "Vendor ");
-        return { id: key, name: label };
+        return technicianOptionsMap.get(key) || { id: key, name: label };
       }
-      return filterableTechnicians.find((technician) => technician.id === key) || { id: key, name: `Technician ${key}` };
+      return technicianOptionsMap.get(key) || { id: key, name: `Technician ${key}` };
     },
-    [filterableTechnicians],
+    [technicianOptionsMap],
   );
 
   const selectedCustomer = useMemo(
@@ -1886,3 +1920,4 @@ function FSSchedule({ onOpenJobDetails } = {}) {
 }
 
 export default FSSchedule;
+

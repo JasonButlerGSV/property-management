@@ -13,13 +13,24 @@ from properties.models import Customer, Organization, WorkOrder, WorkOrderNote
 class Command(BaseCommand):
     help = "Seed work orders for the FS demo organization"
 
+    def add_arguments(self, parser):
+        parser.add_argument(
+            "--force",
+            action="store_true",
+            help="Delete existing work orders for the organization before reseeding.",
+        )
+
     def handle(self, *args, **options):
         organization = Organization.objects.filter(slug="premier-plumbing-co").first()
         if not organization:
             self.stdout.write(self.style.ERROR("FS organization not found"))
             return
 
-        if WorkOrder.objects.filter(organization=organization).count() > 5:
+        force = options.get("force", False)
+        if force:
+            deleted_count, _ = WorkOrder.objects.filter(organization=organization).delete()
+            self.stdout.write(self.style.WARNING(f"Deleted {deleted_count} existing work orders."))
+        elif WorkOrder.objects.filter(organization=organization).count() > 5:
             self.stdout.write("Enough work orders exist. Skipping.")
             return
 
@@ -27,6 +38,8 @@ class Command(BaseCommand):
         if not customers:
             self.stdout.write(self.style.ERROR("No customers found. Run seed_fs_data first."))
             return
+
+        customer_ids = {customer.id for customer in customers}
 
         demo_user = User.objects.filter(username="demo-fs").first()
         now = timezone.now()
@@ -65,6 +78,9 @@ class Command(BaseCommand):
                     timezone.get_current_timezone(),
                 )
                 scheduled_dt = aware_datetime
+            if customer.id not in customer_ids:
+                raise ValueError("Invalid customer selected for work order seed.")
+
             wo = WorkOrder.objects.create(
                 organization=organization,
                 title=title,
@@ -140,6 +156,8 @@ class Command(BaseCommand):
         for i in range(4):
             template = job_templates[13 + i]
             customer = random.choice(customers)
+            if customer.id not in customer_ids:
+                raise ValueError("Invalid customer selected for work order seed.")
             WorkOrder.objects.create(
                 organization=organization,
                 title=template[0],

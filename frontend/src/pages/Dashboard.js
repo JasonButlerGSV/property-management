@@ -177,6 +177,15 @@ const IconBars = (props) => (
   </IconFrame>
 );
 
+const IconCalendar = (props) => (
+  <IconFrame {...props}>
+    <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+    <path d="M8 3v3M16 3v3M3 8h18" />
+    <path d="M7 12h10" />
+    <path d="M7 15h7" />
+  </IconFrame>
+);
+
 const IconHome = (props) => (
   <IconFrame {...props}>
     <path d="M3 10.5l9-7 9 7" />
@@ -184,7 +193,7 @@ const IconHome = (props) => (
   </IconFrame>
 );
 
-const QUICK_ACTIONS = [
+const PM_QUICK_ACTIONS = [
   { label: "Record Payment", icon: IconCreditCard, to: "/payments/new" },
   { label: "New Bill", icon: IconFile, to: "/accounting/expenses/new" },
   { label: "Add Tenant", icon: IconUserPlus, to: "/tenants/new" },
@@ -193,15 +202,39 @@ const QUICK_ACTIONS = [
   { label: "View Properties", icon: IconHome, to: "/properties" },
 ];
 
-const SUGGESTIONS = ["Scan all agents", "What's my vacancy rate?", "Approve all", "Show overdue tenants"];
+const FS_QUICK_ACTIONS = [
+  { label: "New Job", icon: IconTool, to: "/jobs" },
+  { label: "New Estimate", icon: IconFile, to: "/estimates" },
+  { label: "New Customer", icon: IconUserPlus, to: "/customers" },
+  { label: "Schedule", icon: IconCalendar, to: "/schedule" },
+  { label: "Dispatch", icon: IconBars, to: "/dispatch" },
+  { label: "Pricebook", icon: IconBookkeeping, to: "/pricebook" },
+];
 
-const TABS = [
+const PM_SUGGESTIONS = ["Scan all agents", "What's my vacancy rate?", "Approve all", "Show overdue tenants"];
+const FS_SUGGESTIONS = [
+  "What jobs are scheduled today?",
+  "Show unassigned jobs",
+  "Customer follow-ups due",
+  "Weekly schedule summary",
+];
+
+const PM_TABS = [
   { key: "all", label: "All" },
   { key: "active", label: "Active" },
   { key: "COL", label: "Collections" },
   { key: "LEA", label: "Leasing" },
   { key: "MNT", label: "Maintenance" },
   { key: "ACC", label: "Accounting" },
+];
+
+const FS_TABS = [
+  { key: "all", label: "All" },
+  { key: "active", label: "Active" },
+  { key: "COL", label: "Schedule" },
+  { key: "LEA", label: "Jobs" },
+  { key: "MNT", label: "Estimates" },
+  { key: "ACC", label: "Customers" },
 ];
 
 const CHANNEL_DISPLAY_ORDER = ["MKT", "LEA", "CMP", "MNT", "ACC", "COL"];
@@ -614,9 +647,40 @@ const initialMessages = [
 
 function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   const navigate = useNavigate();
-  const { isLandlord, isTenant, role, loading: userLoading } = useUser();
-  const dashboardConfig = useMemo(() => normalizeAgentConfig(agentFeedConfig), [agentFeedConfig]);
+  const { isFS, isLandlord, isTenant, role, loading: userLoading } = useUser();
+  const dashboardConfig = useMemo(() => {
+    const normalized = normalizeAgentConfig(agentFeedConfig);
+    if (!isFS) {
+      return normalized;
+    }
+
+    return {
+      ...normalized,
+      agentTypes: normalized.agentTypes.map((agentType) => {
+        if (agentType.code === "CMP") {
+          return {
+            ...agentType,
+            label: "Job Scheduling",
+            summary: "Optimize scheduling and dispatch operations",
+          };
+        }
+
+        if (agentType.code === "COL") {
+          return {
+            ...agentType,
+            label: "Customer Follow-up",
+            summary: "Track customer communications and follow-ups",
+          };
+        }
+
+        return agentType;
+      }),
+    };
+  }, [agentFeedConfig, isFS]);
   const displayConfig = useMemo(() => buildAgentDisplayConfig(dashboardConfig), [dashboardConfig]);
+  const tabs = isFS ? FS_TABS : PM_TABS;
+  const quickActions = isFS ? FS_QUICK_ACTIONS : PM_QUICK_ACTIONS;
+  const suggestions = isFS ? FS_SUGGESTIONS : PM_SUGGESTIONS;
 
   const [tasks, setTasks] = useState([]);
   const [skills, setSkills] = useState([]);
@@ -1099,7 +1163,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
               className="dashboard-command-filters"
               sx={{ display: "inline-flex", alignItems: "center", gap: 0.5, flex: "1 1 auto", minWidth: 0, overflowX: "auto" }}
             >
-              {TABS.map((tab) => (
+              {tabs.map((tab) => (
                 <Button
                   key={tab.key}
                   size="small"
@@ -1337,7 +1401,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
             </Button>
           </Box>
           <Box className="dashboard-suggestion-chips">
-            {SUGGESTIONS.map((suggestion) => (
+            {suggestions.map((suggestion) => (
               <button
                 key={suggestion}
                 type="button"
@@ -1352,7 +1416,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
       </Box>
 
       <Box className="dashboard-quick-grid">
-        {QUICK_ACTIONS.map((action) => (
+        {quickActions.map((action) => (
           <Button
             key={action.label}
             className="dashboard-quick-btn"

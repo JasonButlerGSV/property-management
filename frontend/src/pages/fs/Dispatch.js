@@ -693,7 +693,7 @@ function FSDispatch() {
                     textAlign: "center",
                   }}
                 >
-                  <Typography sx={{ color: "#22c55e", fontSize: 13 }}>âœ“ All jobs assigned</Typography>
+                  <Typography sx={{ color: "#22c55e", fontSize: 13 }}>&#10003; All jobs assigned</Typography>
                 </Box>
               ) : (
                 unassignedJobs.map((job) => (
