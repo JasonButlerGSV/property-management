@@ -19,11 +19,11 @@ from .models import (
     RentalApplication,
     Tenant,
     Unit,
-  UserProfile,
-  Vendor,
-  VendorInvoice,
-  VendorInvitation,
-  Bill,
+    UserProfile,
+    Vendor,
+    VendorInvoice,
+    VendorInvitation,
+    Bill,
     BillPayment,
     Document,
     Expense,
@@ -50,6 +50,13 @@ from .models import (
     AgentTask,
     AgentChatMessage,
     AutoPayEnrollment,
+    Customer,
+    PricebookCategory,
+    PricebookItem,
+    Estimate,
+    EstimateLine,
+    ServiceAgreement,
+    ServiceAgreementLine,
 )
 from .mixins import resolve_request_organization
 
@@ -816,6 +823,27 @@ class WorkOrderSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
+
+
+class FSWorkOrderSerializer(serializers.ModelSerializer):
+    customer_name = serializers.CharField(source="customer.full_name", read_only=True, default="")
+    assigned_to_name = serializers.SerializerMethodField()
+    vendor_name = serializers.CharField(source="vendor.business_name", read_only=True, default="")
+    job_address = serializers.ReadOnlyField()
+    notes_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = WorkOrder
+        fields = "__all__"
+        read_only_fields = ["organization", "created_at", "updated_at"]
+
+    def get_assigned_to_name(self, obj):
+        if obj.assigned_to:
+            return f"{obj.assigned_to.first_name} {obj.assigned_to.last_name}".strip() or obj.assigned_to.username
+        return ""
+
+    def get_notes_count(self, obj):
+        return obj.notes.count() if hasattr(obj, "notes") else 0
 
 
 class WorkOrderListSerializer(serializers.ModelSerializer):
@@ -1657,6 +1685,8 @@ class LeadListSerializer(serializers.ModelSerializer):
     property_name = serializers.CharField(source="property.name", read_only=True)
     unit_number = serializers.CharField(source="unit.unit_number", read_only=True)
     activity_count = serializers.SerializerMethodField(read_only=True)
+    is_overdue = serializers.SerializerMethodField(read_only=True)
+    days_since_activity = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = Lead
@@ -1677,7 +1707,11 @@ class LeadListSerializer(serializers.ModelSerializer):
             "desired_move_in",
             "tour_date",
             "days_in_pipeline",
+            "next_follow_up",
+            "last_activity_at",
             "last_contacted_at",
+            "is_overdue",
+            "days_since_activity",
             "created_at",
             "activity_count",
         ]
@@ -1685,6 +1719,17 @@ class LeadListSerializer(serializers.ModelSerializer):
 
     def get_activity_count(self, obj):
         return obj.activities.count()
+
+    def get_is_overdue(self, obj):
+        if obj.next_follow_up and obj.next_follow_up < timezone.now():
+            return True
+        return False
+
+    def get_days_since_activity(self, obj):
+        ref = obj.last_activity_at or obj.updated_at or obj.created_at
+        if ref:
+            return (timezone.now() - ref).days
+        return None
 
 
 class LeadDetailSerializer(LeadListSerializer):
@@ -1726,6 +1771,7 @@ class LeadCreateSerializer(serializers.ModelSerializer):
             "tour_date",
             "tour_notes",
             "notes",
+            "next_follow_up",
             "assigned_to",
         ]
 
@@ -2071,3 +2117,131 @@ class MyMaintenanceSerializer(serializers.ModelSerializer):
 class MaintenanceCommentSerializer(serializers.Serializer):
     comment = serializers.CharField(max_length=3000, allow_blank=False)
 
+
+class CustomerSerializer(serializers.ModelSerializer):
+    full_name = serializers.ReadOnlyField()
+    full_address = serializers.ReadOnlyField()
+
+    class Meta:
+        model = Customer
+        fields = "__all__"
+        read_only_fields = ["organization", "created_at", "updated_at"]
+
+
+class PricebookCategorySerializer(serializers.ModelSerializer):
+    item_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = PricebookCategory
+        fields = "__all__"
+        read_only_fields = ["organization", "created_at"]
+
+    def get_item_count(self, obj):
+        return obj.items.filter(is_active=True).count() if hasattr(obj, "items") else 0
+
+
+class PricebookItemSerializer(serializers.ModelSerializer):
+    category_name = serializers.CharField(source="category.name", read_only=True, default="")
+    margin = serializers.ReadOnlyField()
+
+    class Meta:
+        model = PricebookItem
+        fields = "__all__"
+        read_only_fields = ["organization", "created_at", "updated_at"]
+
+
+class EstimateLineSerializer(serializers.ModelSerializer):
+    line_total = serializers.ReadOnlyField()
+    tax_amount = serializers.ReadOnlyField()
+    pricebook_item_name = serializers.CharField(source="pricebook_item.name", read_only=True, default="")
+
+    class Meta:
+        model = EstimateLine
+        fields = "__all__"
+
+
+class EstimateSerializer(serializers.ModelSerializer):
+    lines = EstimateLineSerializer(many=True, read_only=True)
+    customer_name = serializers.CharField(source="customer.full_name", read_only=True, default="")
+    line_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Estimate
+        fields = "__all__"
+        read_only_fields = [
+            "organization",
+            "created_at",
+            "updated_at",
+            "sent_at",
+            "viewed_at",
+            "approved_at",
+            "declined_at",
+            "approval_token",
+            "converted_job",
+        ]
+
+    def get_line_count(self, obj):
+        return obj.lines.count() if hasattr(obj, "lines") else 0
+
+
+class EstimatePublicSerializer(serializers.ModelSerializer):
+    lines = EstimateLineSerializer(many=True, read_only=True)
+    customer_name = serializers.CharField(source="customer.full_name", read_only=True, default="")
+
+    class Meta:
+        model = Estimate
+        fields = [
+            "id",
+            "estimate_number",
+            "title",
+            "description",
+            "status",
+            "job_address_line1",
+            "job_address_line2",
+            "job_city",
+            "job_state",
+            "job_zip_code",
+            "subtotal",
+            "tax_amount",
+            "discount_amount",
+            "total",
+            "customer_message",
+            "valid_until",
+            "lines",
+            "customer_name",
+            "created_at",
+        ]
+
+
+class ServiceAgreementLineSerializer(serializers.ModelSerializer):
+    line_total = serializers.ReadOnlyField()
+    tax_amount = serializers.ReadOnlyField()
+    pricebook_item_name = serializers.CharField(
+        source="pricebook_item.name", read_only=True, default=""
+    )
+
+    class Meta:
+        model = ServiceAgreementLine
+        fields = "__all__"
+
+
+class ServiceAgreementSerializer(serializers.ModelSerializer):
+    lines = ServiceAgreementLineSerializer(many=True, read_only=True)
+    customer_name = serializers.CharField(source="customer.full_name", read_only=True, default="")
+    line_count = serializers.SerializerMethodField()
+    is_active = serializers.ReadOnlyField()
+
+    class Meta:
+        model = ServiceAgreement
+        fields = "__all__"
+        read_only_fields = [
+            "organization",
+            "created_at",
+            "updated_at",
+            "approved_at",
+            "cancelled_at",
+            "approval_token",
+        ]
+
+    def get_line_count(self, obj):
+        return obj.lines.count() if hasattr(obj, "lines") else 0

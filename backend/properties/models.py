@@ -1,4 +1,5 @@
 from django.contrib.auth.models import User
+from datetime import date
 from decimal import Decimal
 from django.db import models
 from django.core.exceptions import ValidationError
@@ -1183,17 +1184,62 @@ class WorkOrder(models.Model):
         "Organization", on_delete=models.CASCADE, related_name="work_orders"
     )
     maintenance_request = models.ForeignKey(
-        "MaintenanceRequest", on_delete=models.CASCADE, related_name="work_orders"
+        "MaintenanceRequest", on_delete=models.CASCADE, related_name="work_orders", null=True, blank=True
     )
-    vendor = models.ForeignKey("Vendor", on_delete=models.CASCADE, related_name="work_orders")
+    customer = models.ForeignKey(
+        "Customer", on_delete=models.SET_NULL, null=True, blank=True, related_name="work_orders"
+    )
+    assigned_to = models.ForeignKey(
+        "auth.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="assigned_work_orders"
+    )
+    vendor = models.ForeignKey(
+        "Vendor", on_delete=models.CASCADE, related_name="work_orders", null=True, blank=True
+    )
+    source_estimate = models.ForeignKey(
+        "Estimate", on_delete=models.SET_NULL, null=True, blank=True, related_name="work_orders"
+    )
 
     title = models.CharField(max_length=200)
     description = models.TextField(blank=True, default="")
     priority = models.CharField(max_length=20, choices=PRIORITY_CHOICES, default=PRIORITY_MEDIUM)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_ASSIGNED)
 
+    estimated_duration_minutes = models.PositiveIntegerField(default=60)
     scheduled_date = models.DateTimeField(null=True, blank=True)
+    scheduled_end = models.DateTimeField(null=True, blank=True)
+    time_window_start = models.TimeField(null=True, blank=True, help_text="Earliest arrival time")
+    time_window_end = models.TimeField(null=True, blank=True, help_text="Latest arrival time")
     completed_date = models.DateTimeField(null=True, blank=True)
+    completed_by = models.ForeignKey(
+        "auth.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="completed_work_orders"
+    )
+    completion_notes = models.TextField(blank=True)
+
+    JOB_TYPE_SERVICE = "service"
+    JOB_TYPE_INSTALL = "install"
+    JOB_TYPE_REPAIR = "repair"
+    JOB_TYPE_MAINTENANCE = "maintenance"
+    JOB_TYPE_INSPECTION = "inspection"
+    JOB_TYPE_ESTIMATE_FOLLOWUP = "estimate_followup"
+
+    JOB_TYPE_CHOICES = [
+        (JOB_TYPE_SERVICE, "Service Call"),
+        (JOB_TYPE_INSTALL, "Installation"),
+        (JOB_TYPE_REPAIR, "Repair"),
+        (JOB_TYPE_MAINTENANCE, "Maintenance"),
+        (JOB_TYPE_INSPECTION, "Inspection"),
+        (JOB_TYPE_ESTIMATE_FOLLOWUP, "Estimate Follow-up"),
+    ]
+
+    job_type = models.CharField(
+        max_length=50, blank=True, default=JOB_TYPE_SERVICE, choices=JOB_TYPE_CHOICES
+    )
+
+    job_address_line1 = models.CharField(max_length=200, blank=True)
+    job_address_line2 = models.CharField(max_length=200, blank=True)
+    job_city = models.CharField(max_length=100, blank=True)
+    job_state = models.CharField(max_length=50, blank=True)
+    job_zip_code = models.CharField(max_length=20, blank=True)
 
     estimated_cost = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     actual_cost = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
@@ -1218,7 +1264,19 @@ class WorkOrder(models.Model):
         ordering = ["-created_at"]
 
     def __str__(self):
-        return f"WO-{self.id}: {self.title} ({self.vendor.name})"
+        vendor_name = self.vendor.name if self.vendor else "No Vendor"
+        return f"WO-{self.id}: {self.title} ({vendor_name})"
+
+    @__import__("builtins").property
+    def job_address(self):
+        parts = [
+            self.job_address_line1,
+            self.job_address_line2,
+            self.job_city,
+            self.job_state,
+            self.job_zip_code,
+        ]
+        return ", ".join(p for p in parts if p)
 
 
 class VendorInvitation(models.Model):
@@ -2177,6 +2235,8 @@ class Lead(models.Model):
 
     # General
     notes = models.TextField(blank=True, default="")
+    next_follow_up = models.DateTimeField(null=True, blank=True)
+    last_activity_at = models.DateTimeField(null=True, blank=True)
     assigned_to = models.ForeignKey(
         "auth.User",
         on_delete=models.SET_NULL,
@@ -2350,6 +2410,351 @@ class AgentChatMessage(models.Model):
     tasks_created = models.ManyToManyField(AgentTask, blank=True, related_name="source_messages")
     created_at = models.DateTimeField(auto_now_add=True)
 
-    class Meta:
-        ordering = ["created_at"]
+class Meta:
+    ordering = ["created_at"]
 
+
+class Customer(models.Model):
+    organization = models.ForeignKey(
+        Organization, on_delete=models.CASCADE, related_name="customers"
+    )
+    first_name = models.CharField(max_length=100)
+    last_name = models.CharField(max_length=100)
+    email = models.EmailField(blank=True)
+    phone = models.CharField(max_length=30, blank=True)
+
+    company_name = models.CharField(max_length=200, blank=True)
+    address_line1 = models.CharField(max_length=200, blank=True)
+    address_line2 = models.CharField(max_length=200, blank=True)
+    city = models.CharField(max_length=100, blank=True)
+    state = models.CharField(max_length=50, blank=True)
+    zip_code = models.CharField(max_length=20, blank=True)
+
+    notes = models.TextField(blank=True)
+    tags = models.JSONField(default=list, blank=True)
+    source = models.CharField(max_length=50, blank=True, default="direct")
+
+    lead = models.ForeignKey(
+        "Lead", on_delete=models.SET_NULL, null=True, blank=True, related_name="converted_customers"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return self.full_name
+
+    @builtin_property
+    def full_name(self):
+        return f"{self.first_name} {self.last_name}".strip()
+
+    @builtin_property
+    def full_address(self):
+        line2 = self.address_line2.strip()
+        parts = [self.address_line1.strip(), line2] if line2 else [self.address_line1.strip()]
+        city = self.city.strip()
+        state = self.state.strip()
+        zip_code = self.zip_code.strip()
+        city_state_zip = ", ".join(part for part in [city, state, zip_code] if part).strip()
+        if city_state_zip:
+            parts.append(city_state_zip)
+        return ", ".join(part for part in parts if part)
+
+
+class PricebookCategory(models.Model):
+    organization = models.ForeignKey(
+        Organization, on_delete=models.CASCADE, related_name="pricebook_categories"
+    )
+    name = models.CharField(max_length=150)
+    description = models.TextField(blank=True)
+    sort_order = models.IntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["sort_order", "name"]
+        verbose_name_plural = "Pricebook categories"
+
+    def __str__(self):
+        return self.name
+
+
+class PricebookItem(models.Model):
+    UNIT_CHOICES = [
+        ("each", "Each"),
+        ("hour", "Hour"),
+        ("sqft", "Square Foot"),
+        ("linear_ft", "Linear Foot"),
+        ("flat", "Flat"),
+    ]
+
+    organization = models.ForeignKey(
+        Organization, on_delete=models.CASCADE, related_name="pricebook_items"
+    )
+    category = models.ForeignKey(
+        PricebookCategory,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="items",
+    )
+    name = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    sku = models.CharField(max_length=50, blank=True)
+    unit_type = models.CharField(max_length=20, choices=UNIT_CHOICES, default="each")
+    unit_price = models.DecimalField(
+        max_digits=10, decimal_places=2, default=Decimal("0.00")
+    )
+    cost = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0.00"))
+    margin = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("0.00"))
+    tax_rate = models.DecimalField(
+        max_digits=5, decimal_places=2, default=Decimal("0.00")
+    )
+    is_taxable = models.BooleanField(default=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["category__sort_order", "name"]
+
+    def __str__(self):
+        return self.name
+
+
+class Estimate(models.Model):
+    STATUS_DRAFT = "draft"
+    STATUS_SENT = "sent"
+    STATUS_VIEWED = "viewed"
+    STATUS_APPROVED = "approved"
+    STATUS_DECLINED = "declined"
+    STATUS_EXPIRED = "expired"
+    STATUS_CONVERTED = "converted"
+    STATUS_CHOICES = [
+        (STATUS_DRAFT, "Draft"),
+        (STATUS_SENT, "Sent"),
+        (STATUS_VIEWED, "Viewed"),
+        (STATUS_APPROVED, "Approved"),
+        (STATUS_DECLINED, "Declined"),
+        (STATUS_EXPIRED, "Expired"),
+        (STATUS_CONVERTED, "Converted"),
+    ]
+
+    organization = models.ForeignKey(
+        Organization, on_delete=models.CASCADE, related_name="estimates"
+    )
+    customer = models.ForeignKey(
+        Customer, on_delete=models.CASCADE, related_name="estimates"
+    )
+    estimate_number = models.CharField(max_length=50, blank=True)
+    title = models.CharField(max_length=200, blank=True)
+    description = models.TextField(blank=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_DRAFT)
+    job_address_line1 = models.CharField(max_length=200, blank=True)
+    job_address_line2 = models.CharField(max_length=200, blank=True)
+    job_city = models.CharField(max_length=100, blank=True)
+    job_state = models.CharField(max_length=50, blank=True)
+    job_zip_code = models.CharField(max_length=20, blank=True)
+    subtotal = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    tax_amount = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    discount_amount = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    total = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    notes = models.TextField(blank=True)
+    customer_message = models.TextField(blank=True)
+    valid_until = models.DateField(null=True, blank=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+    viewed_at = models.DateTimeField(null=True, blank=True)
+    approved_at = models.DateTimeField(null=True, blank=True)
+    declined_at = models.DateTimeField(null=True, blank=True)
+    approval_token = models.CharField(
+        max_length=64, blank=True, unique=True, null=True
+    )
+    converted_job = models.ForeignKey(
+        "WorkOrder",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="converted_jobs",
+    )
+    created_by = models.ForeignKey(
+        "auth.User",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        if not self.estimate_number:
+            self.estimate_number = f"EST-{self.pk:05d}"
+            super().save(update_fields=["estimate_number"])
+
+    def recalculate_totals(self):
+        subtotal = Decimal("0.00")
+        tax_amount = Decimal("0.00")
+        for line in self.lines.all():
+            subtotal += line.line_total
+            if line.is_taxable:
+                tax_amount += line.tax_amount
+        self.subtotal = subtotal
+        self.tax_amount = tax_amount
+        self.total = (subtotal + tax_amount - self.discount_amount).quantize(Decimal("0.01"))
+        return self.total
+
+
+class EstimateLine(models.Model):
+    estimate = models.ForeignKey(Estimate, on_delete=models.CASCADE, related_name="lines")
+    pricebook_item = models.ForeignKey(
+        PricebookItem, on_delete=models.SET_NULL, null=True, blank=True
+    )
+    description = models.CharField(max_length=300)
+    quantity = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("1.00"))
+    unit_price = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0.00"))
+    tax_rate = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("0.00"))
+    is_taxable = models.BooleanField(default=True)
+    sort_order = models.IntegerField(default=0)
+
+    class Meta:
+        ordering = ["sort_order", "pk"]
+
+    @builtin_property
+    def line_total(self):
+        return (self.quantity * self.unit_price).quantize(Decimal("0.01"))
+
+    @builtin_property
+    def tax_amount(self):
+        if not self.is_taxable:
+            return Decimal("0.00")
+        return (self.line_total * (self.tax_rate / Decimal("100"))).quantize(Decimal("0.01"))
+
+    def __str__(self):
+        return f"{self.description} ({self.estimate_id})"
+
+
+class ServiceAgreement(models.Model):
+    FREQUENCY_MONTHLY = "monthly"
+    FREQUENCY_QUARTERLY = "quarterly"
+    FREQUENCY_SEMI_ANNUAL = "semi_annual"
+    FREQUENCY_ANNUAL = "annual"
+    FREQUENCY_CUSTOM = "custom"
+    FREQUENCY_CHOICES = [
+        (FREQUENCY_MONTHLY, "Monthly"),
+        (FREQUENCY_QUARTERLY, "Quarterly"),
+        (FREQUENCY_SEMI_ANNUAL, "Semi-Annual"),
+        (FREQUENCY_ANNUAL, "Annual"),
+        (FREQUENCY_CUSTOM, "Custom"),
+    ]
+
+    STATUS_DRAFT = "draft"
+    STATUS_ACTIVE = "active"
+    STATUS_PAUSED = "paused"
+    STATUS_EXPIRED = "expired"
+    STATUS_CANCELLED = "cancelled"
+    STATUS_CHOICES = [
+        (STATUS_DRAFT, "Draft"),
+        (STATUS_ACTIVE, "Active"),
+        (STATUS_PAUSED, "Paused"),
+        (STATUS_EXPIRED, "Expired"),
+        (STATUS_CANCELLED, "Cancelled"),
+    ]
+
+    organization = models.ForeignKey(
+        Organization, on_delete=models.CASCADE, related_name="service_agreements"
+    )
+    customer = models.ForeignKey(
+        Customer, on_delete=models.CASCADE, related_name="service_agreements"
+    )
+    agreement_number = models.CharField(max_length=50, blank=True)
+    title = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_DRAFT)
+    frequency = models.CharField(
+        max_length=20, choices=FREQUENCY_CHOICES, default=FREQUENCY_MONTHLY
+    )
+    start_date = models.DateField()
+    end_date = models.DateField(null=True, blank=True)
+    next_service_date = models.DateField(null=True, blank=True)
+    subtotal = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    tax_amount = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    total = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    notes = models.TextField(blank=True)
+    customer_message = models.TextField(blank=True)
+    auto_renew = models.BooleanField(default=False)
+    approval_token = models.CharField(
+        max_length=64, blank=True, unique=True, null=True
+    )
+    approved_at = models.DateTimeField(null=True, blank=True)
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+    created_by = models.ForeignKey(
+        "auth.User",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        if not self.agreement_number:
+            self.agreement_number = f"SA-{self.pk:05d}"
+            super().save(update_fields=["agreement_number"])
+
+    def recalculate_totals(self):
+        subtotal = Decimal("0.00")
+        tax_amount = Decimal("0.00")
+        for line in self.lines.all():
+            subtotal += line.line_total
+            if line.is_taxable:
+                tax_amount += line.tax_amount
+        self.subtotal = subtotal
+        self.tax_amount = tax_amount
+        self.total = (subtotal + tax_amount).quantize(Decimal("0.01"))
+        return self.total
+
+    @builtin_property
+    def is_active(self):
+        return (
+            self.status == self.STATUS_ACTIVE
+            and (self.end_date is None or self.end_date >= date.today())
+        )
+
+
+class ServiceAgreementLine(models.Model):
+    agreement = models.ForeignKey(
+        ServiceAgreement, on_delete=models.CASCADE, related_name="lines"
+    )
+    pricebook_item = models.ForeignKey(
+        PricebookItem, on_delete=models.SET_NULL, null=True, blank=True
+    )
+    description = models.CharField(max_length=300)
+    quantity = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("1.00"))
+    unit_price = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0.00"))
+    tax_rate = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("0.00"))
+    is_taxable = models.BooleanField(default=True)
+    sort_order = models.IntegerField(default=0)
+
+    class Meta:
+        ordering = ["sort_order", "pk"]
+
+    @builtin_property
+    def line_total(self):
+        return (self.quantity * self.unit_price).quantize(Decimal("0.01"))
+
+    @builtin_property
+    def tax_amount(self):
+        if not self.is_taxable:
+            return Decimal("0.00")
+        return (self.line_total * (self.tax_rate / Decimal("100"))).quantize(
+            Decimal("0.01")
+        )

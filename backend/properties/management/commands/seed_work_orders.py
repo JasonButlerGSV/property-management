@@ -1,196 +1,215 @@
-from decimal import Decimal
+"""Seed work orders for the FS demo organization."""
+
 import random
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 
 from django.contrib.auth.models import User
 from django.core.management.base import BaseCommand
-from django.db import transaction
 from django.utils import timezone
 
-from properties.models import (
-    Bill,
-    BillPayment,
-    Property,
-    MaintenanceRequest,
-    Organization,
-    Vendor,
-    WorkOrder,
-    WorkOrderNote,
-)
+from properties.models import Customer, Organization, WorkOrder, WorkOrderNote
 
 
 class Command(BaseCommand):
-    help = "Seed demo work orders and vendor portal data."
+    help = "Seed work orders for the FS demo organization"
 
     def handle(self, *args, **options):
-        with transaction.atomic():
-            organization = self._resolve_organization()
-            if not organization:
-                self.stdout.write(self.style.WARNING("No organization found for seeding work orders."))
-                return
+        organization = Organization.objects.filter(slug="premier-plumbing-co").first()
+        if not organization:
+            self.stdout.write(self.style.ERROR("FS organization not found"))
+            return
 
-            vendors = list(Vendor.objects.filter(organization=organization).order_by("id"))
-            if not vendors:
-                self.stdout.write(self.style.WARNING("No vendors found for seeding work orders."))
-                return
+        if WorkOrder.objects.filter(organization=organization).count() > 5:
+            self.stdout.write("Enough work orders exist. Skipping.")
+            return
 
-            maintenance_requests = list(
-                MaintenanceRequest.objects.filter(organization=organization).order_by("id")
-            )
-            if not maintenance_requests:
-                self.stdout.write(self.style.WARNING("No maintenance requests found for seeding work orders."))
-                return
+        customers = list(Customer.objects.filter(organization=organization))
+        if not customers:
+            self.stdout.write(self.style.ERROR("No customers found. Run seed_fs_data first."))
+            return
 
-            chosen_vendors = vendors[:6]
-            work_order_statuses = [
-                WorkOrder.STATUS_ASSIGNED,
-                WorkOrder.STATUS_ACCEPTED,
-                WorkOrder.STATUS_IN_PROGRESS,
-                WorkOrder.STATUS_COMPLETED,
-            ]
-            priorities = [
-                WorkOrder.PRIORITY_LOW,
-                WorkOrder.PRIORITY_MEDIUM,
-                WorkOrder.PRIORITY_HIGH,
-                WorkOrder.PRIORITY_EMERGENCY,
-            ]
-            payment_methods = [
-                BillPayment.PAYMENT_METHOD_BANK_TRANSFER,
-                BillPayment.PAYMENT_METHOD_CHECK,
-                BillPayment.PAYMENT_METHOD_CASH,
-            ]
+        demo_user = User.objects.filter(username="demo-fs").first()
+        now = timezone.now()
+        today = now.date()
 
-            total_notes = 0
-            total_work_orders = 0
-            today = timezone.now().date()
+        job_templates = [
+            ("AC Tune-Up", "service", 90, 149.00),
+            ("Drain Cleaning", "repair", 60, 175.00),
+            ("Water Heater Inspection", "inspection", 45, 95.00),
+            ("Toilet Replacement", "install", 120, 350.00),
+            ("Electrical Panel Inspection", "inspection", 60, 125.00),
+            ("Faucet Repair", "repair", 45, 85.00),
+            ("Garbage Disposal Install", "install", 90, 225.00),
+            ("Furnace Tune-Up", "service", 90, 165.00),
+            ("Pipe Leak Repair", "repair", 60, 195.00),
+            ("Outlet Installation", "install", 45, 95.00),
+            ("Sump Pump Service", "service", 60, 145.00),
+            ("Bathroom Fan Install", "install", 120, 275.00),
+            ("Thermostat Replacement", "install", 45, 135.00),
+            ("Kitchen Sink Repair", "repair", 75, 155.00),
+            ("Annual HVAC Maintenance", "maintenance", 120, 199.00),
+            ("Smoke Detector Install", "install", 30, 75.00),
+            ("Water Line Repair", "repair", 90, 285.00),
+            ("Sprinkler System Check", "inspection", 60, 110.00),
+        ]
 
-            for vendor in chosen_vendors:
-                for _ in range(random.randint(2, 3)):
-                    maintenance_request = random.choice(maintenance_requests)
-                    status = random.choice(work_order_statuses)
-                    scheduled_date = timezone.now() + timedelta(days=random.randint(-2, 5))
-                    estimated_cost = Decimal(random.randint(120, 2200)) + Decimal(f"0.{random.randint(0, 99):02d}")
+        priorities = ["low"] * 5 + ["medium"] * 10 + ["high"] * 4 + ["emergency"] * 1
 
-                    property_obj = maintenance_request.unit.property if maintenance_request.unit else None
-                    unit = maintenance_request.unit
+        created_work_orders = []
 
-                    work_order = WorkOrder.objects.create(
-                        organization=organization,
-                        maintenance_request=maintenance_request,
-                        vendor=vendor,
-                        title=f"{vendor.name} job for request #{maintenance_request.id}",
-                        description="Assigned from seed data.",
-                        priority=random.choice(priorities),
-                        status=status,
-                        scheduled_date=scheduled_date,
-                        estimated_cost=estimated_cost,
-                        property=property_obj,
-                        unit=unit,
-                    )
-                    if status == WorkOrder.STATUS_COMPLETED:
-                        work_order.completed_date = scheduled_date + timedelta(days=random.randint(1, 5))
-                        work_order.actual_cost = estimated_cost + Decimal(
-                            f"0.{random.randint(0, 99):02d}"
-                        )
-
-                    work_order.save(update_fields=["completed_date", "actual_cost", "updated_at"])
-
-                    for idx in range(random.randint(2, 3)):
-                        is_vendor = idx % 2 == 0
-                        if is_vendor and vendor.user:
-                            author = vendor.user
-                            author_name = vendor.user.get_full_name() or vendor.user.username
-                        else:
-                            author = None
-                            author_name = "Landlord"
-
-                        WorkOrderNote.objects.create(
-                            work_order=work_order,
-                            author=author,
-                            author_name=author_name,
-                            is_vendor=is_vendor,
-                            message=f"{author_name} update #{idx + 1} for seeded work order",
-                        )
-                        total_notes += 1
-
-                    if status == WorkOrder.STATUS_COMPLETED:
-                        bill_amount = work_order.actual_cost or estimated_cost
-                        bill = Bill.objects.create(
-                            organization=organization,
-                            vendor=vendor,
-                            property=property_obj,
-                            unit=unit,
-                            bill_number=f"WO-{work_order.id}-{today:%Y%m%d}",
-                            description=f"Seeded invoice for {work_order.title}",
-                            amount=bill_amount,
-                            tax_amount=Decimal("0.00"),
-                            total_amount=bill_amount,
-                            amount_paid=bill_amount,
-                            balance_due=Decimal("0.00"),
-                            bill_date=today,
-                            due_date=today,
-                            status=Bill.STATUS_PAID,
-                            notes=f"Seeded payment for {vendor.name}",
-                        )
-                        work_order.bill = bill
-                        work_order.save(update_fields=["bill"])
-                        BillPayment.objects.create(
-                            organization=organization,
-                            bill=bill,
-                            amount=bill_amount,
-                            payment_date=today,
-                            payment_method=random.choice(payment_methods),
-                            reference="Seeded full payment",
-                        )
-
-                    total_work_orders += 1
-
-            self._ensure_test_vendor_user(chosen_vendors, organization)
-            self.stdout.write(
-                self.style.SUCCESS(
-                    f"Seeded {total_work_orders} work orders with {total_notes} notes. "
-                    "Vendor portal test account: vendor_knox_plumbing / vendor123"
+        def make_wo(title, job_type, duration, cost, customer, status, sched_date, sched_time, assigned):
+            scheduled_dt = None
+            if sched_date and sched_time:
+                aware_datetime = timezone.make_aware(
+                    datetime.combine(sched_date, sched_time),
+                    timezone.get_current_timezone(),
                 )
+                scheduled_dt = aware_datetime
+            wo = WorkOrder.objects.create(
+                organization=organization,
+                title=title,
+                description=f"Scheduled {job_type} job: {title}",
+                job_type=job_type,
+                priority=random.choice(priorities),
+                status=status,
+                customer=customer,
+                assigned_to=demo_user if assigned else None,
+                scheduled_date=scheduled_dt,
+                estimated_duration_minutes=duration,
+                estimated_cost=cost,
+                job_address_line1=customer.address_line1,
+                job_city=customer.city,
+                job_state=customer.state,
+                job_zip_code=customer.zip_code,
+            )
+            created_work_orders.append(wo)
+            return wo
+
+        hours = [time(h, m) for h in range(7, 17) for m in (0, 30)]
+
+        for i in range(4):
+            template = job_templates[i]
+            status = ["completed", "in_progress", "assigned", "assigned"][i]
+            job = make_wo(
+                template[0],
+                template[1],
+                template[2],
+                template[3],
+                random.choice(customers),
+                status,
+                today,
+                hours[i * 2],
+                True,
+            )
+            if status == WorkOrder.STATUS_COMPLETED:
+                job.completed_date = now - timedelta(hours=2)
+                job.completed_by = demo_user
+                job.actual_cost = template[3]
+                job.save()
+
+        tomorrow = today + timedelta(days=1)
+        for i in range(5):
+            template = job_templates[4 + i]
+            make_wo(
+                template[0],
+                template[1],
+                template[2],
+                template[3],
+                random.choice(customers),
+                "assigned",
+                tomorrow,
+                hours[i * 2],
+                True,
             )
 
-    def _resolve_organization(self):
-        property_obj = (
-            Property.objects.select_related("organization")
-            .filter(organization__isnull=False)
-            .order_by("id")
-            .first()
-        )
-        if property_obj:
-            return property_obj.organization
-        maintenance_request = (
-            MaintenanceRequest.objects.filter(organization__isnull=False)
-            .order_by("id")
-            .first()
-        )
-        if maintenance_request:
-            return maintenance_request.organization
-        return Organization.objects.order_by("id").first()
+        for i in range(4):
+            day_offset = random.randint(2, 5)
+            template = job_templates[9 + i]
+            make_wo(
+                template[0],
+                template[1],
+                template[2],
+                template[3],
+                random.choice(customers),
+                random.choice(["assigned", "in_progress"]),
+                today + timedelta(days=day_offset),
+                random.choice(hours),
+                True,
+            )
 
-    def _ensure_test_vendor_user(self, vendors, organization):
-        target_vendor = None
-        for vendor in vendors:
-            if "knox" in vendor.name.lower() and "plumb" in vendor.name.lower():
-                target_vendor = vendor
-                break
-        if target_vendor is None:
-            target_vendor = vendors[0]
+        for i in range(4):
+            template = job_templates[13 + i]
+            customer = random.choice(customers)
+            WorkOrder.objects.create(
+                organization=organization,
+                title=template[0],
+                description=f"Unassigned job: {template[0]}",
+                job_type=template[1],
+                priority=random.choice(priorities),
+                status="assigned",
+                customer=customer,
+                estimated_duration_minutes=template[2],
+                estimated_cost=template[3],
+                job_address_line1=customer.address_line1,
+                job_city=customer.city,
+                job_state=customer.state,
+                job_zip_code=customer.zip_code,
+            )
 
-        user, created = User.objects.get_or_create(
-            username="vendor_knox_plumbing",
-            defaults={
-                "email": "vendor_knox_plumbing@example.com",
-            },
+        for i in range(3):
+            template = job_templates[i + 5]
+            day_offset = random.randint(-7, -2)
+            prior_day = today + timedelta(days=day_offset)
+            wo = make_wo(
+                template[0],
+                template[1],
+                template[2],
+                template[3],
+                random.choice(customers),
+                "completed",
+                prior_day,
+                random.choice(hours),
+                True,
+            )
+            wo.completed_date = timezone.make_aware(
+                datetime.combine(prior_day, time(16, 0)),
+                timezone.get_current_timezone(),
+            )
+            wo.completed_by = demo_user
+            wo.actual_cost = template[3]
+            wo.save()
+
+        completed_wos = WorkOrder.objects.filter(
+            organization=organization, status=WorkOrder.STATUS_COMPLETED
         )
-        user.set_password("vendor123")
-        user.save(update_fields=["password"])
+        completed_list = list(completed_wos[:2])
+        if completed_list:
+            author_name = (
+                demo_user.get_full_name()
+                if demo_user
+                else "FS Demo Dispatcher"
+            )
+            dispatcher_name = (
+                demo_user.get_full_name()
+                if demo_user
+                else "FS Demo Dispatcher"
+            )
+            if not author_name:
+                author_name = demo_user.username if demo_user else "FS Demo Dispatcher"
+                dispatcher_name = author_name
 
-        target_vendor.user = user
-        target_vendor.portal_enabled = True
-        target_vendor.invite_token = ""
-        target_vendor.save(update_fields=["user", "portal_enabled", "invite_token"])
-        return target_vendor
+            for wo in completed_list:
+                WorkOrderNote.objects.create(
+                    work_order=wo,
+                    author=demo_user,
+                    author_name=author_name,
+                    message="Job completed successfully. Customer satisfied with the work.",
+                )
+                WorkOrderNote.objects.create(
+                    work_order=wo,
+                    author=demo_user,
+                    author_name=dispatcher_name,
+                    message="Parts and labor documented. Ready for invoicing.",
+                )
+
+        self.stdout.write(self.style.SUCCESS(f"Created {len(created_work_orders) + 4} work orders and 2 notes"))

@@ -144,6 +144,13 @@ const formatDate = (value) => {
   return parsed.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 };
 
+const formatMonthDay = (value) => {
+  if (!value) return "";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return "";
+  return parsed.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+};
+
 const formatDateTime = (value) => {
   if (!value) return "-";
   const parsed = new Date(value);
@@ -365,6 +372,12 @@ function StatCard({ label, value, Icon, color, children }) {
 
 function LeadCard({ lead, onClick }) {
   const source = normalize(lead.source || lead.source_name || "other");
+  const isOverdue = Boolean(lead.is_overdue);
+  const followUpDate = formatMonthDay(lead.next_follow_up);
+  const daysSinceActivity = Number.isFinite(Number(lead.days_since_activity))
+    ? Number(lead.days_since_activity)
+    : null;
+
   return (
     <Box
       onClick={() => onClick(lead)}
@@ -405,6 +418,23 @@ function LeadCard({ lead, onClick }) {
           {lead.days_in_pipeline || 0}d ago
         </Typography>
       </Box>
+      <Box sx={{ mt: 0.8 }}>
+        {isOverdue ? (
+          <Typography variant="caption" sx={{ color: "#f87171", fontWeight: 600 }}>
+            ⚠ Follow-up overdue
+          </Typography>
+        ) : null}
+        {!isOverdue && followUpDate ? (
+          <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.45)" }}>
+            Follow-up: {followUpDate}
+          </Typography>
+        ) : null}
+        {!isOverdue && !followUpDate && daysSinceActivity > 5 ? (
+          <Typography variant="caption" sx={{ color: "#f59e0b", fontWeight: 500 }}>
+            No activity in {daysSinceActivity} days
+          </Typography>
+        ) : null}
+      </Box>
       {lead.tour_date && normalize(lead.stage) === "tour_scheduled" ? (
         <Box sx={{ mt: 1, p: 1, borderRadius: 1, backgroundColor: "rgba(251,191,36,0.08)" }}>
           <Typography variant="caption" sx={{ color: "#fbbf24", fontWeight: 600 }}>
@@ -435,6 +465,7 @@ function Leads() {
   const [sourceFilter, setSourceFilter] = useState("all");
   const [priorityFilter, setPriorityFilter] = useState("all");
   const [propertyFilter, setPropertyFilter] = useState("all");
+  const [overdueFilter, setOverdueFilter] = useState(false);
   const [selectedLead, setSelectedLead] = useState(null);
   const [activeTab, setActiveTab] = useState(0);
   const [selectedLoading, setSelectedLoading] = useState(false);
@@ -597,6 +628,7 @@ function Leads() {
         budget_min: payload.budget_min || "",
         budget_max: payload.budget_max || "",
         desired_move_in_date: toLocalDate(payload.desired_move_in_date || payload.move_in_date),
+        next_follow_up: toLocalDateTime(payload.next_follow_up),
         notes: payload.notes || "",
         stage: normalize(payload.stage || "new"),
         assigned_to: payload.assigned_to || "",
@@ -630,13 +662,14 @@ function Leads() {
       if (sourceFilter !== "all" && source !== sourceFilter) return false;
       if (priorityFilter !== "all" && priority !== priorityFilter) return false;
       if (propertyFilter !== "all" && propertyId !== propertyFilter) return false;
+      if (overdueFilter && !lead.is_overdue) return false;
       if (normalizedSearch) {
         const haystack = `${name} ${email} ${phone} ${property} ${unit} ${source} ${stage}`;
         if (!haystack.includes(normalizedSearch)) return false;
       }
       return true;
     });
-  }, [leads, searchTerm, sourceFilter, priorityFilter, propertyFilter]);
+  }, [leads, searchTerm, sourceFilter, priorityFilter, propertyFilter, overdueFilter]);
 
   const grouped = useMemo(() => {
     if (!filtered) return {};
@@ -656,6 +689,7 @@ function Leads() {
   const summaryCards = useMemo(() => {
     if (!filtered) return {};
     const newCount = filtered.filter((lead) => normalize(lead.stage) === "new").length;
+    const overdueCount = filtered.filter((lead) => lead.is_overdue).length;
     const now = Date.now();
     const weekStart = new Date(new Date().setHours(0, 0, 0, 0)).getTime();
     const weekEnd = weekStart + 7 * 24 * 60 * 60 * 1000;
@@ -682,6 +716,7 @@ function Leads() {
       toursThisWeek: summary.tours_this_week || summary.tours || tours,
       conversionRate: `${summary.conversion_rate || conversionRate}%`,
       avgDaysToConvert: summary.avg_days_to_convert || avgDays,
+      overdueCount: summary.overdue_count || summary.overdue || overdueCount,
     };
   }, [filtered, summary]);
 
@@ -890,6 +925,7 @@ function Leads() {
         budget_min: leadForm.budget_min || null,
         budget_max: leadForm.budget_max || null,
         desired_move_in_date: leadForm.desired_move_in_date ? toIso(`${leadForm.desired_move_in_date}T00:00:00`) : null,
+        next_follow_up: leadForm.next_follow_up ? toIso(leadForm.next_follow_up) : null,
         notes: leadForm.notes,
         stage: leadForm.stage,
         assigned_to: leadForm.assigned_to,
@@ -1137,6 +1173,12 @@ function Leads() {
               color="#fbbf24"
             />
             <StatCard
+              label="Overdue"
+              value={summaryCards.overdueCount}
+              Icon={Close}
+              color="#ef4444"
+            />
+            <StatCard
               label="Conversion Rate"
               value={summaryCards.conversionRate}
               Icon={CheckCircle}
@@ -1222,6 +1264,16 @@ function Leads() {
                     />
                   );
                 })}
+                <Chip
+                  label="Overdue"
+                  onClick={() => setOverdueFilter((current) => !current)}
+                  sx={{
+                    backgroundColor: overdueFilter ? "rgba(239,68,68,0.2)" : "rgba(255,255,255,0.06)",
+                    color: overdueFilter ? "#fff" : "#ef4444",
+                    border: "1px solid rgba(239,68,68,0.35)",
+                    textTransform: "none",
+                  }}
+                />
               </Box>
             </Box>
           </Paper>
@@ -1360,6 +1412,7 @@ function Leads() {
                     <TableCell sx={{ color: "rgba(255,255,255,0.7)" }}>Stage</TableCell>
                     <TableCell sx={{ color: "rgba(255,255,255,0.7)" }}>Priority</TableCell>
                     <TableCell sx={{ color: "rgba(255,255,255,0.7)" }}>Tour Date</TableCell>
+                    <TableCell sx={{ color: "rgba(255,255,255,0.7)" }}>Follow-up</TableCell>
                     <TableCell sx={{ color: "rgba(255,255,255,0.7)" }}>Days</TableCell>
                     <TableCell sx={{ color: "rgba(255,255,255,0.7)" }}>Actions</TableCell>
                   </TableRow>
@@ -1374,6 +1427,7 @@ function Leads() {
                       .toUpperCase();
                     const propertyLabel = getLeadPropertyName(lead) || "General inquiry";
                     const unitLabel = getLeadUnitName(lead);
+                    const isFollowUpOverdue = Boolean(lead.is_overdue);
                     return (
                       <TableRow
                         hover
@@ -1437,6 +1491,17 @@ function Leads() {
                         <TableCell>
                           <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.8)" }}>
                             {lead.tour_date ? formatDateTime(lead.tour_date) : "—"}
+                          </Typography>
+                        </TableCell>
+                        <TableCell>
+                          <Typography
+                            variant="body2"
+                            sx={{
+                              color: isFollowUpOverdue ? "#f87171" : "rgba(255,255,255,0.8)",
+                              fontWeight: isFollowUpOverdue ? 600 : 400,
+                            }}
+                          >
+                            {lead.next_follow_up ? formatDateTime(lead.next_follow_up) : "—"}
                           </Typography>
                         </TableCell>
                         <TableCell>
@@ -1983,6 +2048,16 @@ function Leads() {
                             value={leadForm.desired_move_in_date || ""}
                             onChange={(event) =>
                               setLeadForm((current) => ({ ...current, desired_move_in_date: event.target.value }))
+                            }
+                            InputLabelProps={{ shrink: true }}
+                          />
+                          <TextField
+                            size="small"
+                            label="Next Follow-up"
+                            type="datetime-local"
+                            value={leadForm.next_follow_up || ""}
+                            onChange={(event) =>
+                              setLeadForm((current) => ({ ...current, next_follow_up: event.target.value }))
                             }
                             InputLabelProps={{ shrink: true }}
                           />

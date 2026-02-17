@@ -67,6 +67,15 @@ from .views import (
 )
 from .bill_views import BillPaymentViewSet, BillViewSet, VendorViewSet
 from .workorder_views import WorkOrderViewSet
+from .fs_views import (
+    CustomerViewSet,
+    FSWorkOrderViewSet,
+    EstimatePublicView,
+    EstimateViewSet,
+    ServiceAgreementViewSet,
+    PricebookCategoryViewSet,
+    PricebookItemViewSet,
+)
 from .lead_views import LeadViewSet
 from .ai_views import AiChatView
 from .agent_views import (
@@ -124,6 +133,12 @@ router.register(
     basename="maintenance-request",
 )
 router.register("work-orders", WorkOrderViewSet, basename="work-order")
+router.register("fs/customers", CustomerViewSet, basename="fs-customer")
+router.register("fs/work-orders", FSWorkOrderViewSet, basename="fs-work-order")
+router.register("fs/pricebook/categories", PricebookCategoryViewSet, basename="fs-pricebook-category")
+router.register("fs/pricebook/items", PricebookItemViewSet, basename="fs-pricebook-item")
+router.register("fs/estimates", EstimateViewSet, basename="fs-estimate")
+router.register("fs/service-agreements", ServiceAgreementViewSet, basename="service-agreement")
 
 urlpatterns = [
     path(
@@ -395,6 +410,11 @@ urlpatterns = [
     ),
     path("agent/skills/", AgentSkillListView.as_view(), name="agent-skill-list-compat"),
     path("agent/skills/<int:pk>/run/", AgentSkillRunView.as_view(), name="agent-skill-run-compat"),
+    path(
+        "fs/estimates/public/<str:token>/",
+        EstimatePublicView.as_view(),
+        name="estimate-public",
+    ),
     path("ai/chat/", AiChatView.as_view(), name="ai-chat-nested"),
 ]
 router.register("applications", RentalApplicationViewSet, basename="rental-application")

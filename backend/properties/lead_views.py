@@ -95,7 +95,9 @@ class LeadViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
             LeadActivity.ACTIVITY_TYPE_TOUR_SCHEDULED,
             LeadActivity.ACTIVITY_TYPE_TOUR_COMPLETED,
         }
-        update_fields = []
+        now = timezone.now()
+        lead.last_activity_at = now
+        update_fields = ["last_activity_at"]
 
         if activity_type == LeadActivity.ACTIVITY_TYPE_STAGE_CHANGE:
             new_stage = request.data.get("stage")
@@ -114,11 +116,11 @@ class LeadViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
                 update_fields.append("stage")
 
         if activity_type in communication_activity_types:
-            lead.last_contacted_at = timezone.now()
+            lead.last_contacted_at = now
             update_fields.append("last_contacted_at")
 
         if update_fields:
-            lead.updated_at = timezone.now()
+            lead.updated_at = now
             update_fields.append("updated_at")
             lead.save(update_fields=update_fields)
 
@@ -241,6 +243,7 @@ class LeadViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
             tour_date__gte=tours_this_week_start,
             tour_date__lt=tours_this_week_end,
         ).count()
+        overdue_count = queryset.filter(next_follow_up__lt=timezone.now()).count()
 
         conversion_rate = (
             (converted_count / total_leads) if total_leads else 0
@@ -257,6 +260,7 @@ class LeadViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
                 "tours_scheduled_this_week": tours_scheduled_this_week,
                 "conversion_rate": conversion_rate,
                 "avg_days_to_convert": avg_days_to_convert,
+                "overdue_count": overdue_count,
                 "leads_by_stage": self._counts_by_field(queryset, "stage", Lead.STAGE_CHOICES),
                 "leads_by_source": self._counts_by_field(queryset, "source", Lead.SOURCE_CHOICES),
             }

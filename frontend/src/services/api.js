@@ -120,6 +120,41 @@ export const convertLeadToApplication = (id) => api.post(`leads/${id}/convert_to
 export const getLeadSummary = () => api.get("leads/summary/");
 export const getLeadPipeline = () => api.get("leads/pipeline/");
 
+export const getCustomers = () => api.get("/fs/customers/");
+export const createCustomer = (data) => api.post("/fs/customers/", data);
+export const updateCustomer = (id, data) => api.patch(`/fs/customers/${id}/`, data);
+export const getDispatchBoard = (params = {}) => api.get("fs/work-orders/dispatch_board/", { params });
+export const getFSWorkOrders = (params = {}) => api.get("fs/work-orders/", { params });
+export const assignWorkOrder = (id, data) => api.post(`fs/work-orders/${id}/assign/`, data);
+export const startWorkOrder = (id) => api.post(`fs/work-orders/${id}/start-work/`);
+export const completeWorkOrder = (id, data) => api.post(`fs/work-orders/${id}/complete/`, data);
+export const getTechnicians = () => api.get("fs/work-orders/technicians/");
+
+export const getEstimates = () => api.get("/fs/estimates/");
+export const getEstimate = (id) => api.get(`/fs/estimates/${id}/`);
+export const createEstimate = (data) => api.post("/fs/estimates/", data);
+export const updateEstimate = (id, data) => api.patch(`/fs/estimates/${id}/`, data);
+export const deleteEstimate = (id) => api.delete(`/fs/estimates/${id}/`);
+export const sendEstimate = (id) => api.post(`/fs/estimates/${id}/send/`);
+export const approveEstimate = (id) => api.post(`/fs/estimates/${id}/approve/`);
+export const declineEstimate = (id) => api.post(`/fs/estimates/${id}/decline/`);
+export const convertEstimateToJob = (id) => api.post(`/fs/estimates/${id}/convert-to-job/`);
+export const addEstimateLine = (id, data) => api.post(`/fs/estimates/${id}/add-line/`, data);
+export const removeEstimateLine = (id, lineId) => api.delete(`/fs/estimates/${id}/remove-line/`, { data: { line_id: lineId } });
+export const getEstimateSummary = () => api.get("/fs/estimates/summary/");
+export const getServiceAgreements = () => api.get("/fs/service-agreements/");
+export const getServiceAgreement = (id) => api.get(`/fs/service-agreements/${id}/`);
+export const createServiceAgreement = (data) => api.post("/fs/service-agreements/", data);
+export const updateServiceAgreement = (id, data) => api.patch(`/fs/service-agreements/${id}/`, data);
+export const deleteServiceAgreement = (id) => api.delete(`/fs/service-agreements/${id}/`);
+export const activateServiceAgreement = (id) => api.post(`/fs/service-agreements/${id}/activate/`);
+export const pauseServiceAgreement = (id) => api.post(`/fs/service-agreements/${id}/pause/`);
+export const resumeServiceAgreement = (id) => api.post(`/fs/service-agreements/${id}/resume/`);
+export const cancelServiceAgreement = (id) => api.post(`/fs/service-agreements/${id}/cancel/`);
+export const addServiceAgreementLine = (id, data) => api.post(`/fs/service-agreements/${id}/add-line/`, data);
+export const removeServiceAgreementLine = (id, lineId) =>
+  api.delete(`/fs/service-agreements/${id}/remove-line/${lineId}/`);
+export const getServiceAgreementSummary = () => api.get("/fs/service-agreements/summary/");
 export const getTenants = () => api.get("tenants/");
 export const getTenant = (id) => api.get(`tenants/${id}/`);
 export const createTenant = (data) => api.post("tenants/", data);
@@ -388,6 +423,7 @@ export const submitMaintenance = (data) => api.post("my-maintenance/", data);
 export const addMaintenanceComment = (id, comment) =>
   api.post(`my-maintenance/${id}/comment/`, { comment });
 
+export const getWorkOrderSchedule = (params = {}) => api.get("work-orders/", { params });
 export const getWorkOrders = (params = {}) => api.get("work-orders/", { params });
 export const getWorkOrder = (id) => api.get(`work-orders/${id}/`);
 export const createWorkOrder = (data) => api.post("work-orders/", data);
@@ -395,6 +431,15 @@ export const updateWorkOrder = (id, data) => api.patch(`work-orders/${id}/`, dat
 export const deleteWorkOrder = (id) => api.delete(`work-orders/${id}/`);
 export const addWorkOrderNote = (id, data) => api.post(`work-orders/${id}/add_note/`, data);
 export const getWorkOrderSummary = () => api.get("work-orders/summary/");
+
+export const getPricebookCategories = () => api.get("fs/pricebook/categories/");
+export const createPricebookCategory = (data) => api.post("fs/pricebook/categories/", data);
+export const updatePricebookCategory = (id, data) => api.patch(`fs/pricebook/categories/${id}/`, data);
+export const deletePricebookCategory = (id) => api.delete(`fs/pricebook/categories/${id}/`);
+export const getPricebookItems = () => api.get("fs/pricebook/items/");
+export const createPricebookItem = (data) => api.post("fs/pricebook/items/", data);
+export const updatePricebookItem = (id, data) => api.patch(`fs/pricebook/items/${id}/`, data);
+export const deletePricebookItem = (id) => api.delete(`fs/pricebook/items/${id}/`);
 
 export const getVendorPortalWorkOrders = () => api.get("vendor-portal/work-orders/");
 export const getVendorPortalWorkOrder = (id) => api.get(`vendor-portal/work-orders/${id}/`);
