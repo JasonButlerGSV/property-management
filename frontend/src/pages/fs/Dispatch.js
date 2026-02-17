@@ -193,15 +193,16 @@ const parseHourMinute = (value) => {
 const formatClock = (value) => {
   const date = parseIso(value);
   if (!date) return "";
-  return new Intl.DateTimeFormat("en-US", {
+  return date.toLocaleTimeString("en-US", {
     hour: "numeric",
     minute: "2-digit",
-  }).format(date);
+  });
 };
 
 const jobAddress = (job) => {
+  if (job.job_address) return job.job_address;
+
   const parts = [
-    job.job_address,
     job.job_address_line1,
     job.job_address_line2,
     job.job_city,
@@ -691,22 +692,17 @@ function FSDispatch() {
                   <CircularProgress size={24} color="secondary" />
                 </Box>
               ) : unassignedJobs.length === 0 ? (
-                <Paper
-                  variant="outlined"
+                <Box
                   sx={{
-                    px: 2,
-                    py: 4,
-                    borderRadius: 2,
+                    p: 2,
+                    borderRadius: 1,
+                    border: "1px solid rgba(34, 197, 94, 0.3)",
+                    backgroundColor: "rgba(34, 197, 94, 0.08)",
                     textAlign: "center",
-                    borderColor: "#22c55e",
-                    backgroundColor: "#052e16",
                   }}
                 >
-                  <Stack spacing={1} alignItems="center">
-                    <DoneAllIcon sx={{ color: "#22c55e" }} />
-                    <Typography color="#22c55e">All jobs assigned</Typography>
-                  </Stack>
-                </Paper>
+                  <Typography sx={{ color: "#22c55e", fontSize: 13 }}>✓ All jobs assigned</Typography>
+                </Box>
               ) : (
                 unassignedJobs.map((job) => (
                   <Card

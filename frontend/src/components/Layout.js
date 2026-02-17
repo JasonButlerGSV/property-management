@@ -182,7 +182,7 @@ const FS_OPERATIONS_GROUP = {
   headerIcon: <BuildRoundedIcon />,
   items: [
     { label: "Schedule", path: "/fs/schedule", icon: <CalendarMonthIcon />, enabled: true },
-    { label: "Dispatch", path: "/fs/dispatch", icon: <LocalShippingIcon />, comingSoon: true, disableNavigation: false, enabled: true },
+    { label: "Dispatch", path: "/fs/dispatch", icon: <LocalShippingIcon />, enabled: true },
     { label: "Jobs", path: "/fs/jobs", icon: <BuildIcon />, enabled: true },
     { label: "Customers", path: "/fs/customers", icon: <PeopleIcon />, enabled: true },
     { label: "Technicians", path: "/fs/technicians", icon: <PeopleOutlineIcon />, enabled: true },

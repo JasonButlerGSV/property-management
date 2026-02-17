@@ -456,11 +456,7 @@ const technicianOptions = useMemo(() => {
         ? `${String(customerRecord.first_name || "").trim()} ${String(customerRecord.last_name || "").trim()}`.trim() ||
             String(customerRecord.name || customerRecord.email || "").trim()
         : "";
-      const customerName = String(
-        job.customer_name ||
-          customerLabelFromRecord ||
-          "Unassigned Customer",
-      ).trim();
+      const customerName = String(job.customer_name || customerLabelFromRecord || "Unassigned Customer").trim();
       const requestedDuration = Number(job.estimated_duration_minutes);
       const durationMinutes =
         Number.isFinite(requestedDuration) && requestedDuration > 0 ? Math.round(requestedDuration) : 60;
@@ -468,14 +464,29 @@ const technicianOptions = useMemo(() => {
       const vendorRawId = toIdString(job.vendor || job.vendor_id);
       const vendorId = vendorRawId ? Number(vendorRawId) : NaN;
       const vendorTechId = Number.isFinite(vendorId) ? `vendor-${vendorId}` : "";
+      const assignedToName = String(
+        job.assigned_to_name ||
+          job.assigned_to_full_name ||
+          (typeof job.assigned_to === "object" && job.assigned_to != null
+            ? `${String(job.assigned_to.first_name || "").trim()} ${String(job.assigned_to.last_name || "").trim()}`.trim()
+            : ""),
+      ).trim();
+      const vendorName = String(
+        job.vendor_name ||
+          (typeof job.vendor === "object" && job.vendor != null && typeof job.vendor.name !== "undefined"
+            ? `${String(job.vendor.name || "").trim()}`
+            : ""),
+      ).trim();
+      const technicianKey = assignedToId || vendorTechId || "unassigned";
+      const technicianName = assignedToName || vendorName || (technicianKey === "unassigned" ? "Unassigned" : technicianKey);
       const filterIds = [];
       if (assignedToId) filterIds.push(assignedToId);
       if (vendorTechId) filterIds.push(vendorTechId);
       if (!filterIds.length) filterIds.push("unassigned");
-      const gridTechnicianId = assignedToId || vendorTechId || "unassigned";
       const statusKey = normalizeStatus(job.status);
       const style = STATUS_STYLES[statusKey] || STATUS_STYLES.scheduled;
-      const address = [
+      const addressParts = [
+        job.job_address,
         job.job_address_line1,
         job.job_address_line2,
         job.job_city,
@@ -484,8 +495,9 @@ const technicianOptions = useMemo(() => {
       ]
         .filter(Boolean)
         .join(", ");
-      const title = String(job.title || job.maintenance_title || "Work Order").trim();
-      const timeLabel = scheduledAt
+      const title = String(job.title || "Work Order").trim();
+      const serviceType = String(job.job_type || job.service_type || "service").trim();
+      const timeRange = scheduledAt
         ? `${formatTime(scheduledAt)} - ${formatTime(
             new Date(scheduledAt.getTime() + durationMinutes * 60 * 1000),
           )}`
@@ -493,9 +505,13 @@ const technicianOptions = useMemo(() => {
 
       return {
         ...job,
+        status: String(job.status || "scheduled").trim(),
         scheduledAt,
         scheduledDateKey: scheduledAt ? toDateKey(scheduledAt) : "",
         title,
+        serviceType,
+        technicianKey,
+        technicianGridId: technicianKey,
         requestId,
         customerId: rawCustomerId,
         customerName,
@@ -503,14 +519,15 @@ const technicianOptions = useMemo(() => {
         assignedToId,
         vendorId: Number.isFinite(vendorId) ? vendorId : null,
         vendorTechId,
-        technicianGridId: gridTechnicianId,
+        technicianName,
         filterTechnicianIds: filterIds,
-        address,
+        address: addressParts,
         statusKey,
         statusLabel: style.label,
         statusStyle: style,
-        timeLabel,
-        isUnassigned: !assignedToId || !scheduledAt,
+        timeRange,
+        timeLabel: timeRange,
+        isUnassigned: technicianKey === "unassigned" || !scheduledAt,
       };
     });
   }, [jobs, customerById]);
@@ -1167,81 +1184,165 @@ const technicianOptions = useMemo(() => {
   };
 
   const renderWeekView = () => {
-    const techRows = filterableTechnicians.length
-      ? filterableTechnicians
-      : [{ id: "unassigned", name: "Unassigned", type: "member" }];
+    const weekDays = [];
+    for (let i = 0; i < 7; i++) {
+      weekDays.push(addDays(weekStart, i));
+    }
+
+    const techMap = {};
+    displayedJobs.forEach((job) => {
+      if (!job?.technicianKey || job.technicianKey === "unassigned") return;
+      if (!techMap[job.technicianKey]) {
+        techMap[job.technicianKey] = {
+          key: job.technicianKey,
+          name: job.technicianName || "Unknown",
+          type: job.technicianKey.startsWith("vendor-") ? "vendor" : "member",
+        };
+      }
+    });
+    const techs = Object.values(techMap);
+
+    const jobGrid = {};
+    displayedJobs.forEach((job) => {
+      if (!job.scheduledAt || job.technicianKey === "unassigned") return;
+      const key = `${job.technicianKey}|${toDateKey(job.scheduledAt)}`;
+      if (!jobGrid[key]) jobGrid[key] = [];
+      jobGrid[key].push(job);
+    });
+
+    const todayKey = toDateKey(new Date());
 
     return (
-      <Box sx={{ width: "100%", overflowX: "auto" }}>
-        <Box sx={{ minWidth: `${Math.max(techRows.length, 1) * 190 + 140}px` }}>
-          <Box
-            sx={{
-              display: "grid",
-              gridTemplateColumns: `130px repeat(${weekDates.length}, minmax(190, 1fr))`,
-              border: "1px solid rgba(71, 85, 105, 0.3)",
-              backgroundColor: "rgba(15, 23, 42, 0.3)",
-            }}
-          >
-            <Box sx={{ p: 1 }}>
-              <Typography sx={{ fontSize: 12, fontWeight: 700 }}>Technician</Typography>
-            </Box>
-            {weekDates.map((date) => {
-              const isToday = toDateKey(date) === todayKey;
-              return (
-                <Box
-                  key={`header-${toDateKey(date)}`}
-                  sx={{
-                    p: 1,
-                    borderRight: "1px solid rgba(148, 163, 184, 0.28)",
-                    borderLeft: isToday ? "4px solid rgba(59, 130, 246, 0.65)" : "none",
-                  }}
-                >
-                  <Typography sx={{ fontWeight: 700, fontSize: 11.8 }}>{formatWeekDay(date)}</Typography>
-                  <Typography sx={{ color: "text.secondary", fontSize: 11 }}>{formatShortDate(date)}</Typography>
-                </Box>
-              );
-            })}
+      <Box sx={{ overflowX: "auto" }}>
+        <Box
+          sx={{
+            display: "grid",
+            gridTemplateColumns: "180px repeat(7, 1fr)",
+            border: "1px solid rgba(255,255,255,0.08)",
+            borderRadius: 1,
+            minWidth: 900,
+          }}
+        >
+          <Box sx={{ p: 1.5, borderBottom: "1px solid rgba(255,255,255,0.08)", fontWeight: 600, fontSize: 13, color: "text.secondary" }}>
+            Technician
           </Box>
-
-          {techRows.map((technician) => (
-            <Box
-              key={technician.id}
-              sx={{
-                display: "grid",
-                gridTemplateColumns: `130px repeat(${weekDates.length}, minmax(190px, 1fr))`,
-              }}
-            >
+          {weekDays.map((day) => {
+            const dk = toDateKey(day);
+            const isToday = dk === todayKey;
+            return (
               <Box
+                key={dk}
                 sx={{
-                  p: 1,
-                  borderLeft: "1px solid rgba(148, 163, 184, 0.28)",
-                  borderRight: "1px solid rgba(148, 163, 184, 0.28)",
-                  borderBottom: "1px solid rgba(148, 163, 184, 0.28)",
-                  backgroundColor: "rgba(15, 23, 42, 0.2)",
+                  p: 1.5,
+                  borderBottom: "1px solid rgba(255,255,255,0.08)",
+                  borderLeft: "1px solid rgba(255,255,255,0.08)",
+                  fontWeight: 600,
+                  fontSize: 13,
+                  color: isToday ? "#f59e0b" : "text.primary",
+                  backgroundColor: isToday ? "rgba(245, 158, 11, 0.06)" : "transparent",
                 }}
               >
-                <Typography sx={{ fontSize: 12, fontWeight: 700 }}>{technician.name}</Typography>
-                <Typography sx={{ fontSize: 10.7, color: "text.secondary" }}>{technician.type}</Typography>
+                {new Intl.DateTimeFormat("en-US", { weekday: "short" }).format(day)} {day.getMonth() + 1}/{day.getDate()}
               </Box>
+            );
+          })}
 
-              {weekDates.map((date) => {
-                const dateKey = toDateKey(date);
-                const jobsForDate = (weekBuckets.get(technician.id) || new Map()).get(dateKey) || [];
-                const isToday = dateKey === todayKey;
-                return (
-                  <Box key={`${technician.id}-${dateKey}`}>
-                    {renderSlotContainer(
-                      date,
-                      jobsForDate,
-                      (slot) => openQuickCreateFromSlot(date, slot, technician.id),
-                      isToday,
-                      false,
-                    )}
-                  </Box>
-                );
-              })}
+          {techs.map((tech) => {
+            const rowCells = [];
+
+            rowCells.push(
+              <Box
+                key={`name-${tech.key}`}
+                sx={{
+                  p: 1.5,
+                  borderBottom: "1px solid rgba(255,255,255,0.08)",
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent: "flex-start",
+                  borderRight: "1px solid rgba(255,255,255,0.08)",
+                }}
+              >
+                <Typography sx={{ fontSize: 13, fontWeight: 600, color: "text.primary" }}>{tech.name}</Typography>
+                <Typography sx={{ fontSize: 11, color: "text.secondary" }}>{tech.type}</Typography>
+              </Box>,
+            );
+
+            weekDays.forEach((day) => {
+              const dk = toDateKey(day);
+              const isToday = dk === todayKey;
+              const cellJobs = jobGrid[`${tech.key}|${dk}`] || [];
+              const sortedCellJobs = [...cellJobs].sort(
+                (left, right) =>
+                  (left.scheduledAt ? left.scheduledAt.getTime() : 0) -
+                  (right.scheduledAt ? right.scheduledAt.getTime() : 0),
+              );
+
+              rowCells.push(
+                <Box
+                  key={`${tech.key}-${dk}`}
+                  onClick={() => openQuickCreateFromSlot(day, 4, tech.key)}
+                  sx={{
+                    p: 0.5,
+                    borderBottom: "1px solid rgba(255,255,255,0.08)",
+                    borderLeft: "1px solid rgba(255,255,255,0.08)",
+                    backgroundColor: isToday ? "rgba(245, 158, 11, 0.04)" : "transparent",
+                    minHeight: 80,
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 0.5,
+                    cursor: "pointer",
+                  }}
+                >
+                  {sortedCellJobs.map((job) => {
+                    const style = STATUS_STYLES[job.statusKey] || STATUS_STYLES.scheduled;
+                    return (
+                      <Box
+                        key={job.id}
+                        sx={{
+                          p: 0.75,
+                          borderRadius: 1,
+                          fontSize: 11,
+                          backgroundColor: style.background,
+                          border: `1px solid ${style.border}`,
+                          cursor: "pointer",
+                        }}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          openRescheduleDialog(job);
+                        }}
+                      >
+                          <Typography sx={{ fontSize: 10, fontWeight: 600, color: style.chip }}>
+                            {job.timeRange}
+                          </Typography>
+                        <Typography sx={{ fontSize: 11, fontWeight: 500, color: "text.primary" }} noWrap>
+                          {job.title}
+                        </Typography>
+                        <Typography sx={{ fontSize: 10, color: "text.secondary" }} noWrap>
+                          {job.customerName}
+                        </Typography>
+                      </Box>
+                    );
+                  })}
+                </Box>,
+              );
+            });
+
+            return rowCells;
+          })}
+
+          {techs.length === 0 && (
+            <Box
+              sx={{
+                gridColumn: "1 / -1",
+                p: 4,
+                textAlign: "center",
+                color: "text.secondary",
+                borderTop: "1px solid rgba(255,255,255,0.08)",
+              }}
+            >
+              No technicians with scheduled jobs this week.
             </Box>
-          ))}
+          )}
         </Box>
       </Box>
     );
@@ -1481,7 +1582,9 @@ const technicianOptions = useMemo(() => {
                           </Typography>
                           <Typography sx={{ fontSize: 11.5, color: "text.secondary" }}>{job.customerName}</Typography>
                           <Typography sx={{ fontSize: 11, color: "text.secondary", mt: 0.5 }}>{job.timeLabel}</Typography>
-                          <Typography sx={{ fontSize: 11, color: "text.secondary" }}>{job.address || "No address"}</Typography>
+                          <Typography sx={{ fontSize: 11, color: "text.secondary" }}>
+                            {job.job_address || "No address"}
+                          </Typography>
                           <Chip
                             size="small"
                             label={job.statusLabel}

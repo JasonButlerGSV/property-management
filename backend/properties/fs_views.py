@@ -319,6 +319,19 @@ class FSWorkOrderViewSet(ModelViewSet):
     def perform_create(self, serializer):
         serializer.save(organization=self.request.organization)
 
+    def _serialize_dispatch_job(self, job):
+        payload = FSWorkOrderSerializer(job).data
+        if payload.get("job_address"):
+            for key in [
+                "job_address_line1",
+                "job_address_line2",
+                "job_city",
+                "job_state",
+                "job_zip_code",
+            ]:
+                payload.pop(key, None)
+        return payload
+
     @action(detail=False, methods=["get"])
     def dispatch_board(self, request):
         """Get today's jobs grouped by technician for dispatch view."""
@@ -345,20 +358,23 @@ class FSWorkOrderViewSet(ModelViewSet):
         tech_groups = {}
         for job in assigned:
             tech_id = job.assigned_to_id or f"vendor-{job.vendor_id}"
-            tech_name = (
-                f"{job.assigned_to.first_name} {job.assigned_to.last_name}".strip()
-                if job.assigned_to
-                else job.vendor.name if job.vendor else "Unknown"
-            )
+            tech_name = ""
+            if job.assigned_to:
+                full = f"{job.assigned_to.first_name} {job.assigned_to.last_name}".strip()
+                tech_name = full if full else job.assigned_to.username
+            elif job.vendor:
+                tech_name = job.vendor.name
+            else:
+                tech_name = "Unknown"
             if tech_id not in tech_groups:
                 tech_groups[tech_id] = {"id": tech_id, "name": tech_name, "jobs": []}
-            tech_groups[tech_id]["jobs"].append(FSWorkOrderSerializer(job).data)
+            tech_groups[tech_id]["jobs"].append(self._serialize_dispatch_job(job))
 
         return Response(
             {
                 "date": date_str,
                 "technicians": list(tech_groups.values()),
-                "unassigned": FSWorkOrderSerializer(unassigned, many=True).data,
+                "unassigned": [self._serialize_dispatch_job(job) for job in unassigned],
                 "total_jobs": jobs.count(),
             }
         )
@@ -415,11 +431,12 @@ class FSWorkOrderViewSet(ModelViewSet):
             vendors = []
 
         for m in members:
+            full_name = f"{m.user.first_name} {m.user.last_name}".strip()
             techs.append(
                 {
                     "id": m.user_id,
                     "type": "member",
-                    "name": f"{m.user.first_name} {m.user.last_name}".strip() or m.user.username,
+                    "name": full_name or m.user.username,
                     "role": m.role,
                 }
             )
