@@ -3,19 +3,29 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Box,
   Button,
+  Card,
+  CardContent,
   CircularProgress,
+  Grid,
+  Skeleton,
   Snackbar,
   Typography,
 } from "@mui/material";
-import { Navigate, useNavigate } from "react-router-dom";
+import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
+import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
+import { useNavigate } from "react-router-dom";
 import {
   approveAgentTask,
   dismissAgentTask,
   executeAgentTask,
   agentChat,
+  getInboxMessages,
   getAgentSkills,
   getAgentTaskSummary,
   getAgentTasks,
+  getMaintenanceRequests,
+  getMyLease,
+  getPaymentHistory,
   provideAgentTaskInput,
   runAgentSkill,
 } from "../services/api";
@@ -489,13 +499,6 @@ export const buildAgentDisplayConfig = (agentFeedConfig = PM_AGENT_FEED_CONFIG) 
   });
 };
 
-const parseList = (payload) => {
-  if (!payload) return [];
-  if (Array.isArray(payload)) return payload;
-  if (Array.isArray(payload.results)) return payload.results;
-  return [];
-};
-
 const normalizeTaskStatus = (raw) => {
   const status = `${raw || ""}`.toLowerCase();
   if (status === "needs_input") return "awaiting_input";
@@ -679,6 +682,410 @@ const initialMessages = [
     text: "System connected. Command center is ready for input.",
   },
 ];
+
+const TENANT_CARD_SX = {
+  height: "100%",
+  borderRadius: 2,
+  bgcolor: C.surface,
+  border: "1px solid",
+  borderColor: C.border,
+  boxShadow: "none",
+};
+
+const TENANT_LABEL_SX = {
+  color: C.textSub,
+  fontSize: 11,
+  letterSpacing: "0.06em",
+  textTransform: "uppercase",
+};
+
+const TENANT_VALUE_SX = {
+  color: C.text,
+  fontSize: 15,
+  fontWeight: 600,
+};
+
+const TENANT_CLOSED_REQUEST_STATUSES = new Set([
+  "completed",
+  "cancelled",
+  "closed",
+  "resolved",
+]);
+
+const TENANT_SKELETON_SX = {
+  bgcolor: "rgba(255,255,255,0.08)",
+};
+
+const parseTenantDate = (value) => {
+  if (!value) {
+    return null;
+  }
+  const source =
+    typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
+      ? `${value}T00:00:00`
+      : value;
+  const parsed = new Date(source);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+};
+
+const formatTenantDate = (value) => {
+  const parsed = parseTenantDate(value);
+  if (!parsed) {
+    return "-";
+  }
+  return parsed.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+};
+
+const parseList = (payload) => {
+  if (!payload) return [];
+  if (Array.isArray(payload)) return payload;
+  if (Array.isArray(payload.results)) return payload.results;
+  return [];
+};
+
+const formatTenantCurrency = (value) => {
+  const amount = Number(value);
+  if (!Number.isFinite(amount)) {
+    return "-";
+  }
+  return amount.toLocaleString("en-US", {
+    style: "currency",
+    currency: "USD",
+  });
+};
+
+const toTenantTitle = (value = "") =>
+  value
+    .toString()
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (chunk) => chunk.toUpperCase());
+
+const TenantSummaryRow = ({ label, value }) => (
+  <Box sx={{ display: "flex", flexDirection: "column", gap: 0.12 }}>
+    <Typography sx={TENANT_LABEL_SX}>{label}</Typography>
+    <Typography sx={TENANT_VALUE_SX}>{value || "-"}</Typography>
+  </Box>
+);
+
+const TenantCardSkeleton = () => (
+  <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
+    <Skeleton variant="text" width="56%" height={28} sx={TENANT_SKELETON_SX} />
+    <Skeleton variant="text" width="74%" height={24} sx={TENANT_SKELETON_SX} />
+    <Skeleton variant="text" width="68%" height={24} sx={TENANT_SKELETON_SX} />
+    <Skeleton variant="rounded" width={126} height={34} sx={{ ...TENANT_SKELETON_SX, mt: 1 }} />
+  </Box>
+);
+
+function TenantDashboard({ isFS = false }) {
+  const navigate = useNavigate();
+  const accentColor = isFS ? FS_PRIMARY : C.purple;
+  const [loading, setLoading] = useState(true);
+  const [leaseState, setLeaseState] = useState({ data: null, error: false });
+  const [paymentState, setPaymentState] = useState({ data: [], error: false });
+  const [maintenanceState, setMaintenanceState] = useState({ data: [], error: false });
+  const [messageState, setMessageState] = useState({ data: [], error: false });
+
+  useEffect(() => {
+    let mounted = true;
+
+    const loadTenantSummary = async () => {
+      setLoading(true);
+      const [leaseResult, paymentResult, maintenanceResult, messageResult] =
+        await Promise.allSettled([
+          getMyLease(),
+          getPaymentHistory(),
+          getMaintenanceRequests(),
+          getInboxMessages(),
+        ]);
+
+      if (!mounted) {
+        return;
+      }
+
+      if (leaseResult.status === "fulfilled") {
+        setLeaseState({
+          data: leaseResult.value?.data || null,
+          error: false,
+        });
+      } else {
+        setLeaseState({ data: null, error: true });
+      }
+
+      if (paymentResult.status === "fulfilled") {
+        setPaymentState({
+          data: parseList(paymentResult.value?.data),
+          error: false,
+        });
+      } else {
+        setPaymentState({ data: [], error: true });
+      }
+
+      if (maintenanceResult.status === "fulfilled") {
+        setMaintenanceState({
+          data: parseList(maintenanceResult.value?.data),
+          error: false,
+        });
+      } else {
+        setMaintenanceState({ data: [], error: true });
+      }
+
+      if (messageResult.status === "fulfilled") {
+        setMessageState({
+          data: parseList(messageResult.value?.data),
+          error: false,
+        });
+      } else {
+        setMessageState({ data: [], error: true });
+      }
+
+      setLoading(false);
+    };
+
+    loadTenantSummary();
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const lease = leaseState.data || null;
+  const hasLease = Boolean(lease && lease.has_lease !== false);
+
+  const paymentMetrics = useMemo(() => {
+    const entries = (Array.isArray(paymentState.data) ? paymentState.data : [])
+      .map((payment) => ({
+        payment,
+        date:
+          parseTenantDate(payment?.payment_date) ||
+          parseTenantDate(payment?.date) ||
+          parseTenantDate(payment?.created_at),
+      }))
+      .filter((entry) => entry.date)
+      .sort((a, b) => b.date.getTime() - a.date.getTime());
+
+    const now = new Date();
+    const currentMonthPaid = entries.some((entry) => {
+      const status = `${entry.payment?.status || ""}`.toLowerCase();
+      return (
+        status === "completed" &&
+        entry.date.getFullYear() === now.getFullYear() &&
+        entry.date.getMonth() === now.getMonth()
+      );
+    });
+
+    const lastCompleted = entries.find(
+      (entry) => `${entry.payment?.status || ""}`.toLowerCase() === "completed"
+    );
+    const lastEntry = lastCompleted || entries[0] || null;
+
+    return {
+      currentMonthPaid,
+      lastPayment: lastEntry?.payment || null,
+      lastPaymentDate: lastEntry?.date || null,
+    };
+  }, [paymentState.data]);
+
+  const maintenanceMetrics = useMemo(() => {
+    const entries = (Array.isArray(maintenanceState.data) ? maintenanceState.data : [])
+      .map((request) => ({
+        request,
+        date: parseTenantDate(request?.updated_at) || parseTenantDate(request?.created_at),
+      }))
+      .sort((a, b) => {
+        const aTime = a.date ? a.date.getTime() : 0;
+        const bTime = b.date ? b.date.getTime() : 0;
+        return bTime - aTime;
+      });
+
+    const openCount = entries.filter((entry) => {
+      const status = `${entry.request?.status || ""}`.toLowerCase();
+      return !TENANT_CLOSED_REQUEST_STATUSES.has(status);
+    }).length;
+
+    return {
+      openCount,
+      mostRecent: entries[0]?.request || null,
+    };
+  }, [maintenanceState.data]);
+
+  const unreadMessageCount = useMemo(
+    () =>
+      (Array.isArray(messageState.data) ? messageState.data : []).filter(
+        (message) => message?.is_read === false
+      ).length,
+    [messageState.data]
+  );
+
+  const nextDueDate = useMemo(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth() + 1, 1);
+  }, []);
+
+  const dueAmount = hasLease
+    ? formatTenantCurrency(lease?.monthly_rent)
+    : paymentMetrics.lastPayment
+      ? formatTenantCurrency(paymentMetrics.lastPayment.amount)
+      : "-";
+  const leaseStatus = `${lease?.status || ""}`.toLowerCase() === "active" ? "Active" : "Expired";
+  const buttonSx = {
+    mt: 2,
+    textTransform: "none",
+    fontWeight: 600,
+    borderRadius: 1.25,
+    px: 1.8,
+    backgroundColor: accentColor,
+    "&:hover": {
+      backgroundColor: isFS ? "#0f766e" : "#6d28d9",
+    },
+  };
+
+  return (
+    <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
+      <Typography sx={{ fontSize: 24, fontWeight: 700, color: C.text }}>Dashboard</Typography>
+      <Typography sx={{ color: C.textSub, fontSize: 13 }}>
+        Quick overview of your lease, payments, maintenance, and messages.
+      </Typography>
+
+      <Grid container spacing={2}>
+        <Grid size={{ xs: 12, md: 6 }}>
+          <Card sx={TENANT_CARD_SX}>
+            <CardContent sx={{ p: 2.2 }}>
+              <Typography sx={{ color: C.text, fontWeight: 700, mb: 1.6 }}>Lease Summary</Typography>
+              {loading ? (
+                <TenantCardSkeleton />
+              ) : leaseState.error ? (
+                <Typography sx={{ color: C.textSub, fontSize: 14 }}>Unable to load.</Typography>
+              ) : !hasLease ? (
+                <Box sx={{ display: "flex", flexDirection: "column", gap: 0.8 }}>
+                  <Typography sx={{ color: C.text, fontWeight: 600, fontSize: 15 }}>
+                    No active lease found.
+                  </Typography>
+                  <Typography sx={{ color: C.textSub, fontSize: 13 }}>
+                    Contact your property manager if this appears incorrect.
+                  </Typography>
+                </Box>
+              ) : (
+                <Box sx={{ display: "flex", flexDirection: "column", gap: 0.95 }}>
+                  <TenantSummaryRow label="Property" value={lease.property_name || "Property"} />
+                  <TenantSummaryRow label="Unit" value={lease.unit_number ? `Unit ${lease.unit_number}` : "-"} />
+                  <TenantSummaryRow label="Status" value={leaseStatus} />
+                  <TenantSummaryRow
+                    label="Lease Term"
+                    value={`${formatTenantDate(lease.start_date)} - ${formatTenantDate(lease.end_date)}`}
+                  />
+                  <TenantSummaryRow label="Monthly Rent" value={formatTenantCurrency(lease.monthly_rent)} />
+                </Box>
+              )}
+              <Button variant="contained" sx={buttonSx} onClick={() => navigate("/my-lease")}>
+                View Lease
+              </Button>
+            </CardContent>
+          </Card>
+        </Grid>
+
+        <Grid size={{ xs: 12, md: 6 }}>
+          <Card sx={TENANT_CARD_SX}>
+            <CardContent sx={{ p: 2.2 }}>
+              <Typography sx={{ color: C.text, fontWeight: 700, mb: 1.6 }}>Payment Status</Typography>
+              {loading ? (
+                <TenantCardSkeleton />
+              ) : paymentState.error ? (
+                <Typography sx={{ color: C.textSub, fontSize: 14 }}>Unable to load.</Typography>
+              ) : (
+                <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
+                  <Box sx={{ display: "flex", alignItems: "center", gap: 0.7 }}>
+                    {paymentMetrics.currentMonthPaid ? (
+                      <CheckCircleRoundedIcon sx={{ color: C.green, fontSize: 18 }} />
+                    ) : (
+                      <WarningAmberRoundedIcon sx={{ color: C.amber, fontSize: 18 }} />
+                    )}
+                    <Typography sx={{ color: C.text, fontSize: 13 }}>
+                      {paymentMetrics.currentMonthPaid ? "Current month paid" : "Current month not paid"}
+                    </Typography>
+                  </Box>
+                  <TenantSummaryRow label="Next Due Date" value={formatTenantDate(nextDueDate)} />
+                  <TenantSummaryRow label="Amount Due" value={dueAmount} />
+                  <TenantSummaryRow
+                    label="Last Payment"
+                    value={
+                      paymentMetrics.lastPayment
+                        ? `${formatTenantDate(paymentMetrics.lastPaymentDate)} (${formatTenantCurrency(
+                            paymentMetrics.lastPayment.amount
+                          )})`
+                        : "No payment history"
+                    }
+                  />
+                </Box>
+              )}
+              <Button variant="contained" sx={buttonSx} onClick={() => navigate("/pay-rent")}>
+                Pay Rent
+              </Button>
+            </CardContent>
+          </Card>
+        </Grid>
+
+        <Grid size={{ xs: 12, md: 6 }}>
+          <Card sx={TENANT_CARD_SX}>
+            <CardContent sx={{ p: 2.2 }}>
+              <Typography sx={{ color: C.text, fontWeight: 700, mb: 1.6 }}>
+                Maintenance Requests
+              </Typography>
+              {loading ? (
+                <TenantCardSkeleton />
+              ) : maintenanceState.error ? (
+                <Typography sx={{ color: C.textSub, fontSize: 14 }}>Unable to load.</Typography>
+              ) : (
+                <Box sx={{ display: "flex", flexDirection: "column", gap: 0.95 }}>
+                  <TenantSummaryRow label="Open Requests" value={`${maintenanceMetrics.openCount}`} />
+                  <TenantSummaryRow
+                    label="Most Recent"
+                    value={maintenanceMetrics.mostRecent?.title || "No requests submitted yet"}
+                  />
+                  <TenantSummaryRow
+                    label="Latest Status"
+                    value={toTenantTitle(maintenanceMetrics.mostRecent?.status || "not available")}
+                  />
+                </Box>
+              )}
+              <Button variant="contained" sx={buttonSx} onClick={() => navigate("/maintenance")}>
+                View Requests
+              </Button>
+            </CardContent>
+          </Card>
+        </Grid>
+
+        <Grid size={{ xs: 12, md: 6 }}>
+          <Card sx={TENANT_CARD_SX}>
+            <CardContent sx={{ p: 2.2 }}>
+              <Typography sx={{ color: C.text, fontWeight: 700, mb: 1.6 }}>Messages</Typography>
+              {loading ? (
+                <TenantCardSkeleton />
+              ) : messageState.error ? (
+                <Typography sx={{ color: C.textSub, fontSize: 14 }}>Unable to load.</Typography>
+              ) : (
+                <Box sx={{ display: "flex", flexDirection: "column", gap: 0.95 }}>
+                  <TenantSummaryRow label="Unread Messages" value={`${unreadMessageCount}`} />
+                  <Typography sx={{ color: unreadMessageCount > 0 ? C.text : C.textSub, fontSize: 13 }}>
+                    {unreadMessageCount > 0
+                      ? "You have unread messages."
+                      : "You are all caught up."}
+                  </Typography>
+                </Box>
+              )}
+              <Button variant="contained" sx={buttonSx} onClick={() => navigate("/messages")}>
+                View Messages
+              </Button>
+            </CardContent>
+          </Card>
+        </Grid>
+      </Grid>
+    </Box>
+  );
+}
 
 function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   const navigate = useNavigate();
@@ -1184,7 +1591,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   }
 
   if (!isLandlord && (isTenant || role === "tenant")) {
-    return <Navigate to="/my-lease" replace />;
+    return <TenantDashboard isFS={isFS} />;
   }
 
   return (

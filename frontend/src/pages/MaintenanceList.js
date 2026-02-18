@@ -41,6 +41,7 @@ import VisibilityIcon from "@mui/icons-material/Visibility";
 import {
   createWorkOrder,
   deleteMaintenanceRequest,
+  extractList,
   getMaintenanceRequests,
   getTenants,
   getVendors,
@@ -92,8 +93,7 @@ const statusChipStyles = {
 };
 
 const parseList = (payload) => {
-  if (Array.isArray(payload)) return payload;
-  if (Array.isArray(payload?.results)) return payload.results;
+  if (Array.isArray(payload) || Array.isArray(payload?.results)) return extractList(payload);
   if (Array.isArray(payload?.data)) return payload.data;
   return [];
 };
@@ -245,7 +245,7 @@ function MaintenanceList() {
           getMaintenanceRequests(),
           getTenants(),
         ]);
-        const tenantId = (tenantsRes.data || [])[0]?.id;
+        const tenantId = extractList(tenantsRes.data)[0]?.id;
         return parseList(requestsRes.data || []).filter((item) => {
           const requestTenantId = item.tenant_detail?.id ?? item.tenant;
           return !tenantId || requestTenantId === tenantId;

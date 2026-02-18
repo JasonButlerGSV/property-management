@@ -33,6 +33,7 @@ import SearchIcon from "@mui/icons-material/Search";
 import {
   createLease,
   deleteProperty,
+  extractList,
   getLeases,
   getProperties,
   getTenants,
@@ -40,11 +41,6 @@ import {
   updateUnit,
 } from "../services/api";
 
-function parseList(value) {
-  if (Array.isArray(value)) return value;
-  if (value && Array.isArray(value.results)) return value.results;
-  return [];
-}
 
 function formatCurrency(value) {
   const amount = Number.parseFloat(value);
@@ -187,10 +183,10 @@ function PropertyList() {
         getLeases(),
         getTenants(),
       ]);
-      setProperties(parseList(propertiesRes.data));
-      setUnits(parseList(unitsRes.data));
-      setLeases(parseList(leasesRes.data));
-      setTenants(parseList(tenantsRes.data));
+      setProperties(extractList(propertiesRes.data));
+      setUnits(extractList(unitsRes.data));
+      setLeases(extractList(leasesRes.data));
+      setTenants(extractList(tenantsRes.data));
     } catch (err) {
       setError("Unable to load property portfolio.");
     } finally {

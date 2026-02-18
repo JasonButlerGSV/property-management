@@ -24,6 +24,7 @@ import {
 } from "@mui/material";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  extractList,
   getInboxMessages,
   getMessageRecipients,
   getSentMessages,
@@ -55,15 +56,7 @@ const toTimeAgo = (value) => {
   return `${days}d ago`;
 };
 
-const normalizeMessageList = (payload) => {
-  if (Array.isArray(payload)) {
-    return payload;
-  }
-  if (Array.isArray(payload?.results)) {
-    return payload.results;
-  }
-  return [];
-};
+const normalizeMessageList = (payload) => extractList(payload);
 
 const normalizeMessagingRecipients = (payload = {}) => {
   return {

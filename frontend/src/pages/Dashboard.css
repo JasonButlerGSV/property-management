@@ -1001,6 +1001,15 @@
     padding: 12px 16px;
   }
 
+  .dashboard-command-header,
+  .dashboard-scroll-area,
+  .dashboard-chat-box,
+  .dashboard-quick-grid,
+  .dashboard-agent-channels {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
   .dashboard-command-header {
     flex-wrap: wrap;
     gap: 8px 10px;
@@ -1043,5 +1052,32 @@
 
   .dashboard-fs-activity-time {
     flex-basis: 72px;
+  }
+
+  .log-entry-task {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    row-gap: 6px;
+  }
+
+  .task-agent-name,
+  .task-time {
+    min-width: 0;
+    max-width: none;
+    width: auto;
+    flex: 0 1 auto;
+  }
+
+  .task-summary {
+    order: 4;
+    flex: 1 1 100%;
+    white-space: normal;
+    line-height: 1.4;
+  }
+
+  .task-status-badge,
+  .task-action {
+    margin-left: 0;
+    min-width: 0;
   }
 }

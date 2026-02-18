@@ -1,7 +1,7 @@
 import { Alert, Box, Chip, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from "@mui/material";
 import { useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
-import { getLeases, getProperties, getRentLedgerEntries, getTenants, getUnits } from "../services/api";
+import { extractList, getLeases, getProperties, getRentLedgerEntries, getTenants, getUnits } from "../services/api";
 
 const headerCellSx = {
   color: "text.secondary",
@@ -38,8 +38,9 @@ function RentLedger() {
           getProperties(),
           getTenants(),
         ]);
-        const foundLease = (leasesRes.data || []).find((item) => String(item.id) === String(leaseId));
-        const sortedEntries = (ledgerRes.data || []).sort((a, b) => {
+        const leases = extractList(leasesRes.data);
+        const foundLease = leases.find((item) => String(item.id) === String(leaseId));
+        const sortedEntries = [...extractList(ledgerRes.data)].sort((a, b) => {
           const ad = new Date(a.date).getTime();
           const bd = new Date(b.date).getTime();
           if (ad !== bd) return ad - bd;
@@ -48,9 +49,9 @@ function RentLedger() {
         setEntries(sortedEntries);
 
         if (foundLease) {
-          const units = unitsRes.data || [];
-          const properties = propertiesRes.data || [];
-          const tenants = tenantsRes.data || [];
+          const units = extractList(unitsRes.data);
+          const properties = extractList(propertiesRes.data);
+          const tenants = extractList(tenantsRes.data);
           const unit = units.find((u) => u.id === foundLease.unit);
           const property = unit ? properties.find((p) => p.id === unit.property) : null;
           const tenant = tenants.find((t) => t.id === foundLease.tenant);

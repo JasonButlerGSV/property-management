@@ -1,4 +1,4 @@
-﻿import {
+import {
   Alert,
   Menu,
   Box,
@@ -63,7 +63,7 @@ import {
   CheckCircle,
   Rule,
 } from "@mui/icons-material";
-import { useTheme } from "@mui/material";
+import { useMediaQuery, useTheme } from "@mui/material";
 import { useEffect, useMemo, useState } from "react";
 import {
   Line,
@@ -553,6 +553,7 @@ const detectImportMapping = (headers = []) => {
 function Accounting() {
   const { role } = useUser();
   const theme = useTheme();
+  const isDialogMobile = useMediaQuery(theme.breakpoints.down("sm"));
   const navigate = useNavigate();
   const bounds = useMemo(() => monthBounds(), []);
 
@@ -2335,11 +2336,11 @@ const [periods, setPeriods] = useState([]);
                   {recentDashboardTransactions.length === 0 ? (
                     <Typography sx={{ color: "text.secondary" }}>No transactions found</Typography>
                   ) : (
-                    <TableContainer>
+                    <TableContainer sx={{ overflowX: "auto" }}>
                       <Table size="small">
                         <TableHead>
                           <TableRow>
-                            <TableCell sx={headerCellStyle}>Date</TableCell>
+                            <TableCell sx={{ ...headerCellStyle, display: { xs: "none", md: "table-cell" } }}>Date</TableCell>
                             <TableCell sx={headerCellStyle}>Description</TableCell>
                             <TableCell sx={headerCellStyle} align="right">Amount</TableCell>
                             <TableCell sx={headerCellStyle}>Status</TableCell>
@@ -2348,7 +2349,7 @@ const [periods, setPeriods] = useState([]);
                         <TableBody>
                           {recentDashboardTransactions.map((entry) => (
                             <TableRow key={entry.id}>
-                              <TableCell>{entry.date}</TableCell>
+                              <TableCell sx={{ display: { xs: "none", md: "table-cell" } }}>{entry.date}</TableCell>
                               <TableCell sx={{ maxWidth: 250, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                                 {entry.description}
                               </TableCell>
@@ -2375,12 +2376,12 @@ const [periods, setPeriods] = useState([]);
                   {topAccountBalances.length === 0 ? (
                     <Typography sx={{ color: "text.secondary" }}>No account activity yet</Typography>
                   ) : (
-                    <TableContainer>
+                    <TableContainer sx={{ overflowX: "auto" }}>
                       <Table size="small">
                         <TableHead>
                           <TableRow>
                             <TableCell sx={headerCellStyle}>Account</TableCell>
-                            <TableCell sx={headerCellStyle}>Type</TableCell>
+                            <TableCell sx={{ ...headerCellStyle, display: { xs: "none", md: "table-cell" } }}>Type</TableCell>
                             <TableCell sx={headerCellStyle} align="right">Balance</TableCell>
                           </TableRow>
                         </TableHead>
@@ -2390,7 +2391,7 @@ const [periods, setPeriods] = useState([]);
                             return (
                               <TableRow key={row.id}>
                                 <TableCell sx={{ fontSize: 12, maxWidth: 260 }}>{row.name}</TableCell>
-                                <TableCell>
+                                <TableCell sx={{ display: { xs: "none", md: "table-cell" } }}>
                                   <Chip size="small" label={String(row.type || "").toUpperCase()} sx={typeStyle} />
                                 </TableCell>
                                 <TableCell
@@ -2571,14 +2572,14 @@ const [periods, setPeriods] = useState([]);
           </Box>
 
           <Paper>
-            <TableContainer>
+            <TableContainer sx={{ overflowX: "auto" }}>
               <Table size="small">
                 <TableHead>
                   <TableRow>
                     <TableCell sx={headerCellStyle} />
-                    <TableCell sx={headerCellStyle}>Date</TableCell>
+                    <TableCell sx={{ ...headerCellStyle, display: { xs: "none", md: "table-cell" } }}>Date</TableCell>
                     <TableCell sx={headerCellStyle}>Memo</TableCell>
-                    <TableCell sx={headerCellStyle}>Source</TableCell>
+                    <TableCell sx={{ ...headerCellStyle, display: { xs: "none", md: "table-cell" } }}>Source</TableCell>
                     <TableCell sx={headerCellStyle} align="right">
                       Total
                     </TableCell>
@@ -2608,11 +2609,13 @@ const [periods, setPeriods] = useState([]);
                               {isExpanded ? <ExpandLess /> : <ExpandMore />}
                             </IconButton>
                           </TableCell>
-                          <TableCell>{formatTransactionDate(entry.entry_date || entry.date)}</TableCell>
+                          <TableCell sx={{ display: { xs: "none", md: "table-cell" } }}>
+                            {formatTransactionDate(entry.entry_date || entry.date)}
+                          </TableCell>
                           <TableCell sx={{ maxWidth: 260, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                             {entry.memo || "-"}
                           </TableCell>
-                          <TableCell>{entry.source_type || "-"}</TableCell>
+                          <TableCell sx={{ display: { xs: "none", md: "table-cell" } }}>{entry.source_type || "-"}</TableCell>
                           <TableCell align="right" sx={{ fontFamily: "monospace" }}>
                             {money(total)}
                           </TableCell>
@@ -2620,7 +2623,7 @@ const [periods, setPeriods] = useState([]);
                             <Chip size="small" label={status} sx={statusColor(status)} />
                           </TableCell>
                           <TableCell align="right">
-                            <Box sx={{ display: "inline-flex", gap: 0.25 }}>
+                            <Box sx={{ display: "inline-flex", gap: 0.25, whiteSpace: "nowrap" }}>
                               {status === "draft" ? (
                               <Tooltip title="Post">
                                 <IconButton
@@ -3505,7 +3508,7 @@ const [periods, setPeriods] = useState([]);
         </Paper>
       ) : null}
 
-      <Dialog open={showReconcileStart} onClose={closeReconcileStart} fullWidth maxWidth="sm">
+      <Dialog fullScreen={isDialogMobile} open={showReconcileStart} onClose={closeReconcileStart} fullWidth maxWidth="sm">
         <DialogTitle>Start Reconciliation</DialogTitle>
         <DialogContent sx={{ display: "grid", gap: 1, pt: 1 }}>
           {reconciliationError ? <Alert severity="error">{reconciliationError}</Alert> : null}
@@ -3571,7 +3574,7 @@ const [periods, setPeriods] = useState([]);
         </DialogActions>
       </Dialog>
 
-      <Dialog
+      <Dialog fullScreen={isDialogMobile}
         open={showReconciliationWorkspace}
         onClose={closeReconciliationWorkspace}
         fullWidth
@@ -3814,7 +3817,7 @@ const [periods, setPeriods] = useState([]);
         </DialogActions>
       </Dialog>
 
-      <Dialog open={showImportDialog} onClose={closeImportDialog} fullWidth maxWidth="md">
+      <Dialog fullScreen={isDialogMobile} open={showImportDialog} onClose={closeImportDialog} fullWidth maxWidth="md">
         <DialogTitle>Import Transactions</DialogTitle>
         <DialogContent dividers sx={{ display: "grid", gap: 1.4 }}>
           <Stepper activeStep={importStep} alternativeLabel>
@@ -4154,7 +4157,7 @@ const [periods, setPeriods] = useState([]);
         </DialogActions>
       </Dialog>
 
-      <Dialog open={showRuleManager} onClose={closeRuleManager} fullWidth maxWidth="lg">
+      <Dialog fullScreen={isDialogMobile} open={showRuleManager} onClose={closeRuleManager} fullWidth maxWidth="lg">
         <DialogTitle>Classification Rules</DialogTitle>
         <DialogContent dividers sx={{ display: "grid", gap: 1.2 }}>
           {ruleError ? <Alert severity="error">{ruleError}</Alert> : null}
@@ -4221,7 +4224,7 @@ const [periods, setPeriods] = useState([]);
         </DialogActions>
       </Dialog>
 
-      <Dialog open={showRuleForm} onClose={closeRuleForm} fullWidth maxWidth="sm">
+      <Dialog fullScreen={isDialogMobile} open={showRuleForm} onClose={closeRuleForm} fullWidth maxWidth="sm">
         <DialogTitle>{editingRuleId ? "Edit Rule" : "Create Rule"}</DialogTitle>
         <DialogContent sx={{ display: "grid", gap: 1.2, mt: 0.5 }}>
           {ruleError ? <Alert severity="error">{ruleError}</Alert> : null}
@@ -4312,7 +4315,7 @@ const [periods, setPeriods] = useState([]);
         </DialogActions>
       </Dialog>
 
-      <Dialog open={showRecurringManager} onClose={closeRecurringManager} fullWidth maxWidth="lg">
+      <Dialog fullScreen={isDialogMobile} open={showRecurringManager} onClose={closeRecurringManager} fullWidth maxWidth="lg">
         <DialogTitle>{showRecurringForm ? (editingRecurringId ? "Edit Recurring Transaction" : "Create Recurring Transaction") : "Recurring Transactions"}</DialogTitle>
         <DialogContent dividers sx={{ display: "grid", gap: 1.2 }}>
           {recurringMessage ? <Alert severity="success">{recurringMessage}</Alert> : null}
@@ -4572,7 +4575,7 @@ const [periods, setPeriods] = useState([]);
         </DialogActions>
       </Dialog>
 
-      <Dialog open={showRecurringDeleteDialog} onClose={closeRecurringDeleteConfirm} maxWidth="xs" fullWidth>
+      <Dialog fullScreen={isDialogMobile} open={showRecurringDeleteDialog} onClose={closeRecurringDeleteConfirm} maxWidth="xs" fullWidth>
         <DialogTitle>Delete Recurring Transaction</DialogTitle>
         <DialogContent>
           <Typography>
@@ -4593,7 +4596,7 @@ const [periods, setPeriods] = useState([]);
         </DialogActions>
       </Dialog>
 
-      <Dialog open={showIncome} onClose={() => setShowIncome(false)} fullWidth maxWidth="sm">
+      <Dialog fullScreen={isDialogMobile} open={showIncome} onClose={() => setShowIncome(false)} fullWidth maxWidth="sm">
         <DialogTitle>Record Income</DialogTitle>
         <DialogContent sx={{ display: "grid", gap: 1.2, mt: 0.5 }}>
           <TextField
@@ -4673,7 +4676,7 @@ const [periods, setPeriods] = useState([]);
         </DialogActions>
       </Dialog>
 
-      <Dialog open={showExpense} onClose={() => setShowExpense(false)} fullWidth maxWidth="sm">
+      <Dialog fullScreen={isDialogMobile} open={showExpense} onClose={() => setShowExpense(false)} fullWidth maxWidth="sm">
         <DialogTitle>Record Expense</DialogTitle>
         <DialogContent sx={{ display: "grid", gap: 1.2, mt: 0.5 }}>
           <TextField
@@ -4744,7 +4747,7 @@ const [periods, setPeriods] = useState([]);
         </DialogActions>
       </Dialog>
 
-      <Dialog open={showTransfer} onClose={() => setShowTransfer(false)} fullWidth maxWidth="sm">
+      <Dialog fullScreen={isDialogMobile} open={showTransfer} onClose={() => setShowTransfer(false)} fullWidth maxWidth="sm">
         <DialogTitle>Record Transfer</DialogTitle>
         <DialogContent sx={{ display: "grid", gap: 1.2, mt: 0.5 }}>
           <TextField
@@ -4808,7 +4811,7 @@ const [periods, setPeriods] = useState([]);
           </Button>
         </DialogActions>
       </Dialog>
-      <Dialog open={showJournal} onClose={() => setShowJournal(false)} fullWidth maxWidth="md">
+      <Dialog fullScreen={isDialogMobile} open={showJournal} onClose={() => setShowJournal(false)} fullWidth maxWidth="md">
         <DialogTitle>Journal Entry</DialogTitle>
         <DialogContent sx={{ display: "grid", gap: 1.2, mt: 0.5 }}>
           <TextField
@@ -4936,7 +4939,7 @@ const [periods, setPeriods] = useState([]);
         </DialogActions>
       </Dialog>
 
-      <Dialog open={showAccount} onClose={closeAccountDialog} fullWidth maxWidth="sm">
+      <Dialog fullScreen={isDialogMobile} open={showAccount} onClose={closeAccountDialog} fullWidth maxWidth="sm">
         <DialogTitle>{editingAccountId ? "Edit Account" : "Add Account"}</DialogTitle>
         <DialogContent sx={{ display: "grid", gap: 1.2, mt: 0.5 }}>
           <TextField
@@ -5029,9 +5032,4 @@ const [periods, setPeriods] = useState([]);
 }
 
 export default Accounting;
-
-
-
-
-
 

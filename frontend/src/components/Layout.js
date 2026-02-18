@@ -578,14 +578,21 @@ function Layout({ children }) {
   const orgName = isVendor && !isFS
     ? `${vendorName ? `${vendorName} ` : ""}Vendor Portal`
     : organization?.name || "";
-  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
 
   const handleDrawerItemClick = () => {
     if (isMobile) {
-      setMobileDrawerOpen(false);
+      setMobileOpen(false);
     }
   };
-  const handleMobileMenuOpen = () => setMobileDrawerOpen(true);
+  const handleMobileMenuOpen = () => setMobileOpen(true);
+  const handleMobileMenuClose = () => setMobileOpen(false);
+
+  useEffect(() => {
+    if (isMobile) {
+      setMobileOpen(false);
+    }
+  }, [isMobile, location.pathname, location.search]);
 
   return (
     <Box
@@ -600,14 +607,12 @@ function Layout({ children }) {
       <SEO noindex />
       <Drawer
         variant={isMobile ? "temporary" : "permanent"}
-        open={isMobile ? mobileDrawerOpen : true}
-        onClose={handleDrawerItemClick}
+        open={isMobile ? mobileOpen : true}
+        onClose={handleMobileMenuClose}
         ModalProps={{
           keepMounted: true,
         }}
         sx={{
-          width: drawerWidth,
-          flexShrink: 0,
           "& .MuiDrawer-paper": {
             width: drawerWidth,
             boxSizing: "border-box",
@@ -777,7 +782,16 @@ function Layout({ children }) {
         </Box>
       </Drawer>
 
-      <Box component="main" sx={{ flexGrow: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
+      <Box
+        component="main"
+        sx={{
+          flexGrow: 1,
+          display: "flex",
+          flexDirection: "column",
+          minWidth: 0,
+          ml: { xs: 0, md: `${drawerWidth}px` },
+        }}
+      >
         <Box
           sx={{
             px: { xs: 2, md: 2.5 },

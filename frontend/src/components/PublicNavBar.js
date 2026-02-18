@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import CloseIcon from "@mui/icons-material/Close";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
@@ -92,6 +92,11 @@ export default function PublicNavBar() {
   const location = useLocation();
   const navigate = useNavigate();
 
+  useEffect(() => {
+    setMobileMenuOpen(false);
+    setMobileFeaturesOpen(false);
+  }, [location.pathname, location.search]);
+
   const navLinks = [
     { label: "Why Onyx?", href: "/why-onyx" },
     { label: "Pricing", href: "#pricing" },
@@ -140,7 +145,7 @@ export default function PublicNavBar() {
           height: "64px",
           display: "flex",
           alignItems: "center",
-          px: 4,
+          px: { xs: 1.5, md: 4 },
         }}
       >
         <Container maxWidth="lg" sx={{ px: { xs: 2, md: 3 }, maxWidth: "1200px !important", width: "100%" }}>
@@ -150,7 +155,7 @@ export default function PublicNavBar() {
               onClick={(event) => handleNavClick("/", event)}
               sx={{ textDecoration: "none", display: "flex", alignItems: "center", cursor: "pointer", color: "inherit" }}
             >
-              <BrandLogo textColor="#fff" onyxSize={18} iconSize={26} />
+              <BrandLogo textColor="#fff" onyxSize={isMobile ? 16 : 18} iconSize={isMobile ? 24 : 26} />
             </MuiLink>
             {isMobile ? (
               <IconButton onClick={() => setMobileMenuOpen(true)} sx={{ color: "#fff" }} aria-label="Open menu">
@@ -311,7 +316,7 @@ export default function PublicNavBar() {
         anchor="right"
         open={mobileMenuOpen}
         onClose={() => setMobileMenuOpen(false)}
-        PaperProps={{ sx: { width: 250, background: "#0a0a0a", p: 1.2, color: "#fff" } }}
+        PaperProps={{ sx: { width: { xs: "85vw", sm: 250 }, maxWidth: 300, background: "#0a0a0a", p: 1.2, color: "#fff" } }}
       >
         <Box sx={{ display: "flex", justifyContent: "flex-end", px: 0.6, mb: 1 }}>
           <IconButton onClick={() => setMobileMenuOpen(false)} sx={{ color: "#fff" }}>

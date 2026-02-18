@@ -45,6 +45,7 @@ import {
   approveApplication,
   createLeaseFromApplication,
   denyApplication,
+  extractList,
   getApplications,
   runApplicationScreening,
 } from "../services/api";
@@ -278,8 +279,7 @@ function Applications() {
     try {
       setLoading(true);
       const response = await getApplications();
-      const payload = Array.isArray(response.data) ? response.data : response.data?.results || [];
-      setApplications(payload || []);
+      setApplications(extractList(response.data));
       setError("");
     } catch {
       setApplications([]);

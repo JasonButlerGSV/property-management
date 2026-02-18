@@ -35,6 +35,7 @@ import DocumentUpload from "../components/DocumentUpload";
 import {
   deleteDocument,
   downloadDocument,
+  extractList,
   getDocuments,
 } from "../services/api";
 import { useUser } from "../services/userContext";
@@ -124,15 +125,6 @@ const typeChip = (type, theme) => {
   );
 };
 
-const toList = (value) => {
-  if (Array.isArray(value)) {
-    return value;
-  }
-  if (Array.isArray(value?.results)) {
-    return value.results;
-  }
-  return [];
-};
 
 function associatedWith(document) {
   if (document.property_detail?.name) {
@@ -175,7 +167,7 @@ function Documents({ templateOnly = false }) {
         params.document_type = typeFilter;
       }
       const response = await getDocuments(params);
-      setDocuments(toList(response.data));
+      setDocuments(extractList(response.data));
     } catch {
       setError("Unable to load documents.");
     } finally {

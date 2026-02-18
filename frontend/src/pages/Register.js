@@ -217,7 +217,7 @@ function Register() {
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        px: 2,
+        px: { xs: 1.5, sm: 2 },
         bgcolor: "background.default",
       }}
     >
@@ -231,7 +231,7 @@ function Register() {
         sx={{
           width: "100%",
           maxWidth: 500,
-          p: 3,
+          p: { xs: 2, sm: 3 },
           borderRadius: 1,
           bgcolor: "background.paper",
           boxShadow:
@@ -273,10 +273,15 @@ function Register() {
             }}
             size="small"
             sx={{
+              width: "100%",
+              display: "flex",
               "& .MuiToggleButton-root": {
+                flex: 1,
+                minWidth: 0,
                 borderColor: "divider",
                 color: "text.secondary",
                 px: 1.4,
+                fontSize: { xs: 12, sm: 13 },
               },
               "& .Mui-selected": {
                 color: "primary.main",

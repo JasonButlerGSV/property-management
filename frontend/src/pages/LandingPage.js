@@ -1147,12 +1147,13 @@ function LandingPage() {
                 <Box
                   sx={{
                     backgroundColor: "rgba(255,255,255,0.05)",
-                    borderRadius: "50px",
+                    borderRadius: { xs: "16px", sm: "50px" },
                     p: "4px",
-                    display: "inline-flex",
+                    display: "flex",
+                    flexDirection: { xs: "column", sm: "row" },
                     gap: "4px",
-                    overflowX: "auto",
-                    maxWidth: "100%",
+                    width: { xs: "100%", sm: "auto" },
+                    maxWidth: { xs: 340, sm: "100%" },
                   }}
                 >
                   {tabLabels.map((tab, index) => (
@@ -1164,6 +1165,7 @@ function LandingPage() {
                         backgroundColor: activeTab === index ? "#7C5CFC" : "transparent",
                         color: activeTab === index ? "#fff" : "rgba(255,255,255,0.5)",
                         borderRadius: "50px",
+                        width: { xs: "100%", sm: "auto" },
                         px: 3,
                         py: 1,
                         fontWeight: activeTab === index ? 600 : 500,
@@ -1186,7 +1188,7 @@ function LandingPage() {
                   width: { xs: "100%", md: "75%" },
                   maxWidth: "900px",
                   mx: "auto",
-                  height: "440px",
+                  height: { xs: 360, sm: 440 },
                   backgroundColor: "rgba(255,255,255,0.03)",
                   border: "1px solid rgba(255,255,255,0.08)",
                   borderRadius: "16px",

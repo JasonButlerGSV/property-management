@@ -6,6 +6,17 @@ import {
   refreshAccessToken,
 } from "./auth";
 
+/**
+ * Extract array data from API responses that may be paginated or raw arrays.
+ * Handles: { results: [...] }, [...], or null/undefined
+ */
+export function extractList(data) {
+  if (!data) return [];
+  if (Array.isArray(data)) return data;
+  if (data.results && Array.isArray(data.results)) return data.results;
+  return [];
+}
+
 const API_BASE_URL = (process.env.REACT_APP_API_URL || "http://localhost:8000/api/").replace(/\/?$/, "/");
 
 const api = axios.create({

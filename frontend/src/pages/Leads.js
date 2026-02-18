@@ -55,6 +55,7 @@ import {
   completeTour,
   convertLeadToApplication,
   createLead,
+  extractList,
   getLead,
   getLeadSummary,
   getLeads,
@@ -116,8 +117,7 @@ const REASONS = [
 
 const parseList = (response) => {
   const payload = response?.data;
-  if (Array.isArray(payload)) return payload;
-  if (Array.isArray(payload?.results)) return payload.results;
+  if (Array.isArray(payload) || Array.isArray(payload?.results)) return extractList(payload);
   if (Array.isArray(payload?.items)) return payload.items;
   return [];
 };

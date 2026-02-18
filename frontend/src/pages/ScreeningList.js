@@ -42,6 +42,7 @@ import {
 } from "@mui/material";
 import {
   deleteScreening,
+  extractList,
   getScreenings,
   runScreening,
   sendScreeningConsent,
@@ -226,7 +227,7 @@ function ScreeningList() {
     try {
       setLoading(true);
       const response = await getScreenings();
-      setScreenings(Array.isArray(response.data) ? response.data : response.data?.results || []);
+      setScreenings(extractList(response.data));
       setError("");
     } catch {
       setScreenings([]);

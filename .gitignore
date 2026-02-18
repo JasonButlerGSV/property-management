@@ -10,3 +10,6 @@ pycache/
 __pycache__/
 *.pyc
 backend/db.sqlite3
+
+frontend/build_tmp/
+frontend/build_tmp_mobile_pass/

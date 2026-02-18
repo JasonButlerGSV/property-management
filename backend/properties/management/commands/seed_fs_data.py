@@ -1218,9 +1218,9 @@ class Command(BaseCommand):
         if unit_price <= 0:
             return Decimal("0.00")
         if category_name in self.PRICEBOOK_MATERIAL_CATEGORY_NAMES:
-            ratio = Decimal(str(round(random.uniform(0.80, 0.90), 4))
+            ratio = Decimal(str(round(random.uniform(0.80, 0.90), 4)))
             return (unit_price * ratio).quantize(Decimal("0.01"))
-        ratio = Decimal(str(round(random.uniform(0.60, 0.70), 4))
+        ratio = Decimal(str(round(random.uniform(0.60, 0.70), 4)))
         return (unit_price * ratio).quantize(Decimal("0.01"))
 
     def _pricebook_margin(self, unit_price, cost):
@@ -1665,5 +1665,4 @@ class Command(BaseCommand):
         if unit_type == "linear_ft":
             return Decimal(str(random.randint(20, 140)))
         return Decimal(str(random.randint(1, 5)))
-
 

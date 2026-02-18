@@ -20,7 +20,7 @@ import EditIcon from "@mui/icons-material/Edit";
 import HomeWorkIcon from "@mui/icons-material/HomeWork";
 import HomeWork from "@mui/icons-material/HomeWork";
 import SearchIcon from "@mui/icons-material/Search";
-import { getUnits } from "../services/api";
+import { extractList, getUnits } from "../services/api";
 
 function formatCurrency(value) {
   const amount = Number.parseFloat(value);
@@ -285,7 +285,7 @@ function MyListings() {
     setLoading(true);
     try {
       const response = await getUnits();
-      setListings(response.data || []);
+      setListings(extractList(response.data));
       setError("");
     } catch (err) {
       setListings([]);

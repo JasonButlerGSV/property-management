@@ -1,4 +1,4 @@
-﻿import AutorenewRoundedIcon from "@mui/icons-material/AutorenewRounded";
+import AutorenewRoundedIcon from "@mui/icons-material/AutorenewRounded";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import CompareArrowsIcon from "@mui/icons-material/CompareArrows";
@@ -39,6 +39,8 @@ import {
   ToggleButtonGroup,
   Tooltip,
   Typography,
+  useMediaQuery,
+  useTheme,
   Table,
   TableBody,
   TableCell,
@@ -266,6 +268,8 @@ function TabPanel({ value, index, children }) {
 
 function LeaseList() {
   const navigate = useNavigate();
+  const theme = useTheme();
+  const isDialogMobile = useMediaQuery(theme.breakpoints.down("sm"));
   const [leases, setLeases] = useState([]);
   const [units, setUnits] = useState([]);
   const [properties, setProperties] = useState([]);
@@ -1102,7 +1106,7 @@ function LeaseList() {
         ) : (
           <TableContainer
             component={Paper}
-            sx={{ border: "1px solid rgba(255,255,255,0.08)", borderRadius: 2, backgroundColor: "rgba(255,255,255,0.02)" }}
+            sx={{ border: "1px solid rgba(255,255,255,0.08)", borderRadius: 2, backgroundColor: "rgba(255,255,255,0.02)", overflowX: "auto" }}
             elevation={0}
           >
             <Table size="small">
@@ -1143,7 +1147,10 @@ function LeaseList() {
                         <Typography variant="body2" sx={{ fontWeight: 600, color: "#fff" }}>
                           {lease._tenantDisplayName || "Unassigned"}
                         </Typography>
-                        <Typography variant="caption" sx={{ color: MUTED, fontStyle: lease._tenantDisplayName ? "normal" : "italic" }}>
+                        <Typography
+                          variant="caption"
+                          sx={{ color: MUTED, fontStyle: lease._tenantDisplayName ? "normal" : "italic", display: { xs: "none", md: "block" } }}
+                        >
                           {lease._tenantDisplayName ? lease._tenantEmail : "Unassigned"}
                         </Typography>
                       </TableCell>
@@ -1159,7 +1166,7 @@ function LeaseList() {
                         <Typography variant="body2" sx={{ color: "#fff", fontWeight: 600 }}>
                           {formatCurrency(lease.monthly_rent)}
                         </Typography>
-                        <Typography variant="caption" sx={{ color: MUTED }}>
+                        <Typography variant="caption" sx={{ color: MUTED, display: { xs: "none", md: "block" } }}>
                           (~{formatCurrency(Number(lease.monthly_rent || 0) * 12)}/yr)
                         </Typography>
                       </TableCell>
@@ -1730,7 +1737,12 @@ function LeaseList() {
         ) : null}
       </Drawer>
 
-      <Dialog open={renewOpen} onClose={() => setRenewOpen(false)} PaperProps={{ sx: { backgroundColor: "#0a0a0f", color: "#fff" } }}>
+      <Dialog
+        fullScreen={isDialogMobile}
+        open={renewOpen}
+        onClose={() => setRenewOpen(false)}
+        PaperProps={{ sx: { backgroundColor: "#0a0a0f", color: "#fff" } }}
+      >
         <Box sx={{ p: 2.5 }}>
           <Typography variant="h6" sx={{ color: "#fff", fontWeight: 700 }}>
             Renew Lease
@@ -1787,6 +1799,4 @@ function LeaseList() {
 }
 
 export default LeaseList;
-
-
 

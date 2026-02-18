@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Box,
   Typography,
@@ -19,6 +19,8 @@ import {
   InputAdornment,
   Snackbar,
   Alert,
+  useMediaQuery,
+  useTheme,
 } from '@mui/material';
 import { Add, Edit, Delete, Search, People, Chat } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
@@ -31,6 +33,8 @@ import {
 } from '../services/api';
 
 export default function TenantList() {
+  const theme = useTheme();
+  const isDialogMobile = useMediaQuery(theme.breakpoints.down('sm'));
   const [tenants, setTenants] = useState([]);
   const [loading, setLoading] = useState(true);
   const [openDialog, setOpenDialog] = useState(false);
@@ -190,8 +194,17 @@ export default function TenantList() {
   ];
 
   return (
-    <Box sx={{ p: 3 }}>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
+    <Box sx={{ p: { xs: 2, md: 3 } }}>
+      <Box
+        sx={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: { xs: 'stretch', sm: 'center' },
+          mb: 3,
+          gap: 1.5,
+          flexWrap: 'wrap',
+        }}
+      >
         <Box>
           <Typography variant="h5" sx={{ fontWeight: 700, color: '#fff' }}>Tenants</Typography>
           <Typography variant="body2" sx={{ color: 'rgba(255,255,255,0.5)' }}>
@@ -203,6 +216,7 @@ export default function TenantList() {
           startIcon={<Add />}
           onClick={openAdd}
           sx={{
+            width: { xs: '100%', sm: 'auto' },
             backgroundColor: '#7C5CFC',
             textTransform: 'none',
             '&:hover': { backgroundColor: '#6B4FD8' },
@@ -264,7 +278,7 @@ export default function TenantList() {
           </Typography>
         </Box>
       ) : (
-        <TableContainer>
+        <TableContainer sx={{ overflowX: 'auto' }}>
           <Table>
             <TableHead>
               <TableRow sx={{ backgroundColor: 'rgba(255,255,255,0.03)' }}>
@@ -281,6 +295,7 @@ export default function TenantList() {
                 </TableCell>
                 <TableCell
                   sx={{
+                    display: { xs: 'none', md: 'table-cell' },
                     color: 'rgba(255,255,255,0.5)',
                     fontWeight: 600,
                     textTransform: 'uppercase',
@@ -350,13 +365,16 @@ export default function TenantList() {
                           <Typography variant="body2" sx={{ color: '#fff', fontWeight: 600 }}>
                             {getTenantFullName(tenant)}
                           </Typography>
-                          <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.4)' }}>
+                          <Typography
+                            variant="caption"
+                            sx={{ color: 'rgba(255,255,255,0.4)', display: { xs: 'none', md: 'block' } }}
+                          >
                             {tenant.email}
                           </Typography>
                         </Box>
                       </Box>
                     </TableCell>
-                    <TableCell>
+                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>
                       {lease ? (
                         <Box>
                           <Typography variant="body2" sx={{ color: '#fff' }}>
@@ -379,30 +397,40 @@ export default function TenantList() {
                       {getTenantPhone(tenant)}
                     </TableCell>
                     <TableCell align="right">
-                      <IconButton
-                        size="small"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleOpenMessage(tenant);
+                      <Box
+                        sx={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'flex-end',
+                          gap: 0.25,
+                          whiteSpace: 'nowrap',
                         }}
-                        sx={{ color: 'rgba(255,255,255,0.5)', '&:hover': { color: '#7C5CFC' } }}
                       >
-                        <Chat fontSize="small" />
-                      </IconButton>
-                      <IconButton
-                        size="small"
-                        onClick={() => openEdit(tenant)}
-                        sx={{ color: 'rgba(255,255,255,0.5)' }}
-                      >
-                        <Edit fontSize="small" />
-                      </IconButton>
-                      <IconButton
-                        size="small"
-                        onClick={() => handleDelete(tenant.id)}
-                        sx={{ color: 'rgba(255,255,255,0.5)' }}
-                      >
-                        <Delete fontSize="small" />
-                      </IconButton>
+                        <IconButton
+                          size="small"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleOpenMessage(tenant);
+                          }}
+                          sx={{ color: 'rgba(255,255,255,0.5)', '&:hover': { color: '#7C5CFC' } }}
+                        >
+                          <Chat fontSize="small" />
+                        </IconButton>
+                        <IconButton
+                          size="small"
+                          onClick={() => openEdit(tenant)}
+                          sx={{ color: 'rgba(255,255,255,0.5)' }}
+                        >
+                          <Edit fontSize="small" />
+                        </IconButton>
+                        <IconButton
+                          size="small"
+                          onClick={() => handleDelete(tenant.id)}
+                          sx={{ color: 'rgba(255,255,255,0.5)' }}
+                        >
+                          <Delete fontSize="small" />
+                        </IconButton>
+                      </Box>
                     </TableCell>
                   </TableRow>
                 );
@@ -413,6 +441,7 @@ export default function TenantList() {
       )}
 
       <Dialog
+        fullScreen={isDialogMobile}
         open={openDialog}
         onClose={() => setOpenDialog(false)}
         PaperProps={{
@@ -488,3 +517,4 @@ export default function TenantList() {
     </Box>
   );
 }
+

@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link as RouterLink, useLocation, useNavigate } from "react-router-dom";
 import {
   Alert,
@@ -1165,7 +1165,8 @@ function PaymentsList() {
           sx={{
             border: "1px solid rgba(255,255,255,0.08)",
             borderRadius: 2,
-            overflow: "hidden",
+            overflowX: "auto",
+            overflowY: "hidden",
             backgroundColor: "rgba(255,255,255,0.01)",
           }}
         >
@@ -1263,7 +1264,7 @@ function PaymentsList() {
                       borderBottom: "1px solid rgba(255,255,255,0.04)",
                     }}
                   >
-                    <TableCell sx={{ display: { xs: "none", md: "table-cell" } }}>
+                    <TableCell>
                       <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
                         <Box
                           sx={{
@@ -1271,7 +1272,7 @@ function PaymentsList() {
                             height: 36,
                             borderRadius: "50%",
                             backgroundColor: avatarColorFor(tenant?.name),
-                            display: "flex",
+                            display: { xs: "none", md: "flex" },
                             alignItems: "center",
                             justifyContent: "center",
                             color: "#fff",
@@ -1288,7 +1289,10 @@ function PaymentsList() {
                           >
                             {tenant?.name || "N/A"}
                           </Typography>
-                          <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.5)" }}>
+                          <Typography
+                            variant="caption"
+                            sx={{ color: "rgba(255,255,255,0.5)", display: { xs: "none", md: "block" } }}
+                          >
                             {tenant?.email || "-"}
                           </Typography>
                         </Box>
@@ -1339,7 +1343,7 @@ function PaymentsList() {
                     </TableCell>
 
                     <TableCell align="right" onClick={(event) => event.stopPropagation()}>
-                      <Stack direction="row" spacing={0.5} justifyContent="flex-end">
+                      <Stack direction="row" spacing={0.5} justifyContent="flex-end" sx={{ whiteSpace: "nowrap" }}>
                         <IconButton
                           size="small"
                           onClick={() => openDrawer(payment)}

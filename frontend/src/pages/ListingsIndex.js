@@ -12,7 +12,7 @@ import {
 } from "@mui/material";
 import HomeWorkIcon from "@mui/icons-material/HomeWork";
 import SEO from "../components/SEO";
-import { getListings } from "../services/api";
+import { extractList, getListings } from "../services/api";
 
 const PRIMARY_TEXT = "#1a1a2e";
 const SECONDARY_TEXT = "#6b7280";
@@ -138,7 +138,7 @@ function ListingsIndex() {
       if (filters.bedrooms) params.bedrooms = filters.bedrooms;
 
       const response = await getListings(params);
-      setListings(response.data || []);
+      setListings(extractList(response.data));
       setError("");
     } catch {
       setError("Unable to load listings.");
