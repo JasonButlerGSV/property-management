@@ -8,6 +8,7 @@ import { login } from "../services/auth";
 import { useUser } from "../services/userContext";
 import SEO from "../components/SEO";
 import { isSPDomain } from "../services/domainContext";
+import { getProperties } from "../services/api";
 
 function BrandLogo({ textColor, loginSuccess, isSP, accent }) {
   const iconGlow = isSP ? "rgba(20,184,166" : "rgba(124,92,252";
@@ -102,6 +103,7 @@ function Login() {
       setError("Username and password are required.");
       return;
     }
+
     try {
       setSubmitting(true);
       setLoginSuccess(false);
@@ -111,7 +113,25 @@ function Login() {
       await login(values.username.trim(), values.password);
       const refreshedUser = await refreshUser();
       const normalizedRole = String(refreshedUser?.role || "").toLowerCase();
-      const shouldWelcome = Boolean(location.state?.showWelcome) && normalizedRole === "admin";
+      const userOrganization = refreshedUser?.organization || {};
+      let shouldWelcome =
+        normalizedRole === "admin" &&
+        (Boolean(location.state?.showWelcome) || userOrganization?.onboarding_completed === false);
+
+      if (normalizedRole === "admin" && shouldWelcome) {
+        try {
+          const propertiesResponse = await getProperties();
+          const properties = Array.isArray(propertiesResponse?.data) ? propertiesResponse.data : [];
+          shouldWelcome = properties.length === 0;
+        } catch (propertiesError) {
+          if (propertiesError) {
+            shouldWelcome = userOrganization?.onboarding_completed === false;
+          }
+        }
+      } else if (normalizedRole === "admin") {
+        shouldWelcome = false;
+      }
+
       const defaultPath = normalizedRole === "tenant" ? "/my-lease" : "/dashboard";
       const from = location.state?.from?.pathname;
       let nextPath = shouldWelcome
@@ -277,6 +297,11 @@ function Login() {
           required
           sx={{ mb: 1.8 }}
         />
+        <Typography sx={{ textAlign: "center", mb: 1.4, fontSize: 12, color: "text.secondary" }}>
+          <Link to="/forgot-password" style={{ color: "inherit", textDecoration: "none" }}>
+            Forgot password?
+          </Link>
+        </Typography>
         <Button
           type="submit"
           variant="contained"

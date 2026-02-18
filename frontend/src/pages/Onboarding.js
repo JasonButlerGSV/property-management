@@ -1,485 +1,659 @@
-import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import {
   Alert,
   Box,
   Button,
-  Card,
-  CardContent,
   CircularProgress,
-  Divider,
+  MenuItem,
   Paper,
-  Radio,
-  RadioGroup,
   Step,
   StepLabel,
   Stepper,
   TextField,
   Typography,
 } from "@mui/material";
-import FormControlLabel from "@mui/material/FormControlLabel";
-import { Elements, CardElement, useElements, useStripe } from "@stripe/react-stripe-js";
-import { loadStripe } from "@stripe/stripe-js";
-import { useUser } from "../services/userContext";
-import {
-  stripeConnectCreate,
-  stripeConnectStatus,
-  stripeCustomerPaymentMethod,
-  stripeCustomerSavePaymentMethod,
-  stripeCustomerSetupIntent,
-  stripeFeeSettings,
-  updateFeeSettings,
-} from "../services/api";
+import { useThemeMode } from "../services/themeContext";
+import { createProperty, createTenant, createUnit, updateOrganization } from "../services/api";
+import SEO from "../components/SEO";
 
-const stripePublishableKey = process.env.REACT_APP_STRIPE_PUBLISHABLE_KEY || "";
-const stripePromise = stripePublishableKey
-  ? loadStripe(stripePublishableKey)
-  : Promise.resolve(null);
-
-const steps = [
-  "Connect your bank account",
-  "Add a payment method",
-  "Payment fee settings",
+const ONBOARDING_STEPS = [
+  "Add your first property",
+  "Add your first unit",
+  "Optional - add tenant",
+  "Done",
 ];
 
-function PaymentMethodStep({ onSaved, onError }) {
-  const stripe = useStripe();
-  const elements = useElements();
-  const [isSaving, setIsSaving] = useState(false);
+const PROPERTY_TYPES = [
+  { value: "residential", label: "Residential" },
+  { value: "commercial", label: "Commercial" },
+];
 
-  const handleSubmit = async (event) => {
-    event.preventDefault();
-    if (isSaving || !stripe || !elements) {
-      return;
-    }
+const initialPropertyForm = {
+  name: "",
+  address: "",
+  city: "",
+  state: "",
+  zipCode: "",
+  propertyType: "residential",
+  unitCount: "",
+};
 
-    const card = elements.getElement(CardElement);
-    if (!card) {
-      onError("Card details are required.");
-      return;
-    }
+const initialUnitForm = {
+  unitNumber: "",
+  bedrooms: "",
+  bathrooms: "",
+  squareFeet: "",
+  monthlyRent: "",
+};
 
-    try {
-      setIsSaving(true);
-      const setupResponse = await stripeCustomerSetupIntent();
-      const clientSecret = setupResponse.data?.client_secret;
-      if (!clientSecret) {
-        throw new Error("Unable to initialize payment setup.");
-      }
+const initialTenantForm = {
+  firstName: "",
+  lastName: "",
+  email: "",
+  phone: "",
+};
 
-      const setupResult = await stripe.confirmCardSetup(clientSecret, {
-        payment_method: { card },
-      });
-      if (setupResult.error) {
-        throw new Error(setupResult.error.message || "Card setup failed.");
-      }
-
-      const paymentMethodId = setupResult.setupIntent?.payment_method?.id
-        || setupResult.setupIntent?.payment_method;
-      if (!paymentMethodId) {
-        throw new Error("Card was not attached. Please try again.");
-      }
-
-      const saveResponse = await stripeCustomerSavePaymentMethod({
-        payment_method_id: paymentMethodId,
-      });
-      onSaved(saveResponse.data || null);
-    } catch (stepError) {
-      onError(stepError.message || "Unable to save payment method.");
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  if (!stripePublishableKey) {
-    return (
-      <Alert severity="warning">
-        Set REACT_APP_STRIPE_PUBLISHABLE_KEY to enable card setup.
-      </Alert>
-    );
+const parseErrorMessage = (error) => {
+  const payload = error?.response?.data;
+  if (!payload) {
+    return error?.message || "Something went wrong. Please try again.";
   }
-
-  return (
-    <form onSubmit={handleSubmit}>
-      <Card variant="outlined" sx={{ mb: 1.4 }}>
-        <CardContent>
-          <CardElement />
-        </CardContent>
-      </Card>
-      <Button
-        type="submit"
-        variant="contained"
-        disabled={isSaving || !stripe}
-      >
-        {isSaving ? <CircularProgress size={18} /> : "Save Payment Method"}
-      </Button>
-    </form>
-  );
-}
-
-function currencyInput(value) {
-  const numeric = Number(value || 0);
-  if (Number.isNaN(numeric)) {
-    return "";
+  if (typeof payload === "string") {
+    return payload;
   }
-  return String(numeric);
+  if (payload?.detail) {
+    return payload.detail;
+  }
+  if (payload?.message) {
+    return payload.message;
+  }
+  const firstKey = Object.keys(payload || {})[0];
+  const firstValue = payload?.[firstKey];
+  if (Array.isArray(firstValue) && firstValue[0]) {
+    return `${firstKey}: ${firstValue[0]}`;
+  }
+  if (firstValue) {
+    return `${firstKey}: ${firstValue}`;
+  }
+  return "Something went wrong. Please try again.";
+};
+
+function toPositiveNumber(value) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : NaN;
 }
 
 function Onboarding() {
   const navigate = useNavigate();
-  const { organization, refreshUser } = useUser();
-  const [loading, setLoading] = useState(true);
+  const { mode } = useThemeMode();
   const [step, setStep] = useState(0);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
-  const [checkingConnect, setCheckingConnect] = useState(false);
-  const [connectConnected, setConnectConnected] = useState(false);
-  const [connectComplete, setConnectComplete] = useState(false);
-  const [paymentMethod, setPaymentMethod] = useState(null);
-  const [fees, setFees] = useState({
-    absorb_payment_fees: true,
-    convenience_fee_percentage: "2.90",
-    convenience_fee_flat: "0.30",
-    screening_fee_amount: "35.00",
-    onboarding_completed: false,
-  });
+  const [propertyForm, setPropertyForm] = useState(initialPropertyForm);
+  const [unitForm, setUnitForm] = useState(initialUnitForm);
+  const [tenantForm, setTenantForm] = useState(initialTenantForm);
+  const [property, setProperty] = useState(null);
+  const [unit, setUnit] = useState(null);
+  const [tenant, setTenant] = useState(null);
+  const [tenantSkipped, setTenantSkipped] = useState(false);
+  const [validationErrors, setValidationErrors] = useState({});
+  const [statusMessage, setStatusMessage] = useState("");
+  const [errorMessage, setErrorMessage] = useState("");
+  const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
-    let active = true;
+  const accent = mode === "dark" ? "#14B8A6" : "#7C5CFC";
 
-    const loadState = async () => {
-      if (!active) {
+  const validateStep = () => {
+    if (step === 0) {
+      const errors = {};
+      if (!propertyForm.name.trim()) {
+        errors.name = "Property name is required.";
+      }
+      if (!propertyForm.address.trim()) {
+        errors.address = "Address is required.";
+      }
+      if (!propertyForm.city.trim()) {
+        errors.city = "City is required.";
+      }
+      if (!propertyForm.state.trim()) {
+        errors.state = "State is required.";
+      }
+      if (!propertyForm.zipCode.trim()) {
+        errors.zipCode = "ZIP code is required.";
+      }
+      const unitCount = toPositiveNumber(propertyForm.unitCount);
+      if (!Number.isInteger(unitCount) || unitCount < 1) {
+        errors.unitCount = "Planned unit count must be at least 1.";
+      }
+      setValidationErrors(errors);
+      return Object.keys(errors).length === 0;
+    }
+
+    if (step === 1) {
+      const errors = {};
+      if (!unitForm.unitNumber.trim()) {
+        errors.unitNumber = "Unit number is required.";
+      }
+
+      const bedrooms = toPositiveNumber(unitForm.bedrooms);
+      if (!Number.isInteger(bedrooms) || bedrooms < 1) {
+        errors.bedrooms = "Bedrooms must be a whole number.";
+      }
+
+      const bathrooms = toPositiveNumber(unitForm.bathrooms);
+      if (!Number.isFinite(bathrooms) || bathrooms < 0.5) {
+        errors.bathrooms = "Baths must be at least 0.5.";
+      }
+
+      const squareFeet = toPositiveNumber(unitForm.squareFeet);
+      if (!Number.isInteger(squareFeet) || squareFeet < 1) {
+        errors.squareFeet = "Square feet must be a whole number.";
+      }
+
+      const monthlyRent = toPositiveNumber(unitForm.monthlyRent);
+      if (!Number.isFinite(monthlyRent) || monthlyRent <= 0) {
+        errors.monthlyRent = "Monthly rent must be a positive number.";
+      }
+
+      setValidationErrors(errors);
+      return Object.keys(errors).length === 0;
+    }
+
+    if (step === 2) {
+      const errors = {};
+      if (!tenantForm.firstName.trim()) {
+        errors.firstName = "First name is required.";
+      }
+      if (!tenantForm.lastName.trim()) {
+        errors.lastName = "Last name is required.";
+      }
+      if (!tenantForm.email.trim()) {
+        errors.email = "Email is required.";
+      }
+      if (!tenantForm.phone.trim()) {
+        errors.phone = "Phone is required.";
+      }
+
+      setValidationErrors(errors);
+      return Object.keys(errors).length === 0;
+    }
+
+    setValidationErrors({});
+    return true;
+  };
+
+  const handleNext = async () => {
+    setErrorMessage("");
+    setStatusMessage("");
+
+    if (!validateStep()) {
+      return;
+    }
+
+    setLoading(true);
+
+    try {
+      if (step === 0) {
+        const response = await createProperty({
+          name: propertyForm.name.trim(),
+          address_line1: propertyForm.address.trim(),
+          city: propertyForm.city.trim(),
+          state: propertyForm.state.trim(),
+          zip_code: propertyForm.zipCode.trim(),
+          property_type: propertyForm.propertyType,
+        });
+
+        setProperty(response?.data || null);
+        setStatusMessage(
+          "Great. Your property was created. Add the first unit to finish the setup."
+        );
+        setStep(1);
         return;
       }
 
-      setLoading(true);
-      setError("");
-      setSuccess("");
-
-      try {
-        const [connectResponse, paymentResponse, feeResponse] = await Promise.all([
-          stripeConnectStatus(),
-          stripeCustomerPaymentMethod(),
-          stripeFeeSettings(),
-        ]);
-
-        if (!active) {
+      if (step === 1) {
+        if (!property?.id) {
+          setErrorMessage("Property was not found. Go back and create it again.");
           return;
         }
 
-        const isConnected = Boolean(connectResponse.data?.connected);
-        setConnectConnected(isConnected);
-        setConnectComplete(isConnected || Boolean(connectResponse.data?.details_submitted));
-
-        const paymentPayload = paymentResponse.data?.payment_method || null;
-        setPaymentMethod(paymentPayload);
-
-        const feePayload = feeResponse.data || {};
-        setFees({
-          absorb_payment_fees: Boolean(feePayload.absorb_payment_fees),
-          convenience_fee_percentage: currencyInput(feePayload.convenience_fee_percentage),
-          convenience_fee_flat: currencyInput(feePayload.convenience_fee_flat),
-          screening_fee_amount: currencyInput(feePayload.screening_fee_amount),
-          onboarding_completed: Boolean(feePayload.onboarding_completed),
+        const response = await createUnit({
+          property: property.id,
+          unit_number: unitForm.unitNumber.trim(),
+          bedrooms: Number(unitForm.bedrooms),
+          bathrooms: Number(unitForm.bathrooms),
+          square_feet: Number(unitForm.squareFeet),
+          rent_amount: Number(unitForm.monthlyRent),
         });
 
-        if (!isConnected) {
-          setStep(0);
-        } else if (!paymentPayload) {
-          setStep(1);
-        } else if (!feePayload.onboarding_completed) {
-          setStep(2);
-        } else {
-          setStep(2);
-        }
-      } catch (loadError) {
-        if (!active) {
-          return;
-        }
-        setError(
-          loadError?.response?.data?.detail ||
-            "Unable to load onboarding status."
-        );
-      } finally {
-        if (active) {
-          setLoading(false);
-        }
-      }
-    };
-
-    loadState();
-
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const refreshOnboarding = async () => {
-    try {
-      const [connectResponse, paymentResponse, feeResponse] = await Promise.all([
-        stripeConnectStatus(),
-        stripeCustomerPaymentMethod(),
-        stripeFeeSettings(),
-      ]);
-      const isConnected = Boolean(connectResponse.data?.connected);
-      setConnectConnected(isConnected);
-      setConnectComplete(isConnected || Boolean(connectResponse.data?.details_submitted));
-      setPaymentMethod(paymentResponse.data?.payment_method || null);
-      const payload = feeResponse.data || {};
-      setFees((current) => ({
-        ...current,
-        absorb_payment_fees: Boolean(payload.absorb_payment_fees),
-        convenience_fee_percentage: currencyInput(payload.convenience_fee_percentage),
-        convenience_fee_flat: currencyInput(payload.convenience_fee_flat),
-        screening_fee_amount: currencyInput(payload.screening_fee_amount),
-        onboarding_completed: Boolean(payload.onboarding_completed),
-      }));
-      if (!isConnected) {
-        setStep(0);
-      } else if (!paymentResponse.data?.payment_method) {
-        setStep(1);
-      } else {
+        setUnit(response?.data || null);
+        setStatusMessage("Great. Your unit was added.");
         setStep(2);
+        return;
       }
-      return isConnected;
-    } catch {
-      return false;
-    }
-  };
 
-  const handleConnectAccount = async () => {
-    try {
-      setCheckingConnect(true);
-      setError("");
-      setSuccess("");
-      const response = await stripeConnectCreate();
-      const url = response.data?.url;
-      if (!url) {
-        throw new Error("Unable to start Stripe onboarding.");
-      }
-      window.open(url, "_blank", "noopener,noreferrer");
-      setSuccess("Opened Stripe onboarding in a new tab.");
-    } catch (connectError) {
-      setError(connectError.message || "Unable to start Stripe onboarding.");
+      const response = await createTenant({
+        first_name: tenantForm.firstName.trim(),
+        last_name: tenantForm.lastName.trim(),
+        email: tenantForm.email.trim(),
+        phone: tenantForm.phone.trim(),
+      });
+
+      setTenant(response?.data || null);
+      setStatusMessage("Tenant added. Setup is complete.");
+      setStep(3);
+    } catch (error) {
+      setErrorMessage(parseErrorMessage(error));
     } finally {
-      setCheckingConnect(false);
+      setLoading(false);
     }
   };
 
-  const handleRefreshConnectStatus = async () => {
+  const handleBack = () => {
+    setErrorMessage("");
+    setStatusMessage("");
+    setValidationErrors({});
+    setTenantSkipped(false);
+    setStep((current) => Math.max(current - 1, 0));
+  };
+
+  const handleSkipTenant = () => {
+    setTenantSkipped(true);
+    setTenant(null);
+    setTenantForm(initialTenantForm);
+    setValidationErrors({});
+    setErrorMessage("");
+    setStatusMessage("You can add tenants from the Tenant page later.");
+    setStep(3);
+  };
+
+  const handleStartOver = () => {
+    setStep(0);
+    setPropertyForm(initialPropertyForm);
+    setUnitForm(initialUnitForm);
+    setTenantForm(initialTenantForm);
+    setTenantSkipped(false);
+    setProperty(null);
+    setUnit(null);
+    setTenant(null);
+    setValidationErrors({});
+    setErrorMessage("");
+    setStatusMessage("");
+  };
+
+  const handleFinish = async () => {
+    setLoading(true);
+    setErrorMessage("");
+
     try {
-      setCheckingConnect(true);
-      await refreshOnboarding();
-      setSuccess("Stripe onboarding status refreshed.");
+      await updateOrganization({ onboarding_completed: true });
+      navigate("/dashboard", { replace: true });
     } catch {
-      setError("Unable to refresh Stripe onboarding status.");
+      navigate("/dashboard", { replace: true });
     } finally {
-      setCheckingConnect(false);
-    }
-  };
-
-  const handlePaymentSaved = async (savedMethod) => {
-    setPaymentMethod(savedMethod);
-    setStep(2);
-    await refreshOnboarding();
-    setSuccess("Card saved. You can continue to payment fee settings.");
-  };
-
-  const handleFeesChange = (field, rawValue) => {
-    setFees((current) => ({ ...current, [field]: rawValue }));
-  };
-
-  const handleSaveFeesAndFinish = async () => {
-    try {
-      setError("");
-      setSuccess("");
-      const payload = {
-        absorb_payment_fees: fees.absorb_payment_fees,
-        convenience_fee_percentage: Number(fees.convenience_fee_percentage),
-        convenience_fee_flat: Number(fees.convenience_fee_flat),
-        screening_fee_amount: Number(fees.screening_fee_amount),
-        onboarding_completed: true,
-      };
-      await updateFeeSettings(payload);
-      await refreshUser?.();
-      navigate("/dashboard", { replace: true });
-    } catch (feeError) {
-      setError(feeError?.response?.data?.detail || "Unable to save fee settings.");
-    }
-  };
-
-  const handleSkip = async () => {
-    try {
-      await updateFeeSettings({ onboarding_completed: true });
-      await refreshUser?.();
-      navigate("/dashboard", { replace: true });
-    } catch (skipError) {
-      setError(skipError?.response?.data?.detail || "Unable to skip onboarding right now.");
+      setLoading(false);
     }
   };
 
   return (
-    <Box>
-      <Typography variant="h5" sx={{ mb: 1, fontWeight: 700 }}>
-        Onboarding
-      </Typography>
-      <Typography sx={{ mb: 1.6, color: "text.secondary" }}>
-        Set up payment collection and fee settings for your workspace.
-      </Typography>
+    <Box
+      sx={{
+        minHeight: "100vh",
+        px: { xs: 2, sm: 2.5 },
+        py: 3,
+        bgcolor: "background.default",
+      }}
+    >
+      <SEO
+        title="Onboarding"
+        description="Set up your first property, unit, and tenant for your new Onyx PM workspace."
+      />
 
-      {error ? (
-        <Alert severity="error" sx={{ mb: 1.5 }}>
-          {error}
-        </Alert>
-      ) : null}
-      {success ? (
-        <Alert severity="success" sx={{ mb: 1.5 }}>
-          {success}
-        </Alert>
-      ) : null}
+      <Paper
+        sx={{
+          maxWidth: 920,
+          margin: "0 auto",
+          p: { xs: 2, sm: 2.4, md: 2.8 },
+          borderRadius: 1.2,
+          border: mode === "dark" ? undefined : "1px solid rgba(0,0,0,0.08)",
+        }}
+      >
+        <Typography
+          sx={{
+            fontSize: { xs: 24, sm: 30 },
+            fontWeight: 700,
+            letterSpacing: "-0.02em",
+            mb: 0.5,
+          }}
+        >
+          Get your portfolio started
+        </Typography>
+        <Typography sx={{ color: "text.secondary", mb: 1.4 }}>
+          This quick setup walks you through your first property, one unit, and an optional first tenant.
+        </Typography>
 
-      <Paper sx={{ p: 2 }}>
-        <Stepper activeStep={step} sx={{ mb: 1.5 }}>
-          {steps.map((label) => (
+        <Stepper activeStep={step} alternativeLabel sx={{ mb: 2 }}>
+          {ONBOARDING_STEPS.map((label) => (
             <Step key={label}>
               <StepLabel>{label}</StepLabel>
             </Step>
           ))}
         </Stepper>
 
-        {loading ? (
-          <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-            <CircularProgress size={18} />
-            <Typography>Loading onboarding data...</Typography>
-          </Box>
+        {errorMessage ? (
+          <Alert severity="error" sx={{ mb: 1.5 }}>
+            {errorMessage}
+          </Alert>
         ) : null}
 
-        {!loading && step === 0 ? (
-          <Box>
-            <Typography sx={{ fontWeight: 600, mb: 1 }}>
-              Step 1 of 3: Connect Your Bank Account
-            </Typography>
-            <Typography sx={{ color: "text.secondary", mb: 1.5 }}>
-              To receive rent payments from tenants, connect your bank account through Stripe.
-            </Typography>
-            <Typography sx={{ color: "text.secondary", mb: 1.5 }}>
-              This is a secure process handled entirely by Stripe — we never see your bank details.
-            </Typography>
-            <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
-              <Button variant="contained" onClick={handleConnectAccount} disabled={checkingConnect}>
-                {checkingConnect ? <CircularProgress size={18} /> : "Connect with Stripe"}
-              </Button>
-              <Button
-                variant="outlined"
-                onClick={handleRefreshConnectStatus}
-                disabled={checkingConnect}
-              >
-                {checkingConnect ? "Checking..." : "I&apos;ve completed setup — check status"}
-              </Button>
-              <Button variant="text" onClick={handleSkip}>
-                Skip for now
-              </Button>
-            </Box>
-          </Box>
+        {statusMessage ? (
+          <Alert severity="success" sx={{ mb: 1.5 }}>
+            {statusMessage}
+          </Alert>
         ) : null}
 
-        {!loading && step === 1 ? (
-          <Box>
-            <Typography sx={{ fontWeight: 600, mb: 1 }}>
-              Step 2 of 3: Add a Payment Method
-            </Typography>
-            <Typography sx={{ color: "text.secondary", mb: 1.5 }}>
-              Add a card on file for tenant screening fees and platform charges.
-            </Typography>
-            {paymentMethod ? (
-              <Card variant="outlined" sx={{ mb: 1.4 }}>
-                <CardContent>
-                  <Typography>Current card: {paymentMethod.brand || "Card"} ·••• {paymentMethod.last4 || ""}</Typography>
-                </CardContent>
-              </Card>
-            ) : (
-              <Elements stripe={stripePromise}>
-                <PaymentMethodStep onSaved={handlePaymentSaved} onError={setError} />
-              </Elements>
-            )}
-            <Box sx={{ display: "flex", gap: 1, mt: 1 }}>
-              <Button variant="text" onClick={handleSkip}>
-                Skip for now
-              </Button>
-              {paymentMethod ? <Button variant="contained" onClick={() => setStep(2)}>Continue</Button> : null}
-            </Box>
-          </Box>
-        ) : null}
-
-        {!loading && step === 2 ? (
-          <Box>
-            <Typography sx={{ fontWeight: 600, mb: 1 }}>
-              Step 3 of 3: Payment Fee Settings
-            </Typography>
-            <Typography sx={{ color: "text.secondary", mb: 1.5 }}>
-              Choose how processing fees are handled for rent collection.
-            </Typography>
-            <Paper variant="outlined" sx={{ p: 1.5, mb: 1.4, borderRadius: 1.5 }}>
-              <RadioGroup
-                row
-                value={String(fees.absorb_payment_fees)}
+        {step === 0 ? (
+          <Box sx={{ display: "grid", gap: 1.2 }}>
+            <TextField
+              label="Property name"
+              fullWidth
+              value={propertyForm.name}
+              onChange={(event) =>
+                setPropertyForm((previous) => ({ ...previous, name: event.target.value }))
+              }
+              error={Boolean(validationErrors.name)}
+              helperText={validationErrors.name}
+              required
+            />
+            <TextField
+              label="Address"
+              fullWidth
+              value={propertyForm.address}
+              onChange={(event) =>
+                setPropertyForm((previous) => ({ ...previous, address: event.target.value }))
+              }
+              error={Boolean(validationErrors.address)}
+              helperText={validationErrors.address}
+              required
+            />
+            <Box
+              sx={{
+                display: "grid",
+                gap: 1,
+                gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" },
+              }}
+            >
+              <TextField
+                label="City"
+                value={propertyForm.city}
                 onChange={(event) =>
-                  setFees((current) => ({ ...current, absorb_payment_fees: event.target.value === "true" }))
+                  setPropertyForm((previous) => ({ ...previous, city: event.target.value }))
+                }
+                error={Boolean(validationErrors.city)}
+                helperText={validationErrors.city}
+                required
+              />
+              <TextField
+                label="State"
+                value={propertyForm.state}
+                onChange={(event) =>
+                  setPropertyForm((previous) => ({ ...previous, state: event.target.value }))
+                }
+                error={Boolean(validationErrors.state)}
+                helperText={validationErrors.state}
+                required
+              />
+              <TextField
+                label="ZIP code"
+                value={propertyForm.zipCode}
+                onChange={(event) =>
+                  setPropertyForm((previous) => ({ ...previous, zipCode: event.target.value }))
+                }
+                error={Boolean(validationErrors.zipCode)}
+                helperText={validationErrors.zipCode}
+                required
+              />
+              <TextField
+                select
+                label="Property type"
+                value={propertyForm.propertyType}
+                onChange={(event) =>
+                  setPropertyForm((previous) => ({
+                    ...previous,
+                    propertyType: event.target.value,
+                  }))
                 }
               >
-                <FormControlLabel
-                  value="true"
-                  control={<Radio size="small" />}
-                  label="I'll absorb the fees"
-                />
-                <FormControlLabel
-                  value="false"
-                  control={<Radio size="small" />}
-                  label="Pass fees to tenants"
-                />
-              </RadioGroup>
-              <Divider sx={{ my: 1.5 }} />
-              <Box sx={{ display: "grid", gap: 1.2, maxWidth: 320 }}>
-                <TextField
-                  label="Convenience Fee Percentage"
-                  size="small"
-                  value={fees.convenience_fee_percentage}
-                  onChange={(event) => handleFeesChange("convenience_fee_percentage", event.target.value)}
-                  disabled={fees.absorb_payment_fees}
-                  InputProps={{ endAdornment: <Typography sx={{ ml: 1 }}>%</Typography> }}
-                />
-                <TextField
-                  label="Convenience Fee Flat"
-                  size="small"
-                  value={fees.convenience_fee_flat}
-                  onChange={(event) => handleFeesChange("convenience_fee_flat", event.target.value)}
-                  disabled={fees.absorb_payment_fees}
-                  InputProps={{ startAdornment: <Typography sx={{ mr: 1 }}>$</Typography> }}
-                />
-                <TextField
-                  label="Screening Fee Amount"
-                  size="small"
-                  value={fees.screening_fee_amount}
-                  onChange={(event) => handleFeesChange("screening_fee_amount", event.target.value)}
-                  InputProps={{ startAdornment: <Typography sx={{ mr: 1 }}>$</Typography> }}
-                />
-              </Box>
-            </Paper>
-            <Typography sx={{ color: "text.secondary", mb: 1.2 }}>
-              Account: {organization?.name || "Workspace"} · Stripe connected:{" "}
-              {connectConnected || connectComplete ? "Yes" : "No"}
-            </Typography>
-            <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
-              <Button variant="contained" onClick={handleSaveFeesAndFinish}>
-                Complete Setup
-              </Button>
-              <Button variant="outlined" onClick={handleSkip}>
-                Skip for now
+                {PROPERTY_TYPES.map((option) => (
+                  <MenuItem key={option.value} value={option.value}>
+                    {option.label}
+                  </MenuItem>
+                ))}
+              </TextField>
+              <TextField
+                label="Planned unit count"
+                value={propertyForm.unitCount}
+                onChange={(event) =>
+                  setPropertyForm((previous) => ({ ...previous, unitCount: event.target.value }))
+                }
+                error={Boolean(validationErrors.unitCount)}
+                helperText={
+                  validationErrors.unitCount ||
+                  "Plan capacity only for your setup. You can add more units later."
+                }
+                required
+              />
+            </Box>
+            <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
+              <Button
+                size="small"
+                variant="contained"
+                onClick={handleNext}
+                disabled={loading}
+                sx={{ background: `linear-gradient(90deg, ${accent}, ${accent}d9)`, color: "#fff" }}
+              >
+                {loading ? <CircularProgress size={16} /> : "Continue to unit"}
               </Button>
             </Box>
-            <Typography sx={{ fontSize: 12, color: "text.secondary", mt: 1.2 }}>
-              You can update these settings later from Settings.
+          </Box>
+        ) : null}
+
+        {step === 1 ? (
+          <Box sx={{ display: "grid", gap: 1.2 }}>
+            <Typography sx={{ color: "text.secondary", fontSize: 13 }}>
+              Property selected: {property?.name || "your property"}
             </Typography>
+            <TextField
+              label="Unit number"
+              fullWidth
+              value={unitForm.unitNumber}
+              onChange={(event) =>
+                setUnitForm((previous) => ({ ...previous, unitNumber: event.target.value }))
+              }
+              error={Boolean(validationErrors.unitNumber)}
+              helperText={validationErrors.unitNumber}
+              required
+            />
+            <Box
+              sx={{
+                display: "grid",
+                gap: 1,
+                gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" },
+              }}
+            >
+              <TextField
+                label="Bedrooms"
+                type="number"
+                value={unitForm.bedrooms}
+                onChange={(event) =>
+                  setUnitForm((previous) => ({ ...previous, bedrooms: event.target.value }))
+                }
+                error={Boolean(validationErrors.bedrooms)}
+                helperText={validationErrors.bedrooms}
+                required
+              />
+              <TextField
+                label="Bathrooms"
+                type="number"
+                value={unitForm.bathrooms}
+                onChange={(event) =>
+                  setUnitForm((previous) => ({ ...previous, bathrooms: event.target.value }))
+                }
+                error={Boolean(validationErrors.bathrooms)}
+                helperText={validationErrors.bathrooms}
+                required
+              />
+              <TextField
+                label="Square feet"
+                type="number"
+                value={unitForm.squareFeet}
+                onChange={(event) =>
+                  setUnitForm((previous) => ({ ...previous, squareFeet: event.target.value }))
+                }
+                error={Boolean(validationErrors.squareFeet)}
+                helperText={validationErrors.squareFeet}
+                required
+              />
+              <TextField
+                label="Monthly rent"
+                type="number"
+                value={unitForm.monthlyRent}
+                onChange={(event) =>
+                  setUnitForm((previous) => ({ ...previous, monthlyRent: event.target.value }))
+                }
+                error={Boolean(validationErrors.monthlyRent)}
+                helperText={validationErrors.monthlyRent}
+                required
+              />
+            </Box>
+            <Box sx={{ display: "flex", gap: 1, justifyContent: "flex-end", flexWrap: "wrap" }}>
+              <Button size="small" variant="outlined" onClick={handleBack}>
+                Back
+              </Button>
+              <Button
+                size="small"
+                variant="contained"
+                onClick={handleNext}
+                disabled={loading}
+                sx={{ background: `linear-gradient(90deg, ${accent}, ${accent}d9)`, color: "#fff" }}
+              >
+                {loading ? <CircularProgress size={16} /> : "Continue to tenant"}
+              </Button>
+            </Box>
+          </Box>
+        ) : null}
+
+        {step === 2 ? (
+          <Box sx={{ display: "grid", gap: 1.2 }}>
+            <Typography sx={{ color: "text.secondary", fontSize: 13 }}>
+              Add a tenant now, or skip for a faster first login.
+            </Typography>
+            <Box
+              sx={{
+                display: "grid",
+                gap: 1,
+                gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" },
+              }}
+            >
+              <TextField
+                label="First name"
+                value={tenantForm.firstName}
+                onChange={(event) =>
+                  setTenantForm((previous) => ({ ...previous, firstName: event.target.value }))
+                }
+                error={Boolean(validationErrors.firstName)}
+                helperText={validationErrors.firstName}
+                required
+              />
+              <TextField
+                label="Last name"
+                value={tenantForm.lastName}
+                onChange={(event) =>
+                  setTenantForm((previous) => ({ ...previous, lastName: event.target.value }))
+                }
+                error={Boolean(validationErrors.lastName)}
+                helperText={validationErrors.lastName}
+                required
+              />
+              <TextField
+                label="Email"
+                type="email"
+                value={tenantForm.email}
+                onChange={(event) =>
+                  setTenantForm((previous) => ({ ...previous, email: event.target.value }))
+                }
+                error={Boolean(validationErrors.email)}
+                helperText={validationErrors.email}
+                required
+              />
+              <TextField
+                label="Phone"
+                value={tenantForm.phone}
+                onChange={(event) =>
+                  setTenantForm((previous) => ({ ...previous, phone: event.target.value }))
+                }
+                error={Boolean(validationErrors.phone)}
+                helperText={validationErrors.phone}
+                required
+              />
+            </Box>
+            <Box sx={{ display: "flex", gap: 1, justifyContent: "flex-end", flexWrap: "wrap" }}>
+              <Button size="small" variant="outlined" onClick={handleBack}>
+                Back
+              </Button>
+              <Button size="small" onClick={handleSkipTenant} disabled={loading}>
+                Skip for now
+              </Button>
+              <Button
+                size="small"
+                variant="contained"
+                onClick={handleNext}
+                disabled={loading}
+                sx={{ background: `linear-gradient(90deg, ${accent}, ${accent}d9)`, color: "#fff" }}
+              >
+                {loading ? <CircularProgress size={16} /> : "Add tenant"}
+              </Button>
+            </Box>
+          </Box>
+        ) : null}
+
+        {step === 3 ? (
+          <Box sx={{ display: "grid", gap: 1.2 }}>
+            <Box
+              sx={{
+                border: "1px solid",
+                borderColor: "divider",
+                borderRadius: 1.2,
+                p: 1.2,
+              }}
+            >
+              <Typography sx={{ fontWeight: 600, mb: 0.6 }}>Setup summary</Typography>
+              <Typography sx={{ color: "text.secondary", fontSize: 13 }}>
+                Property: {property?.name || "Not created"}
+              </Typography>
+              <Typography sx={{ color: "text.secondary", fontSize: 13 }}>
+                Unit: {unit?.unit_number || "Not created"}
+              </Typography>
+              <Typography sx={{ color: "text.secondary", fontSize: 13 }}>
+                Tenant: {tenantSkipped ? "Skipped" : tenant ? `${tenant.first_name} ${tenant.last_name}` : "Not added"}
+              </Typography>
+            </Box>
+            <Box sx={{ display: "flex", gap: 1, justifyContent: "flex-end", flexWrap: "wrap" }}>
+              <Button component={Link} to="/accounting?tab=import" variant="outlined" size="small">
+                Import data
+              </Button>
+              <Button size="small" variant="text" onClick={handleStartOver}>
+                Add another property
+              </Button>
+              <Button
+                size="small"
+                variant="contained"
+                onClick={handleFinish}
+                disabled={loading}
+                sx={{ background: `linear-gradient(90deg, ${accent}, ${accent}d9)`, color: "#fff" }}
+              >
+                {loading ? <CircularProgress size={16} /> : "Go to Dashboard"}
+              </Button>
+            </Box>
           </Box>
         ) : null}
       </Paper>

@@ -11,7 +11,7 @@ function ProtectedRoute({ children }) {
   const [needsOnboarding, setNeedsOnboarding] = useState(false);
 
   const shouldCheckOnboarding = useMemo(() => {
-    if (location.pathname === "/onboarding") {
+    if (location.pathname === "/onboarding" || location.pathname === "/welcome") {
       return false;
     }
     if (!user || user.role !== "admin") {

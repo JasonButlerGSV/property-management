@@ -185,6 +185,7 @@ class MyLeaseView(APIView):
 
 class MyPaymentsView(APIView):
     permission_classes = [IsAuthenticated, IsTenant]
+    pagination_class = None
 
     def get(self, request):
         tenant = _tenant_from_request(request)

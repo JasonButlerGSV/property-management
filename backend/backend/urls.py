@@ -18,8 +18,8 @@ from django.contrib import admin
 from django.conf import settings
 from django.conf.urls.static import static
 from django.urls import include, path
-from rest_framework_simplejwt.views import TokenRefreshView
-from properties.views import CustomTokenObtainPairView, sitemap_xml_view
+from properties.throttled_views import ThrottledTokenObtainPairView, ThrottledTokenRefreshView
+from properties.views import sitemap_xml_view
 
 admin.site.site_header = "Onyx Administration"
 admin.site.site_title = "Onyx Admin"
@@ -28,8 +28,8 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     path("sitemap.xml", sitemap_xml_view, name="sitemap"),
     path('api/', include('properties.urls')),
-    path('api/token/', CustomTokenObtainPairView.as_view(), name='token_obtain_pair'),
-    path('api/token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
+    path('api/token/', ThrottledTokenObtainPairView.as_view(), name='token_obtain_pair'),
+    path('api/token/refresh/', ThrottledTokenRefreshView.as_view(), name='token_refresh'),
 ]
 
 if settings.DEBUG:

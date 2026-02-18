@@ -65,6 +65,11 @@ from .views import (
     BlogPostListView,
     sitemap_xml_view,
 )
+from .auth_views import (
+    PasswordResetConfirmView,
+    PasswordResetValidateTokenView,
+)
+from .throttled_views import ThrottledPasswordResetRequestView
 from .bill_views import BillPaymentViewSet, BillViewSet, VendorViewSet
 from .workorder_views import WorkOrderViewSet
 from .fs_views import (
@@ -272,6 +277,21 @@ urlpatterns = [
         "resend-verification/",
         ResendVerificationView.as_view(),
         name="resend-verification",
+    ),
+    path(
+        "password-reset/",
+        ThrottledPasswordResetRequestView.as_view(),
+        name="password-reset-request",
+    ),
+    path(
+        "password-reset/confirm/",
+        PasswordResetConfirmView.as_view(),
+        name="password-reset-confirm",
+    ),
+    path(
+        "password-reset/validate/",
+        PasswordResetValidateTokenView.as_view(),
+        name="password-reset-validate",
     ),
     path(
         "screening/consent/<str:token>/",

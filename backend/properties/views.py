@@ -836,6 +836,7 @@ logger = logging.getLogger(__name__)
 
 class OrganizationDetailView(APIView):
     permission_classes = [IsAuthenticated]
+    pagination_class = None
 
     def get(self, request):
         profile = getattr(request.user, "profile", None)
@@ -3911,6 +3912,7 @@ class RecordTransferView(APIView):
 
 class ReportingTrialBalanceView(APIView):
     permission_classes = [IsLandlord]
+    pagination_class = None
 
     def get(self, request):
         organization = resolve_request_organization(request)
@@ -3966,6 +3968,7 @@ class ReportingTrialBalanceView(APIView):
 
 class ReportingBalanceSheetView(APIView):
     permission_classes = [IsLandlord]
+    pagination_class = None
 
     def get(self, request):
         organization = resolve_request_organization(request)
@@ -4034,6 +4037,7 @@ class ReportingBalanceSheetView(APIView):
 
 class ReportingGeneralLedgerView(APIView):
     permission_classes = [IsLandlord]
+    pagination_class = None
 
     def get(self, request):
         organization = resolve_request_organization(request)
@@ -4179,6 +4183,7 @@ class RecurringTransactionViewSet(OrganizationQuerySetMixin, viewsets.ModelViewS
 
 class AccountingDashboardView(APIView):
     permission_classes = [IsLandlord]
+    pagination_class = None
 
     def get(self, request):
         organization = resolve_request_organization(request)
@@ -4330,6 +4335,7 @@ class AccountingDashboardView(APIView):
 
 class AccountingPnLView(APIView):
     permission_classes = [IsLandlord]
+    pagination_class = None
 
     def get(self, request):
         organization = resolve_request_organization(request)
@@ -4406,6 +4412,7 @@ class AccountingPnLView(APIView):
 
 class AccountingCashflowView(APIView):
     permission_classes = [IsLandlord]
+    pagination_class = None
 
     def get(self, request):
         organization = resolve_request_organization(request)
@@ -4458,6 +4465,7 @@ class AccountingCashflowView(APIView):
 
 class AccountingRentRollView(APIView):
     permission_classes = [IsLandlord]
+    pagination_class = None
 
     def get(self, request):
         organization = resolve_request_organization(request)
@@ -4575,6 +4583,7 @@ class AccountingRentRollView(APIView):
 
 class AccountingTaxReportView(APIView):
     permission_classes = [IsLandlord]
+    pagination_class = None
 
     def get(self, request):
         organization = resolve_request_organization(request)
@@ -4934,6 +4943,7 @@ class GenerateChargesView(APIView):
 
 class MeView(APIView):
     permission_classes = [IsAuthenticated]
+    pagination_class = None
 
     def get(self, request):
         profile, _ = UserProfile.objects.get_or_create(user=request.user)

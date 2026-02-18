@@ -359,6 +359,11 @@ export const downloadPaymentReceipt = (id) =>
   api.get(`my-payments/${id}/receipt/`, { responseType: "blob" });
 export const verifyEmail = (token) => api.get(`verify-email/${token}/`);
 export const resendVerification = (email) => api.post("resend-verification/", { email });
+export const requestPasswordReset = (email) => api.post("password-reset/", { email });
+export const validateResetToken = (uid, token) =>
+  api.post("password-reset/validate/", { uid, token });
+export const confirmPasswordReset = (uid, token, new_password) =>
+  api.post("password-reset/confirm/", { uid, token, new_password });
 export const stripeConnectCreate = () => api.post("stripe/connect/create-account/");
 export const stripeConnectStatus = () => api.get("stripe/connect/status/");
 export const stripeConnectLoginLink = () => api.post("stripe/connect/create-login-link/");

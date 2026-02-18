@@ -26,6 +26,8 @@ import Login from "./pages/Login";
 import Messages from "./pages/Messages";
 import MyLease from "./pages/MyLease";
 import BillsAndVendors from "./pages/BillsAndVendors";
+import ForgotPassword from "./pages/ForgotPassword";
+import ResetPassword from "./pages/ResetPassword";
 import PaymentForm from "./pages/PaymentForm";
 import PaymentsList from "./pages/PaymentsList";
 import PayRent from "./pages/PayRent";
@@ -268,6 +270,8 @@ function AppContent() {
                 <Routes>
                 <Route path="/" element={showSPDomain ? <SPLandingPage /> : <LandingPage />} />
                 <Route path="/login" element={<Login />} />
+                <Route path="/forgot-password" element={<ForgotPassword />} />
+                <Route path="/reset-password/:uid/:token" element={<ResetPassword />} />
                 <Route path="/register" element={showSPDomain ? <SPRegisterPage /> : <Register />} />
                 <Route path="/verify-email/:token" element={<VerifyEmail />} />
                 <Route path="/vendor/register/:token" element={<VendorRegister />} />

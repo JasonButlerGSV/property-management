@@ -42,9 +42,11 @@ import {
   ListItemIcon,
   ListItemText,
   Toolbar,
+  useMediaQuery,
   Typography,
   useTheme,
 } from "@mui/material";
+import MenuIcon from "@mui/icons-material/Menu";
 import { alpha } from "@mui/material/styles";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -283,6 +285,7 @@ function Layout({ children }) {
   } = useUser();
   const isDark = mode === "dark";
   const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down("md"));
   const vertical = String(organization?.vertical || "property_management").toLowerCase();
   const verticalSettings = verticalConfig[vertical] || verticalConfig.property_management;
   const isTenant = role === "tenant";
@@ -423,6 +426,7 @@ function Layout({ children }) {
     return (
       <ListItem key={item.path} disablePadding sx={{ px: 0, py: 0 }}>
         <ListItemButton
+          onClick={options.onClick}
           {...(!disableComingSoonNav ? { component: Link, to: item.path } : { component: "div", disableRipple: true })}
           sx={{
             ...navItemSx(active, activeColor, isFS),
@@ -503,7 +507,12 @@ function Layout({ children }) {
     const activeColor = options.accentColor || theme.palette.primary.main;
     return (
       <ListItem disablePadding sx={{ px: 0, py: 0 }}>
-        <ListItemButton component={Link} to={item.path} sx={navItemSx(active, activeColor, isFS)}>
+        <ListItemButton
+          component={Link}
+          to={item.path}
+          onClick={options.onClick}
+          sx={navItemSx(active, activeColor, isFS)}
+        >
           <ListItemIcon
             sx={{
               color: active ? activeColor : "text.secondary",
@@ -526,10 +535,16 @@ function Layout({ children }) {
   };
 
   const renderVendorNavItem = (path, Icon, label) => {
+    const onClick = arguments[3];
     const active = isActive(path);
     return (
       <ListItem disablePadding sx={{ px: 0, py: 0 }}>
-        <ListItemButton onClick={() => navigate(path)} sx={navItemSx(active)}>
+        <ListItemButton onClick={() => {
+          if (onClick) {
+            onClick();
+          }
+          navigate(path);
+        }} sx={navItemSx(active)}>
           <ListItemIcon
             sx={{
               color: active ? "text.primary" : "text.secondary",
@@ -564,6 +579,14 @@ function Layout({ children }) {
   const orgName = isVendor && !isFS
     ? `${vendorName ? `${vendorName} ` : ""}Vendor Portal`
     : organization?.name || "";
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+
+  const handleDrawerItemClick = () => {
+    if (isMobile) {
+      setMobileDrawerOpen(false);
+    }
+  };
+  const handleMobileMenuOpen = () => setMobileDrawerOpen(true);
 
   return (
     <Box
@@ -572,11 +595,17 @@ function Layout({ children }) {
         minHeight: "100vh",
         bgcolor: "background.default",
         transition: "background-color 0.3s ease, color 0.3s ease",
+        overflowX: "hidden",
       }}
     >
       <SEO noindex />
       <Drawer
-        variant="permanent"
+        variant={isMobile ? "temporary" : "permanent"}
+        open={isMobile ? mobileDrawerOpen : true}
+        onClose={handleDrawerItemClick}
+        ModalProps={{
+          keepMounted: true,
+        }}
         sx={{
           width: drawerWidth,
           flexShrink: 0,
@@ -613,15 +642,40 @@ function Layout({ children }) {
           <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto", overflowX: "hidden" }}>
             {isVendor ? (
               <List sx={{ py: 0, minHeight: 0 }}>
-                {renderVendorNavItem("/vendor-portal", <DashboardIcon />, "Dashboard")}
-                {renderVendorNavItem("/vendor-portal/work-orders", <BuildIcon />, "Work Orders")}
-                {renderVendorNavItem("/vendor-portal/invoices", <Receipt />, "Invoices")}
-                {renderVendorNavItem("/vendor-portal/profile", <Person />, "Profile")}
+                {renderVendorNavItem(
+                  "/vendor-portal",
+                  <DashboardIcon />,
+                  "Dashboard",
+                  handleDrawerItemClick
+                )}
+                {renderVendorNavItem(
+                  "/vendor-portal/work-orders",
+                  <BuildIcon />,
+                  "Work Orders",
+                  handleDrawerItemClick
+                )}
+                {renderVendorNavItem(
+                  "/vendor-portal/invoices",
+                  <Receipt />,
+                  "Invoices",
+                  handleDrawerItemClick
+                )}
+                {renderVendorNavItem(
+                  "/vendor-portal/profile",
+                  <Person />,
+                  "Profile",
+                  handleDrawerItemClick
+                )}
               </List>
             ) : (
               <List sx={{ py: 0, minHeight: 0 }}>
                 {sidebarNavigation.topNavigationItems.map((item) =>
-                  renderNavItem(item, topNavigationAccentColor ? { accentColor: topNavigationAccentColor } : {})
+                  renderNavItem(
+                    item,
+                    topNavigationAccentColor
+                      ? { accentColor: topNavigationAccentColor, onClick: handleDrawerItemClick }
+                      : { onClick: handleDrawerItemClick }
+                  )
                 )}
               </List>
             )}
@@ -664,7 +718,12 @@ function Layout({ children }) {
                       <Collapse in={isExpanded} timeout="auto" unmountOnExit>
                         <List disablePadding>
                           {group.items.map((item) =>
-                            renderGroupNavItem(item, fsNavActiveColor ? { accentColor: fsNavActiveColor } : {})
+                            renderGroupNavItem(
+                              item,
+                              fsNavActiveColor
+                                ? { accentColor: fsNavActiveColor, onClick: handleDrawerItemClick }
+                                : { onClick: handleDrawerItemClick }
+                            )
                           )}
                         </List>
                       </Collapse>
@@ -727,13 +786,26 @@ function Layout({ children }) {
             borderBottom: "1px solid",
             borderColor: "divider",
             display: "flex",
-            alignItems: "center",
+            alignItems: { xs: "flex-start", md: "center" },
             justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 1.2,
             gap: 1.2,
           }}
         >
           <Typography sx={{ fontSize: 15, fontWeight: 600, color: "text.primary" }}>{pageTitle}</Typography>
           <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+            {isMobile ? (
+              <IconButton
+                aria-label="Open navigation"
+                edge="start"
+                color="inherit"
+                onClick={handleMobileMenuOpen}
+                size="small"
+              >
+                <MenuIcon />
+              </IconButton>
+            ) : null}
             <IconButton
               aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
               onClick={toggleTheme}
