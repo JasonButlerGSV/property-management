@@ -70,6 +70,7 @@ import Blog from "./pages/Blog";
 import Careers from "./pages/Careers";
 import BlogPost from "./pages/BlogPost";
 import WhyOnyx from "./pages/WhyOnyx";
+import WhyOnyxSP from "./pages/WhyOnyxSP";
 import FSDashboard from "./pages/fs/FSDashboard";
 import FSCustomers from "./pages/fs/Customers";
 import FSTechnicians from "./pages/fs/Technicians";
@@ -283,7 +284,7 @@ function AppContent() {
                 <Route path="/blog" element={<Blog />} />
                 <Route path="/blog/:slug" element={<BlogPost />} />
                 <Route path="/careers" element={<Careers />} />
-                <Route path="/why-onyx" element={<WhyOnyx />} />
+                <Route path="/why-onyx" element={showSPDomain ? <WhyOnyxSP /> : <WhyOnyx />} />
                 <Route path="/screening/consent/:token" element={<ScreeningConsent />} />
                 <Route path="/lease/sign/:token" element={<LeaseSigning />} />
                 <Route

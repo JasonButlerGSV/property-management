@@ -17,10 +17,14 @@ import { alpha } from "@mui/material/styles";
 import { resendVerification } from "../services/api";
 import { register } from "../services/auth";
 import SEO from "../components/SEO";
+import { isSPDomain } from "../services/domainContext";
 
-function BrandLogo({ textColor }) {
+function BrandLogo({ textColor, isSP, accent }) {
+  const iconGlow = isSP ? "rgba(20,184,166" : "rgba(124,92,252";
+  const badgeText = isSP ? "SP" : "PM";
   const onyxSize = 28;
   const pmFontSize = Math.round(onyxSize * 0.7);
+  const textColorValue = isSP ? "#14B8A6" : accent;
   return (
     <Box sx={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 1 }}>
       <img
@@ -31,7 +35,7 @@ function BrandLogo({ textColor }) {
           width: "auto",
           display: "block",
           background: "transparent",
-          filter: "brightness(1.1)",
+          filter: `brightness(1.1) drop-shadow(0 0 12px ${iconGlow},0.3))`,
           mixBlendMode: "screen",
         }}
       />
@@ -51,8 +55,8 @@ function BrandLogo({ textColor }) {
       <Box
         component="span"
         sx={{
-          backgroundColor: "rgba(124,92,252,0.15)",
-          color: "#7c5cfc",
+          backgroundColor: isSP ? "rgba(20,184,166,0.15)" : "rgba(124,92,252,0.15)",
+          color: textColorValue,
           px: "10px",
           py: "3px",
           borderRadius: "6px",
@@ -64,7 +68,7 @@ function BrandLogo({ textColor }) {
           lineHeight: 1.4,
         }}
       >
-        PM
+        {badgeText}
       </Box>
     </Box>
   );
@@ -88,6 +92,8 @@ const VENDOR_CATEGORIES = [
 function Register() {
   const { mode } = useThemeMode();
   const theme = useTheme();
+  const isSP = isSPDomain();
+  const accent = isSP ? "#14B8A6" : "#7C5CFC";
   const [values, setValues] = useState({
     username: "",
     email: "",
@@ -289,7 +295,7 @@ function Register() {
           </Link>
         </Box>
         <Box sx={{ mb: 2 }}>
-          <BrandLogo textColor={mode === "dark" ? "#fff" : "#111827"} />
+          <BrandLogo textColor={mode === "dark" ? "#fff" : "#111827"} isSP={isSP} accent={accent} />
         </Box>
         {error ? (
           <Alert severity="error" sx={{ mb: 2 }}>
@@ -437,12 +443,19 @@ function Register() {
             </>
           ) : null}
         </Box>
-        <Button type="submit" variant="contained" fullWidth disabled={submitting} size="small" sx={{ mt: 2 }}>
+        <Button
+          type="submit"
+          variant="contained"
+          fullWidth
+          disabled={submitting}
+          size="small"
+          sx={{ mt: 2, backgroundColor: accent }}
+        >
           Register
         </Button>
         <Typography sx={{ textAlign: "center", mt: 1.5, fontSize: 12, color: "text.secondary" }}>
           Already have an account?{" "}
-          <Link to="/login" style={{ color: theme.palette.primary.main, fontWeight: 500 }}>
+          <Link to="/login" style={{ color: accent, fontWeight: 500 }}>
             Sign In
           </Link>
         </Typography>

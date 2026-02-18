@@ -1,13 +1,13 @@
-ï»¿import {
-  HomeWork,
-  Description,
-  Payment,
-  VerifiedUser,
-  Build,
-  AccountBalance,
-} from "@mui/icons-material";
+import { HomeWork, Description, Payment, VerifiedUser, Build, AccountBalance } from "@mui/icons-material";
+import CalendarMonth from "@mui/icons-material/CalendarMonth";
+import MapIcon from "@mui/icons-material/Map";
+import ReceiptLong from "@mui/icons-material/ReceiptLong";
+import People from "@mui/icons-material/People";
+import Star from "@mui/icons-material/Star";
+import Campaign from "@mui/icons-material/Campaign";
+import { isSPDomain } from "../../services/domainContext";
 
-const featureMenuConfig = [
+const pmFeatureMenuConfig = [
   {
     title: "Listings & Marketing",
     description: "Publish listings, attract tenants, and fill vacancies faster",
@@ -114,7 +114,7 @@ const featureMenuConfig = [
         mockupId: "LeaseSigningView",
         bullets: [
           "Send leases for digital signing via secure link",
-          "Tenants sign on any device â€” phone, tablet, or desktop",
+          "Tenants sign on any device — phone, tablet, or desktop",
           "Landlord countersign to activate the lease",
           "Complete audit trail of all signatures",
         ],
@@ -164,7 +164,7 @@ const featureMenuConfig = [
         label: "Rent Payments",
         mockupId: "TenantPayPortal",
         bullets: [
-          "Tenants pay rent online via Stripe â€” cards and bank transfers",
+          "Tenants pay rent online via Stripe — cards and bank transfers",
           "Clean payment portal showing balance and history",
           "Automatic payment confirmations and receipts",
           "Track who has paid and who is overdue",
@@ -175,7 +175,7 @@ const featureMenuConfig = [
         mockupId: "AutoBookkeeping",
         bullets: [
           "Every payment auto-creates a journal entry",
-          "Debit cash, credit rental income â€” automatically",
+          "Debit cash, credit rental income — automatically",
           "No manual data entry for rent payments",
           "Full audit trail linking payments to ledger entries",
         ],
@@ -439,4 +439,52 @@ const featureMenuConfig = [
   },
 ];
 
+const spFeatureMenuConfig = [
+  {
+    ...pmFeatureMenuConfig[0],
+    title: "Smart Scheduling",
+    description: "Drag-and-drop calendar with technician availability",
+    icon: CalendarMonth,
+    tagline: "Drag-and-drop calendar with technician availability",
+  },
+  {
+    ...pmFeatureMenuConfig[1],
+    title: "Real-Time Dispatch",
+    description: "GPS tracking and live job status updates",
+    icon: MapIcon,
+    tagline: "GPS tracking and live job status updates",
+  },
+  {
+    ...pmFeatureMenuConfig[2],
+    title: "Estimates & Invoicing",
+    description: "Create estimates on-site, convert to invoices",
+    icon: ReceiptLong,
+    tagline: "Create estimates on-site, convert to invoices",
+  },
+  {
+    ...pmFeatureMenuConfig[3],
+    title: "Customer Management",
+    description: "Complete service history and communication logs",
+    icon: People,
+    tagline: "Complete service history and communication logs",
+  },
+  {
+    ...pmFeatureMenuConfig[4],
+    title: "Reviews & Reputation",
+    description: "Monitor and respond to reviews across platforms",
+    icon: Star,
+    tagline: "Monitor and respond to reviews across platforms",
+  },
+  {
+    ...pmFeatureMenuConfig[5],
+    title: "Marketing Campaigns",
+    description: "Email and SMS campaigns for repeat business",
+    icon: Campaign,
+    tagline: "Email and SMS campaigns for repeat business",
+  },
+];
+
+const featureMenuConfig = isSPDomain() ? spFeatureMenuConfig : pmFeatureMenuConfig;
+
 export default featureMenuConfig;
+

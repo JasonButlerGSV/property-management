@@ -19,9 +19,13 @@ import {
 import PublicFooter from "../components/PublicFooter";
 import PublicNavBar from "../components/PublicNavBar";
 import { getBlogPosts } from "../services/api";
+import { isSPDomain } from "../services/domainContext";
 
 const mutedText = "rgba(255, 255, 255, 0.55)";
-const accentPurple = "#7C5CFC";
+const defaultAccent = "#7C5CFC";
+const spAccent = "#14B8A6";
+const defaultAccentRgb = "124, 92, 252";
+const spAccentRgb = "20, 184, 166";
 
 const CATEGORY_TABS = [
   { label: "All", value: "all" },
@@ -85,9 +89,9 @@ const getPostReadTime = (post) => {
 };
 const getPostSlug = (post) => post?.slug || post?.id;
 const getCategoryLabel = (category) => categoryDisplay[category] || category || "Blog";
-const getCategoryGradient = (category) => {
+const getCategoryGradient = (category, accentRgb) => {
   const gradients = {
-    product_updates: "linear-gradient(135deg, rgba(124,92,252,0.15) 0%, rgba(124,92,252,0.05) 100%)",
+    product_updates: `linear-gradient(135deg, rgba(${accentRgb},0.15) 0%, rgba(${accentRgb},0.05) 100%)`,
     property_management: "linear-gradient(135deg, rgba(39,202,64,0.15) 0%, rgba(39,202,64,0.05) 100%)",
     accounting: "linear-gradient(135deg, rgba(59,130,246,0.15) 0%, rgba(59,130,246,0.05) 100%)",
     ai_technology: "linear-gradient(135deg, rgba(236,72,153,0.15) 0%, rgba(236,72,153,0.05) 100%)",
@@ -115,6 +119,10 @@ export default function Blog() {
   const [posts, setPosts] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const isSP = isSPDomain();
+  const accent = isSP ? spAccent : defaultAccent;
+  const accentRgb = isSP ? spAccentRgb : defaultAccentRgb;
+  const accentWithAlpha = (alpha) => `rgba(${accentRgb}, ${alpha})`;
 
   const fetchPosts = async (category) => {
     setLoading(true);
@@ -140,7 +148,7 @@ export default function Blog() {
     if (loading) {
       return (
         <Box sx={{ display: "flex", justifyContent: "center", py: 8 }}>
-          <CircularProgress sx={{ color: accentPurple }} />
+              <CircularProgress sx={{ color: accent }} />
         </Box>
       );
     }
@@ -158,7 +166,7 @@ export default function Blog() {
             action={
               <Button
                 onClick={() => fetchPosts(activeCategory)}
-                sx={{ color: accentPurple, textTransform: "none" }}
+                sx={{ color: accent, textTransform: "none" }}
               >
                 Retry
               </Button>
@@ -205,7 +213,7 @@ export default function Blog() {
                   cursor: slug ? "pointer" : "default",
                   transition: "all 0.2s",
                   "&:hover": {
-                    border: "1px solid rgba(124, 92, 252, 0.2)",
+                    border: `1px solid ${accentWithAlpha(0.2)}`,
                     transform: "translateY(-2px)",
                   },
                   display: "flex",
@@ -224,7 +232,7 @@ export default function Blog() {
                   sx={{
                     height: "180px",
                     width: "100%",
-                    background: getCategoryGradient(category),
+                  background: getCategoryGradient(category, accentRgb),
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
@@ -240,8 +248,8 @@ export default function Blog() {
                     label={getCategoryLabel(category)}
                     size="small"
                     sx={{
-                      backgroundColor: "rgba(124,92,252,0.15)",
-                      color: "#7C5CFC",
+                      backgroundColor: accentWithAlpha(0.15),
+                      color: accent,
                       fontSize: "0.65rem",
                       fontWeight: 600,
                       width: "fit-content",
@@ -304,7 +312,9 @@ export default function Blog() {
             Blog
           </Typography>
           <Typography variant="body1" sx={{ mt: 2, color: mutedText }}>
-            Product updates, property management tips, and industry insights.
+            {isSP
+              ? "Product updates, service management tips, and industry insights."
+              : "Product updates, property management tips, and industry insights."}
           </Typography>
 
           <Box
@@ -334,10 +344,10 @@ export default function Blog() {
                     fontWeight: active ? 600 : 400,
                     cursor: "pointer",
                     color: active ? "#fff" : "rgba(255,255,255,0.5)",
-                    backgroundColor: active ? accentPurple : "transparent",
+                    backgroundColor: active ? accent : "transparent",
                     transition: "all 0.2s",
                     "&:hover": {
-                      backgroundColor: active ? accentPurple : "rgba(255,255,255,0.08)",
+                      backgroundColor: active ? accent : "rgba(255,255,255,0.08)",
                     },
                     whiteSpace: "nowrap",
                   }}

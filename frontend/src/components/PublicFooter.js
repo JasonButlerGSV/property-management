@@ -1,9 +1,11 @@
-import { Link } from "react-router-dom";
+﻿import { Link } from "react-router-dom";
 import { Box, Container, Divider, Link as MuiLink, Stack, Typography } from "@mui/material";
+import { isSPDomain } from "../services/domainContext";
 
 function BrandLogo({ textColor, onyxSize = 18, iconSize = 28, pillSize }) {
   const pmFontSize = pillSize || `${Math.round(onyxSize * 0.7)}px`;
   const logoSrc = `${process.env.PUBLIC_URL || ""}/logo-icon.png`;
+  const isSP = isSPDomain();
 
   return (
     <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
@@ -35,8 +37,8 @@ function BrandLogo({ textColor, onyxSize = 18, iconSize = 28, pillSize }) {
       <Box
         component="span"
         sx={{
-          backgroundColor: "rgba(124,92,252,0.15)",
-          color: "#7c5cfc",
+          backgroundColor: isSP ? "rgba(20,184,166,0.15)" : "rgba(124,92,252,0.15)",
+          color: isSP ? "#14B8A6" : "#7c5cfc",
           px: "10px",
           py: "3px",
           borderRadius: "6px",
@@ -48,13 +50,14 @@ function BrandLogo({ textColor, onyxSize = 18, iconSize = 28, pillSize }) {
           lineHeight: 1.4,
         }}
       >
-        PM
+        {isSP ? "SP" : "PM"}
       </Box>
     </Box>
   );
 }
 
 export default function PublicFooter() {
+  const isSP = isSPDomain();
   return (
     <Box sx={{ mt: 8, bgcolor: "#111111", color: "#fff", pt: 6, pb: 4 }}>
       <Container maxWidth="lg" sx={{ px: { xs: 2, md: 3 }, maxWidth: "1200px !important" }}>
@@ -168,7 +171,7 @@ export default function PublicFooter() {
             gap: 0.8,
           }}
         >
-          <Typography sx={{ fontSize: 12, color: "#6b7280" }}>� 2026 Onyx PM. All rights reserved.</Typography>
+            <Typography sx={{ fontSize: 12, color: "#6b7280" }}>`r`n            © 2026 {isSP ? "Onyx SP" : "Onyx PM"}. All rights reserved.`r`n          </Typography>
           <Stack direction="row" spacing={1.2} sx={{ color: "#6b7280", fontSize: 12 }}>
             <MuiLink href="#" color="inherit" underline="none">
               LinkedIn
@@ -185,5 +188,6 @@ export default function PublicFooter() {
     </Box>
   );
 }
+
 
 

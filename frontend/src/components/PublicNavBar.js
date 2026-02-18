@@ -23,10 +23,12 @@ import {
 } from "@mui/material";
 import { useTheme as useMuiTheme } from "@mui/material/styles";
 import featureMenuConfig from "../pages/features/featureMenuConfig";
+import { isSPDomain } from "../services/domainContext";
 
 function BrandLogo({ textColor, onyxSize = 18, iconSize = 28, pillSize }) {
   const pmFontSize = pillSize || `${Math.round(onyxSize * 0.7)}px`;
   const logoSrc = `${process.env.PUBLIC_URL || ""}/logo-icon.png`;
+  const isSP = isSPDomain();
 
   return (
     <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
@@ -58,8 +60,8 @@ function BrandLogo({ textColor, onyxSize = 18, iconSize = 28, pillSize }) {
       <Box
         component="span"
         sx={{
-          backgroundColor: "rgba(124,92,252,0.15)",
-          color: "#7c5cfc",
+          backgroundColor: isSP ? "rgba(20,184,166,0.15)" : "rgba(124,92,252,0.15)",
+          color: isSP ? "#14B8A6" : "#7c5cfc",
           px: "10px",
           py: "3px",
           borderRadius: "6px",
@@ -71,9 +73,9 @@ function BrandLogo({ textColor, onyxSize = 18, iconSize = 28, pillSize }) {
           lineHeight: 1.4,
         }}
       >
-        PM
+          {isSP ? "SP" : "PM"}
+        </Box>
       </Box>
-    </Box>
   );
 }
 
@@ -81,6 +83,10 @@ export default function PublicNavBar() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileFeaturesOpen, setMobileFeaturesOpen] = useState(false);
   const [featuresMenuOpen, setFeaturesMenuOpen] = useState(false);
+  const isSP = isSPDomain();
+  const featureDropdownIconColor = isSP ? "#14B8A6" : "#7c5cfc";
+  const featureDropdownGlow = isSP ? "0 0 12px rgba(20, 184, 166, 0.8)" : "0 0 12px rgba(124, 92, 252, 0.8)";
+  const featureDropdownShadow = isSP ? "0 0 0 1px rgba(20, 184, 166, 0.15)" : "0 0 0 1px rgba(124, 92, 252, 0.15)";
   const theme = useMuiTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("md"));
   const location = useLocation();
@@ -213,23 +219,22 @@ export default function PublicNavBar() {
                               cursor: "pointer",
                               transition: "background 0.15s",
                               "&:hover": {
-                                backgroundColor: "rgba(124, 92, 252, 0.08)",
-                                boxShadow: "0 0 0 1px rgba(124, 92, 252, 0.15)",
+                                backgroundColor: isSP ? "rgba(20, 184, 166, 0.08)" : "rgba(124, 92, 252, 0.08)",
+                                boxShadow: featureDropdownShadow,
                               },
                               "&:hover .feature-dropdown-icon": {
-                                filter:
-                                  "drop-shadow(0 0 12px rgba(124, 92, 252, 0.8)) drop-shadow(0 0 24px rgba(124, 92, 252, 0.4))",
+                                filter: `drop-shadow(${featureDropdownGlow}) drop-shadow(${featureDropdownGlow})`,
                               },
                             }}
                           >
                             <Icon
                               className="feature-dropdown-icon"
                               sx={{
-                                color: "#7c5cfc",
+                                color: featureDropdownIconColor,
                                 fontSize: 36,
                                 mt: "2px",
                                 flexShrink: 0,
-                                filter: "drop-shadow(0 0 8px rgba(124, 92, 252, 0.6))",
+                                filter: `drop-shadow(0 0 8px rgba(${isSP ? "20, 184, 166" : "124, 92, 252"}, 0.6))`,
                               }}
                             />
                             <Box sx={{ minWidth: 0 }}>
@@ -285,7 +290,11 @@ export default function PublicNavBar() {
                   to="/register"
                   size="small"
                   variant="contained"
-                  sx={{ px: 1.8, backgroundColor: "#6347f5", "&:hover": { backgroundColor: "#5539d9" } }}
+                  sx={{
+                    px: 1.8,
+                    backgroundColor: isSP ? "#14B8A6" : "#6347f5",
+                    "&:hover": { backgroundColor: isSP ? "#0D9488" : "#5539d9" },
+                  }}
                 >
                   Get Started Free
                 </Button>

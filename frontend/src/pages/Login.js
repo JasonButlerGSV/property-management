@@ -7,10 +7,14 @@ import { resendVerificationEmail } from "../services/auth";
 import { login } from "../services/auth";
 import { useUser } from "../services/userContext";
 import SEO from "../components/SEO";
+import { isSPDomain } from "../services/domainContext";
 
-function BrandLogo({ textColor, loginSuccess }) {
+function BrandLogo({ textColor, loginSuccess, isSP, accent }) {
+  const iconGlow = isSP ? "rgba(20,184,166" : "rgba(124,92,252";
+  const badgeText = isSP ? "SP" : "PM";
   const onyxSize = 28;
   const pmFontSize = Math.round(onyxSize * 0.7);
+  const textColorValue = isSP ? "#14B8A6" : accent;
   return (
     <Box
       sx={{
@@ -21,7 +25,7 @@ function BrandLogo({ textColor, loginSuccess }) {
         transition: "filter 0.3s ease",
         ...(loginSuccess && {
           animation: "loginShake 0.6s ease-in-out",
-          filter: "drop-shadow(0 0 30px rgba(39, 202, 64, 0.8)) drop-shadow(0 0 60px rgba(39, 202, 64, 0.4)) brightness(1.2)",
+          filter: `drop-shadow(0 0 30px ${iconGlow},0.8)) drop-shadow(0 0 60px ${iconGlow},0.4)) brightness(1.2)`,
         }),
       }}
     >
@@ -33,7 +37,7 @@ function BrandLogo({ textColor, loginSuccess }) {
           width: "auto",
           display: "block",
           background: "transparent",
-          filter: "brightness(1.1)",
+          filter: `brightness(1.1) drop-shadow(0 0 12px ${iconGlow},0.3))`,
           mixBlendMode: "screen",
         }}
       />
@@ -53,8 +57,8 @@ function BrandLogo({ textColor, loginSuccess }) {
       <Box
         component="span"
         sx={{
-          backgroundColor: "rgba(124,92,252,0.15)",
-          color: "#7c5cfc",
+          backgroundColor: isSP ? "rgba(20,184,166,0.15)" : "rgba(124,92,252,0.15)",
+          color: textColorValue,
           px: "10px",
           py: "3px",
           borderRadius: "6px",
@@ -65,8 +69,8 @@ function BrandLogo({ textColor, loginSuccess }) {
           textTransform: "uppercase",
           lineHeight: 1.4,
         }}
-      >
-        PM
+        >
+        {badgeText}
       </Box>
     </Box>
   );
@@ -86,6 +90,8 @@ function Login() {
   const [verificationEmail, setVerificationEmail] = useState("");
   const [verificationLoading, setVerificationLoading] = useState(false);
   const [verificationMessage, setVerificationMessage] = useState("");
+  const isSP = isSPDomain();
+  const accent = isSP ? "#14B8A6" : "#7C5CFC";
 
   const successMessage = useMemo(() => location.state?.message || "", [location.state]);
 
@@ -213,7 +219,12 @@ function Login() {
           </Link>
         </Box>
         <Box sx={{ mb: 2 }}>
-          <BrandLogo textColor={mode === "dark" ? "#fff" : "#111827"} loginSuccess={loginSuccess} />
+          <BrandLogo
+            textColor={mode === "dark" ? "#fff" : "#111827"}
+            loginSuccess={loginSuccess}
+            isSP={isSP}
+            accent={accent}
+          />
         </Box>
         {successMessage ? (
           <Alert severity="success" sx={{ mb: 2 }}>
@@ -266,12 +277,19 @@ function Login() {
           required
           sx={{ mb: 1.8 }}
         />
-        <Button type="submit" variant="contained" fullWidth disabled={submitting || loginSuccess} size="small">
+        <Button
+          type="submit"
+          variant="contained"
+          fullWidth
+          disabled={submitting || loginSuccess}
+          size="small"
+          sx={{ backgroundColor: accent }}
+        >
           Sign In
         </Button>
         <Typography sx={{ textAlign: "center", mt: 1.5, fontSize: 12, color: "text.secondary" }}>
           Don&apos;t have an account?{" "}
-          <Link to="/register" style={{ color: theme.palette.primary.main, fontWeight: 500 }}>
+          <Link to="/register" style={{ color: accent, fontWeight: 500 }}>
             Register
           </Link>
         </Typography>
