@@ -827,7 +827,7 @@ class Command(BaseCommand):
         fs_profile, fs_profile_created = UserProfile.objects.get_or_create(
             user=fs_user,
             defaults={
-                "role": UserProfile.ROLE_STAFF,
+                "role": UserProfile.ROLE_ADMIN,
                 "tenant": None,
                 "organization": fs_organization,
                 "is_org_admin": True,
@@ -835,12 +835,12 @@ class Command(BaseCommand):
             },
         )
         if (
-            fs_profile.role != UserProfile.ROLE_STAFF
+            fs_profile.role != UserProfile.ROLE_ADMIN
             or fs_profile.organization_id != fs_organization.id
             or not fs_profile.is_org_admin
             or not fs_profile.email_verified
         ):
-            fs_profile.role = UserProfile.ROLE_STAFF
+            fs_profile.role = UserProfile.ROLE_ADMIN
             fs_profile.tenant = None
             fs_profile.organization = fs_organization
             fs_profile.is_org_admin = True
