@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { register, login as loginUser } from "../services/auth";
-import { updateOrganization } from "../services/api";
 
 const colors = {
   primary: "#14B8A6",
@@ -12,20 +11,8 @@ const colors = {
   muted: "#8896A6",
 };
 
-const STEPS = ["Your Account", "Your Business", "Get Started"];
+const STEPS = ["Account Type", "Your Account", "Get Started"];
 
-const TRADE_OPTIONS = [
-  { key: "plumbing", label: "Plumbing", icon: "??" },
-  { key: "hvac", label: "HVAC", icon: "???" },
-  { key: "electrical", label: "Electrical", icon: "?" },
-  { key: "landscaping", label: "Landscaping", icon: "??" },
-  { key: "general_contracting", label: "General Contracting", icon: "??" },
-  { key: "cleaning", label: "Cleaning", icon: "?" },
-  { key: "roofing", label: "Roofing", icon: "??" },
-  { key: "other", label: "Other", icon: "??" },
-];
-
-const TEAM_SIZE_OPTIONS = ["Just Me", "2-5", "6-15", "16+"];
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function PageStyles() {
@@ -42,7 +29,7 @@ function PageStyles() {
         font-family: Inter, "Segoe UI", Arial, sans-serif;
       }
       .sp-register-wrap {
-        width: min(520px, 100%);
+        width: min(560px, 100%);
         margin: auto;
         background: ${colors.surface};
         border: 1px solid rgba(226,232,240,0.12);
@@ -186,41 +173,6 @@ function PageStyles() {
         color: #f87171;
         font-size: 0.78rem;
       }
-      .sp-trades {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0,1fr));
-        gap: 0.55rem;
-      }
-      .sp-trade-card {
-        border: 1px solid rgba(226,232,240,0.16);
-        border-radius: 12px;
-        padding: 0.75rem;
-        background: ${colors.surface};
-        min-height: 78px;
-        display: flex;
-        align-items: center;
-        gap: 0.6rem;
-        cursor: pointer;
-      }
-      .sp-trade-card--active {
-        border-color: ${colors.primary};
-        background: rgba(20,184,166,0.1);
-      }
-      .sp-trade-icon {
-        width: 26px;
-        height: 26px;
-        border-radius: 8px;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 1rem;
-        background: rgba(20,184,166,0.16);
-      }
-      .sp-trade-name {
-        font-size: 0.92rem;
-        color: ${colors.text};
-        font-weight: 600;
-      }
       .sp-team {
         display: flex;
         flex-wrap: wrap;
@@ -339,21 +291,6 @@ function PageStyles() {
   );
 }
 
-function deriveUsernameFromEmail(email) {
-  const local = (email || "").split("@")[0] || "user";
-  const sanitized = local.toLowerCase().replace(/[^a-z0-9._-]/g, "");
-  return sanitized || "user";
-}
-
-function splitFullName(fullName) {
-  const parts = String(fullName || "").trim().split(/\s+/).filter(Boolean);
-  const firstName = parts.shift() || "";
-  return {
-    firstName,
-    lastName: parts.join(" "),
-  };
-}
-
 function Logo() {
   return (
     <a href="/" className="sp-brand" onClick={(event) => event.preventDefault()}>
@@ -368,14 +305,14 @@ export default function SPRegisterPage() {
 
   const [activeStep, setActiveStep] = useState(0);
   const [formData, setFormData] = useState({
-    fullName: "",
+    firstName: "",
+    lastName: "",
+    username: "",
     email: "",
     password: "",
     confirmPassword: "",
-    businessName: "",
-    tradeType: "",
-    teamSize: "Just Me",
     acceptedTerms: false,
+    role: "manager",
   });
   const [errors, setErrors] = useState({});
   const [showPassword, setShowPassword] = useState(false);
@@ -415,8 +352,20 @@ export default function SPRegisterPage() {
     const nextErrors = {};
 
     if (activeStep === 0) {
-      if (!String(formData.fullName || "").trim()) {
-        nextErrors.fullName = "Full name is required.";
+      if (!String(formData.role || "").trim()) {
+        nextErrors.role = "Please choose an account type.";
+      }
+    }
+
+    if (activeStep === 1) {
+      if (!String(formData.firstName || "").trim()) {
+        nextErrors.firstName = "First name is required.";
+      }
+      if (!String(formData.lastName || "").trim()) {
+        nextErrors.lastName = "Last name is required.";
+      }
+      if (!String(formData.username || "").trim()) {
+        nextErrors.username = "Username is required.";
       }
       if (!EMAIL_REGEX.test(String(formData.email || "").trim())) {
         nextErrors.email = "Enter a valid email address.";
@@ -424,20 +373,11 @@ export default function SPRegisterPage() {
       if (String(formData.password || "").length < 8) {
         nextErrors.password = "Password must be at least 8 characters.";
       }
+      if (!String(formData.confirmPassword || "").trim()) {
+        nextErrors.confirmPassword = "Confirm your password.";
+      }
       if (formData.password !== formData.confirmPassword) {
         nextErrors.confirmPassword = "Passwords do not match.";
-      }
-    }
-
-    if (activeStep === 1) {
-      if (!String(formData.businessName || "").trim()) {
-        nextErrors.businessName = "Business name is required.";
-      }
-      if (!String(formData.tradeType || "")) {
-        nextErrors.tradeType = "Please choose a trade type.";
-      }
-      if (!String(formData.teamSize || "")) {
-        nextErrors.teamSize = "Choose your team size.";
       }
     }
 
@@ -474,19 +414,21 @@ export default function SPRegisterPage() {
 
     const normalizedData = {
       ...formData,
-      fullName: String(formData.fullName || "").trim(),
+      firstName: String(formData.firstName || "").trim(),
+      lastName: String(formData.lastName || "").trim(),
+      username: String(formData.username || "").trim(),
       email: String(formData.email || "").trim().toLowerCase(),
-      businessName: String(formData.businessName || "").trim(),
     };
 
-    const { firstName, lastName } = splitFullName(normalizedData.fullName);
+    const roleMap = { manager: "admin", tenant: "tenant" };
 
     const registerPayload = {
-      username: deriveUsernameFromEmail(normalizedData.email),
+      username: normalizedData.username,
       email: normalizedData.email,
       password: normalizedData.password,
-      first_name: firstName,
-      last_name: lastName,
+      first_name: normalizedData.firstName,
+      last_name: normalizedData.lastName,
+      role: roleMap[normalizedData.role] || normalizedData.role,
     };
 
     try {
@@ -495,18 +437,9 @@ export default function SPRegisterPage() {
       await register(registerPayload);
 
       try {
-        await loginUser(deriveUsernameFromEmail(normalizedData.email), normalizedData.password);
-        try {
-          await updateOrganization({
-            name: normalizedData.businessName,
-            vertical: "field_services",
-          });
-        } catch (orgError) {
-          console.log("Organization update skipped:", orgError?.response?.data || orgError?.message);
-        }
+        await loginUser(normalizedData.username, normalizedData.password);
       } catch {
-        // If immediate sign-in is not available (e.g., verification flow), continue;
-        // organization setup can be completed during onboarding.
+        // If immediate sign-in is not available (e.g., verification flow), continue.
       }
 
       navigate("/dashboard", { replace: true });
@@ -519,11 +452,11 @@ export default function SPRegisterPage() {
 
   const stepSummary = useMemo(
     () => [
-      { label: "Name", value: formData.fullName || "—" },
-      { label: "Email", value: formData.email || "—" },
-      { label: "Business", value: formData.businessName || "—" },
-      { label: "Trade", value: formData.tradeType || "—" },
-      { label: "Team size", value: formData.teamSize || "—" },
+      { label: "Role", value: formData.role === "manager" ? "Property Manager" : "Tenant" },
+      { label: "First Name", value: formData.firstName || " " },
+      { label: "Last Name", value: formData.lastName || " " },
+      { label: "Username", value: formData.username || " " },
+      { label: "Email", value: formData.email || " " },
     ],
     [formData]
   );
@@ -545,24 +478,71 @@ export default function SPRegisterPage() {
               >
                 {index + 1}
               </div>
-              <div className={`sp-step-title ${index === activeStep ? "sp-step-title--active" : ""}`}>{label}</div>
+              <div className={`sp-step-title ${index === activeStep ? "sp-step-title--active" : ""}`}>
+                {label}
+              </div>
             </div>
           ))}
         </div>
 
         <form className="sp-form" onSubmit={activeStep === 2 ? handleSubmit : handleNext}>
           {activeStep === 0 && (
+            <div className="sp-field">
+              <label className="sp-label">Account Type</label>
+              <div className="sp-team">
+                <button
+                  type="button"
+                  className={`sp-team-btn ${formData.role === "manager" ? "sp-team-btn--active" : ""}`}
+                  onClick={() => updateField("role", "manager")}
+                >
+                  Property Manager
+                </button>
+                <button
+                  type="button"
+                  className={`sp-team-btn ${formData.role === "tenant" ? "sp-team-btn--active" : ""}`}
+                  onClick={() => updateField("role", "tenant")}
+                >
+                  Tenant
+                </button>
+              </div>
+              {errors.role ? <p className="sp-error">{errors.role}</p> : null}
+            </div>
+          )}
+
+          {activeStep === 1 && (
             <>
               <div className="sp-field">
-                <label className="sp-label">Full Name</label>
+                <label className="sp-label">First Name</label>
                 <input
                   className="sp-input"
-                  placeholder="Alex Rivera"
-                  value={formData.fullName}
-                  onChange={(event) => updateField("fullName", event.target.value)}
+                  placeholder="Alex"
+                  value={formData.firstName}
+                  onChange={(event) => updateField("firstName", event.target.value)}
                   autoFocus
                 />
-                {errors.fullName ? <p className="sp-error">{errors.fullName}</p> : null}
+                {errors.firstName ? <p className="sp-error">{errors.firstName}</p> : null}
+              </div>
+
+              <div className="sp-field">
+                <label className="sp-label">Last Name</label>
+                <input
+                  className="sp-input"
+                  placeholder="Rivera"
+                  value={formData.lastName}
+                  onChange={(event) => updateField("lastName", event.target.value)}
+                />
+                {errors.lastName ? <p className="sp-error">{errors.lastName}</p> : null}
+              </div>
+
+              <div className="sp-field">
+                <label className="sp-label">Username</label>
+                <input
+                  className="sp-input"
+                  placeholder="alex.rivera"
+                  value={formData.username}
+                  onChange={(event) => updateField("username", event.target.value)}
+                />
+                {errors.username ? <p className="sp-error">{errors.username}</p> : null}
               </div>
 
               <div className="sp-field">
@@ -570,7 +550,7 @@ export default function SPRegisterPage() {
                 <input
                   className="sp-input"
                   type="email"
-                  placeholder="you@company.com"
+                  placeholder="you@email.com"
                   value={formData.email}
                   onChange={(event) => updateField("email", event.target.value)}
                 />
@@ -617,58 +597,6 @@ export default function SPRegisterPage() {
                   </button>
                 </div>
                 {errors.confirmPassword ? <p className="sp-error">{errors.confirmPassword}</p> : null}
-              </div>
-            </>
-          )}
-
-          {activeStep === 1 && (
-            <>
-              <div className="sp-field">
-                <label className="sp-label">Business Name</label>
-                <input
-                  className="sp-input"
-                  placeholder="Premier Plumbing Co."
-                  value={formData.businessName}
-                  onChange={(event) => updateField("businessName", event.target.value)}
-                />
-                {errors.businessName ? <p className="sp-error">{errors.businessName}</p> : null}
-              </div>
-
-              <div className="sp-field">
-                <label className="sp-label">Trade Type</label>
-                <div className="sp-trades">
-                  {TRADE_OPTIONS.map((trade) => (
-                    <button
-                      type="button"
-                      className={`sp-trade-card ${formData.tradeType === trade.label ? "sp-trade-card--active" : ""}`}
-                      key={trade.key}
-                      onClick={() => updateField("tradeType", trade.label)}
-                    >
-                      <span className="sp-trade-icon" aria-hidden="true">
-                        {trade.icon}
-                      </span>
-                      <span className="sp-trade-name">{trade.label}</span>
-                    </button>
-                  ))}
-                </div>
-                {errors.tradeType ? <p className="sp-error">{errors.tradeType}</p> : null}
-              </div>
-
-              <div className="sp-field">
-                <label className="sp-label">Team Size</label>
-                <div className="sp-team">
-                  {TEAM_SIZE_OPTIONS.map((option) => (
-                    <button
-                      type="button"
-                      key={option}
-                      className={`sp-team-btn ${formData.teamSize === option ? "sp-team-btn--active" : ""}`}
-                      onClick={() => updateField("teamSize", option)}
-                    >
-                      {option}
-                    </button>
-                  ))}
-                </div>
-                {errors.teamSize ? <p className="sp-error">{errors.teamSize}</p> : null}
               </div>
             </>
           )}
@@ -731,4 +659,3 @@ export default function SPRegisterPage() {
     </div>
   );
 }
-

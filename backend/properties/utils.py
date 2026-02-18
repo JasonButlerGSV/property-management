@@ -1,10 +1,16 @@
 from datetime import date
+import io
 
 from django.db.models import Q
 from django.utils import timezone
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import letter
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.units import inch
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from .models import AccountingCategory, ClassificationRule, ImportedTransaction
-from .models import JournalEntryLine, ReconciliationMatch, JournalEntry
+from .models import JournalEntryLine, ReconciliationMatch, JournalEntry, LateFeeRule
 
 
 def _format_currency(value):
@@ -201,129 +207,327 @@ def run_all_due_recurring(organization):
     return created_count
 
 
-def generate_lease_document(lease):
+def _build_lease_addresses(property_obj):
+    if not property_obj:
+        return "", ""
+
+    line1 = _escape(property_obj.address_line1 or "")
+    line2 = _escape(property_obj.address_line2 or "").strip()
+    city_state = f"{_escape(property_obj.city or '')}, {_escape(property_obj.state or '')} {_escape(property_obj.zip_code or '')}".strip()
+    return line1, ", ".join(filter(None, [line1, line2, city_state]))
+
+
+def _build_late_fee_summary(organization):
+    if not organization:
+        return "Late fee policy: Organization-level policy not configured."
+
+    rule = LateFeeRule.objects.filter(
+        organization=organization,
+        is_active=True,
+        apply_to_all=True,
+    ).first() or LateFeeRule.objects.filter(organization=organization, is_active=True).order_by("-created_at").first()
+
+    if not rule:
+        return "Late fees are governed by local law and the signed addendum."
+
+    fee_amount = _format_currency(rule.amount)
+    grace_days = rule.grace_period_days
+    fee_type = rule.fee_type
+    max_fee = _format_currency(rule.max_fee) if rule.max_fee else None
+
+    if fee_type == LateFeeRule.TYPE_FLAT:
+        if max_fee:
+            return (
+                f"Late fee: {fee_amount} flat charge after a {grace_days}-day grace period, "
+                f"capped at {max_fee}."
+            )
+        return f"Late fee: {fee_amount} flat charge after a {grace_days}-day grace period."
+
+    if max_fee:
+        return (
+            f"Late fee: {rule.amount}% of unpaid rent after a {grace_days}-day grace period, "
+            f"capped at {max_fee}."
+        )
+    return f"Late fee: {rule.amount}% of unpaid rent after a {grace_days}-day grace period."
+
+
+def _normalize_full_name(first_name, last_name):
+    full_name = " ".join([_escape(first_name or ""), _escape(last_name or "")]).strip()
+    return full_name or "Name not provided"
+
+
+def _safe_text(value, fallback="Not specified"):
+    value = _escape(value)
+    return value.strip() if value.strip() else fallback
+
+
+def _build_lease_pdf(lease):
     property_obj = lease.unit.property if lease.unit else None
-    property_name = _escape(property_obj.name if property_obj else "")
-    address_parts = [
-        _escape(property_obj.address_line1 if property_obj else ""),
-        _escape(property_obj.address_line2 if property_obj else ""),
-        f"{_escape(property_obj.city) if property_obj else ''}, {_escape(property_obj.state) if property_obj else ''} {_escape(property_obj.zip_code) if property_obj else ''}".strip(),
-    ]
-    property_address = ", ".join(
-        [part for part in address_parts if part and part.strip().strip(",").strip()]
-    ) or "TBD"
+    property_name = _safe_text(property_obj.name if property_obj else "", "Selected property")
+    address_line, property_address = _build_lease_addresses(property_obj)
 
-    tenant_name = " ".join([_escape(lease.tenant.first_name), _escape(lease.tenant.last_name)]).strip() or "Tenant"
+    tenant = lease.tenant
+    tenant_name = _normalize_full_name(getattr(tenant, "first_name", ""), getattr(tenant, "last_name", ""))
+    tenant_email = _safe_text(getattr(tenant, "email", ""), "N/A")
+    tenant_phone = _safe_text(getattr(tenant, "phone", ""), "N/A")
+
     landlord_name = "Property Management"
-    if lease.organization:
-        landlord_name = _escape(lease.organization.name)
-    elif property_obj:
-        landlord_name = _escape(getattr(property_obj, "owner", ""))
+    landlord_email = "N/A"
+    landlord_phone = "N/A"
+    organization_name = getattr(lease.organization, "name", "")
+    if organization_name:
+        landlord_name = _safe_text(organization_name)
+        landlord_owner = lease.organization.owner
+        landlord_email = _safe_text(landlord_owner.email if landlord_owner else "", "N/A")
 
-    landlord_name = landlord_name if landlord_name else "Property Management"
+    unit = lease.unit
+    unit_label = _safe_text(getattr(unit, "unit_number", ""), "Unspecified")
+    bedrooms = _safe_text(getattr(unit, "bedrooms", ""), "N/A")
+    bathrooms = _safe_text(getattr(unit, "bathrooms", ""), "N/A")
+    square_feet = _safe_text(getattr(unit, "square_feet", ""), "N/A")
 
-    start_display = lease.start_date.strftime("%B %d, %Y") if lease.start_date else ""
-    end_display = lease.end_date.strftime("%B %d, %Y") if lease.end_date else ""
+    start_display = lease.start_date.strftime("%B %d, %Y") if lease.start_date else "Not set"
+    end_display = lease.end_date.strftime("%B %d, %Y") if lease.end_date else "Not set"
     generated_on = timezone.now().strftime("%B %d, %Y")
-    today = date.today().strftime("%B %d, %Y")
+    generation_timestamp = timezone.now().strftime("%B %d, %Y at %I:%M %p")
 
-    return f"""<!doctype html>
-<html>
-  <head>
-    <meta charset="utf-8" />
-    <title>Lease Agreement - {tenant_name}</title>
-    <style>
-      body {{ font-family: Arial, Helvetica, sans-serif; color: #111827; line-height: 1.45; }}
-      .header {{ margin-bottom: 20px; }}
-      .title {{ font-size: 24px; font-weight: 700; margin-bottom: 4px; }}
-      .meta {{ color: #4b5563; }}
-      h2 {{ font-size: 16px; margin-top: 22px; margin-bottom: 8px; }}
-      p {{ margin: 0 0 10px 0; }}
-      .section {{ margin-top: 16px; }}
-      .row {{ margin-bottom: 6px; }}
-      .label {{ font-weight: 700; }}
-      ul {{ margin-top: 8px; }}
-      li {{ margin-bottom: 6px; }}
-    </style>
-  </head>
-  <body>
-    <div class="header">
-      <div class="title">Residential Lease Agreement</div>
-      <div class="meta">Generated {generated_on}</div>
-      <div class="meta">Generated for: {tenant_name} (Tenant)</div>
-      <div class="meta">Landlord/Management: {landlord_name}</div>
-      <div class="meta">Property: {property_name}</div>
-      <div class="meta">Unit: { _escape(lease.unit.unit_number if lease.unit else "") }</div>
-      <div class="meta">Address: {property_address}</div>
-    </div>
+    styles = getSampleStyleSheet()
+    heading = ParagraphStyle(
+        "lease_heading",
+        parent=styles["Heading1"],
+        fontName="Helvetica-Bold",
+        alignment=1,
+        fontSize=23,
+        leading=28,
+        spaceAfter=6,
+    )
+    section_title = ParagraphStyle(
+        "section_title",
+        parent=styles["Heading3"],
+        fontName="Helvetica-Bold",
+        fontSize=12,
+        leading=16,
+        spaceBefore=16,
+        spaceAfter=6,
+    )
+    body = ParagraphStyle(
+        "body",
+        parent=styles["BodyText"],
+        fontName="Helvetica",
+        fontSize=10.5,
+        leading=16,
+        spaceAfter=4,
+        alignment=0,
+    )
+    small = ParagraphStyle(
+        "small",
+        parent=styles["BodyText"],
+        fontName="Helvetica",
+        fontSize=9.5,
+        leading=13,
+        textColor=colors.HexColor("#374151"),
+    )
 
-    <div class="section">
-      <h2>1) Lease Term</h2>
-      <p>
-        This lease begins on <strong>{start_display}</strong> and ends on <strong>{end_display}</strong>, subject to renewal by written notice.
-      </p>
-    </div>
+    def section(number, title, items):
+        story.append(Paragraph(f"<b>{number}) {title}</b>", section_title))
+        for item in items:
+            if isinstance(item, str):
+                story.append(Paragraph(item, body))
+            else:
+                story.append(item)
+        story.append(Spacer(1, 0.08 * inch))
 
-    <div class="section">
-      <h2>2) Rent</h2>
-      <p>
-        Tenant agrees to pay monthly rent of <strong>{_format_currency(lease.monthly_rent)}</strong> due on the 1st day of each month.
-        Rent is payable to the landlord's payment address as specified by management.
-      </p>
-      <p>
-        Late Fee: A late fee may be charged for late rent as permitted by law and lease terms, including accrued rent and any collection costs.
-      </p>
-    </div>
+    meta_table = Table(
+        [
+            ["Landlord:", landlord_name],
+            ["Landlord Contact:", f"{landlord_email}  |  {landlord_phone}"],
+            ["Tenant:", tenant_name],
+            ["Tenant Contact:", f"{tenant_email}  |  {tenant_phone}"],
+            ["Property:", property_name],
+            ["Address:", property_address or address_line],
+            ["Unit:", f"{unit_label}"],
+            ["Term:", f"{start_display} to {end_display}"],
+        ],
+        colWidths=[1.3 * inch, 5.9 * inch],
+        hAlign="LEFT",
+    )
+    meta_table.setStyle(
+        TableStyle(
+            [
+                ("ALIGN", (0, 0), (0, -1), "LEFT"),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("TEXTCOLOR", (0, 0), (0, -1), colors.HexColor("#111827")),
+                ("FONTNAME", (0, 0), (-1, -1), "Helvetica"),
+                ("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 2),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 2),
+                ("TOPPADDING", (0, 0), (-1, -1), 3),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+                ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#e5e7eb")),
+            ]
+        )
+    )
 
-    <div class="section">
-      <h2>3) Deposit</h2>
-      <p>
-        Security deposit is <strong>{_format_currency(lease.security_deposit)}</strong>. The deposit may be applied to unpaid rent, damages beyond normal wear and tear,
-        and restoration of unit condition at lease termination.
-      </p>
-    </div>
+    signature_rows = [
+        ["Landlord:", "_" * 60, "Tenant:", "_" * 60],
+        [f"Name: {landlord_name}", "", f"Name: {tenant_name}", ""],
+        [f"Date: _______________", "", "Date: _______________", ""],
+    ]
+    signatures = Table(signature_rows, colWidths=[1, 2.2 * inch, 1, 2.2 * inch], hAlign="LEFT")
+    signatures.setStyle(
+        TableStyle(
+            [
+                ("FONTNAME", (0, 0), (-1, -1), "Helvetica"),
+                ("FONTSIZE", (0, 0), (-1, -1), 10),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+            ]
+        )
+    )
 
-    <div class="section">
-      <h2>4) Tenant Responsibilities</h2>
-      <ul>
-        <li>Keep the unit clean and in good condition.</li>
-        <li>Report maintenance issues promptly to landlord.</li>
-        <li>Follow all property rules and community standards.</li>
-      </ul>
-    </div>
+    def _footer(canvas, _doc):
+        page_no = _doc.page
+        canvas.saveState()
+        canvas.setFont("Helvetica", 8)
+        canvas.setFillColor(colors.HexColor("#6b7280"))
+        canvas.drawString(0.75 * inch, 0.35 * inch, "Generated by Onyx PM")
+        canvas.drawRightString(letter[0] - 0.75 * inch, 0.35 * inch, f"Page {page_no}")
+        canvas.restoreState()
 
-    <div class="section">
-      <h2>5) Maintenance</h2>
-      <p>
-        Tenant must maintain safe use of premises and notify landlord of necessary repairs. Landlord/management is responsible for
-        major structural repairs and systems outside normal tenant use.
-      </p>
-    </div>
+    output = io.BytesIO()
+    doc = SimpleDocTemplate(
+        output,
+        pagesize=letter,
+        leftMargin=0.6 * inch,
+        rightMargin=0.6 * inch,
+        topMargin=0.65 * inch,
+        bottomMargin=0.85 * inch,
+    )
 
-    <div class="section">
-      <h2>6) Utilities and Services</h2>
-      <p>
-        Tenant is responsible for utilities listed in the move-in paperwork. All applicable utility charges must be paid on time and in full.
-      </p>
-    </div>
+    story = [
+        Paragraph("RESIDENTIAL LEASE AGREEMENT", heading),
+        Paragraph(f"Generated {generation_timestamp}", small),
+        Spacer(1, 0.1 * inch),
+        meta_table,
+        Spacer(1, 0.12 * inch),
+    ]
 
-    <div class="section">
-      <h2>7) Termination</h2>
-      <p>
-        Either party may terminate with written notice as required by local law and this lease terms. Tenant must leave the unit
-        in good condition and return all keys upon termination.
-      </p>
-    </div>
+    section(
+        1,
+        "Parties",
+        [
+            f"<b>Landlord:</b> {landlord_name}.",
+            f"<b>Tenant:</b> {tenant_name}.",
+            "Both parties agree to execute this Residential Lease Agreement for the premises described below.",
+            f"Generated for signature tracking: {generated_on}.",
+        ],
+    )
 
-    <div class="section">
-      <h2>8) Governing Terms</h2>
-      <p>
-        By signing, parties acknowledge that they have reviewed and accept this Lease Agreement and all clauses above, including rent
-        obligations, late fees, and maintenance responsibilities. Generated on {today}.
-      </p>
-    </div>
-  </body>
-</html>"""
+    section(
+        2,
+        "Premises",
+        [
+            f"<b>Property:</b> {property_name}",
+            f"<b>Unit:</b> {unit_label}",
+            f"<b>Address:</b> {property_address or address_line}",
+            f"<b>Description:</b> {bedrooms} bedroom(s), {bathrooms} bathroom(s), approximately {square_feet} sq ft.",
+        ],
+    )
+
+    section(
+        3,
+        "Lease Term",
+        [
+            f"The lease term is from <b>{start_display}</b> to <b>{end_display}</b>.",
+            "The lease renews or terminates at its stated end date unless renewed in writing by the parties.",
+        ],
+    )
+
+    section(
+        4,
+        "Rent",
+        [
+            f"Monthly rent: <b>{_format_currency(lease.monthly_rent)}</b>.",
+            "Payment is due on the <b>1st day of each month</b> at the time specified by the landlord.",
+            "Accepted payment methods: ACH transfer, certified check, or as agreed in property management instructions.",
+        ],
+    )
+
+    section(
+        5,
+        "Security Deposit",
+        [
+            f"Security deposit amount: <b>{_format_currency(lease.security_deposit)}</b>.",
+            (
+                "The security deposit may be applied to unpaid rent, unpaid utility charges, "
+                "damages beyond ordinary wear and tear, and unpaid restoration costs as permitted by law."
+            ),
+            "The landlord will return the balance of the deposit after final inspection and settlement of any lawful deductions.",
+        ],
+    )
+
+    section(
+        6,
+        "Late Fees",
+        [
+            _build_late_fee_summary(lease.organization),
+            "Late charges begin after the grace period if rent is not fully remitted.",
+        ],
+    )
+
+    section(
+        7,
+        "Utilities",
+        [
+            "Utilities are allocated by the current unit configuration and prior agreement.",
+            "Water, sewer, trash, gas, electric, internet, phone, and cable are subject to the tenancy addendum.",
+            "The tenant is responsible for charges listed on their received utility bills unless otherwise stated.",
+        ],
+    )
+
+    section(
+        8,
+        "Maintenance and Requests",
+        [
+            "The tenant must keep the premises clean and safe and report needed maintenance promptly.",
+            "Non-emergency repair requests are submitted through the property portal or direct email.",
+            "The landlord responds as required by law, and the tenant should vacate if needed to complete repairs.",
+            f"Emergency contact: {landlord_email} / {landlord_phone}.",
+        ],
+    )
+
+    section(
+        9,
+        "Rules and Regulations",
+        [
+            "No smoking in common areas where prohibited.",
+            "Quiet hours apply to all tenants in the building/community.",
+            "Maximum occupancy and pet terms are stated in this agreement and any posted addendum.",
+            "Tenants must comply with local ordinances and building safety policies.",
+        ],
+    )
+
+    section(
+        10,
+        "Termination",
+        [
+            "Either party may terminate the lease as allowed by local law or the lease agreement terms.",
+            "Written notice and settlement of all outstanding obligations are required before termination.",
+        ],
+    )
+
+    section(
+        11,
+        "Signatures",
+        [Paragraph("<b>By signing, both parties accept the lease terms above.</b>", body), signatures],
+    )
+
+    doc.build(story, onFirstPage=_footer, onLaterPages=_footer)
+    return output.getvalue()
+
+
+def generate_lease_document(lease):
+    return _build_lease_pdf(lease)
 
 
 def seed_chart_of_accounts(organization):

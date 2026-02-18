@@ -2620,40 +2620,48 @@ const [periods, setPeriods] = useState([]);
                             <Chip size="small" label={status} sx={statusColor(status)} />
                           </TableCell>
                           <TableCell align="right">
-                            {status === "draft" ? (
-                              <Button
-                                size="small"
-                                variant="text"
-                                onClick={() => journalActions(entry.id, "post")}
-                                disabled={isBusy}
-                                sx={{ color: "#7c5cfc", textTransform: "none", minWidth: "auto", px: 0.75 }}
-                              >
-                                Post
-                              </Button>
-                            ) : null}
-                            {status === "posted" ? (
-                              <Button
-                                size="small"
-                                variant="text"
-                                onClick={() => journalActions(entry.id, "reverse")}
-                                disabled={isBusy}
-                                sx={{ color: "#f59e0b", textTransform: "none", minWidth: "auto", px: 0.75 }}
-                              >
-                                Reverse
-                              </Button>
-                            ) : null}
-                            {status === "draft" ? (
-                              <Button
-                                size="small"
-                                variant="text"
-                                onClick={() => journalActions(entry.id, "void")}
-                                disabled={isBusy}
-                                sx={{ color: "#ef4444", textTransform: "none", minWidth: "auto", px: 0.75 }}
-                              >
-                                Void
-                              </Button>
-                            ) : null}
-                          </TableCell>
+                            <Box sx={{ display: "inline-flex", gap: 0.25 }}>
+                              {status === "draft" ? (
+                              <Tooltip title="Post">
+                                <IconButton
+                                  size="small"
+                                  onClick={() => journalActions(entry.id, "post")}
+                                  disabled={isBusy}
+                                  sx={{ color: "#7c5cfc" }}
+                                 aria-label={`Post journal entry ${entry.id}`}
+                               >
+                                 <PostAdd fontSize="small" />
+                               </IconButton>
+                             </Tooltip>
+                              ) : null}
+                              {status === "posted" ? (
+                                <Tooltip title="Reverse">
+                                  <IconButton
+                                    size="small"
+                                    onClick={() => journalActions(entry.id, "reverse")}
+                                    disabled={isBusy}
+                                    sx={{ color: "#f59e0b" }}
+                                   aria-label={`Reverse journal entry ${entry.id}`}
+                                 >
+                                   <SwapHoriz fontSize="small" />
+                                 </IconButton>
+                               </Tooltip>
+                              ) : null}
+                              {status === "draft" ? (
+                                <Tooltip title="Void">
+                                  <IconButton
+                                    size="small"
+                                    onClick={() => journalActions(entry.id, "void")}
+                                    disabled={isBusy}
+                                   sx={{ color: "#ef4444" }}
+                                   aria-label={`Void journal entry ${entry.id}`}
+                                 >
+                                   <Remove fontSize="small" />
+                                 </IconButton>
+                                </Tooltip>
+                              ) : null}
+                            </Box>
+                            </TableCell>
                         </TableRow>
                         <TableRow>
                           <TableCell colSpan={7} sx={{ p: 0 }}>

@@ -11,6 +11,7 @@ import SendRoundedIcon from "@mui/icons-material/SendRounded";
 import VisibilityRoundedIcon from "@mui/icons-material/VisibilityRounded";
 import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
 import {
+  IconButton,
   Avatar,
   Alert,
   Box,
@@ -1105,17 +1106,17 @@ function LeaseList() {
             elevation={0}
           >
             <Table size="small">
-              <TableHead>
-                <TableRow>
-                  <TableCell sx={tableHeaderSx}>Property · Unit</TableCell>
-                  <TableCell sx={tableHeaderSx}>Tenant</TableCell>
-                  <TableCell sx={tableHeaderSx}>Term</TableCell>
-                  <TableCell sx={tableHeaderSx}>Rent</TableCell>
-                  <TableCell sx={tableHeaderSx}>Status</TableCell>
-                  <TableCell sx={tableHeaderSx}>Expiration</TableCell>
-                  <TableCell sx={{ ...tableHeaderSx, textAlign: "right" }}>Actions</TableCell>
-                </TableRow>
-              </TableHead>
+               <TableHead>
+                 <TableRow>
+                   <TableCell sx={tableHeaderSx}>Property · Unit</TableCell>
+                   <TableCell sx={tableHeaderSx}>Tenant</TableCell>
+                   <TableCell sx={{ ...tableHeaderSx, display: { xs: "none", md: "table-cell" } }}>Term</TableCell>
+                   <TableCell sx={tableHeaderSx}>Rent</TableCell>
+                   <TableCell sx={tableHeaderSx}>Status</TableCell>
+                   <TableCell sx={{ ...tableHeaderSx, display: { xs: "none", md: "table-cell" } }}>Expiration</TableCell>
+                   <TableCell sx={{ ...tableHeaderSx, textAlign: "right" }}>Actions</TableCell>
+                 </TableRow>
+               </TableHead>
               <TableBody>
                 {filtered.map((lease) => {
                   const expiration = lease._expiration;
@@ -1146,14 +1147,14 @@ function LeaseList() {
                           {lease._tenantDisplayName ? lease._tenantEmail : "Unassigned"}
                         </Typography>
                       </TableCell>
-                      <TableCell>
-                        <Typography variant="body2" sx={{ color: "#fff", fontWeight: 600 }}>
-                          {formatMonthYear(lease.start_date)}  —  {formatMonthYear(lease.end_date)}
-                        </Typography>
-                        <Typography variant="caption" sx={{ color: MUTED }}>
-                          {term || "—"}
-                        </Typography>
-                      </TableCell>
+                      <TableCell sx={{ display: { xs: "none", md: "table-cell" } }}>
+                          <Typography variant="body2" sx={{ color: "#fff", fontWeight: 600 }}>
+                            {formatMonthYear(lease.start_date)}  —  {formatMonthYear(lease.end_date)}
+                          </Typography>
+                          <Typography variant="caption" sx={{ color: MUTED }}>
+                            {term || "—"}
+                          </Typography>
+                        </TableCell>
                       <TableCell>
                         <Typography variant="body2" sx={{ color: "#fff", fontWeight: 600 }}>
                           {formatCurrency(lease.monthly_rent)}
@@ -1163,53 +1164,64 @@ function LeaseList() {
                         </Typography>
                       </TableCell>
                       <TableCell>{statusChip(lease)}</TableCell>
-                      <TableCell>
-                        <Box sx={{ display: "inline-flex", alignItems: "center", gap: 0.7, color: expiration.color }}>
-                          {expiration.icon}
-                          <Typography variant="body2" sx={{ color: expiration.color, lineHeight: 1.4 }}>
-                            {expiration.label}
-                          </Typography>
-                        </Box>
+                      <TableCell sx={{ display: { xs: "none", md: "table-cell" } }}>
+                          <Box sx={{ display: "inline-flex", alignItems: "center", gap: 0.7, color: expiration.color }}>
+                            {expiration.icon}
+                            <Typography variant="body2" sx={{ color: expiration.color, lineHeight: 1.4 }}>
+                              {expiration.label}
+                            </Typography>
+                          </Box>
                       </TableCell>
                       <TableCell align="right">
-                        <Box sx={{ display: "inline-flex", gap: 0.5 }}>
-                          <Button
-                            size="small"
-                            variant="outlined"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              openDrawer(lease);
+                          <Box
+                            sx={{
+                              display: "inline-flex",
+                              gap: { xs: 0.25, sm: 0.5 },
+                              justifyContent: "flex-end",
+                              flexWrap: "nowrap",
                             }}
-                            sx={{ borderColor: "rgba(255,255,255,0.3)", color: "#fff" }}
                           >
-                            <VisibilityRoundedIcon fontSize="small" />
-                            &nbsp;View
-                          </Button>
-                          <Button
-                            size="small"
-                            variant="outlined"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              navigate(`/leases/${lease.id}/edit`);
-                            }}
-                            sx={{ borderColor: "rgba(255,255,255,0.3)", color: "#fff" }}
-                          >
-                            <EditRoundedIcon fontSize="small" />
-                            &nbsp;Edit
-                          </Button>
-                          <Button
-                            size="small"
-                            variant="outlined"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              setMenuAnchor(event.currentTarget);
-                              setMenuLease(lease);
-                            }}
-                            sx={{ borderColor: "rgba(255,255,255,0.3)", color: "#fff" }}
-                          >
-                            <MoreVertIcon fontSize="small" />
-                          </Button>
-                        </Box>
+                            <Tooltip title="View">
+                              <IconButton
+                                size="small"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  openDrawer(lease);
+                                }}
+                                sx={{ color: "#fff" }}
+                                aria-label={`View lease ${lease.id}`}
+                              >
+                                <VisibilityRoundedIcon fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
+                            <Tooltip title="Edit">
+                              <IconButton
+                                size="small"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  navigate(`/leases/${lease.id}/edit`);
+                                }}
+                                sx={{ color: "#fff" }}
+                                aria-label={`Edit lease ${lease.id}`}
+                              >
+                                <EditRoundedIcon fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
+                            <Tooltip title="More">
+                              <IconButton
+                                size="small"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  setMenuAnchor(event.currentTarget);
+                                  setMenuLease(lease);
+                                }}
+                                sx={{ color: "#fff" }}
+                                aria-label={`More actions for lease ${lease.id}`}
+                              >
+                                <MoreVertIcon fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
+                           </Box>
                       </TableCell>
                     </TableRow>
                   );

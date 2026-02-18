@@ -585,7 +585,16 @@ function PropertyList() {
 
   return (
     <Box sx={{ color: "#fff", px: { xs: 2, md: 3 }, py: 2.5 }}>
-      <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 3 }}>
+      <Box
+        sx={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          mb: 3,
+          flexWrap: "wrap",
+          gap: 1.2,
+        }}
+      >
         <Box>
           <Typography variant="h5" sx={{ fontWeight: 700, color: "#fff" }}>
             Properties
@@ -598,6 +607,7 @@ function PropertyList() {
           variant="contained"
           startIcon={<AddRoundedIcon />}
           onClick={() => navigate("/properties/new")}
+          sx={{ width: { xs: "100%", sm: "auto" } }}
         >
           Add Property
         </Button>
@@ -651,7 +661,12 @@ function PropertyList() {
           placeholder="Search properties..."
           value={searchTerm}
           onChange={(event) => setSearchTerm(event.target.value)}
-          sx={{ flex: 1, minWidth: 260, maxWidth: 380 }}
+          sx={{
+            flex: { xs: "1 1 100%", md: "1 1 auto" },
+            minWidth: { xs: 0, md: 260 },
+            maxWidth: { xs: "100%", md: 380 },
+            width: { xs: "100%", md: "auto" },
+          }}
           InputProps={{
             startAdornment: (
               <InputAdornment position="start">

@@ -625,6 +625,354 @@ def _account_running_balance(lines):
     return rows, balance
 
 
+def _build_pnl_report_data(organization, date_from=None, date_to=None, property_id=None):
+    date_from = date_from or date(timezone.now().year, 1, 1)
+    date_to = date_to or timezone.now().date()
+    queryset = Transaction.objects.filter(organization=organization, date__gte=date_from, date__lte=date_to)
+    if property_id:
+        queryset = queryset.filter(property_id=property_id)
+
+    income_lines = (
+        queryset.filter(transaction_type=Transaction.TYPE_INCOME)
+        .values("category__name")
+        .annotate(total=Coalesce(Sum("amount"), Value(Decimal("0.00"))))
+        .order_by("category__name")
+    )
+    expense_lines = (
+        queryset.filter(transaction_type=Transaction.TYPE_EXPENSE)
+        .values("category__name")
+        .annotate(total=Coalesce(Sum("amount"), Value(Decimal("0.00"))))
+        .order_by("category__name")
+    )
+
+    total_income = queryset.filter(transaction_type=Transaction.TYPE_INCOME).aggregate(total=Sum("amount"))["total"] or Decimal(
+        "0.00"
+    )
+    total_expenses = queryset.filter(transaction_type=Transaction.TYPE_EXPENSE).aggregate(total=Sum("amount"))["total"] or Decimal(
+        "0.00"
+    )
+
+    return {
+        "property_id": property_id,
+        "date_from": str(date_from),
+        "date_to": str(date_to),
+        "income": [
+            {"category": row["category__name"] or "Uncategorized", "total": _to_float(row["total"])}
+            for row in income_lines
+        ],
+        "expenses": [
+            {"category": row["category__name"] or "Uncategorized", "total": _to_float(row["total"])}
+            for row in expense_lines
+        ],
+        "net_income": _to_float(total_income - total_expenses),
+    }
+
+
+def _build_balance_sheet_report_data(organization, as_of=None, property_id=None):
+    as_of = as_of or timezone.now().date()
+    lines = _posted_line_queryset(organization, property_id=property_id, date_to=as_of)
+    by_account_type = defaultdict(lambda: [])
+    for line in lines:
+        account = line.account
+        amount = line.debit_amount - line.credit_amount
+        if account.normal_balance == AccountingCategory.NORMAL_BALANCE_CREDIT:
+            amount = -amount
+        by_account_type[account.account_type].append(
+            {
+                "account_id": account.id,
+                "account_code": account.account_code,
+                "name": account.name,
+                "balance": _to_float(amount),
+            }
+        )
+
+    for values in by_account_type.values():
+        values.sort(key=lambda item: item["account_code"] or "")
+
+    income_lines = lines.filter(account__account_type=AccountingCategory.ACCOUNT_TYPE_REVENUE)
+    expense_lines = lines.filter(account__account_type=AccountingCategory.ACCOUNT_TYPE_EXPENSE)
+    revenue_total = income_lines.aggregate(total=Coalesce(Sum("credit_amount"), Value(Decimal("0.00"))))["total"]
+    expense_total = expense_lines.aggregate(total=Coalesce(Sum("debit_amount"), Value(Decimal("0.00"))))["total"]
+    retained_earnings = (revenue_total or Decimal("0.00")) - (expense_total or Decimal("0.00"))
+
+    assets = by_account_type.get(AccountingCategory.ACCOUNT_TYPE_ASSET, [])
+    liabilities = by_account_type.get(AccountingCategory.ACCOUNT_TYPE_LIABILITY, [])
+    equity = by_account_type.get(AccountingCategory.ACCOUNT_TYPE_EQUITY, [])
+    equity_total = sum(Decimal(str(row["balance"])) for row in equity)
+    total_assets = sum(Decimal(str(row["balance"])) for row in assets)
+    total_liabilities = sum(Decimal(str(row["balance"])) for row in liabilities)
+    total_equity = equity_total + retained_earnings
+
+    return {
+        "as_of": str(as_of),
+        "property_id": property_id,
+        "assets": assets,
+        "liabilities": liabilities,
+        "equity": equity + [{"account_id": "retained_earnings", "account_code": "RE", "name": "Retained Earnings", "balance": _to_float(retained_earnings)}],
+        "totals": {
+            "total_assets": _to_float(total_assets),
+            "total_liabilities": _to_float(total_liabilities),
+            "total_equity": _to_float(total_equity),
+            "retained_earnings": _to_float(retained_earnings),
+        },
+        "verification": {
+            "is_balanced": total_assets == (total_liabilities + total_equity),
+        },
+    }
+
+
+def _build_trial_balance_report_data(organization, as_of=None, property_id=None):
+    as_of = as_of or timezone.now().date()
+    lines = _posted_line_queryset(organization, property_id=property_id, date_to=as_of)
+    rows = lines.values(
+        "account_id",
+        "account__account_code",
+        "account__name",
+        "account__account_type",
+    ).annotate(
+        debit_total=Coalesce(Sum("debit_amount"), Value(Decimal("0.00"))),
+        credit_total=Coalesce(Sum("credit_amount"), Value(Decimal("0.00"))),
+    )
+
+    payload = []
+    total_debits = Decimal("0.00")
+    total_credits = Decimal("0.00")
+    for row in rows:
+        debit_total = row["debit_total"] or Decimal("0.00")
+        credit_total = row["credit_total"] or Decimal("0.00")
+        total_debits += debit_total
+        total_credits += credit_total
+        payload.append(
+            {
+                "account_id": row["account_id"],
+                "account_code": row["account__account_code"],
+                "account_name": row["account__name"],
+                "account_type": row["account__account_type"],
+                "debit_total": _to_float(debit_total),
+                "credit_total": _to_float(credit_total),
+                "net_balance": _to_float(debit_total - credit_total),
+            }
+        )
+
+    return {
+        "as_of": str(as_of),
+        "property_id": property_id,
+        "rows": payload,
+        "totals": {
+            "total_debit": _to_float(total_debits),
+            "total_credit": _to_float(total_credits),
+            "is_balanced": total_debits == total_credits,
+        },
+    }
+
+
+def _build_general_ledger_report_data(organization, date_from=None, date_to=None, property_id=None, account_id=None):
+    account_id = _coerce_int(account_id)
+    lines = _posted_line_queryset(organization, property_id=property_id, date_from=date_from, date_to=date_to).order_by(
+        "journal_entry__entry_date", "journal_entry_id", "id"
+    )
+    if account_id:
+        account = AccountingCategory.objects.filter(id=account_id, is_active=True).first()
+        if not account:
+            return None
+        account_lines = lines.filter(account_id=account_id)
+        rows, balance = _account_running_balance(account_lines)
+        return {
+            "account": {
+                "id": account.id,
+                "name": account.name,
+                "account_code": account.account_code,
+            },
+            "rows": rows,
+            "ending_balance": _to_float(balance),
+        }
+
+    grouped = {}
+    for line in lines.select_related("account"):
+        grouped.setdefault(line.account_id, []).append(line)
+
+    report = []
+    for account_id_key, account_lines in grouped.items():
+        account = account_lines[0].account
+        rows, balance = _account_running_balance(account_lines)
+        report.append(
+            {
+                "account": {
+                    "id": account.id,
+                    "name": account.name,
+                    "account_code": account.account_code,
+                },
+                "rows": rows,
+                "ending_balance": _to_float(balance),
+            }
+        )
+    report.sort(key=lambda row: row["account"]["account_code"] or str(row["account"]["id"]))
+    return {"rows": report}
+
+
+def _build_rent_roll_report_data(organization, property_id=None):
+    property_id = _coerce_int(property_id)
+    rent_income_category = _resolve_reporting_category(
+        organization,
+        "Rent Income",
+        AccountingCategory.TYPE_INCOME,
+    )
+    now = timezone.now().date()
+    month_start = date(now.year, now.month, 1)
+
+    leases = Lease.objects.filter(organization=organization, is_active=True).select_related("tenant", "unit", "unit__property")
+    if property_id:
+        leases = leases.filter(unit__property_id=property_id)
+
+    rows = []
+    total_expected_rent = Decimal("0.00")
+    total_collected = Decimal("0.00")
+    total_outstanding = Decimal("0.00")
+
+    for lease in leases:
+        monthly_rent = lease.monthly_rent or Decimal("0.00")
+        total_expected_rent += monthly_rent
+
+        collected_this_month = (
+            Transaction.objects.filter(
+                organization=organization,
+                lease=lease,
+                transaction_type=Transaction.TYPE_INCOME,
+                category=rent_income_category,
+                date__gte=month_start,
+            ).aggregate(total=Sum("amount"))["total"]
+            or Decimal("0.00")
+        )
+        collected_total = (
+            Transaction.objects.filter(
+                organization=organization,
+                lease=lease,
+                transaction_type=Transaction.TYPE_INCOME,
+                category=rent_income_category,
+            ).aggregate(total=Sum("amount"))["total"]
+            or Decimal("0.00")
+        )
+        total_collected += collected_this_month
+        balance_due = max(Decimal("0.00"), monthly_rent - collected_this_month)
+        total_outstanding += balance_due
+
+        last_payment = (
+            Transaction.objects.filter(
+                organization=organization,
+                lease=lease,
+                transaction_type=Transaction.TYPE_INCOME,
+                category=rent_income_category,
+            )
+            .order_by("-date", "-id")
+            .first()
+        )
+        last_payment_date = last_payment.date if last_payment else None
+        days_since_last = (now - last_payment_date).days if last_payment_date else None
+        if balance_due <= Decimal("0.00"):
+            status_label = "current"
+        elif days_since_last is not None and days_since_last >= 30:
+            status_label = "delinquent"
+        else:
+            status_label = "overdue"
+
+        rows.append(
+            {
+                "tenant_name": f"{lease.tenant.first_name} {lease.tenant.last_name}".strip(),
+                "property_id": lease.unit.property.id if lease.unit and lease.unit.property else None,
+                "unit_id": lease.unit.id if lease.unit else None,
+                "property_name": lease.unit.property.name if lease.unit and lease.unit.property else "",
+                "unit_number": lease.unit.unit_number if lease.unit else "",
+                "unit_name": lease.unit.unit_number if lease.unit else "",
+                "property": lease.unit.property.name if lease.unit and lease.unit.property else "",
+                "unit": lease.unit.unit_number if lease.unit else "",
+                "monthly_rent": _to_float(monthly_rent),
+                "last_payment_date": str(last_payment_date) if last_payment_date else None,
+                "days_since_last_payment": days_since_last,
+                "balance_due": _to_float(balance_due),
+                "status": status_label,
+                "collected_total": _to_float(collected_total),
+            }
+        )
+
+    collection_rate = (
+        (float(total_collected) / float(total_expected_rent) * 100.0)
+        if total_expected_rent > 0
+        else 0.0
+    )
+
+    return {
+        "rows": rows,
+        "summary": {
+            "total_expected_rent": float(total_expected_rent),
+            "total_collected": float(total_collected),
+            "total_outstanding": float(total_outstanding),
+            "collection_rate": collection_rate,
+        },
+    }
+
+
+def _build_tax_report_data(organization, year=None, property_id=None):
+    year = int(year or timezone.now().year)
+    queryset = Transaction.objects.filter(organization=organization, transaction_type=Transaction.TYPE_EXPENSE, date__year=year)
+    if property_id:
+        queryset = queryset.filter(property_id=property_id)
+
+    rows = queryset.order_by("date").values(
+        "date",
+        "description",
+        "amount",
+        "vendor",
+        "property__name",
+        "category__name",
+        "category__tax_deductible",
+    )
+
+    line_items = []
+    for row in rows:
+        line_items.append(
+            {
+                "date": row["date"].isoformat(),
+                "description": row["description"],
+                "amount": _to_float(row["amount"]),
+                "vendor": row["vendor"],
+                "property": row["property__name"],
+                "category": row["category__name"],
+                "tax_deductible": bool(row["category__tax_deductible"]),
+            }
+        )
+
+    category_totals = defaultdict(Decimal)
+    deductible_total = Decimal("0.00")
+    for row in line_items:
+        category_totals[row["category"] or "Uncategorized"] += Decimal(str(row["amount"]))
+        if row["tax_deductible"]:
+            deductible_total += Decimal(str(row["amount"]))
+
+    total_expense = sum((Decimal(str(item["amount"])) for item in line_items), Decimal("0.00"))
+    return {
+        "year": year,
+        "property_id": property_id,
+        "line_items": line_items,
+        "expenses_by_category": [
+            {"category": category, "total": _to_float(total)} for category, total in sorted(category_totals.items())
+        ],
+        "total_deductible": _to_float(deductible_total),
+        "total_expenses": _to_float(total_expense),
+    }
+
+
+def _build_owner_statement_queryset(organization, date_from=None, date_to=None, property_id=None):
+    property_id = _coerce_int(property_id)
+    queryset = OwnerStatement.objects.filter(organization=organization).select_related("property", "generated_by")
+    if property_id:
+        queryset = queryset.filter(property_id=property_id)
+    if date_from:
+        queryset = queryset.filter(period_start__gte=date_from)
+    if date_to:
+        queryset = queryset.filter(period_end__lte=date_to)
+    return queryset
+
+
 def _create_posted_journal_entry(
     organization,
     entry_date,
@@ -3921,49 +4269,12 @@ class ReportingTrialBalanceView(APIView):
 
         as_of = _parse_date_value(request.query_params.get("as_of")) or timezone.now().date()
         property_id = _coerce_int(request.query_params.get("property_id"))
-        lines = _posted_line_queryset(organization, property_id=property_id, date_to=as_of)
-        rows = lines.values(
-            "account_id",
-            "account__account_code",
-            "account__name",
-            "account__account_type",
-        ).annotate(
-            debit_total=Coalesce(Sum("debit_amount"), Value(Decimal("0.00"))),
-            credit_total=Coalesce(Sum("credit_amount"), Value(Decimal("0.00"))),
+        payload = _build_trial_balance_report_data(
+            organization=organization,
+            as_of=as_of,
+            property_id=property_id,
         )
-
-        payload = []
-        total_debits = Decimal("0.00")
-        total_credits = Decimal("0.00")
-        for row in rows:
-            debit_total = row["debit_total"] or Decimal("0.00")
-            credit_total = row["credit_total"] or Decimal("0.00")
-            total_debits += debit_total
-            total_credits += credit_total
-            payload.append(
-                {
-                    "account_id": row["account_id"],
-                    "account_code": row["account__account_code"],
-                    "account_name": row["account__name"],
-                    "account_type": row["account__account_type"],
-                    "debit_total": _to_float(debit_total),
-                    "credit_total": _to_float(credit_total),
-                    "net_balance": _to_float(debit_total - credit_total),
-                }
-            )
-
-        return Response(
-            {
-                "as_of": str(as_of),
-                "property_id": property_id,
-                "rows": payload,
-                "totals": {
-                    "total_debit": _to_float(total_debits),
-                    "total_credit": _to_float(total_credits),
-                    "is_balanced": total_debits == total_credits,
-                },
-            }
-        )
+        return Response(payload)
 
 
 class ReportingBalanceSheetView(APIView):
@@ -3977,62 +4288,12 @@ class ReportingBalanceSheetView(APIView):
 
         as_of = _parse_date_value(request.query_params.get("as_of")) or timezone.now().date()
         property_id = _coerce_int(request.query_params.get("property_id"))
-        lines = _posted_line_queryset(organization, property_id=property_id, date_to=as_of)
-
-        by_account_type = defaultdict(lambda: [])
-        for line in lines:
-            account = line.account
-            amount = line.debit_amount - line.credit_amount
-            if account.normal_balance == AccountingCategory.NORMAL_BALANCE_CREDIT:
-                amount = -amount
-            by_account_type[account.account_type].append(
-                {
-                    "account_id": account.id,
-                    "account_code": account.account_code,
-                    "name": account.name,
-                    "balance": _to_float(amount),
-                }
-            )
-
-        for values in by_account_type.values():
-            values.sort(key=lambda item: item["account_code"] or "")
-
-        income_lines = lines.filter(account__account_type=AccountingCategory.ACCOUNT_TYPE_REVENUE)
-        expense_lines = lines.filter(account__account_type=AccountingCategory.ACCOUNT_TYPE_EXPENSE)
-        revenue_total = income_lines.aggregate(
-            total=Coalesce(Sum("credit_amount"), Value(Decimal("0.00")))
-        )["total"]
-        expense_total = expense_lines.aggregate(
-            total=Coalesce(Sum("debit_amount"), Value(Decimal("0.00")))
-        )["total"]
-        retained_earnings = (revenue_total or Decimal("0.00")) - (expense_total or Decimal("0.00"))
-
-        assets = by_account_type.get(AccountingCategory.ACCOUNT_TYPE_ASSET, [])
-        liabilities = by_account_type.get(AccountingCategory.ACCOUNT_TYPE_LIABILITY, [])
-        equity = by_account_type.get(AccountingCategory.ACCOUNT_TYPE_EQUITY, [])
-        equity_total = sum(Decimal(str(row["balance"])) for row in equity)
-        total_assets = sum(Decimal(str(row["balance"])) for row in assets)
-        total_liabilities = sum(Decimal(str(row["balance"])) for row in liabilities)
-        total_equity = equity_total + retained_earnings
-
-        return Response(
-            {
-                "as_of": str(as_of),
-                "property_id": property_id,
-                "assets": assets,
-                "liabilities": liabilities,
-                "equity": equity + [{"account_id": "retained_earnings", "account_code": "RE", "name": "Retained Earnings", "balance": _to_float(retained_earnings)}],
-                "totals": {
-                    "total_assets": _to_float(total_assets),
-                    "total_liabilities": _to_float(total_liabilities),
-                    "total_equity": _to_float(total_equity),
-                    "retained_earnings": _to_float(retained_earnings),
-                },
-                "verification": {
-                    "is_balanced": total_assets == (total_liabilities + total_equity),
-                },
-            }
+        payload = _build_balance_sheet_report_data(
+            organization=organization,
+            as_of=as_of,
+            property_id=property_id,
         )
+        return Response(payload)
 
 
 class ReportingGeneralLedgerView(APIView):
@@ -4048,54 +4309,16 @@ class ReportingGeneralLedgerView(APIView):
         property_id = _coerce_int(request.query_params.get("property_id"))
         date_from = _parse_date_value(request.query_params.get("date_from"))
         date_to = _parse_date_value(request.query_params.get("date_to"))
-
-        lines = _posted_line_queryset(
-            organization,
-            property_id=property_id,
+        payload = _build_general_ledger_report_data(
+            organization=organization,
             date_from=date_from,
             date_to=date_to,
-        ).order_by("journal_entry__entry_date", "journal_entry_id", "id")
-
-        if account_id:
-            account = AccountingCategory.objects.filter(id=account_id, is_active=True).first()
-            if not account:
-                return Response({"detail": "Account not found."}, status=status.HTTP_404_NOT_FOUND)
-            account_lines = lines.filter(account_id=account_id)
-            rows, balance = _account_running_balance(account_lines)
-            return Response(
-                {
-                    "account": {
-                        "id": account.id,
-                        "name": account.name,
-                        "account_code": account.account_code,
-                    },
-                    "rows": rows,
-                    "ending_balance": _to_float(balance),
-                }
-            )
-
-        grouped = {}
-        for line in lines.select_related("account"):
-            grouped.setdefault(line.account_id, []).append(line)
-
-        report = []
-        for account_id, account_lines in grouped.items():
-            account = account_lines[0].account
-            rows, balance = _account_running_balance(account_lines)
-            report.append(
-                {
-                    "account": {
-                        "id": account.id,
-                        "name": account.name,
-                        "account_code": account.account_code,
-                    },
-                    "rows": rows,
-                    "ending_balance": _to_float(balance),
-                }
-            )
-
-        report.sort(key=lambda row: row["account"]["account_code"] or str(row["account"]["id"]))
-        return Response({"rows": report})
+            property_id=property_id,
+            account_id=account_id,
+        )
+        if account_id and payload is None:
+            return Response({"detail": "Account not found."}, status=status.HTTP_404_NOT_FOUND)
+        return Response(payload)
 
 
 class AccountingPeriodViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
@@ -4352,63 +4575,13 @@ class AccountingPnLView(APIView):
             1,
         )
         date_to = _parse_date_value(request.query_params.get("date_to")) or timezone.now().date()
-
-        queryset = Transaction.objects.filter(
+        payload = _build_pnl_report_data(
             organization=organization,
-            date__gte=date_from,
-            date__lte=date_to,
+            date_from=date_from,
+            date_to=date_to,
+            property_id=property_id,
         )
-        if property_id:
-            queryset = queryset.filter(property_id=property_id)
-
-        income_lines = (
-            queryset.filter(transaction_type=Transaction.TYPE_INCOME)
-            .values("category__name")
-            .annotate(total=Coalesce(Sum("amount"), Value(Decimal("0.00"))))
-            .order_by("category__name")
-        )
-        expense_lines = (
-            queryset.filter(transaction_type=Transaction.TYPE_EXPENSE)
-            .values("category__name")
-            .annotate(total=Coalesce(Sum("amount"), Value(Decimal("0.00"))))
-            .order_by("category__name")
-        )
-
-        total_income = (
-            queryset.filter(transaction_type=Transaction.TYPE_INCOME).aggregate(total=Sum("amount"))[
-                "total"
-            ]
-            or Decimal("0.00")
-        )
-        total_expenses = (
-            queryset.filter(transaction_type=Transaction.TYPE_EXPENSE).aggregate(
-                total=Sum("amount")
-            )["total"]
-            or Decimal("0.00")
-        )
-
-        return Response(
-            {
-                "property_id": property_id,
-                "date_from": str(date_from),
-                "date_to": str(date_to),
-                "income": [
-                    {
-                        "category": row["category__name"] or "Uncategorized",
-                        "total": _to_float(row["total"]),
-                    }
-                    for row in income_lines
-                ],
-                "expenses": [
-                    {
-                        "category": row["category__name"] or "Uncategorized",
-                        "total": _to_float(row["total"]),
-                    }
-                    for row in expense_lines
-                ],
-                "net_income": _to_float(total_income - total_expenses),
-            }
-        )
+        return Response(payload)
 
 class AccountingCashflowView(APIView):
     permission_classes = [IsLandlord]
@@ -4475,110 +4648,11 @@ class AccountingRentRollView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        property_id = request.query_params.get("property_id")
-        rent_income_category = _resolve_reporting_category(
-            organization,
-            "Rent Income",
-            AccountingCategory.TYPE_INCOME,
+        payload = _build_rent_roll_report_data(
+            organization=organization,
+            property_id=request.query_params.get("property_id"),
         )
-        now = timezone.now().date()
-        month_start = date(now.year, now.month, 1)
-
-        leases = Lease.objects.filter(organization=organization, is_active=True).select_related(
-            "tenant",
-            "unit",
-            "unit__property",
-        )
-        if property_id:
-            leases = leases.filter(unit__property_id=property_id)
-
-        rows = []
-        total_expected_rent = Decimal("0.00")
-        total_collected = Decimal("0.00")
-        total_outstanding = Decimal("0.00")
-
-        for lease in leases:
-            monthly_rent = lease.monthly_rent or Decimal("0.00")
-            total_expected_rent += monthly_rent
-
-            collected_this_month = (
-                Transaction.objects.filter(
-                    organization=organization,
-                    lease=lease,
-                    transaction_type=Transaction.TYPE_INCOME,
-                    category=rent_income_category,
-                    date__gte=month_start,
-                ).aggregate(total=Sum("amount"))["total"]
-                or Decimal("0.00")
-            )
-            collected_total = (
-                Transaction.objects.filter(
-                    organization=organization,
-                    lease=lease,
-                    transaction_type=Transaction.TYPE_INCOME,
-                    category=rent_income_category,
-                ).aggregate(total=Sum("amount"))["total"]
-                or Decimal("0.00")
-            )
-            total_collected += collected_this_month
-            balance_due = max(Decimal("0.00"), monthly_rent - collected_this_month)
-            total_outstanding += balance_due
-
-            last_payment = (
-                Transaction.objects.filter(
-                    organization=organization,
-                    lease=lease,
-                    transaction_type=Transaction.TYPE_INCOME,
-                    category=rent_income_category,
-                )
-                .order_by("-date", "-id")
-                .first()
-            )
-            last_payment_date = last_payment.date if last_payment else None
-            days_since_last = (now - last_payment_date).days if last_payment_date else None
-            if balance_due <= Decimal("0.00"):
-                status_label = "current"
-            elif days_since_last is not None and days_since_last >= 30:
-                status_label = "delinquent"
-            else:
-                status_label = "overdue"
-
-            rows.append(
-                {
-                    "tenant_name": f"{lease.tenant.first_name} {lease.tenant.last_name}".strip(),
-                    "property_id": lease.unit.property.id if lease.unit and lease.unit.property else None,
-                    "unit_id": lease.unit.id if lease.unit else None,
-                    "property_name": lease.unit.property.name if lease.unit and lease.unit.property else "",
-                    "unit_number": lease.unit.unit_number if lease.unit else "",
-                    "unit_name": lease.unit.unit_number if lease.unit else "",
-                    "property": lease.unit.property.name if lease.unit and lease.unit.property else "",
-                    "unit": lease.unit.unit_number if lease.unit else "",
-                    "monthly_rent": _to_float(monthly_rent),
-                    "last_payment_date": str(last_payment_date) if last_payment_date else None,
-                    "days_since_last_payment": days_since_last,
-                    "balance_due": _to_float(balance_due),
-                    "status": status_label,
-                    "collected_total": _to_float(collected_total),
-                }
-            )
-
-        collection_rate = (
-            (float(total_collected) / float(total_expected_rent) * 100.0)
-            if total_expected_rent > 0
-            else 0.0
-        )
-
-        return Response(
-            {
-                "rows": rows,
-                "summary": {
-                    "total_expected_rent": float(total_expected_rent),
-                    "total_collected": float(total_collected),
-                    "total_outstanding": float(total_outstanding),
-                    "collection_rate": collection_rate,
-                },
-            }
-        )
+        return Response(payload)
 
 
 class AccountingTaxReportView(APIView):
@@ -4593,66 +4667,18 @@ class AccountingTaxReportView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        property_id = request.query_params.get("property_id")
+        property_id = _coerce_int(request.query_params.get("property_id"))
         try:
             year = int(request.query_params.get("year") or timezone.now().year)
         except ValueError:
             year = timezone.now().year
 
-        queryset = Transaction.objects.filter(
+        payload = _build_tax_report_data(
             organization=organization,
-            transaction_type=Transaction.TYPE_EXPENSE,
-            date__year=year,
+            year=year,
+            property_id=property_id,
         )
-        if property_id:
-            queryset = queryset.filter(property_id=property_id)
-
-        rows = queryset.order_by("date").values(
-            "date",
-            "description",
-            "amount",
-            "vendor",
-            "property__name",
-            "category__name",
-            "category__tax_deductible",
-        )
-
-        line_items = []
-        for row in rows:
-            line_items.append(
-                {
-                    "date": row["date"].isoformat(),
-                    "description": row["description"],
-                    "amount": _to_float(row["amount"]),
-                    "vendor": row["vendor"],
-                    "property": row["property__name"],
-                    "category": row["category__name"],
-                    "tax_deductible": bool(row["category__tax_deductible"]),
-                }
-            )
-
-        category_totals = defaultdict(Decimal)
-        deductible_total = Decimal("0.00")
-        for row in line_items:
-            category_totals[row["category"] or "Uncategorized"] += Decimal(str(row["amount"]))
-            if row["tax_deductible"]:
-                deductible_total += Decimal(str(row["amount"]))
-
-        total_expense = sum((Decimal(str(item["amount"])) for item in line_items), Decimal("0.00"))
-
-        return Response(
-            {
-                "year": year,
-                "property_id": property_id,
-                "line_items": line_items,
-                "expenses_by_category": [
-                    {"category": category, "total": _to_float(total)}
-                    for category, total in sorted(category_totals.items())
-                ],
-                "total_deductible": _to_float(deductible_total),
-                "total_expenses": _to_float(total_expense),
-            }
-        )
+        return Response(payload)
 
 
 class OwnerStatementViewSet(OrganizationQuerySetMixin, viewsets.ReadOnlyModelViewSet):
@@ -4661,19 +4687,20 @@ class OwnerStatementViewSet(OrganizationQuerySetMixin, viewsets.ReadOnlyModelVie
     permission_classes = [IsLandlord]
 
     def get_queryset(self):
-        queryset = super().get_queryset()
+        organization = resolve_request_organization(self.request)
+        if not organization:
+            return OwnerStatement.objects.none()
+
         property_id = _coerce_int(self.request.query_params.get("property_id"))
         date_from = _parse_date_value(self.request.query_params.get("date_from"))
         date_to = _parse_date_value(self.request.query_params.get("date_to"))
 
-        if property_id:
-            queryset = queryset.filter(property_id=property_id)
-        if date_from:
-            queryset = queryset.filter(period_start__gte=date_from)
-        if date_to:
-            queryset = queryset.filter(period_end__lte=date_to)
-
-        return queryset
+        return _build_owner_statement_queryset(
+            organization=organization,
+            date_from=date_from,
+            date_to=date_to,
+            property_id=property_id,
+        )
 
 
 class GenerateOwnerStatementView(APIView):

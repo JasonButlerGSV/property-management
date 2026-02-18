@@ -1,11 +1,10 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useThemeMode } from "../services/themeContext";
 import {
   Alert,
   Box,
   Button,
-  MenuItem,
   Paper,
   TextField,
   ToggleButton,
@@ -74,21 +73,6 @@ function BrandLogo({ textColor, isSP, accent }) {
   );
 }
 
-const VENDOR_CATEGORIES = [
-  { value: "plumbing", label: "Plumbing" },
-  { value: "electrical", label: "Electrical" },
-  { value: "hvac", label: "HVAC" },
-  { value: "general_maintenance", label: "General Maintenance" },
-  { value: "appliance_repair", label: "Appliance Repair" },
-  { value: "painting", label: "Painting" },
-  { value: "cleaning", label: "Cleaning" },
-  { value: "landscaping", label: "Landscaping" },
-  { value: "roofing", label: "Roofing" },
-  { value: "pest_control", label: "Pest Control" },
-  { value: "other_locksmith", label: "Locksmith" },
-  { value: "other", label: "Other" },
-];
-
 function Register() {
   const { mode } = useThemeMode();
   const theme = useTheme();
@@ -101,41 +85,21 @@ function Register() {
     last_name: "",
     password: "",
     confirm_password: "",
-    business_name: "",
-    category: "",
-    phone: "",
-    role: "landlord",
+    role: "manager",
   });
-  const [vendorInviteToken, setVendorInviteToken] = useState("");
-  const [isVendorInvite, setIsVendorInvite] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [registrationComplete, setRegistrationComplete] = useState(false);
   const [registeredEmail, setRegisteredEmail] = useState("");
   const [resending, setResending] = useState(false);
   const [resendMessage, setResendMessage] = useState("");
-  const [roleLocked, setRoleLocked] = useState(false);
-
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const inviteToken = (params.get("vendor_invite") || "").trim();
-    if (inviteToken) {
-      setVendorInviteToken(inviteToken);
-      setIsVendorInvite(true);
-      setRoleLocked(true);
-      setValues((prev) => ({ ...prev, role: "vendor" }));
-    }
-  }, []);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
     setError("");
 
     const required = ["username", "email", "first_name", "last_name", "password"];
-    if (values.role === "vendor") {
-      required.push("business_name");
-      required.push("category");
-    }
+    required.push("confirm_password");
     for (const key of required) {
       if (!String(values[key] || "").trim()) {
         setError("Please complete all required fields.");
@@ -150,21 +114,15 @@ function Register() {
 
     try {
       setSubmitting(true);
+      const roleMap = { manager: "admin", tenant: "tenant" };
       const registerData = {
         username: values.username.trim(),
         email: values.email.trim(),
         first_name: values.first_name.trim(),
         last_name: values.last_name.trim(),
         password: values.password,
-        role: values.role,
+        role: roleMap[values.role] || values.role,
       };
-
-      if (values.role === "vendor") {
-        registerData.name = values.business_name.trim();
-        registerData.category = values.category;
-        registerData.phone = values.phone.trim();
-        registerData.vendor_invite = vendorInviteToken;
-      }
 
       const response = await register(registerData);
       setRegistrationComplete(true);
@@ -314,7 +272,6 @@ function Register() {
               }
             }}
             size="small"
-            disabled={roleLocked}
             sx={{
               "& .MuiToggleButton-root": {
                 borderColor: "divider",
@@ -327,18 +284,12 @@ function Register() {
               },
             }}
           >
-            <ToggleButton value="landlord">Landlord</ToggleButton>
+            <ToggleButton value="manager">Property Manager</ToggleButton>
             <ToggleButton value="tenant">Tenant</ToggleButton>
-            <ToggleButton value="vendor">Vendor</ToggleButton>
           </ToggleButtonGroup>
           {values.role === "tenant" ? (
             <Typography sx={{ mt: 0.8, fontSize: 12, color: "text.secondary" }}>
-              Your account will be linked to your tenant record by your property manager.
-            </Typography>
-          ) : null}
-          {isVendorInvite ? (
-            <Typography sx={{ mt: 0.8, fontSize: 12, color: "text.secondary" }}>
-              You have been invited to join as a vendor.
+              Your property manager will link your account to your lease after you register.
             </Typography>
           ) : null}
         </Box>
@@ -408,46 +359,6 @@ function Register() {
               required
             />
           </Box>
-          {values.role === "vendor" ? (
-            <>
-              <Box sx={{ gridColumn: "1 / -1" }}>
-                <TextField
-                  label="Business Name"
-                  value={values.business_name}
-                  onChange={(event) =>
-                    setValues((prev) => ({ ...prev, business_name: event.target.value }))
-                  }
-                  fullWidth
-                  required
-                />
-              </Box>
-              <Box sx={{ gridColumn: "1 / -1" }}>
-                <TextField
-                  label="Service Category"
-                  value={values.category}
-                  onChange={(event) => setValues((prev) => ({ ...prev, category: event.target.value }))}
-                  fullWidth
-                  select
-                  required
-                >
-                  <MenuItem value="">Select category</MenuItem>
-                  {VENDOR_CATEGORIES.map((item) => (
-                    <MenuItem key={`${item.value}-${item.label}`} value={item.value}>
-                      {item.label}
-                    </MenuItem>
-                  ))}
-                </TextField>
-              </Box>
-              <Box sx={{ gridColumn: "1 / -1" }}>
-                <TextField
-                  label="Phone Number"
-                  value={values.phone}
-                  onChange={(event) => setValues((prev) => ({ ...prev, phone: event.target.value }))}
-                  fullWidth
-                />
-              </Box>
-            </>
-          ) : null}
         </Box>
         <Button
           type="submit"
