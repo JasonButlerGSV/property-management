@@ -104,7 +104,7 @@ import {
   getBalanceSheetReport,
   getGeneralLedgerReport,
   getJournalEntries,
-  getOwnerStatements,
+  getAccountingOwnerStatements,
   getAccountingPnL,
   getProperties,
   getRecurringTransactions,
@@ -1375,7 +1375,7 @@ const [periods, setPeriods] = useState([]);
       setReportData((prev) => ({ ...prev, tax: res.data || null }));
     }
     if (type === "owner") {
-      const res = await getOwnerStatements(clean(reportFilters.owner));
+      const res = await getAccountingOwnerStatements(clean(reportFilters.owner));
       setReportData((prev) => ({ ...prev, owner: parseList(res.data) }));
     }
     if (type === "rent") {

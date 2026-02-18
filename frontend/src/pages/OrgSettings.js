@@ -51,8 +51,9 @@ const PLAN_LABELS = {
 };
 
 const INVITE_ROLES = [
-  { value: "admin", label: "Landlord" },
-  { value: "tenant", label: "Tenant" },
+  { value: "admin", label: "Admin" },
+  { value: "staff", label: "Staff" },
+  { value: "owner", label: "Owner" },
 ];
 
 const statusColorByName = {

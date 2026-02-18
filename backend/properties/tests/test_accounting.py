@@ -15,18 +15,25 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from django.contrib.auth.models import User
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
 
 from properties.models import (
     AccountingCategory,
     AccountingPeriod,
+    Document,
     JournalEntry,
     JournalEntryLine,
+    Lease,
     Organization,
+    OwnerStatement,
     Property,
+    Tenant,
     Transaction,
+    Unit,
     UserProfile,
 )
 from properties.utils import seed_chart_of_accounts
@@ -966,6 +973,199 @@ class TestAccountingSampleEntries(AccountingTestBase):
         self.assertIn("totals", balance_sheet.data)
         self.assertIn("verification", balance_sheet.data)
         self.assertIn("is_balanced", balance_sheet.data["verification"])
+
+
+class TestOwnerPortalEndpoints(AccountingTestBase):
+    def authenticate(self, username, password):
+        token = self.client.post(
+            "/api/token/",
+            {"username": username, "password": password},
+            format="json",
+        )
+        self.assertEqual(token.status_code, status.HTTP_200_OK, token.content)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token.data['access']}")
+
+    def setUp(self):
+        super().setUp()
+        self.today = timezone.now().date()
+
+        self.owner_password = "OwnerPass123!"
+        self.owner_user = User.objects.create_user(
+            username="owner_user",
+            email="owner@acme.test",
+            password=self.owner_password,
+        )
+        owner_profile, _ = UserProfile.objects.get_or_create(user=self.owner_user)
+        owner_profile.role = UserProfile.ROLE_OWNER
+        owner_profile.organization = self.organization
+        owner_profile.is_org_admin = False
+        owner_profile.email_verified = True
+        owner_profile.save(update_fields=["role", "organization", "is_org_admin", "email_verified"])
+
+        self.tenant = Tenant.objects.create(
+            organization=self.organization,
+            first_name="Test",
+            last_name="Tenant",
+            email="tenant.model@acme.test",
+            phone="555-0100",
+        )
+        self.tenant_password = "TenantPass123!"
+        self.tenant_user = User.objects.create_user(
+            username="tenant_user",
+            email="tenant.user@acme.test",
+            password=self.tenant_password,
+        )
+        tenant_profile, _ = UserProfile.objects.get_or_create(user=self.tenant_user)
+        tenant_profile.role = UserProfile.ROLE_TENANT
+        tenant_profile.organization = self.organization
+        tenant_profile.tenant = self.tenant
+        tenant_profile.email_verified = True
+        tenant_profile.save(update_fields=["role", "organization", "tenant", "email_verified"])
+
+        self.unit = Unit.objects.create(
+            property=self.property,
+            organization=self.organization,
+            unit_number="1A",
+            bedrooms=2,
+            bathrooms=Decimal("1.0"),
+            square_feet=900,
+            rent_amount=Decimal("1500.00"),
+            is_available=False,
+        )
+        self.lease = Lease.objects.create(
+            unit=self.unit,
+            tenant=self.tenant,
+            organization=self.organization,
+            start_date=self.today - timedelta(days=30),
+            end_date=self.today + timedelta(days=335),
+            monthly_rent=Decimal("1500.00"),
+            security_deposit=Decimal("1500.00"),
+            is_active=True,
+        )
+
+        Transaction.objects.create(
+            organization=self.organization,
+            transaction_type=Transaction.TYPE_INCOME,
+            category=self.get_account("4100"),
+            amount=Decimal("1500.00"),
+            date=self.today,
+            description="Owner portal income test",
+            property=self.property,
+            lease=self.lease,
+            created_by=self.user,
+        )
+        Transaction.objects.create(
+            organization=self.organization,
+            transaction_type=Transaction.TYPE_EXPENSE,
+            category=self.get_account("5100"),
+            amount=Decimal("500.00"),
+            date=self.today,
+            description="Owner portal expense test",
+            property=self.property,
+            created_by=self.user,
+        )
+
+        self.owner_statement = OwnerStatement.objects.create(
+            organization=self.organization,
+            property=self.property,
+            period_start=date(self.today.year, self.today.month, 1),
+            period_end=self.today,
+            total_income=Decimal("1500.00"),
+            total_expenses=Decimal("500.00"),
+            net_income=Decimal("1000.00"),
+            generated_by=self.user,
+            data={"source": "test"},
+        )
+        self.owner_document = Document.objects.create(
+            name="Owner Tax Packet",
+            file=SimpleUploadedFile("owner-tax-packet.txt", b"owner test document"),
+            organization=self.organization,
+            document_type=Document.TYPE_TAX_DOCUMENT,
+            uploaded_by=self.user,
+            property=self.property,
+        )
+        self.template_document = Document.objects.create(
+            name="Template Document",
+            file=SimpleUploadedFile("template.txt", b"template"),
+            organization=self.organization,
+            document_type=Document.TYPE_OTHER,
+            uploaded_by=self.user,
+            property=self.property,
+            is_template=True,
+        )
+
+    def test_owner_dashboard_returns_property_metrics_for_owner(self):
+        self.authenticate(self.owner_user.username, self.owner_password)
+        response = self.client.get("/api/owner/dashboard/", format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+
+        self.assertIn("properties", response.data)
+        self.assertIn("portfolio_summary", response.data)
+        self.assertEqual(response.data["portfolio_summary"]["total_properties"], 1)
+        self.assertEqual(response.data["portfolio_summary"]["total_units"], 1)
+        self.assertEqual(response.data["portfolio_summary"]["occupied_units"], 1)
+
+        property_row = response.data["properties"][0]
+        self.assertEqual(property_row["id"], self.property.id)
+        self.assertEqual(_to_decimal(property_row["monthly_revenue"]), Decimal("1500.00"))
+        self.assertEqual(_to_decimal(property_row["ytd_revenue"]), Decimal("1500.00"))
+        self.assertEqual(_to_decimal(property_row["ytd_expenses"]), Decimal("500.00"))
+        self.assertEqual(_to_decimal(property_row["ytd_net_income"]), Decimal("1000.00"))
+
+    def test_owner_endpoints_allow_landlord_preview(self):
+        for endpoint in [
+            "/api/owner/dashboard/",
+            "/api/owner/properties/",
+            "/api/owner/financials/",
+            "/api/owner/statements/",
+            "/api/owner/documents/",
+        ]:
+            response = self.client.get(endpoint, format="json")
+            self.assertEqual(response.status_code, status.HTTP_200_OK, f"{endpoint}: {response.content}")
+
+    def test_owner_dashboard_forbids_tenant_role(self):
+        self.authenticate(self.tenant_user.username, self.tenant_password)
+        response = self.client.get("/api/owner/dashboard/", format="json")
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_owner_financials_returns_summary_and_property_breakdown(self):
+        self.authenticate(self.owner_user.username, self.owner_password)
+        response = self.client.get(
+            "/api/owner/financials/",
+            {
+                "date_from": str(self.today - timedelta(days=60)),
+                "date_to": str(self.today),
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+        self.assertIn("summary", response.data)
+        self.assertIn("properties", response.data)
+        self.assertEqual(_to_decimal(response.data["summary"]["net_income"]), Decimal("1000.00"))
+        self.assertTrue(any(row["property_id"] == self.property.id for row in response.data["properties"]))
+
+    def test_owner_statements_and_documents_return_owner_visible_records(self):
+        self.authenticate(self.owner_user.username, self.owner_password)
+
+        statements = self.client.get("/api/owner/statements/", format="json")
+        self.assertEqual(statements.status_code, status.HTTP_200_OK, statements.content)
+        statement_ids = [row["id"] for row in statements.data["statements"]]
+        self.assertIn(self.owner_statement.id, statement_ids)
+
+        documents = self.client.get("/api/owner/documents/", format="json")
+        self.assertEqual(documents.status_code, status.HTTP_200_OK, documents.content)
+        document_ids = [row["id"] for row in documents.data["documents"]]
+        self.assertIn(self.owner_document.id, document_ids)
+        self.assertNotIn(self.template_document.id, document_ids)
+
+    def test_organization_invite_accepts_owner_role(self):
+        response = self.client.post(
+            "/api/organization/invite/",
+            {"email": "new-owner@acme.test", "role": UserProfile.ROLE_OWNER},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
+        self.assertEqual(response.data["role"], UserProfile.ROLE_OWNER)
 
 
 class TestAccountingPlaceholderReconciliation(AccountingTestBase):

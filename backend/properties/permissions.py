@@ -28,6 +28,29 @@ class IsLandlord(IsAdmin):
     pass
 
 
+class IsOwner(BasePermission):
+    def has_permission(self, request, view):
+        if not request.user or not request.user.is_authenticated:
+            return False
+        profile = getattr(request.user, "profile", None)
+        return profile is not None and profile.role == UserProfile.ROLE_OWNER
+
+
+class IsLandlordOrOwner(BasePermission):
+    def has_permission(self, request, view):
+        if not request.user or not request.user.is_authenticated:
+            return False
+        profile = getattr(request.user, "profile", None)
+        if profile is None:
+            return False
+        return profile.role in {
+            UserProfile.ROLE_ADMIN,
+            UserProfile.ROLE_OWNER,
+            UserProfile.ROLE_LANDLORD,
+            "landlord",
+        }
+
+
 class IsLandlordOrStaff(BasePermission):
     """Allow access to landlord or staff role users."""
 

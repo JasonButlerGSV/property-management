@@ -103,6 +103,17 @@ export const createUnit = (data) => api.post("units/", data);
 export const updateUnit = (id, data) => api.put(`units/${id}/`, data);
 export const deleteUnit = (id) => api.delete(`units/${id}/`);
 
+export const getSyndications = (params = {}) => api.get("syndication/", { params });
+export const createSyndication = (data) => api.post("syndication/", data);
+export const updateSyndication = (id, data) => api.patch(`syndication/${id}/`, data);
+export const deleteSyndication = (id) => api.delete(`syndication/${id}/`);
+export const activateSyndication = (id) => api.post(`syndication/${id}/activate/`);
+export const pauseSyndication = (id) => api.post(`syndication/${id}/pause/`);
+export const bulkPublish = (data) => api.post("syndication/bulk-publish/", data);
+export const getSyndicationFeed = (params = {}) =>
+  api.get("syndication/feed/", { params });
+export const getSyndicationAnalytics = () => api.get("syndication/analytics/");
+
 export const agentChat = (message) => api.post("agent/chat/", { message });
 export const getAgentChatHistory = (limit = 50) =>
   api.get(`agent/chat/history/?limit=${limit}`);
@@ -321,6 +332,37 @@ export const createRuleFromTransaction = (payload) =>
   api.post("accounting/classification-rules/create-from-transaction/", payload);
 export const testClassificationRule = (payload) =>
   api.post("accounting/classification-rules/test/", payload);
+
+export const getBankAccounts = (params = {}) => api.get("banking/accounts/", { params });
+export const createBankAccount = (payload) => api.post("banking/accounts/", payload);
+export const updateBankAccount = (id, payload) => api.patch(`banking/accounts/${id}/`, payload);
+export const deleteBankAccount = (id) => api.delete(`banking/accounts/${id}/`);
+export const syncBankAccount = (id) => api.post(`banking/accounts/${id}/sync/`);
+
+export const getBankingTransactions = (params = {}) =>
+  api.get("banking/transactions/", { params });
+export const createBankingTransaction = (payload) =>
+  api.post("banking/transactions/", payload);
+export const updateBankingTransaction = (id, payload) =>
+  api.patch(`banking/transactions/${id}/`, payload);
+export const categorizeBankingTransaction = (id, payload) =>
+  api.post(`banking/transactions/${id}/categorize/`, payload);
+export const excludeBankingTransaction = (id) =>
+  api.post(`banking/transactions/${id}/exclude/`);
+export const bulkCategorizeBankingTransactions = (payload) =>
+  api.post("banking/transactions/bulk-categorize/", payload);
+
+export const importBankingCSV = (formData) =>
+  api.post("banking/import-csv/", formData, {
+    headers: { "Content-Type": "multipart/form-data" },
+  });
+
+export const getBankingRules = (params = {}) => api.get("banking/rules/", { params });
+export const createBankingRule = (payload) => api.post("banking/rules/", payload);
+export const updateBankingRule = (id, payload) => api.patch(`banking/rules/${id}/`, payload);
+export const deleteBankingRule = (id) => api.delete(`banking/rules/${id}/`);
+export const runBankingAutoClassify = () => api.post("banking/auto-classify/");
+
 export const getTrialBalanceReport = (params = {}) =>
   api.get("accounting/reports/trial-balance/", { params });
 export const getBalanceSheetReport = (params = {}) =>
@@ -349,10 +391,20 @@ export const runRecurringTransaction = (id) =>
   api.post(`accounting/recurring/${id}/run/`);
 export const runAllRecurring = () => api.post("accounting/recurring/run-all/");
 
-export const getOwnerStatements = (params = {}) =>
+export const getAccountingOwnerStatements = (params = {}) =>
   api.get("accounting/owner-statements/", { params });
 export const generateOwnerStatement = (data) =>
   api.post("accounting/owner-statements/generate/", data);
+export const getOwnerDashboard = (params = {}) =>
+  api.get("owner/dashboard/", { params });
+export const getOwnerProperties = (params = {}) =>
+  api.get("owner/properties/", { params });
+export const getOwnerFinancials = (params = {}) =>
+  api.get("owner/financials/", { params });
+export const getOwnerStatements = (params = {}) =>
+  api.get("owner/statements/", { params });
+export const getOwnerDocuments = (params = {}) =>
+  api.get("owner/documents/", { params });
 
 export const getPayments = () => api.get("payments/");
 export const getPayment = (id) => api.get(`payments/${id}/`);

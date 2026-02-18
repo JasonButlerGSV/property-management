@@ -1,0 +1,288 @@
+import { useEffect, useState } from "react";
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  CardActions,
+  CardContent,
+  Chip,
+  CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  Grid,
+  MenuItem,
+  Paper,
+  Stack,
+  TextField,
+  Typography,
+} from "@mui/material";
+import { useUser } from "../../services/userContext";
+import {
+  createBankAccount,
+  deleteBankAccount,
+  getBankAccounts,
+  syncBankAccount,
+} from "../../services/api";
+
+const accountTypeOptions = [
+  { value: "checking", label: "Checking" },
+  { value: "savings", label: "Savings" },
+  { value: "credit_card", label: "Credit Card" },
+  { value: "loan", label: "Loan" },
+];
+
+const initialForm = {
+  name: "",
+  institution_name: "",
+  account_type: "checking",
+  mask: "",
+  current_balance: "0.00",
+};
+
+const formatCurrency = (value) => {
+  const numeric = Number(value || 0);
+  return Number.isFinite(numeric)
+    ? numeric.toLocaleString(undefined, { style: "currency", currency: "USD" })
+    : "$0.00";
+};
+
+const formatMask = (mask) => {
+  const clean = String(mask || "").trim();
+  return clean ? `****${clean}` : "----";
+};
+
+const formatDateTime = (value) => {
+  if (!value) return "Never";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return "Never";
+  return parsed.toLocaleString();
+};
+
+export default function BankAccounts() {
+  const { role } = useUser();
+  const [accounts, setAccounts] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [syncingId, setSyncingId] = useState(null);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [form, setForm] = useState(initialForm);
+
+  const loadAccounts = async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const response = await getBankAccounts();
+      setAccounts(Array.isArray(response.data) ? response.data : []);
+    } catch (err) {
+      setError(err?.response?.data?.detail || "Unable to load bank accounts.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadAccounts();
+  }, []);
+
+  const onCreate = async () => {
+    setSaving(true);
+    setError("");
+    try {
+      await createBankAccount({
+        ...form,
+        current_balance: form.current_balance || "0.00",
+      });
+      setDialogOpen(false);
+      setForm(initialForm);
+      setMessage("Bank account added.");
+      await loadAccounts();
+    } catch (err) {
+      setError(err?.response?.data?.detail || "Unable to create bank account.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const onSync = async (accountId) => {
+    setSyncingId(accountId);
+    setError("");
+    try {
+      const response = await syncBankAccount(accountId);
+      setMessage(response?.data?.message || "Sync requested.");
+    } catch (err) {
+      setError(err?.response?.data?.detail || "Unable to sync bank account.");
+    } finally {
+      setSyncingId(null);
+    }
+  };
+
+  const onDelete = async (accountId) => {
+    const confirmed = window.confirm("Delete this bank account?");
+    if (!confirmed) return;
+    try {
+      await deleteBankAccount(accountId);
+      setMessage("Bank account removed.");
+      await loadAccounts();
+    } catch (err) {
+      setError(err?.response?.data?.detail || "Unable to delete bank account.");
+    }
+  };
+
+  if (role !== "admin") {
+    return (
+      <Paper sx={{ p: 2 }}>
+        <Typography variant="body2" color="text.secondary">
+          Banking is available to landlord accounts only.
+        </Typography>
+      </Paper>
+    );
+  }
+
+  return (
+    <Box>
+      <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" spacing={1.5} sx={{ mb: 2 }}>
+        <Box>
+          <Typography sx={{ fontSize: 24, fontWeight: 700 }}>Bank Accounts</Typography>
+          <Typography sx={{ fontSize: 13, color: "text.secondary" }}>
+            Connect accounts now in manual mode. Plaid will activate once approved.
+          </Typography>
+        </Box>
+        <Stack direction="row" spacing={1}>
+          <Button
+            variant="outlined"
+            onClick={() => setMessage("Coming soon — Plaid integration pending approval.")}
+          >
+            Connect Bank (Plaid)
+          </Button>
+          <Button variant="contained" onClick={() => setDialogOpen(true)}>
+            Add Bank Account
+          </Button>
+        </Stack>
+      </Stack>
+
+      {error ? <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert> : null}
+      {message ? <Alert severity="info" sx={{ mb: 2 }}>{message}</Alert> : null}
+
+      {loading ? (
+        <Paper sx={{ p: 3, display: "flex", justifyContent: "center" }}>
+          <CircularProgress size={24} />
+        </Paper>
+      ) : null}
+
+      {!loading ? (
+        <Grid container spacing={1.5}>
+          {accounts.map((account) => (
+            <Grid item xs={12} md={6} lg={4} key={account.id}>
+              <Card>
+                <CardContent>
+                  <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+                    <Typography sx={{ fontWeight: 700, fontSize: 15 }}>
+                      {account.institution_name || "Manual Bank"}
+                    </Typography>
+                    <Chip
+                      size="small"
+                      label={account.is_connected ? "Connected" : "Manual"}
+                      color={account.is_connected ? "success" : "default"}
+                    />
+                  </Stack>
+                  <Typography sx={{ fontSize: 14 }}>{account.name}</Typography>
+                  <Typography sx={{ fontSize: 12, color: "text.secondary", mt: 0.75 }}>
+                    {accountTypeOptions.find((opt) => opt.value === account.account_type)?.label || account.account_type}
+                    {"  "}
+                    {formatMask(account.mask)}
+                  </Typography>
+                  <Typography sx={{ mt: 1.25, fontWeight: 700 }}>
+                    {formatCurrency(account.current_balance)}
+                  </Typography>
+                  <Typography sx={{ mt: 0.75, fontSize: 12, color: "text.secondary" }}>
+                    Last synced: {formatDateTime(account.last_synced)}
+                  </Typography>
+                </CardContent>
+                <CardActions>
+                  <Button size="small" onClick={() => onSync(account.id)} disabled={syncingId === account.id}>
+                    {syncingId === account.id ? "Syncing..." : "Sync"}
+                  </Button>
+                  <Button size="small" color="error" onClick={() => onDelete(account.id)}>
+                    Remove
+                  </Button>
+                </CardActions>
+              </Card>
+            </Grid>
+          ))}
+          {!accounts.length ? (
+            <Grid item xs={12}>
+              <Paper sx={{ p: 2 }}>
+                <Typography sx={{ color: "text.secondary" }}>
+                  No bank accounts yet. Add your first account to start importing transactions.
+                </Typography>
+              </Paper>
+            </Grid>
+          ) : null}
+        </Grid>
+      ) : null}
+
+      <Dialog open={dialogOpen} onClose={() => setDialogOpen(false)} fullWidth maxWidth="sm">
+        <DialogTitle>Add Bank Account</DialogTitle>
+        <DialogContent dividers>
+          <Stack spacing={1.5} sx={{ mt: 0.5 }}>
+            <TextField
+              label="Account Name"
+              value={form.name}
+              onChange={(event) => setForm((prev) => ({ ...prev, name: event.target.value }))}
+              fullWidth
+            />
+            <TextField
+              label="Institution Name"
+              value={form.institution_name}
+              onChange={(event) => setForm((prev) => ({ ...prev, institution_name: event.target.value }))}
+              fullWidth
+            />
+            <TextField
+              select
+              label="Account Type"
+              value={form.account_type}
+              onChange={(event) => setForm((prev) => ({ ...prev, account_type: event.target.value }))}
+              fullWidth
+            >
+              {accountTypeOptions.map((option) => (
+                <MenuItem key={option.value} value={option.value}>
+                  {option.label}
+                </MenuItem>
+              ))}
+            </TextField>
+            <TextField
+              label="Last 4 Digits"
+              value={form.mask}
+              inputProps={{ maxLength: 4 }}
+              onChange={(event) =>
+                setForm((prev) => ({
+                  ...prev,
+                  mask: event.target.value.replace(/[^\d]/g, ""),
+                }))
+              }
+              fullWidth
+            />
+            <TextField
+              label="Current Balance"
+              value={form.current_balance}
+              onChange={(event) => setForm((prev) => ({ ...prev, current_balance: event.target.value }))}
+              fullWidth
+            />
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDialogOpen(false)}>Cancel</Button>
+          <Button variant="contained" onClick={onCreate} disabled={saving || !form.name.trim()}>
+            {saving ? "Saving..." : "Save Account"}
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </Box>
+  );
+}
+

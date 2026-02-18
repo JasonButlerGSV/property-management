@@ -134,6 +134,14 @@ const tenantNavItems = [
   { label: "Messages", path: "/messages", icon: <ChatBubbleOutlineIcon /> },
 ];
 
+const ownerNavItems = [
+  { label: "Dashboard", path: "/owner/dashboard", icon: <DashboardIcon /> },
+  { label: "Properties", path: "/owner/properties", icon: <HomeWorkIcon /> },
+  { label: "Financials", path: "/owner/financials", icon: <AccountBalanceIcon /> },
+  { label: "Statements", path: "/owner/statements", icon: <DescriptionIcon /> },
+  { label: "Documents", path: "/owner/documents", icon: <FolderIcon /> },
+];
+
 const FINANCE_MODULE_GROUP = {
   key: "finance",
   label: "Finance",
@@ -142,6 +150,10 @@ const FINANCE_MODULE_GROUP = {
     { label: "Payments", path: "/payments", icon: <PaymentIcon /> },
     { label: "Bills & Vendors", path: "/bills", icon: <Receipt /> },
     { label: "Accounting", path: "/accounting", icon: <AccountBalanceIcon /> },
+    { label: "Bank Accounts", path: "/banking", icon: <AccountBalanceIcon /> },
+    { label: "Transactions", path: "/banking/transactions", icon: <Receipt /> },
+    { label: "Import", path: "/banking/import", icon: <DescriptionIcon /> },
+    { label: "Rules", path: "/banking/rules", icon: <VerifiedUserIcon /> },
   ],
 };
 
@@ -151,7 +163,7 @@ const MARKETING_GROUP = {
   headerIcon: <CampaignRoundedIcon />,
   items: [
     { label: "Listings", path: "/listings", icon: <HomeWorkIcon /> },
-    { label: "Syndication", path: "/syndication", icon: <ShareIcon />, comingSoon: true },
+    { label: "Listing Syndication", path: "/syndication", icon: <ShareIcon /> },
     { label: "Leads", path: "/leads", icon: <PeopleOutlineIcon /> },
   ],
 };
@@ -249,12 +261,18 @@ const getSectionTitle = (pathname, isFS = false) => {
   if (pathname.startsWith("/fs/technicians")) return "Technicians";
   if (pathname.startsWith("/fs/bills")) return "Bills & Vendors";
   if (pathname.startsWith("/accounting")) return "Finance";
+  if (pathname.startsWith("/banking")) return "Finance";
   if (pathname.startsWith("/payments")) return "Finance";
+  if (pathname.startsWith("/owner/dashboard")) return "Owner Dashboard";
+  if (pathname.startsWith("/owner/properties")) return "Owner Properties";
+  if (pathname.startsWith("/owner/financials")) return "Owner Financials";
+  if (pathname.startsWith("/owner/statements")) return "Owner Statements";
+  if (pathname.startsWith("/owner/documents")) return "Owner Documents";
   if (pathname.startsWith("/fs")) return "Operations";
   const marketing = ["/listings", "/syndication", "/leads"];
   const leasing = ["/applications", "/screening", "/leases"];
   const operations = ["/tenants", "/maintenance", "/documents", "/messages", "/vendors", "/my-maintenance"];
-  const finance = ["/payments", "/bills", "/accounting"];
+  const finance = ["/payments", "/bills", "/accounting", "/banking"];
 
   if (pathname === "/dashboard") return "Dashboard";
   if (pathname.startsWith("/leads")) return "Marketing";
@@ -289,7 +307,14 @@ function Layout({ children }) {
   const vertical = String(organization?.vertical || "property_management").toLowerCase();
   const verticalSettings = verticalConfig[vertical] || verticalConfig.property_management;
   const isTenant = role === "tenant";
+  const isOwner = role === "owner";
   const sidebarNavigation = useMemo(() => {
+    if (isOwner) {
+      return {
+        topNavigationItems: ownerNavItems,
+        groups: [],
+      };
+    }
     if (isTenant) {
       return {
         topNavigationItems: [topNavItems[0], ...tenantNavItems],
@@ -312,7 +337,7 @@ function Layout({ children }) {
       topNavigationItems: [topNavItems[0]],
       groups: propertyManagementGroups,
     };
-  }, [isTenant, isVendor, isFS]);
+  }, [isOwner, isTenant, isVendor, isFS]);
   const topNavigationAccentColor = isFS ? verticalSettings.accentColor : null;
   const fsNavActiveColor = isFS ? verticalSettings.accentColor : null;
   const sidebarGroups = useMemo(
@@ -570,6 +595,8 @@ function Layout({ children }) {
     ? "Vendor"
     : isFS
     ? "Service Pro"
+    : role === "owner"
+    ? "Owner"
     : role === "tenant"
     ? "Tenant"
     : "Landlord";

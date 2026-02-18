@@ -22,6 +22,8 @@ from rest_framework_simplejwt.views import TokenObtainPairView
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.generics import GenericAPIView
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -30,6 +32,7 @@ from rest_framework.views import APIView
 from .mixins import OrganizationQuerySetMixin, resolve_request_organization
 from .models import (
     AccountingCategory,
+    BankAccount,
     ImportedTransaction,
     ClassificationRule,
     BankReconciliation,
@@ -89,6 +92,7 @@ from .serializers import (
     UnitSerializer,
     JournalEntrySerializer,
     JournalEntryLineSerializer,
+    BankAccountSerializer,
     BankReconciliationSerializer,
     ReconciliationDetailSerializer,
     ReconciliationMatchSerializer,
@@ -1246,10 +1250,11 @@ class OrganizationInviteView(APIView):
             errors["email"] = "Email is required."
         if role not in {
             UserProfile.ROLE_ADMIN,
+            UserProfile.ROLE_OWNER,
             UserProfile.ROLE_TENANT,
             UserProfile.ROLE_STAFF,
         }:
-            errors["role"] = "Role must be admin, tenant, or staff."
+            errors["role"] = "Role must be admin, owner, tenant, or staff."
         if errors:
             return Response(errors, status=status.HTTP_400_BAD_REQUEST)
 
@@ -4084,6 +4089,765 @@ class ClassificationRuleViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet
                 return Response({"matched": True, "rule": self.get_serializer(rule).data})
 
         return Response({"matched": False, "rule": None}, status=status.HTTP_200_OK)
+
+
+def _normalize_csv_header(value):
+    return str(value or "").strip().lower().replace(" ", "").replace("_", "").replace("-", "")
+
+
+def _detect_banking_csv_columns(headers):
+    normalized = [(header, _normalize_csv_header(header)) for header in headers]
+
+    def _find(exact=None, contains=None):
+        exact = exact or set()
+        contains = contains or []
+        for raw, key in normalized:
+            if key in exact:
+                return raw
+        for raw, key in normalized:
+            if any(fragment in key for fragment in contains):
+                return raw
+        return ""
+
+    date_column = _find(
+        exact={
+            "date",
+            "postingdate",
+            "postdate",
+            "posteddate",
+            "transactiondate",
+        },
+        contains=["date"],
+    )
+    description_column = _find(
+        exact={
+            "description",
+            "details",
+            "memo",
+            "transactiondescription",
+            "merchant",
+            "payee",
+            "name",
+        },
+        contains=["description", "memo", "detail", "merchant", "payee"],
+    )
+    amount_column = _find(
+        exact={
+            "amount",
+            "transactionamount",
+            "amountusd",
+            "value",
+        },
+        contains=["amount", "value", "total"],
+    )
+    debit_column = _find(
+        exact={"debit", "debits", "withdrawal", "withdrawals", "payment", "debitamount"},
+        contains=["debit", "withdrawal"],
+    )
+    credit_column = _find(
+        exact={"credit", "credits", "deposit", "deposits", "creditamount"},
+        contains=["credit", "deposit"],
+    )
+
+    return {
+        "date_column": date_column,
+        "description_column": description_column,
+        "amount_column": amount_column,
+        "debit_column": debit_column,
+        "credit_column": credit_column,
+    }
+
+
+def _bank_txn_hash(txn_date, description, amount):
+    payload = f"{txn_date}{description}{amount}"
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def _category_allowed_for_organization(category, organization):
+    if not category or not organization:
+        return False
+    return category.organization_id in (None, organization.id)
+
+
+def _classification_rule_matches(rule, imported_transaction):
+    target = imported_transaction.description or ""
+    if getattr(rule, "match_field", ClassificationRule.MATCH_FIELD_DESCRIPTION) == ClassificationRule.MATCH_FIELD_REFERENCE:
+        target = imported_transaction.reference or ""
+    target = str(target).strip().lower()
+    pattern = str(rule.pattern or rule.match_value or "").strip().lower()
+    if not target or not pattern:
+        return False
+
+    if rule.match_type == ClassificationRule.MATCH_TYPE_STARTS_WITH:
+        return target.startswith(pattern)
+    if rule.match_type == ClassificationRule.MATCH_TYPE_EXACT:
+        return target == pattern
+    return pattern in target
+
+
+class BankAccountListCreateView(OrganizationQuerySetMixin, GenericAPIView):
+    queryset = BankAccount.objects.select_related("accounting_category")
+    serializer_class = BankAccountSerializer
+    permission_classes = [IsLandlord]
+
+    def get(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response({"detail": "No organization assigned."}, status=status.HTTP_404_NOT_FOUND)
+        serializer = self.get_serializer(self.get_queryset().order_by("institution_name", "name", "id"), many=True)
+        return Response(serializer.data)
+
+    def post(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response({"detail": "No organization assigned."}, status=status.HTTP_404_NOT_FOUND)
+
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        category = serializer.validated_data.get("accounting_category")
+        if category and not _category_allowed_for_organization(category, organization):
+            return Response(
+                {"accounting_category": "Invalid account for this organization."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        account = serializer.save(organization=organization)
+        return Response(self.get_serializer(account).data, status=status.HTTP_201_CREATED)
+
+
+class BankAccountDetailView(OrganizationQuerySetMixin, GenericAPIView):
+    queryset = BankAccount.objects.select_related("accounting_category")
+    serializer_class = BankAccountSerializer
+    permission_classes = [IsLandlord]
+
+    def _get_instance(self, pk):
+        return self.get_queryset().filter(pk=pk).first()
+
+    def patch(self, request, pk):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response({"detail": "No organization assigned."}, status=status.HTTP_404_NOT_FOUND)
+
+        instance = self._get_instance(pk)
+        if not instance:
+            return Response({"detail": "Bank account not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        serializer = self.get_serializer(instance, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        category = serializer.validated_data.get("accounting_category")
+        if category and not _category_allowed_for_organization(category, organization):
+            return Response(
+                {"accounting_category": "Invalid account for this organization."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        serializer.save()
+        return Response(serializer.data)
+
+    def delete(self, request, pk):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response({"detail": "No organization assigned."}, status=status.HTTP_404_NOT_FOUND)
+
+        instance = self._get_instance(pk)
+        if not instance:
+            return Response({"detail": "Bank account not found."}, status=status.HTTP_404_NOT_FOUND)
+        instance.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class BankAccountSyncView(OrganizationQuerySetMixin, GenericAPIView):
+    queryset = BankAccount.objects.all()
+    permission_classes = [IsLandlord]
+
+    def post(self, request, pk):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response({"detail": "No organization assigned."}, status=status.HTTP_404_NOT_FOUND)
+        bank_account = self.get_queryset().filter(pk=pk).first()
+        if not bank_account:
+            return Response({"detail": "Bank account not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        return Response(
+            {
+                "status": "plaid_not_configured",
+                "message": (
+                    "Bank sync will be available once Plaid is connected. "
+                    "Use CSV import in the meantime."
+                ),
+            }
+        )
+
+
+class ImportedTransactionListCreateView(OrganizationQuerySetMixin, GenericAPIView):
+    queryset = ImportedTransaction.objects.select_related(
+        "bank_account",
+        "category",
+        "journal_entry",
+        "property_link",
+    )
+    serializer_class = ImportedTransactionSerializer
+    permission_classes = [IsLandlord]
+
+    def get(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response({"detail": "No organization assigned."}, status=status.HTTP_404_NOT_FOUND)
+
+        queryset = self.get_queryset()
+        bank_account_id = _coerce_int(request.query_params.get("bank_account"))
+        status_filter = (request.query_params.get("status") or "").strip()
+        date_from = _parse_date_value(request.query_params.get("date_from"))
+        date_to = _parse_date_value(request.query_params.get("date_to"))
+
+        if bank_account_id:
+            queryset = queryset.filter(bank_account_id=bank_account_id)
+        if status_filter:
+            queryset = queryset.filter(status=status_filter)
+        if date_from:
+            queryset = queryset.filter(date__gte=date_from)
+        if date_to:
+            queryset = queryset.filter(date__lte=date_to)
+
+        serializer = self.get_serializer(queryset.order_by("-date", "-id"), many=True)
+        return Response(serializer.data)
+
+    def post(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response({"detail": "No organization assigned."}, status=status.HTTP_404_NOT_FOUND)
+
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        bank_account = serializer.validated_data.get("bank_account")
+        if not bank_account:
+            return Response({"bank_account": "This field is required."}, status=status.HTTP_400_BAD_REQUEST)
+        if bank_account.organization_id != organization.id:
+            return Response(
+                {"bank_account": "Invalid bank account for this organization."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        category = serializer.validated_data.get("category")
+        if category and not _category_allowed_for_organization(category, organization):
+            return Response(
+                {"category": "Invalid category for this organization."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        description = (serializer.validated_data.get("description") or "").strip()
+        if not description:
+            return Response({"description": "This field is required."}, status=status.HTTP_400_BAD_REQUEST)
+
+        txn_date = serializer.validated_data.get("date")
+        amount = serializer.validated_data.get("amount")
+        txn_hash = _bank_txn_hash(txn_date, description, amount)
+        duplicate = ImportedTransaction.objects.filter(
+            organization=organization,
+            transaction_hash=txn_hash,
+        ).exists()
+
+        transaction_row = serializer.save(
+            organization=organization,
+            transaction_import=None,
+            description=description,
+            status=ImportedTransaction.STATUS_PENDING,
+            source=serializer.validated_data.get("source") or "manual",
+            raw_data=serializer.validated_data.get("raw_data") or {},
+            transaction_hash=txn_hash,
+            is_duplicate=duplicate,
+        )
+        return Response(self.get_serializer(transaction_row).data, status=status.HTTP_201_CREATED)
+
+
+class ImportedTransactionDetailView(OrganizationQuerySetMixin, GenericAPIView):
+    queryset = ImportedTransaction.objects.select_related(
+        "bank_account",
+        "category",
+        "journal_entry",
+        "property_link",
+    )
+    serializer_class = ImportedTransactionSerializer
+    permission_classes = [IsLandlord]
+
+    def _get_instance(self, pk):
+        return self.get_queryset().filter(pk=pk).first()
+
+    def patch(self, request, pk):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response({"detail": "No organization assigned."}, status=status.HTTP_404_NOT_FOUND)
+
+        instance = self._get_instance(pk)
+        if not instance:
+            return Response({"detail": "Imported transaction not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        serializer = self.get_serializer(instance, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+
+        bank_account = serializer.validated_data.get("bank_account")
+        if bank_account and bank_account.organization_id != organization.id:
+            return Response(
+                {"bank_account": "Invalid bank account for this organization."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        category = serializer.validated_data.get("category")
+        if category and not _category_allowed_for_organization(category, organization):
+            return Response(
+                {"category": "Invalid category for this organization."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        updated = serializer.save()
+        if "category" in request.data and "status" not in request.data and updated.category_id:
+            updated.status = ImportedTransaction.STATUS_CATEGORIZED
+            updated.save(update_fields=["status"])
+        return Response(self.get_serializer(updated).data)
+
+
+class CategorizeTransactionView(OrganizationQuerySetMixin, GenericAPIView):
+    queryset = ImportedTransaction.objects.select_related("bank_account", "category", "journal_entry")
+    serializer_class = ImportedTransactionSerializer
+    permission_classes = [IsLandlord]
+
+    def post(self, request, pk):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response({"detail": "No organization assigned."}, status=status.HTTP_404_NOT_FOUND)
+
+        imported_transaction = self.get_queryset().filter(pk=pk).first()
+        if not imported_transaction:
+            return Response({"detail": "Imported transaction not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        category_id = _coerce_int(request.data.get("category_id"))
+        if not category_id:
+            return Response({"category_id": "This field is required."}, status=status.HTTP_400_BAD_REQUEST)
+
+        category = _resolve_chart_account(organization, account_id=category_id)
+        if not category or not _category_allowed_for_organization(category, organization):
+            return Response({"category_id": "Invalid category."}, status=status.HTTP_400_BAD_REQUEST)
+        if category.is_header or not category.is_active:
+            return Response({"category_id": "Category must be an active posting account."}, status=status.HTTP_400_BAD_REQUEST)
+
+        create_journal_entry = _coerce_bool(request.data.get("create_journal_entry"))
+        update_fields = ["category", "status"]
+        imported_transaction.category = category
+        imported_transaction.status = ImportedTransaction.STATUS_CATEGORIZED
+
+        if create_journal_entry:
+            bank_chart_account = None
+            if imported_transaction.bank_account_id and imported_transaction.bank_account.accounting_category_id:
+                bank_chart_account = imported_transaction.bank_account.accounting_category
+            if not bank_chart_account:
+                bank_chart_account = _cash_account_for_organization(organization)
+            if not bank_chart_account:
+                return Response(
+                    {"detail": "No cash/bank chart account is configured for this organization."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            raw_amount = imported_transaction.amount or Decimal("0.00")
+            if raw_amount == 0:
+                return Response(
+                    {"detail": "Cannot create a journal entry for a zero amount transaction."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            amount = abs(raw_amount)
+            if raw_amount > 0:
+                lines = [
+                    {
+                        "account_id": bank_chart_account.id,
+                        "debit_amount": amount,
+                        "credit_amount": Decimal("0.00"),
+                        "reference": imported_transaction.reference,
+                    },
+                    {
+                        "account_id": category.id,
+                        "debit_amount": Decimal("0.00"),
+                        "credit_amount": amount,
+                        "reference": imported_transaction.reference,
+                    },
+                ]
+            else:
+                lines = [
+                    {
+                        "account_id": category.id,
+                        "debit_amount": amount,
+                        "credit_amount": Decimal("0.00"),
+                        "reference": imported_transaction.reference,
+                    },
+                    {
+                        "account_id": bank_chart_account.id,
+                        "debit_amount": Decimal("0.00"),
+                        "credit_amount": amount,
+                        "reference": imported_transaction.reference,
+                    },
+                ]
+
+            journal_entry = _create_posted_journal_entry(
+                organization=organization,
+                entry_date=imported_transaction.date,
+                memo=imported_transaction.description or f"Imported transaction #{imported_transaction.id}",
+                lines=lines,
+                user=request.user,
+                source_type="bank_import",
+                source_id=imported_transaction.id,
+                status=JournalEntry.STATUS_POSTED,
+            )
+            imported_transaction.journal_entry = journal_entry
+            imported_transaction.status = ImportedTransaction.STATUS_MATCHED
+            update_fields.append("journal_entry")
+
+        imported_transaction.save(update_fields=update_fields)
+        return Response(self.get_serializer(imported_transaction).data)
+
+
+class ExcludeTransactionView(OrganizationQuerySetMixin, GenericAPIView):
+    queryset = ImportedTransaction.objects.all()
+    serializer_class = ImportedTransactionSerializer
+    permission_classes = [IsLandlord]
+
+    def post(self, request, pk):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response({"detail": "No organization assigned."}, status=status.HTTP_404_NOT_FOUND)
+
+        imported_transaction = self.get_queryset().filter(pk=pk).first()
+        if not imported_transaction:
+            return Response({"detail": "Imported transaction not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        imported_transaction.status = ImportedTransaction.STATUS_EXCLUDED
+        imported_transaction.save(update_fields=["status"])
+        return Response(self.get_serializer(imported_transaction).data)
+
+
+class BulkCategorizeView(OrganizationQuerySetMixin, GenericAPIView):
+    queryset = ImportedTransaction.objects.all()
+    serializer_class = ImportedTransactionSerializer
+    permission_classes = [IsLandlord]
+
+    def post(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response({"detail": "No organization assigned."}, status=status.HTTP_404_NOT_FOUND)
+
+        transaction_ids = request.data.get("transaction_ids")
+        category_id = _coerce_int(request.data.get("category_id"))
+        if not isinstance(transaction_ids, list) or not transaction_ids:
+            return Response(
+                {"transaction_ids": "A non-empty list of transaction IDs is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if not category_id:
+            return Response({"category_id": "This field is required."}, status=status.HTTP_400_BAD_REQUEST)
+
+        category = _resolve_chart_account(organization, account_id=category_id)
+        if not category or not _category_allowed_for_organization(category, organization):
+            return Response({"category_id": "Invalid category."}, status=status.HTTP_400_BAD_REQUEST)
+        if category.is_header or not category.is_active:
+            return Response(
+                {"category_id": "Category must be an active posting account."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        queryset = self.get_queryset().filter(id__in=transaction_ids)
+        categorized = 0
+        with db_transaction.atomic():
+            for row in queryset:
+                row.category = category
+                row.status = ImportedTransaction.STATUS_CATEGORIZED
+                row.save(update_fields=["category", "status"])
+                categorized += 1
+        return Response({"categorized": categorized})
+
+
+class CSVImportView(APIView):
+    permission_classes = [IsLandlord]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response({"detail": "No organization assigned."}, status=status.HTTP_404_NOT_FOUND)
+
+        upload_file = request.FILES.get("file")
+        if not upload_file:
+            return Response({"file": "A CSV file is required."}, status=status.HTTP_400_BAD_REQUEST)
+
+        raw_text = _parse_csv_bytes(upload_file.read())
+        if not raw_text:
+            return Response({"file": "Unable to read CSV file."}, status=status.HTTP_400_BAD_REQUEST)
+
+        reader = csv.DictReader(io.StringIO(raw_text))
+        if not reader.fieldnames:
+            return Response({"file": "CSV must include a header row."}, status=status.HTTP_400_BAD_REQUEST)
+
+        headers = [str(header or "").strip().lstrip("\ufeff") for header in reader.fieldnames]
+        detected = _detect_banking_csv_columns(headers)
+
+        requested_date_col = str(request.data.get("date_column") or "").strip()
+        requested_desc_col = str(request.data.get("description_column") or "").strip()
+        requested_amount_col = str(request.data.get("amount_column") or "").strip()
+        date_column = requested_date_col if requested_date_col in headers else detected["date_column"]
+        description_column = requested_desc_col if requested_desc_col in headers else detected["description_column"]
+        amount_column = requested_amount_col if requested_amount_col in headers else detected["amount_column"]
+        debit_column = detected["debit_column"]
+        credit_column = detected["credit_column"]
+
+        if not date_column or not description_column:
+            return Response(
+                {
+                    "detail": "Could not detect required columns for date and description.",
+                    "detected_columns": detected,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        has_single_amount = bool(amount_column)
+        has_split_amount = bool(debit_column and credit_column)
+        if not has_single_amount and not has_split_amount:
+            return Response(
+                {
+                    "detail": "Could not detect an amount column.",
+                    "detected_columns": detected,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        bank_account_id = _coerce_int(request.data.get("bank_account_id") or request.data.get("bank_account"))
+        bank_account = None
+        if bank_account_id:
+            bank_account = BankAccount.objects.filter(
+                id=bank_account_id,
+                organization=organization,
+            ).first()
+            if not bank_account:
+                return Response(
+                    {"bank_account_id": "Invalid bank account for this organization."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        existing_hashes = set(
+            ImportedTransaction.objects.filter(organization=organization)
+            .exclude(transaction_hash__isnull=True)
+            .exclude(transaction_hash__exact="")
+            .values_list("transaction_hash", flat=True)
+        )
+
+        imported_objects = []
+        imported_count = 0
+        skipped_duplicates = 0
+
+        for row in reader:
+            normalized_row = _normalize_mapping_row(row)
+            parsed_date = _parse_csv_date(normalized_row.get(date_column))
+            description = str(normalized_row.get(description_column) or "").strip()
+            if not parsed_date or not description:
+                continue
+
+            if has_single_amount:
+                parsed_amount = _parse_amount_value(normalized_row.get(amount_column))
+            else:
+                debit_amount = _parse_amount_value(normalized_row.get(debit_column)) or Decimal("0.00")
+                credit_amount = _parse_amount_value(normalized_row.get(credit_column)) or Decimal("0.00")
+                if debit_amount == 0 and credit_amount == 0:
+                    parsed_amount = None
+                else:
+                    parsed_amount = credit_amount - debit_amount
+
+            if parsed_amount is None:
+                continue
+
+            txn_hash = _bank_txn_hash(parsed_date, description, parsed_amount)
+            if txn_hash in existing_hashes:
+                skipped_duplicates += 1
+                continue
+
+            existing_hashes.add(txn_hash)
+            imported_objects.append(
+                ImportedTransaction(
+                    organization=organization,
+                    transaction_import=None,
+                    bank_account=bank_account,
+                    date=parsed_date,
+                    description=description[:500],
+                    amount=parsed_amount,
+                    status=ImportedTransaction.STATUS_PENDING,
+                    transaction_hash=txn_hash,
+                    source="csv",
+                    raw_data=normalized_row,
+                    is_duplicate=False,
+                )
+            )
+            imported_count += 1
+
+        if imported_objects:
+            ImportedTransaction.objects.bulk_create(imported_objects)
+
+        return Response(
+            {
+                "imported": imported_count,
+                "skipped_duplicates": skipped_duplicates,
+                "detected_columns": {
+                    "date_column": date_column,
+                    "description_column": description_column,
+                    "amount_column": amount_column,
+                    "debit_column": debit_column,
+                    "credit_column": credit_column,
+                },
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class ClassificationRuleListCreateView(OrganizationQuerySetMixin, GenericAPIView):
+    queryset = ClassificationRule.objects.select_related("category", "property_link")
+    serializer_class = ClassificationRuleSerializer
+    permission_classes = [IsLandlord]
+
+    def get(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response({"detail": "No organization assigned."}, status=status.HTTP_404_NOT_FOUND)
+        serializer = self.get_serializer(self.get_queryset().order_by("-priority", "id"), many=True)
+        return Response(serializer.data)
+
+    def post(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response({"detail": "No organization assigned."}, status=status.HTTP_404_NOT_FOUND)
+
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        category = serializer.validated_data.get("category")
+        if category and not _category_allowed_for_organization(category, organization):
+            return Response({"category": "Invalid category for this organization."}, status=status.HTTP_400_BAD_REQUEST)
+
+        property_link = serializer.validated_data.get("property_link")
+        if property_link and property_link.organization_id != organization.id:
+            return Response(
+                {"property_link": "Invalid property for this organization."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        rule = serializer.save(organization=organization)
+        return Response(self.get_serializer(rule).data, status=status.HTTP_201_CREATED)
+
+
+class ClassificationRuleDetailView(OrganizationQuerySetMixin, GenericAPIView):
+    queryset = ClassificationRule.objects.select_related("category", "property_link")
+    serializer_class = ClassificationRuleSerializer
+    permission_classes = [IsLandlord]
+
+    def _get_instance(self, pk):
+        return self.get_queryset().filter(pk=pk).first()
+
+    def patch(self, request, pk):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response({"detail": "No organization assigned."}, status=status.HTTP_404_NOT_FOUND)
+
+        instance = self._get_instance(pk)
+        if not instance:
+            return Response({"detail": "Rule not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        serializer = self.get_serializer(instance, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+
+        category = serializer.validated_data.get("category")
+        if category and not _category_allowed_for_organization(category, organization):
+            return Response({"category": "Invalid category for this organization."}, status=status.HTTP_400_BAD_REQUEST)
+
+        property_link = serializer.validated_data.get("property_link")
+        if property_link and property_link.organization_id != organization.id:
+            return Response(
+                {"property_link": "Invalid property for this organization."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        serializer.save()
+        return Response(serializer.data)
+
+    def delete(self, request, pk):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response({"detail": "No organization assigned."}, status=status.HTTP_404_NOT_FOUND)
+
+        instance = self._get_instance(pk)
+        if not instance:
+            return Response({"detail": "Rule not found."}, status=status.HTTP_404_NOT_FOUND)
+        instance.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class AutoClassifyView(APIView):
+    permission_classes = [IsLandlord]
+
+    def post(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response({"detail": "No organization assigned."}, status=status.HTTP_404_NOT_FOUND)
+
+        rules = list(
+            ClassificationRule.objects.filter(
+                organization=organization,
+                is_active=True,
+            )
+            .select_related("category", "property_link")
+            .order_by("-priority", "id")
+        )
+        pending_transactions = list(
+            ImportedTransaction.objects.filter(
+                organization=organization,
+                status=ImportedTransaction.STATUS_PENDING,
+            ).select_related("category", "property_link")
+        )
+        if not rules or not pending_transactions:
+            remaining = ImportedTransaction.objects.filter(
+                organization=organization,
+                status=ImportedTransaction.STATUS_PENDING,
+            ).count()
+            return Response({"classified": 0, "remaining": remaining})
+
+        classified = 0
+        usage_map = defaultdict(int)
+        with db_transaction.atomic():
+            for imported_transaction in pending_transactions:
+                if imported_transaction.category_id:
+                    continue
+                for rule in rules:
+                    if not _classification_rule_matches(rule, imported_transaction):
+                        continue
+
+                    imported_transaction.category = rule.category
+                    imported_transaction.status = ImportedTransaction.STATUS_CATEGORIZED
+                    update_fields = ["category", "status"]
+                    if rule.property_link_id:
+                        imported_transaction.property_link = rule.property_link
+                        update_fields.append("property_link")
+                    imported_transaction.save(update_fields=update_fields)
+
+                    usage_map[rule.id] += 1
+                    classified += 1
+                    break
+
+            if usage_map:
+                for rule in rules:
+                    increment = usage_map.get(rule.id)
+                    if not increment:
+                        continue
+                    rule.times_used = (rule.times_used or 0) + increment
+                    rule.save(update_fields=["times_used"])
+
+        remaining = ImportedTransaction.objects.filter(
+            organization=organization,
+            status=ImportedTransaction.STATUS_PENDING,
+        ).count()
+        return Response({"classified": classified, "remaining": remaining})
 
 
 class RecordIncomeView(APIView):

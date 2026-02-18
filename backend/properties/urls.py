@@ -61,6 +61,18 @@ from .views import (
     UnitViewSet,
     ClassificationRuleViewSet,
     BankReconciliationViewSet,
+    BankAccountListCreateView,
+    BankAccountDetailView,
+    BankAccountSyncView,
+    ImportedTransactionListCreateView,
+    ImportedTransactionDetailView,
+    CategorizeTransactionView,
+    ExcludeTransactionView,
+    BulkCategorizeView,
+    CSVImportView,
+    ClassificationRuleListCreateView,
+    ClassificationRuleDetailView,
+    AutoClassifyView,
     BlogPostDetailView,
     BlogPostListView,
     sitemap_xml_view,
@@ -72,6 +84,13 @@ from .auth_views import (
 from .throttled_views import ThrottledPasswordResetRequestView
 from .bill_views import BillPaymentViewSet, BillViewSet, VendorViewSet
 from .workorder_views import WorkOrderViewSet
+from .owner_views import (
+    OwnerDashboardView,
+    OwnerPropertiesView,
+    OwnerFinancialsView,
+    OwnerStatementsView,
+    OwnerDocumentsView,
+)
 from .fs_views import (
     CustomerViewSet,
     ReviewViewSet,
@@ -97,6 +116,15 @@ from .agent_views import (
     AgentTaskListView,
     AgentTaskProvideInputView,
     AgentTaskSummaryView,
+)
+from .syndication_views import (
+    BulkPublishView,
+    SyndicationActivateView,
+    SyndicationAnalyticsView,
+    SyndicationDetailView,
+    SyndicationFeedView,
+    SyndicationListCreateView,
+    SyndicationPauseView,
 )
 
 router = DefaultRouter()
@@ -399,9 +427,82 @@ urlpatterns = [
         name="accounting-tax-report",
     ),
     path(
+        "owner/dashboard/",
+        OwnerDashboardView.as_view(),
+        name="owner-dashboard",
+    ),
+    path(
+        "owner/properties/",
+        OwnerPropertiesView.as_view(),
+        name="owner-properties",
+    ),
+    path(
+        "owner/financials/",
+        OwnerFinancialsView.as_view(),
+        name="owner-financials",
+    ),
+    path(
+        "owner/statements/",
+        OwnerStatementsView.as_view(),
+        name="owner-statements",
+    ),
+    path(
+        "owner/documents/",
+        OwnerDocumentsView.as_view(),
+        name="owner-documents",
+    ),
+    path(
         "accounting/owner-statements/generate/",
         GenerateOwnerStatementView.as_view(),
         name="accounting-generate-owner-statement",
+    ),
+    # Banking
+    path("banking/accounts/", BankAccountListCreateView.as_view(), name="banking-accounts"),
+    path("banking/accounts/<int:pk>/", BankAccountDetailView.as_view(), name="banking-account-detail"),
+    path("banking/accounts/<int:pk>/sync/", BankAccountSyncView.as_view(), name="banking-account-sync"),
+    path("banking/transactions/", ImportedTransactionListCreateView.as_view(), name="banking-transactions"),
+    path(
+        "banking/transactions/<int:pk>/",
+        ImportedTransactionDetailView.as_view(),
+        name="banking-transaction-detail",
+    ),
+    path(
+        "banking/transactions/<int:pk>/categorize/",
+        CategorizeTransactionView.as_view(),
+        name="banking-transaction-categorize",
+    ),
+    path(
+        "banking/transactions/<int:pk>/exclude/",
+        ExcludeTransactionView.as_view(),
+        name="banking-transaction-exclude",
+    ),
+    path(
+        "banking/transactions/bulk-categorize/",
+        BulkCategorizeView.as_view(),
+        name="banking-bulk-categorize",
+    ),
+    path("banking/import-csv/", CSVImportView.as_view(), name="banking-import-csv"),
+    path("banking/rules/", ClassificationRuleListCreateView.as_view(), name="banking-rules"),
+    path("banking/rules/<int:pk>/", ClassificationRuleDetailView.as_view(), name="banking-rule-detail"),
+    path("banking/auto-classify/", AutoClassifyView.as_view(), name="banking-auto-classify"),
+    path("syndication/", SyndicationListCreateView.as_view(), name="syndication-list-create"),
+    path("syndication/<int:pk>/", SyndicationDetailView.as_view(), name="syndication-detail"),
+    path(
+        "syndication/<int:pk>/activate/",
+        SyndicationActivateView.as_view(),
+        name="syndication-activate",
+    ),
+    path(
+        "syndication/<int:pk>/pause/",
+        SyndicationPauseView.as_view(),
+        name="syndication-pause",
+    ),
+    path("syndication/bulk-publish/", BulkPublishView.as_view(), name="syndication-bulk-publish"),
+    path("syndication/feed/", SyndicationFeedView.as_view(), name="syndication-feed"),
+    path(
+        "syndication/analytics/",
+        SyndicationAnalyticsView.as_view(),
+        name="syndication-analytics",
     ),
     path("api/ai/chat/", AiChatView.as_view(), name="ai-chat"),
     path("api/agent/chat/", AgentChatView.as_view(), name="agent-chat"),

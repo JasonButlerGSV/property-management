@@ -31,6 +31,7 @@ from .models import (
     Transaction,
     TransactionImport,
     ImportedTransaction,
+    BankAccount,
     LateFeeRule,
     OwnerStatement,
     ClassificationRule,
@@ -59,6 +60,7 @@ from .models import (
     EstimateLine,
     ServiceAgreement,
     ServiceAgreementLine,
+    ListingSyndication,
 )
 from .mixins import resolve_request_organization
 
@@ -175,6 +177,99 @@ class UnitSerializer(serializers.ModelSerializer):
         model = Unit
         fields = "__all__"
         read_only_fields = ["organization"]
+
+
+class ListingSyndicationSerializer(serializers.ModelSerializer):
+    unit_id = serializers.PrimaryKeyRelatedField(
+        source="unit",
+        queryset=Unit.objects.all(),
+        write_only=True,
+        required=False,
+    )
+    unit = serializers.IntegerField(source="unit.id", read_only=True)
+    property_id = serializers.IntegerField(source="unit.property_id", read_only=True)
+    property_name = serializers.CharField(source="unit.property.name", read_only=True)
+    unit_number = serializers.CharField(source="unit.unit_number", read_only=True)
+    unit_rent = serializers.DecimalField(
+        source="unit.rent_amount",
+        max_digits=10,
+        decimal_places=2,
+        read_only=True,
+    )
+    listing_slug = serializers.CharField(source="unit.listing_slug", read_only=True)
+    platform_label = serializers.CharField(source="get_platform_display", read_only=True)
+    status_label = serializers.CharField(source="get_status_display", read_only=True)
+    unit_detail = UnitSerializer(source="unit", read_only=True)
+
+    class Meta:
+        model = ListingSyndication
+        fields = [
+            "id",
+            "organization",
+            "unit",
+            "unit_id",
+            "unit_detail",
+            "property_id",
+            "property_name",
+            "unit_number",
+            "unit_rent",
+            "listing_slug",
+            "platform",
+            "platform_label",
+            "status",
+            "status_label",
+            "external_listing_id",
+            "external_url",
+            "last_synced",
+            "auto_sync",
+            "views",
+            "inquiries",
+            "applications",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = [
+            "organization",
+            "last_synced",
+            "created_at",
+            "updated_at",
+            "platform_label",
+            "status_label",
+            "property_id",
+            "property_name",
+            "unit_number",
+            "unit_rent",
+            "listing_slug",
+            "unit_detail",
+        ]
+
+    def validate(self, attrs):
+        request = self.context.get("request")
+        organization = resolve_request_organization(request) if request else None
+        unit = attrs.get("unit") or getattr(self.instance, "unit", None)
+        platform = attrs.get("platform") or getattr(self.instance, "platform", None)
+
+        if request and request.method == "POST" and not unit:
+            raise serializers.ValidationError({"unit_id": "This field is required."})
+
+        if organization and unit and unit.organization_id != organization.id:
+            raise serializers.ValidationError(
+                {"unit_id": "Unit does not belong to your organization."}
+            )
+
+        if unit and platform:
+            existing = ListingSyndication.objects.filter(unit=unit, platform=platform)
+            if self.instance:
+                existing = existing.exclude(pk=self.instance.pk)
+            if existing.exists():
+                raise serializers.ValidationError(
+                    {
+                        "non_field_errors": [
+                            "This unit is already syndicated to the selected platform."
+                        ]
+                    }
+                )
+        return attrs
 
 
 class PublicUnitListingSerializer(serializers.ModelSerializer):
@@ -1543,6 +1638,51 @@ class TransactionImportSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "uploaded_at", "row_count", "filename", "status"]
 
 
+class BankAccountSerializer(serializers.ModelSerializer):
+    accounting_category_name = serializers.SerializerMethodField(read_only=True)
+
+    class Meta:
+        model = BankAccount
+        fields = [
+            "id",
+            "organization",
+            "name",
+            "institution_name",
+            "account_type",
+            "mask",
+            "current_balance",
+            "accounting_category",
+            "accounting_category_name",
+            "plaid_access_token",
+            "plaid_item_id",
+            "plaid_account_id",
+            "is_connected",
+            "last_synced",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = [
+            "id",
+            "organization",
+            "accounting_category_name",
+            "last_synced",
+            "created_at",
+            "updated_at",
+        ]
+        extra_kwargs = {
+            "plaid_access_token": {
+                "write_only": True,
+                "required": False,
+                "allow_blank": True,
+            }
+        }
+
+    def get_accounting_category_name(self, obj):
+        if not obj.accounting_category_id:
+            return None
+        return obj.accounting_category.name
+
+
 class CSVColumnMappingSerializer(serializers.Serializer):
     date_column = serializers.CharField()
     description_column = serializers.CharField()
@@ -1551,6 +1691,12 @@ class CSVColumnMappingSerializer(serializers.Serializer):
 
 
 class ImportedTransactionSerializer(serializers.ModelSerializer):
+    transaction_date = serializers.DateField(source="date", required=False)
+    bank_account = serializers.PrimaryKeyRelatedField(
+        queryset=BankAccount.objects.all(),
+        required=False,
+        allow_null=True,
+    )
     category = serializers.PrimaryKeyRelatedField(
         queryset=AccountingCategory.objects.all(),
         required=False,
@@ -1562,6 +1708,7 @@ class ImportedTransactionSerializer(serializers.ModelSerializer):
         allow_null=True,
     )
     category_name = serializers.SerializerMethodField(read_only=True)
+    bank_account_name = serializers.SerializerMethodField(read_only=True)
     property_name = serializers.SerializerMethodField(read_only=True)
     journal_entry = serializers.SerializerMethodField()
 
@@ -1570,23 +1717,43 @@ class ImportedTransactionSerializer(serializers.ModelSerializer):
         fields = [
             "id",
             "date",
+            "transaction_date",
             "description",
             "amount",
             "reference",
+            "bank_account",
+            "bank_account_name",
             "category",
             "category_name",
             "property_link",
             "property_name",
             "status",
+            "source",
+            "raw_data",
+            "transaction_hash",
             "is_duplicate",
             "journal_entry",
+            "created_at",
         ]
-        read_only_fields = ["id", "category_name", "property_name", "is_duplicate", "journal_entry"]
+        read_only_fields = [
+            "id",
+            "category_name",
+            "bank_account_name",
+            "property_name",
+            "is_duplicate",
+            "journal_entry",
+            "created_at",
+        ]
 
     def get_category_name(self, obj):
         if not obj.category_id:
             return None
         return obj.category.name
+
+    def get_bank_account_name(self, obj):
+        if not obj.bank_account_id:
+            return None
+        return obj.bank_account.name
 
     def get_property_name(self, obj):
         if not obj.property_link_id:
@@ -1607,6 +1774,7 @@ class ClassificationRuleSerializer(serializers.ModelSerializer):
         model = ClassificationRule
         fields = [
             "id",
+            "pattern",
             "match_field",
             "match_type",
             "match_value",
@@ -1616,15 +1784,37 @@ class ClassificationRuleSerializer(serializers.ModelSerializer):
             "property_name",
             "priority",
             "is_active",
+            "times_used",
             "created_at",
         ]
-        read_only_fields = ["id", "created_at", "category_name", "property_name"]
+        read_only_fields = ["id", "created_at", "category_name", "property_name", "times_used"]
 
     def get_category_name(self, obj):
         return obj.category.name if obj.category else None
 
     def get_property_name(self, obj):
         return obj.property_link.name if obj.property_link else None
+
+    def validate(self, attrs):
+        raw_pattern = attrs.get("pattern", "")
+        raw_match_value = attrs.get("match_value", "")
+        pattern = "" if raw_pattern is None else str(raw_pattern).strip()
+        match_value = "" if raw_match_value is None else str(raw_match_value).strip()
+
+        if self.instance:
+            if not pattern:
+                pattern = str(getattr(self.instance, "pattern", "")).strip()
+            if not match_value:
+                match_value = str(getattr(self.instance, "match_value", "")).strip()
+
+        if not pattern and not match_value:
+            raise serializers.ValidationError({"pattern": "A rule pattern is required."})
+
+        if not pattern and match_value:
+            attrs["pattern"] = match_value
+        elif pattern and not match_value:
+            attrs["match_value"] = pattern
+        return attrs
 
 
 class TransactionSerializer(serializers.ModelSerializer):

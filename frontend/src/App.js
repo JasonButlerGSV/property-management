@@ -16,6 +16,10 @@ import ProtectedRoute from "./components/ProtectedRoute";
 import Dashboard from "./pages/Dashboard";
 import Documents from "./pages/Documents";
 import Accounting from "./pages/Accounting";
+import BankAccounts from "./pages/banking/BankAccounts";
+import BankTransactions from "./pages/banking/BankTransactions";
+import CSVImport from "./pages/banking/CSVImport";
+import ClassificationRules from "./pages/banking/ClassificationRules";
 import MaintenanceList from "./pages/MaintenanceList";
 import MaintenanceForm from "./pages/MaintenanceForm";
 import ExpenseForm from "./pages/ExpenseForm";
@@ -51,6 +55,7 @@ import Templates from "./pages/Templates";
 import ListingPublic from "./pages/ListingPublic";
 import ListingsIndex from "./pages/ListingsIndex";
 import MyListings from "./pages/MyListings";
+import SyndicationDashboard from "./pages/syndication/SyndicationDashboard";
 import UnitForm from "./pages/UnitForm";
 import ListingApply from "./pages/ListingApply";
 import LeaseSigning from "./pages/LeaseSigning";
@@ -85,6 +90,11 @@ import FSServiceAgreements from "./pages/fs/ServiceAgreements";
 import FSSchedule from "./pages/fs/Schedule";
 import FSDispatch from "./pages/fs/Dispatch";
 import FSBills from "./pages/fs/Bills";
+import OwnerDashboard from "./pages/owner/OwnerDashboard";
+import OwnerProperties from "./pages/owner/OwnerProperties";
+import OwnerFinancials from "./pages/owner/OwnerFinancials";
+import OwnerStatements from "./pages/owner/OwnerStatements";
+import OwnerDocuments from "./pages/owner/OwnerDocuments";
 import { UserProvider, useUser } from "./services/userContext";
 import { isSPDomain } from "./services/domainContext";
 import { ThemeModeProvider, useThemeMode } from "./services/themeContext";
@@ -301,6 +311,11 @@ function AppContent() {
                   }
                 >
                 <Route path="/dashboard" element={<Dashboard />} />
+                <Route path="/owner/dashboard" element={<OwnerDashboard />} />
+                <Route path="/owner/properties" element={<OwnerProperties />} />
+                <Route path="/owner/financials" element={<OwnerFinancials />} />
+                <Route path="/owner/statements" element={<OwnerStatements />} />
+                <Route path="/owner/documents" element={<OwnerDocuments />} />
                 <Route path="/vendor-portal/*" element={<VendorPortal />} />
                 <Route path="/fs/dashboard" element={<FSDashboard />} />
                 <Route path="/fs/reviews" element={<FSReviews />} />
@@ -326,6 +341,7 @@ function AppContent() {
                 <Route path="/tenants/new" element={<TenantForm />} />
                 <Route path="/tenants/:id/edit" element={<TenantForm />} />
                 <Route path="/listings" element={<MyListings />} />
+                <Route path="/syndication" element={<SyndicationDashboard />} />
                 <Route path="/vendors" element={<Vendors />} />
                 <Route path="/screening" element={<Navigate to="/screenings" replace />} />
                 <Route path="/screenings" element={<ScreeningList />} />
@@ -356,6 +372,10 @@ function AppContent() {
                 <Route path="/onboarding" element={<Onboarding />} />
                 <Route path="/bills" element={<BillsAndVendors />} />
                 <Route path="/accounting" element={<Accounting />} />
+                <Route path="/banking" element={<BankAccounts />} />
+                <Route path="/banking/transactions" element={<BankTransactions />} />
+                <Route path="/banking/import" element={<CSVImport />} />
+                <Route path="/banking/rules" element={<ClassificationRules />} />
                 <Route path="/accounting/ledger/:leaseId" element={<RentLedger />} />
                 <Route path="/accounting/expenses/new" element={<ExpenseForm />} />
                 <Route path="/accounting/expenses/:id/edit" element={<ExpenseForm />} />

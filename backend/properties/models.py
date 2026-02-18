@@ -155,6 +155,10 @@ class Unit(models.Model):
     listing_slug = models.SlugField(max_length=255, unique=True, null=True, blank=True)
     listing_contact_email = models.EmailField(blank=True)
     listing_contact_phone = models.CharField(max_length=20, blank=True)
+    pet_policy = models.CharField(max_length=100, blank=True)
+    amenities = models.JSONField(default=list, blank=True)
+    available_date = models.DateField(null=True, blank=True)
+    virtual_tour_url = models.URLField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -185,6 +189,64 @@ class Unit(models.Model):
     def __str__(self):
         return f"{self.property.name} - Unit {self.unit_number}"
 
+
+class ListingSyndication(models.Model):
+    PLATFORM_ZILLOW = "zillow"
+    PLATFORM_APARTMENTS = "apartments_com"
+    PLATFORM_REALTOR = "realtor_com"
+    PLATFORM_FACEBOOK = "facebook"
+    PLATFORM_CRAIGSLIST = "craigslist"
+    PLATFORM_CHOICES = [
+        (PLATFORM_ZILLOW, "Zillow"),
+        (PLATFORM_APARTMENTS, "Apartments.com"),
+        (PLATFORM_REALTOR, "Realtor.com"),
+        (PLATFORM_FACEBOOK, "Facebook Marketplace"),
+        (PLATFORM_CRAIGSLIST, "Craigslist"),
+    ]
+
+    STATUS_DRAFT = "draft"
+    STATUS_ACTIVE = "active"
+    STATUS_PAUSED = "paused"
+    STATUS_EXPIRED = "expired"
+    STATUS_CHOICES = [
+        (STATUS_DRAFT, "Draft"),
+        (STATUS_ACTIVE, "Active"),
+        (STATUS_PAUSED, "Paused"),
+        (STATUS_EXPIRED, "Expired"),
+    ]
+
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.CASCADE,
+        related_name="listing_syndications",
+    )
+    unit = models.ForeignKey(
+        Unit,
+        on_delete=models.CASCADE,
+        related_name="syndications",
+    )
+    platform = models.CharField(max_length=30, choices=PLATFORM_CHOICES)
+    status = models.CharField(
+        max_length=20,
+        default=STATUS_DRAFT,
+        choices=STATUS_CHOICES,
+    )
+    external_listing_id = models.CharField(max_length=200, blank=True)
+    external_url = models.URLField(blank=True)
+    last_synced = models.DateTimeField(null=True, blank=True)
+    auto_sync = models.BooleanField(default=True)
+    views = models.IntegerField(default=0)
+    inquiries = models.IntegerField(default=0)
+    applications = models.IntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        unique_together = ["unit", "platform"]
+
+    def __str__(self):
+        return f"{self.unit} -> {self.get_platform_display()} ({self.status})"
 
 
 class Tenant(models.Model):
@@ -444,6 +506,7 @@ class MaintenanceRequest(models.Model):
 
 class UserProfile(models.Model):
     ROLE_ADMIN = "admin"
+    ROLE_OWNER = "owner"
     ROLE_TENANT = "tenant"
     ROLE_STAFF = "staff"
     # Backward-compatibility aliases for the transition period
@@ -451,6 +514,7 @@ class UserProfile(models.Model):
     ROLE_VENDOR = ROLE_STAFF
     ROLE_CHOICES = [
         (ROLE_ADMIN, "Admin"),
+        (ROLE_OWNER, "Owner"),
         (ROLE_TENANT, "Tenant"),
         (ROLE_STAFF, "Staff"),
     ]
@@ -1634,13 +1698,66 @@ class TransactionImport(models.Model):
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+class BankAccount(models.Model):
+    TYPE_CHECKING = "checking"
+    TYPE_SAVINGS = "savings"
+    TYPE_CREDIT_CARD = "credit_card"
+    TYPE_LOAN = "loan"
+    ACCOUNT_TYPE_CHOICES = [
+        (TYPE_CHECKING, "Checking"),
+        (TYPE_SAVINGS, "Savings"),
+        (TYPE_CREDIT_CARD, "Credit Card"),
+        (TYPE_LOAN, "Loan"),
+    ]
+
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.CASCADE,
+        related_name="bank_accounts",
+    )
+    name = models.CharField(max_length=200)
+    institution_name = models.CharField(max_length=200, blank=True)
+    account_type = models.CharField(max_length=50, choices=ACCOUNT_TYPE_CHOICES)
+    mask = models.CharField(max_length=10, blank=True)
+    current_balance = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    accounting_category = models.ForeignKey(
+        "AccountingCategory",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="bank_accounts",
+    )
+    plaid_access_token = models.TextField(blank=True)
+    plaid_item_id = models.CharField(max_length=200, blank=True)
+    plaid_account_id = models.CharField(max_length=200, blank=True)
+    is_connected = models.BooleanField(default=False)
+    last_synced = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["institution_name", "name", "id"]
+
+    def __str__(self):
+        label = f"{self.institution_name} " if self.institution_name else ""
+        return f"{label}{self.name}".strip()
+
+
 class ImportedTransaction(models.Model):
     STATUS_PENDING = "pending"
+    STATUS_MATCHED = "matched"
+    STATUS_CATEGORIZED = "categorized"
+    STATUS_EXCLUDED = "excluded"
+
+    # Legacy statuses retained for backward compatibility with existing accounting import flows.
     STATUS_APPROVED = "approved"
     STATUS_SKIPPED = "skipped"
     STATUS_BOOKED = "booked"
     STATUS_CHOICES = [
         (STATUS_PENDING, "Pending Review"),
+        (STATUS_MATCHED, "Matched"),
+        (STATUS_CATEGORIZED, "Categorized"),
+        (STATUS_EXCLUDED, "Excluded"),
         (STATUS_APPROVED, "Approved"),
         (STATUS_SKIPPED, "Skipped"),
         (STATUS_BOOKED, "Booked"),
@@ -1650,6 +1767,15 @@ class ImportedTransaction(models.Model):
         TransactionImport,
         on_delete=models.CASCADE,
         related_name="transactions",
+        null=True,
+        blank=True,
+    )
+    bank_account = models.ForeignKey(
+        "BankAccount",
+        on_delete=models.CASCADE,
+        related_name="imported_transactions",
+        null=True,
+        blank=True,
     )
     organization = models.ForeignKey(
         Organization,
@@ -1682,14 +1808,33 @@ class ImportedTransaction(models.Model):
         blank=True,
         related_name="imported_transactions",
     )
-    transaction_hash = models.CharField(max_length=64, db_index=True)
+    transaction_hash = models.CharField(max_length=64, blank=True, default="", db_index=True)
     is_duplicate = models.BooleanField(default=False)
+    raw_data = models.JSONField(default=dict, blank=True)
+    source = models.CharField(
+        max_length=20,
+        default="manual",
+        choices=[
+            ("plaid", "Plaid"),
+            ("csv", "CSV Import"),
+            ("manual", "Manual Entry"),
+        ],
+    )
+    created_at = models.DateTimeField(default=timezone.now, blank=True)
 
     class Meta:
         ordering = ["-date", "id"]
 
     def __str__(self):
         return f"Imported tx {self.id} ({self.amount})"
+
+    @property
+    def transaction_date(self):
+        return self.date
+
+    @transaction_date.setter
+    def transaction_date(self, value):
+        self.date = value
 
 
 class ClassificationRule(models.Model):
@@ -1714,9 +1859,10 @@ class ClassificationRule(models.Model):
         on_delete=models.CASCADE,
         related_name="classification_rules",
     )
+    pattern = models.CharField(max_length=200, blank=True)
     match_field = models.CharField(max_length=20, choices=MATCH_FIELD_CHOICES, default=MATCH_FIELD_DESCRIPTION)
     match_type = models.CharField(max_length=20, choices=MATCH_TYPE_CHOICES, default=MATCH_TYPE_CONTAINS)
-    match_value = models.CharField(max_length=255)
+    match_value = models.CharField(max_length=255, blank=True)
     category = models.ForeignKey(
         "AccountingCategory",
         on_delete=models.CASCADE,
@@ -1731,13 +1877,22 @@ class ClassificationRule(models.Model):
     )
     priority = models.IntegerField(default=0)
     is_active = models.BooleanField(default=True)
+    times_used = models.IntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["-priority", "match_value"]
 
     def __str__(self):
-        return f"{self.organization_id} rule: {self.match_type} {self.match_field} '{self.match_value}'"
+        rule_pattern = self.pattern or self.match_value
+        return f"{self.organization_id} rule: {self.match_type} {self.match_field} '{rule_pattern}'"
+
+    def save(self, *args, **kwargs):
+        if self.pattern and not self.match_value:
+            self.match_value = self.pattern
+        elif self.match_value and not self.pattern:
+            self.pattern = self.match_value
+        super().save(*args, **kwargs)
 class JournalEntry(models.Model):
     STATUS_DRAFT = "draft"
     STATUS_POSTED = "posted"

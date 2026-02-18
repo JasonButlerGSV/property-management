@@ -132,7 +132,12 @@ function Login() {
         shouldWelcome = false;
       }
 
-      const defaultPath = normalizedRole === "tenant" ? "/my-lease" : "/dashboard";
+      const defaultPath =
+        normalizedRole === "tenant"
+          ? "/my-lease"
+          : normalizedRole === "owner"
+          ? "/owner/dashboard"
+          : "/dashboard";
       const from = location.state?.from?.pathname;
       let nextPath = shouldWelcome
         ? "/welcome"
@@ -142,6 +147,9 @@ function Login() {
 
       if (normalizedRole === "tenant" && nextPath === "/dashboard") {
         nextPath = "/my-lease";
+      }
+      if (normalizedRole === "owner" && nextPath === "/dashboard") {
+        nextPath = "/owner/dashboard";
       }
       setLoginSuccess(true);
       setTimeout(() => {

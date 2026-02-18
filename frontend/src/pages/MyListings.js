@@ -4,7 +4,13 @@ import {
   Alert,
   Box,
   Button,
+  Checkbox,
   Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControlLabel,
   IconButton,
   Snackbar,
   TextField,
@@ -20,7 +26,8 @@ import EditIcon from "@mui/icons-material/Edit";
 import HomeWorkIcon from "@mui/icons-material/HomeWork";
 import HomeWork from "@mui/icons-material/HomeWork";
 import SearchIcon from "@mui/icons-material/Search";
-import { extractList, getUnits } from "../services/api";
+import ShareIcon from "@mui/icons-material/Share";
+import { bulkPublish, extractList, getUnits } from "../services/api";
 
 function formatCurrency(value) {
   const amount = Number.parseFloat(value);
@@ -59,7 +66,15 @@ function getAddress(listing) {
   return listing.full_address || "";
 }
 
-function ListingCard({ listing, onCopy }) {
+const SYNDICATION_PLATFORMS = [
+  { value: "zillow", label: "Zillow" },
+  { value: "apartments_com", label: "Apartments.com" },
+  { value: "realtor_com", label: "Realtor.com" },
+  { value: "facebook", label: "Facebook Marketplace" },
+  { value: "craigslist", label: "Craigslist" },
+];
+
+function ListingCard({ listing, onCopy, onSyndicate }) {
   const photo = listing?.listing_photos?.[0];
   const propertyName = listing?.property_name || "Property";
   const unitLabel = listing?.unit_number ? `Unit ${listing.unit_number}` : "Unit";
@@ -246,27 +261,49 @@ function ListingCard({ listing, onCopy }) {
               </IconButton>
             </Tooltip>
           </Box>
-          <Button
-            variant="outlined"
-            component={publicUrl ? "a" : "button"}
-            href={publicUrl || undefined}
-            target="_blank"
-            rel="noreferrer"
-            size="small"
-            disabled={!publicUrl}
-            sx={{
-              borderColor: "rgba(124,92,252,0.5)",
-              color: "#7c5cfc",
-              borderRadius: "8px",
-              textTransform: "none",
-              "&:hover": {
-                borderColor: "#7c5cfc",
-                backgroundColor: "rgba(124,92,252,0.08)",
-              },
-            }}
-          >
-            View Listing
-          </Button>
+          <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+            {listing?.is_listed ? (
+              <Button
+                variant="outlined"
+                size="small"
+                startIcon={<ShareIcon fontSize="small" />}
+                onClick={() => onSyndicate(listing)}
+                sx={{
+                  borderColor: "rgba(39,202,64,0.5)",
+                  color: "#6ad97b",
+                  borderRadius: "8px",
+                  textTransform: "none",
+                  "&:hover": {
+                    borderColor: "#6ad97b",
+                    backgroundColor: "rgba(39,202,64,0.12)",
+                  },
+                }}
+              >
+                Syndicate
+              </Button>
+            ) : null}
+            <Button
+              variant="outlined"
+              component={publicUrl ? "a" : "button"}
+              href={publicUrl || undefined}
+              target="_blank"
+              rel="noreferrer"
+              size="small"
+              disabled={!publicUrl}
+              sx={{
+                borderColor: "rgba(124,92,252,0.5)",
+                color: "#7c5cfc",
+                borderRadius: "8px",
+                textTransform: "none",
+                "&:hover": {
+                  borderColor: "#7c5cfc",
+                  backgroundColor: "rgba(124,92,252,0.08)",
+                },
+              }}
+            >
+              View Listing
+            </Button>
+          </Box>
         </Box>
       </Box>
     </Box>
@@ -280,6 +317,10 @@ function MyListings() {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [snackbarMessage, setSnackbarMessage] = useState("");
+  const [syndicateDialogOpen, setSyndicateDialogOpen] = useState(false);
+  const [syndicateListing, setSyndicateListing] = useState(null);
+  const [selectedPlatforms, setSelectedPlatforms] = useState(["zillow"]);
+  const [publishingSyndication, setPublishingSyndication] = useState(false);
 
   const loadListings = useCallback(async () => {
     setLoading(true);
@@ -328,6 +369,48 @@ function MyListings() {
     window.setTimeout(() => {
       setSnackbarMessage("");
     }, 1200);
+  };
+
+  const openSyndicationDialog = (listing) => {
+    setSyndicateListing(listing);
+    setSelectedPlatforms(["zillow"]);
+    setSyndicateDialogOpen(true);
+  };
+
+  const togglePlatform = (platform) => {
+    setSelectedPlatforms((current) =>
+      current.includes(platform)
+        ? current.filter((item) => item !== platform)
+        : [...current, platform]
+    );
+  };
+
+  const publishSyndication = async () => {
+    if (!syndicateListing?.id || selectedPlatforms.length === 0) return;
+    setPublishingSyndication(true);
+    try {
+      const response = await bulkPublish({
+        unit_ids: [syndicateListing.id],
+        platforms: selectedPlatforms,
+      });
+      const created = Number(response.data?.created || 0);
+      const skipped = Number(response.data?.skipped || 0);
+      setSnackbarMessage(
+        `Syndication complete: ${created} created${skipped ? `, ${skipped} skipped` : ""}`
+      );
+      setSyndicateDialogOpen(false);
+      setSyndicateListing(null);
+      window.setTimeout(() => {
+        setSnackbarMessage("");
+      }, 2200);
+    } catch (err) {
+      setSnackbarMessage("Unable to syndicate this listing right now.");
+      window.setTimeout(() => {
+        setSnackbarMessage("");
+      }, 2200);
+    } finally {
+      setPublishingSyndication(false);
+    }
   };
 
   return (
@@ -469,15 +552,58 @@ function MyListings() {
             }}
           >
             {filteredListings.map((listing) => (
-              <ListingCard key={listing.id || listing.listing_slug} listing={listing} onCopy={handleCopy} />
+              <ListingCard
+                key={listing.id || listing.listing_slug}
+                listing={listing}
+                onCopy={handleCopy}
+                onSyndicate={openSyndicationDialog}
+              />
             ))}
           </Box>
         )}
       </Box>
 
+      <Dialog
+        open={syndicateDialogOpen}
+        onClose={() => setSyndicateDialogOpen(false)}
+        fullWidth
+        maxWidth="xs"
+      >
+        <DialogTitle>Syndicate Listing</DialogTitle>
+        <DialogContent>
+          <Typography sx={{ mb: 1.5, fontSize: "0.9rem", color: "text.secondary" }}>
+            {syndicateListing?.property_name || "Property"} Unit {syndicateListing?.unit_number || ""}
+          </Typography>
+          <Box sx={{ display: "grid", gap: 0.5 }}>
+            {SYNDICATION_PLATFORMS.map((platform) => (
+              <FormControlLabel
+                key={platform.value}
+                control={
+                  <Checkbox
+                    checked={selectedPlatforms.includes(platform.value)}
+                    onChange={() => togglePlatform(platform.value)}
+                  />
+                }
+                label={platform.label}
+              />
+            ))}
+          </Box>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setSyndicateDialogOpen(false)}>Cancel</Button>
+          <Button
+            variant="contained"
+            onClick={publishSyndication}
+            disabled={publishingSyndication || selectedPlatforms.length === 0}
+          >
+            Publish
+          </Button>
+        </DialogActions>
+      </Dialog>
+
       <Snackbar
         open={Boolean(snackbarMessage)}
-        autoHideDuration={1200}
+        autoHideDuration={2200}
         onClose={() => setSnackbarMessage("")}
         message={snackbarMessage}
         anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
