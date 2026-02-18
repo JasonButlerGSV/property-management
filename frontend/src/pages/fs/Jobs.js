@@ -1,6 +1,7 @@
 ﻿import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Alert,
+  Avatar,
   Box,
   Button,
   Chip,
@@ -11,25 +12,36 @@ import {
   DialogTitle,
   FormControl,
   IconButton,
+  InputAdornment,
   InputLabel,
+  ListItemIcon,
+  ListItemText,
   MenuItem,
+  Menu,
   Paper,
   Select,
   Snackbar,
   Stack,
+  SvgIcon,
   Table,
   TableBody,
   TableCell,
   TableContainer,
   TableHead,
   TableRow,
+  TableSortLabel,
   TextField,
+  Tooltip,
   Typography,
 } from "@mui/material";
 import AddRoundedIcon from "@mui/icons-material/AddRounded";
 import DeleteIcon from "@mui/icons-material/Delete";
 import EditIcon from "@mui/icons-material/Edit";
+import MoreVert from "@mui/icons-material/MoreVert";
 import RefreshIcon from "@mui/icons-material/Refresh";
+import Search from "@mui/icons-material/Search";
+import Visibility from "@mui/icons-material/Visibility";
+import WarningAmber from "@mui/icons-material/WarningAmber";
 import {
   createWorkOrder,
   deleteWorkOrder,
@@ -95,19 +107,6 @@ const normalizeMoneyInput = (value) => {
 
 const asId = (value) => (typeof value === "object" && value && value !== null ? value.id : value);
 
-const formatDate = (value) => {
-  if (!value) return "";
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return "";
-  return new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(parsed);
-};
-
 const chipStyleByPriority = {
   emergency: { backgroundColor: "rgba(239,68,68,0.2)", color: "#f87171" },
   high: { backgroundColor: "rgba(251,146,60,0.2)", color: "#fdba74" },
@@ -145,6 +144,235 @@ const baseForm = {
   landlord_notes: "",
 };
 
+const dateRangeOptions = [
+  { value: "all_time", label: "All Time" },
+  { value: "this_week", label: "This Week" },
+  { value: "this_month", label: "This Month" },
+];
+
+const normalizeStatus = (status) => String(status || "").toLowerCase();
+
+const toDisplayStatus = (status) => {
+  const normalized = normalizeStatus(status);
+  const map = {
+    assigned: "Assigned",
+    accepted: "Accepted",
+    in_progress: "In Progress",
+    completed: "Completed",
+    rejected: "Rejected",
+  };
+  return map[normalized] || "Assigned";
+};
+
+const toDisplayPriority = (priority) =>
+  String(priority || "low")
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (char) => char.toUpperCase());
+
+const formatMoney = (value) => `$${toMoney(value, 0)}`;
+
+const normalizeDate = (value) => {
+  if (!value) return null;
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+};
+
+const formatScheduledDate = (value) => {
+  const parsed = normalizeDate(value);
+  if (!parsed) return "Unscheduled";
+  const now = new Date();
+  const targetDay = new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const diffDays = Math.round((targetDay - today) / (24 * 60 * 60 * 1000));
+
+  if (diffDays === 0) {
+    return `Today ${new Intl.DateTimeFormat("en-US", {
+      hour: "numeric",
+      minute: "2-digit",
+    }).format(parsed)}`;
+  }
+
+  if (diffDays === -1) return "Yesterday";
+
+  if (Math.abs(diffDays) <= 7) {
+    return new Intl.DateTimeFormat("en-US", {
+      month: "short",
+      day: "numeric",
+    }).format(parsed);
+  }
+
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: parsed.getFullYear() === now.getFullYear() ? undefined : "numeric",
+  }).format(parsed);
+};
+
+const getDateRangeBounds = (range) => {
+  if (range === "all_time") return null;
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+  if (range === "this_week") {
+    const start = new Date(today);
+    const weekday = today.getDay();
+    start.setDate(today.getDate() - ((weekday + 6) % 7));
+    const end = new Date(start);
+    end.setDate(start.getDate() + 7);
+    return { start, end };
+  }
+
+  if (range === "this_month") {
+    const start = new Date(now.getFullYear(), now.getMonth(), 1);
+    const end = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    return { start, end };
+  }
+
+  return null;
+};
+
+const isInDateRange = (value, range) => {
+  const bounds = getDateRangeBounds(range);
+  if (!bounds) return true;
+  const parsed = normalizeDate(value);
+  if (!parsed) return false;
+  return parsed >= bounds.start && parsed < bounds.end;
+};
+
+const getTechnicianName = (job) => String(job.assigned_to_name || job.vendor_name || "").trim();
+
+const getTechnicianInitials = (name) =>
+  name
+    .split(" ")
+    .filter(Boolean)
+    .map((part) => part[0]?.toUpperCase())
+    .filter(Boolean)
+    .slice(0, 2)
+    .join("");
+
+const getJobType = (job) => String(job.job_type || job.service_type || job.type || "").trim();
+
+const getJobTypeChipLabel = (job) => {
+  const label = getJobType(job).replace(/_/g, " ").replace(/-/g, " ").trim();
+  return label ? label.replace(/\b\w/g, (char) => char.toUpperCase()) : "";
+};
+
+const getCustomerName = (job) =>
+  String(
+    job.customer_name ||
+      (job.customer && (job.customer.full_name || job.customer.name)) ||
+      job.customer_name ||
+      "—",
+  ).trim();
+
+const getCustomerLocation = (job) => {
+  const city = String(job.job_city || job.city || job.job_address_city || "").trim();
+  const state = String(job.job_state || job.state || job.job_address_state || "").trim();
+  if (!city && !state) return "";
+  return [city, state].filter(Boolean).join(", ");
+};
+
+const getCustomerAddress = (job) =>
+  String(
+    [
+      job.job_address,
+      job.job_address_line1,
+      job.job_address_line2,
+      job.job_city || job.city,
+      job.job_state || job.state,
+      job.job_zip_code || job.zip_code,
+    ]
+      .filter(Boolean)
+      .join(", "),
+  ).trim();
+
+const getCostDisplay = (job) => {
+  const estimated = Number(job.estimated_cost);
+  const actual = Number(job.actual_cost);
+  const estValue = Number.isFinite(estimated) ? estimated : 0;
+  const hasActual = Number.isFinite(actual) && actual > 0;
+
+  if (!hasActual || estValue === actual) {
+    return ` ${formatMoney(estValue)}`.trim();
+  }
+
+  return `Est: ${formatMoney(estValue)} → Actual: ${formatMoney(actual)}`;
+};
+
+const getSortableCost = (job) => {
+  const estimated = Number(job.estimated_cost);
+  const actual = Number(job.actual_cost);
+  if (Number.isFinite(actual) && actual > 0) return actual;
+  return Number.isFinite(estimated) ? estimated : 0;
+};
+
+const getPrimaryAction = (status) => ({
+  assigned: { label: "Start", value: "in_progress" },
+  accepted: { label: "Start", value: "in_progress" },
+  in_progress: { label: "Complete", value: "completed" },
+}[normalizeStatus(status)] || null);
+
+const getOverflowActions = (status) =>
+  ({
+    assigned: [
+      { label: "Accept", value: "accepted" },
+      { label: "Reject", value: "rejected" },
+      { label: "Complete", value: "completed" },
+    ],
+    accepted: [
+      { label: "Complete", value: "completed" },
+      { label: "Reject", value: "rejected" },
+    ],
+    in_progress: [{ label: "Reject", value: "rejected" }],
+  }[normalizeStatus(status)] || []);
+
+const statusSortOrder = {
+  assigned: 0,
+  accepted: 1,
+  in_progress: 2,
+  completed: 3,
+  rejected: 4,
+};
+
+const LucideBriefcase = (props) => (
+  <SvgIcon viewBox="0 0 24 24" fill="none" stroke="currentColor" {...props}>
+    <path d="M2 7h20" />
+    <path d="M4 7v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7" />
+    <path d="M6 7V5a3 3 0 0 1 3-3h6a3 3 0 0 1 3 3v2" />
+    <path d="M8 11h8" />
+  </SvgIcon>
+);
+
+const LucideUsers = (props) => (
+  <SvgIcon viewBox="0 0 24 24" fill="none" stroke="currentColor" {...props}>
+    <path d="M16 21a4 4 0 0 0-8 0" />
+    <circle cx="9" cy="7" r="4" />
+    <circle cx="17" cy="8" r="3" />
+    <path d="M2 21a7 7 0 0 1 14 0" />
+  </SvgIcon>
+);
+
+const LucideClock = (props) => (
+  <SvgIcon viewBox="0 0 24 24" fill="none" stroke="currentColor" {...props}>
+    <circle cx="12" cy="12" r="10" />
+    <polyline points="12 6 12 12 16 14" />
+  </SvgIcon>
+);
+
+const LucideCheckCircle = (props) => (
+  <SvgIcon viewBox="0 0 24 24" fill="none" stroke="currentColor" {...props}>
+    <circle cx="12" cy="12" r="10" />
+    <path d="m9 12 2 2 4-4" />
+  </SvgIcon>
+);
+
+const LucideDollar = (props) => (
+  <SvgIcon viewBox="0 0 24 24" fill="none" stroke="currentColor" {...props}>
+    <path d="M12 1v22" />
+    <path d="M17 5H9a3 3 0 0 0 0 6h6a3 3 0 0 1 0 6H7" />
+  </SvgIcon>
+);
+
 function FSJobs() {
   const { role } = useUser();
   const canMutate = role && role !== "tenant";
@@ -158,7 +386,11 @@ function FSJobs() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [priorityFilter, setPriorityFilter] = useState("");
+  const [dateRangeFilter, setDateRangeFilter] = useState("all_time");
   const [error, setError] = useState("");
+  const [tableSort, setTableSort] = useState({ key: "title", direction: "asc" });
+  const [menuAnchor, setMenuAnchor] = useState(null);
+  const [menuJobId, setMenuJobId] = useState(null);
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingJobId, setEditingJobId] = useState(null);
@@ -250,50 +482,64 @@ function FSJobs() {
   }, [loadJobs, loadLookups, loadSummary]);
 
   const filteredJobs = useMemo(() => {
-    if (!search.trim()) return jobs;
     const key = search.trim().toLowerCase();
-    return jobs.filter((job) => {
+    const scopedJobs = jobs.filter((job) => {
+      if (!isInDateRange(job.scheduled_date, dateRangeFilter)) return false;
+      if (!key) return true;
+
       const vendorName = String(job.vendor_name || "").toLowerCase();
       const jobTitle = String(job.title || "").toLowerCase();
+      const jobType = String(getJobType(job) || "").toLowerCase();
       const requestLabel = String(job.maintenance_request || "").toLowerCase();
-      const description = String(job.description || "").toLowerCase();
-      const location = String(`${job.property_name || ""} ${job.unit_number || ""}`).toLowerCase();
+      const location = String(
+        `${job.property_name || ""} ${job.unit_number || ""} ${job.job_city || ""} ${job.job_state || ""}`,
+      ).toLowerCase();
       const status = String(job.status || "").toLowerCase();
       const priority = String(job.priority || "").toLowerCase();
+
       return (
         vendorName.includes(key) ||
         jobTitle.includes(key) ||
+        jobType.includes(key) ||
         requestLabel.includes(key) ||
-        description.includes(key) ||
         location.includes(key) ||
         status.includes(key) ||
         priority.includes(key)
       );
     });
-  }, [jobs, search]);
 
-  const quickStatusOptions = (status) => {
-    if (status === "completed" || status === "rejected") return [];
-    if (status === "assigned") {
-      return [
-        { label: "Accept", value: "accepted" },
-        { label: "Start", value: "in_progress" },
-        { label: "Complete", value: "completed" },
-        { label: "Reject", value: "rejected" },
-      ];
-    }
-    if (status === "accepted") {
-      return [
-        { label: "Start", value: "in_progress" },
-        { label: "Complete", value: "completed" },
-        { label: "Reject", value: "rejected" },
-      ];
-    }
-    return [
-      { label: "Complete", value: "completed" },
-      { label: "Reject", value: "rejected" },
-    ];
-  };
+    return [...scopedJobs].sort((left, right) => {
+      const multiplier = tableSort.direction === "asc" ? 1 : -1;
+
+      if (tableSort.key === "title") {
+        return String(left.title || "").localeCompare(String(right.title || "")) * multiplier;
+      }
+
+      if (tableSort.key === "status") {
+        const leftWeight = statusSortOrder[normalizeStatus(left.status)] ?? 99;
+        const rightWeight = statusSortOrder[normalizeStatus(right.status)] ?? 99;
+        if (leftWeight !== rightWeight) return (leftWeight - rightWeight) * multiplier;
+        return normalizeStatus(left.status).localeCompare(normalizeStatus(right.status)) * multiplier;
+      }
+
+      if (tableSort.key === "scheduled_date") {
+        const leftDate = normalizeDate(left.scheduled_date)?.getTime() ?? Number.MAX_SAFE_INTEGER;
+        const rightDate = normalizeDate(right.scheduled_date)?.getTime() ?? Number.MAX_SAFE_INTEGER;
+        return (leftDate - rightDate) * multiplier;
+      }
+
+      if (tableSort.key === "cost") {
+        return (getSortableCost(left) - getSortableCost(right)) * multiplier;
+      }
+
+      return 0;
+    });
+  }, [jobs, search, dateRangeFilter, tableSort]);
+
+  const selectedActionJob = useMemo(
+    () => filteredJobs.find((job) => String(job.id) === String(menuJobId)),
+    [filteredJobs, menuJobId],
+  );
 
   const openCreate = () => {
     setEditingJobId(null);
@@ -410,6 +656,42 @@ function FSJobs() {
     await Promise.all([loadJobs(), loadSummary()]);
   };
 
+  const updateTableSort = (key) => {
+    setTableSort((previous) => {
+      if (previous.key === key) {
+        return { key, direction: previous.direction === "asc" ? "desc" : "asc" };
+      }
+      return { key, direction: "asc" };
+    });
+  };
+
+  const openActionMenu = (event, job) => {
+    setMenuAnchor(event.currentTarget);
+    setMenuJobId(job.id);
+  };
+
+  const closeActionMenu = () => {
+    setMenuAnchor(null);
+    setMenuJobId(null);
+  };
+
+  const executeAction = (job, nextStatus) => {
+    closeActionMenu();
+    updateStatus(job.id, nextStatus);
+  };
+
+  const handleMenuEdit = () => {
+    closeActionMenu();
+    if (!selectedActionJob) return;
+    openEdit(selectedActionJob);
+  };
+
+  const handleMenuDelete = () => {
+    if (!selectedActionJob) return;
+    closeActionMenu();
+    removeJob(selectedActionJob.id);
+  };
+
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 2, py: 2 }}>
       <Stack
@@ -438,43 +720,93 @@ function FSJobs() {
 
       <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
         <Paper sx={{ flex: 1, p: 2, border: "1px solid rgba(96,165,250,0.35)", backgroundColor: "rgba(59,130,246,0.08)" }}>
-          <Typography variant="body2" sx={{ color: "text.secondary" }}>
-            Total Jobs
-          </Typography>
-          <Typography sx={{ mt: 1, fontSize: 24, color: "white", fontWeight: 700 }}>
+          <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
+            <Box sx={{ width: 28, height: 28, borderRadius: "6px", display: "grid", placeItems: "center", color: "#93c5fd" }}>
+              <LucideBriefcase sx={{ fontSize: 16 }} />
+            </Box>
+            <Box>
+              <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                Total Jobs
+              </Typography>
+              <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                All Time
+              </Typography>
+            </Box>
+          </Stack>
+          <Typography sx={{ mt: 0.25, fontSize: 24, color: "white", fontWeight: 700 }}>
             {summaryLoading ? <CircularProgress size={18} /> : summary.total_work_orders}
           </Typography>
         </Paper>
         <Paper sx={{ flex: 1, p: 2, border: "1px solid rgba(251,191,36,0.35)", backgroundColor: "rgba(251,191,36,0.08)" }}>
-          <Typography variant="body2" sx={{ color: "text.secondary" }}>
-            Assigned
-          </Typography>
-          <Typography sx={{ mt: 1, fontSize: 24, color: "#fbbf24", fontWeight: 700 }}>
+          <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
+            <Box sx={{ width: 28, height: 28, borderRadius: "6px", display: "grid", placeItems: "center", color: "#fbbf24" }}>
+              <LucideUsers sx={{ fontSize: 16 }} />
+            </Box>
+            <Box>
+              <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                Assigned
+              </Typography>
+              <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                Active
+              </Typography>
+            </Box>
+          </Stack>
+          <Typography sx={{ mt: 0.25, fontSize: 24, color: "#fbbf24", fontWeight: 700 }}>
             {summaryLoading ? <CircularProgress size={18} /> : summary.assigned}
           </Typography>
         </Paper>
         <Paper sx={{ flex: 1, p: 2, border: "1px solid rgba(56,189,248,0.35)", backgroundColor: "rgba(56,189,248,0.08)" }}>
-          <Typography variant="body2" sx={{ color: "text.secondary" }}>
-            In Progress
-          </Typography>
-          <Typography sx={{ mt: 1, fontSize: 24, color: "#38bdf8", fontWeight: 700 }}>
+          <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
+            <Box sx={{ width: 28, height: 28, borderRadius: "6px", display: "grid", placeItems: "center", color: "#38bdf8" }}>
+              <LucideClock sx={{ fontSize: 16 }} />
+            </Box>
+            <Box>
+              <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                In Progress
+              </Typography>
+              <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                Active
+              </Typography>
+            </Box>
+          </Stack>
+          <Typography sx={{ mt: 0.25, fontSize: 24, color: "#38bdf8", fontWeight: 700 }}>
             {summaryLoading ? <CircularProgress size={18} /> : summary.in_progress}
           </Typography>
         </Paper>
         <Paper sx={{ flex: 1, p: 2, border: "1px solid rgba(16,185,129,0.35)", backgroundColor: "rgba(16,185,129,0.08)" }}>
-          <Typography variant="body2" sx={{ color: "text.secondary" }}>
-            Completed This Month
-          </Typography>
-          <Typography sx={{ mt: 1, fontSize: 24, color: "#34d399", fontWeight: 700 }}>
+          <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
+            <Box sx={{ width: 28, height: 28, borderRadius: "6px", display: "grid", placeItems: "center", color: "#34d399" }}>
+              <LucideCheckCircle sx={{ fontSize: 16 }} />
+            </Box>
+            <Box>
+              <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                Completed This Month
+              </Typography>
+              <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                This Month
+              </Typography>
+            </Box>
+          </Stack>
+          <Typography sx={{ mt: 0.25, fontSize: 24, color: "#34d399", fontWeight: 700 }}>
             {summaryLoading ? <CircularProgress size={18} /> : summary.completed_this_month}
           </Typography>
         </Paper>
-        <Paper sx={{ flex: 1, p: 2, border: "1px solid rgba(139,92,246,0.35)", backgroundColor: "rgba(139,92,246,0.08)" }}>
-          <Typography variant="body2" sx={{ color: "text.secondary" }}>
-            Cost This Month
-          </Typography>
-          <Typography sx={{ mt: 1, fontSize: 24, color: "#a78bfa", fontWeight: 700 }}>
-            {summaryLoading ? <CircularProgress size={18} /> : `$${toMoney(summary.total_cost_this_month, 0)}`}
+        <Paper sx={{ flex: 1, p: 2, border: "1px solid rgba(20,184,166,0.35)", backgroundColor: "rgba(20,184,166,0.08)" }}>
+          <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
+            <Box sx={{ width: 28, height: 28, borderRadius: "6px", display: "grid", placeItems: "center", color: "#a78bfa" }}>
+              <LucideDollar sx={{ fontSize: 16 }} />
+            </Box>
+            <Box>
+              <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                Cost This Month
+              </Typography>
+              <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                This Month
+              </Typography>
+            </Box>
+          </Stack>
+          <Typography sx={{ mt: 0.25, fontSize: 24, color: "#a78bfa", fontWeight: 700 }}>
+            {summaryLoading ? <CircularProgress size={18} /> : formatMoney(summary.total_cost_this_month)}
           </Typography>
         </Paper>
       </Stack>
@@ -482,12 +814,19 @@ function FSJobs() {
       <Paper sx={{ p: 2 }}>
         <Stack direction={{ xs: "column", md: "row" }} spacing={1.5}>
           <TextField
-            fullWidth
+            sx={{ flex: 1, maxWidth: 360 }}
             size="small"
             label="Search"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Search title, vendor, request, location..."
+            InputProps={{
+              startAdornment: (
+                <InputAdornment position="start">
+                  <Search />
+                </InputAdornment>
+              ),
+            }}
           />
           <FormControl sx={{ minWidth: 180 }} size="small">
             <InputLabel>Status</InputLabel>
@@ -512,8 +851,22 @@ function FSJobs() {
             >
               {priorityOptions.map((option) => (
                 <MenuItem key={option.value || "all"} value={option.value}>
-                    {option.label}
-                  </MenuItem>
+                  {option.label}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+          <FormControl sx={{ minWidth: 180 }} size="small">
+            <InputLabel>Date Range</InputLabel>
+            <Select
+              value={dateRangeFilter}
+              label="Date Range"
+              onChange={(event) => setDateRangeFilter(event.target.value)}
+            >
+              {dateRangeOptions.map((option) => (
+                <MenuItem key={option.value || "all"} value={option.value}>
+                  {option.label}
+                </MenuItem>
               ))}
             </Select>
           </FormControl>
@@ -531,14 +884,50 @@ function FSJobs() {
         <Table size="small">
           <TableHead>
             <TableRow>
-              <TableCell>Job / Description</TableCell>
+              <TableCell>
+                <TableSortLabel
+                  active={tableSort.key === "title"}
+                  direction={tableSort.key === "title" ? tableSort.direction : "asc"}
+                  onClick={() => updateTableSort("title")}
+                >
+                  Job / Type
+                </TableSortLabel>
+              </TableCell>
               <TableCell>Customer</TableCell>
               <TableCell>Technician</TableCell>
-              <TableCell>Priority</TableCell>
-              <TableCell>Status</TableCell>
-              <TableCell>Scheduled</TableCell>
-              <TableCell>Costs</TableCell>
-              <TableCell sx={{ width: 280 }}>Actions</TableCell>
+              <TableCell>
+                Priority
+              </TableCell>
+              <TableCell>
+                <TableSortLabel
+                  active={tableSort.key === "status"}
+                  direction={tableSort.key === "status" ? tableSort.direction : "asc"}
+                  onClick={() => updateTableSort("status")}
+                >
+                  Status
+                </TableSortLabel>
+              </TableCell>
+              <TableCell>
+                <TableSortLabel
+                  active={tableSort.key === "scheduled_date"}
+                  direction={tableSort.key === "scheduled_date" ? tableSort.direction : "asc"}
+                  onClick={() => updateTableSort("scheduled_date")}
+                >
+                  Scheduled
+                </TableSortLabel>
+              </TableCell>
+              <TableCell align="right">
+                <TableSortLabel
+                  active={tableSort.key === "cost"}
+                  direction={tableSort.key === "cost" ? tableSort.direction : "asc"}
+                  onClick={() => updateTableSort("cost")}
+                >
+                  Cost
+                </TableSortLabel>
+              </TableCell>
+              <TableCell sx={{ width: 120, minWidth: 120, maxWidth: 120, whiteSpace: "nowrap" }}>
+                Actions
+              </TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -555,78 +944,195 @@ function FSJobs() {
                 </TableCell>
               </TableRow>
             ) : (
-              filteredJobs.map((job) => (
-                <TableRow key={job.id} hover>
-                  <TableCell>
-                    <Typography sx={{ fontWeight: 600, color: "text.primary" }}>
-                      {job.title || `Work Order #${job.id}`}
-                    </Typography>
-                    <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                      {job.description || "No description"}
-                    </Typography>
-                  </TableCell>
-                  <TableCell>
-                    <Typography sx={{ color: "text.primary" }}>
-                      {job.customer_name || job.customer?.full_name || job.customer_name || "—"}
-                    </Typography>
-                    <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                      {job.job_address || job.property_name || "—"}
-                    </Typography>
-                  </TableCell>
-                  <TableCell>{job.assigned_to_name || job.vendor_name || "Unassigned"}</TableCell>
-                  <TableCell>
-                    <Chip
-                      size="small"
-                      label={(job.priority || "low").replace("_", " ").toUpperCase()}
-                      sx={{ ...chipStyleByPriority[job.priority || "low"] }}
-                    />
-                  </TableCell>
-                  <TableCell>
-                    <Chip
-                      size="small"
-                      label={(job.status || "assigned").replace("_", " ").toUpperCase()}
-                      sx={{ ...chipStyleByStatus[job.status || "assigned"] }}
-                    />
-                  </TableCell>
-                  <TableCell>{formatDate(job.scheduled_date) || "Unscheduled"}</TableCell>
-                  <TableCell>
-                    <Typography variant="body2">Est: ${toMoney(job.estimated_cost, 0)}</Typography>
-                    <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                      Actual: ${toMoney(job.actual_cost, 0)}
-                    </Typography>
-                  </TableCell>
-                  <TableCell>
-                    <Stack direction="row" spacing={1} flexWrap="wrap">
-                      <IconButton size="small" onClick={() => openEdit(job)} disabled={!canMutate}>
-                        <EditIcon />
-                      </IconButton>
-                      <IconButton
+                filteredJobs.map((job, index) => {
+                  const jobTypeLabel = getJobTypeChipLabel(job);
+                  const technicianName = getTechnicianName(job);
+                  const customerName = getCustomerName(job);
+                  const customerLocation = getCustomerLocation(job);
+                  const customerAddress = getCustomerAddress(job);
+                  const statusKey = normalizeStatus(job.status);
+                  const statusLabel = toDisplayStatus(statusKey);
+                  const priorityLabel = toDisplayPriority(job.priority);
+                  const priorityStyle = chipStyleByPriority[job.priority || "low"] || {};
+                  const statusStyle = chipStyleByStatus[statusKey || "assigned"] || {};
+                  const primaryAction = getPrimaryAction(job.status);
+                  const showOverflow = canMutate && statusKey !== "completed";
+                  const priorityColor = priorityStyle.color || "rgba(148,163,184,0.8)";
+                  const statusColor = statusStyle.color || "rgba(59,130,246,0.8)";
+                  const statusBackground = statusStyle.backgroundColor || "rgba(59,130,246,0.18)";
+
+                return (
+                  <TableRow
+                    key={job.id}
+                    hover
+                    sx={{
+                      backgroundColor: index % 2 === 1 ? "rgba(255,255,255,0.02)" : "transparent",
+                      "&:hover": {
+                        backgroundColor: "rgba(255,255,255,0.05)",
+                      },
+                    }}
+                  >
+                    <TableCell>
+                      <Typography sx={{ fontWeight: 600, color: "text.primary", fontSize: 14 }}>
+                        {job.title || `Work Order #${job.id}`}
+                      </Typography>
+                      {jobTypeLabel ? (
+                        <Chip
+                          size="small"
+                          label={jobTypeLabel}
+                          variant="outlined"
+                          sx={{
+                            mt: 0.4,
+                            height: 20,
+                            borderRadius: "999px",
+                            px: "6px",
+                            fontSize: "0.72rem",
+                          }}
+                        />
+                      ) : null}
+                    </TableCell>
+                    <TableCell>
+                      <Tooltip title={customerAddress || "No address on file"}>
+                        <Box>
+                          <Typography sx={{ fontSize: 13, fontWeight: 600, color: "text.primary" }}>
+                            {customerName}
+                          </Typography>
+                          <Typography sx={{ fontSize: 11, color: "text.secondary" }}>
+                            {customerLocation || "—"}
+                          </Typography>
+                        </Box>
+                      </Tooltip>
+                    </TableCell>
+                    <TableCell>
+                      {technicianName ? (
+                        <Stack direction="row" spacing={1} alignItems="center">
+                          <Avatar sx={{ width: 24, height: 24, bgcolor: "rgba(148,163,184,0.35)", fontSize: 11 }}>
+                            {getTechnicianInitials(technicianName)}
+                          </Avatar>
+                          <Typography sx={{ fontWeight: 600, color: "text.primary" }}>{technicianName}</Typography>
+                        </Stack>
+                      ) : (
+                        <Stack direction="row" spacing={0.6} alignItems="center">
+                          <WarningAmber sx={{ color: "warning.main", fontSize: 16 }} />
+                          <Typography sx={{ color: "warning.main", fontWeight: 600, fontSize: 13 }}>
+                            Unassigned
+                          </Typography>
+                        </Stack>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <Chip
                         size="small"
-                        onClick={() => removeJob(job.id)}
-                        disabled={!canMutate || deletingId === job.id}
-                      >
-                        <DeleteIcon />
-                      </IconButton>
-                      {canMutate
-                        ? quickStatusOptions(job.status).map((option) => (
+                        label={priorityLabel}
+                        sx={{
+                          height: "auto",
+                          px: "10px",
+                          py: "3px",
+                          borderRadius: "999px",
+                          border: `1px solid ${priorityColor}`,
+                          color: priorityColor,
+                          fontWeight: 600,
+                          fontSize: "0.72rem",
+                        }}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <Chip
+                        size="small"
+                        label={statusLabel}
+                        sx={{
+                          height: "auto",
+                          px: "10px",
+                          py: "3px",
+                          borderRadius: "999px",
+                          backgroundColor: statusBackground,
+                          color: statusColor,
+                          fontWeight: 600,
+                          fontSize: "0.72rem",
+                        }}
+                      />
+                    </TableCell>
+                    <TableCell>{formatScheduledDate(job.scheduled_date)}</TableCell>
+                    <TableCell align="right">
+                      <Typography sx={{ fontFamily: "monospace", fontSize: 13 }}>{getCostDisplay(job)}</Typography>
+                    </TableCell>
+                    <TableCell sx={{ width: 120, minWidth: 120, maxWidth: 120, whiteSpace: "nowrap" }}>
+                      {statusKey === "completed" ? (
+                        <IconButton
+                          size="small"
+                          onClick={() => openEdit(job)}
+                          sx={{ color: "text.primary", width: 28, height: 28 }}
+                        >
+                          <Visibility />
+                        </IconButton>
+                      ) : (
+                        <Stack direction="row" spacing={0.6} alignItems="center">
+                          {canMutate && primaryAction ? (
                             <Button
                               size="small"
-                              variant="outlined"
-                              key={`${job.id}-${option.value}`}
-                              onClick={() => updateStatus(job.id, option.value)}
+                              variant="contained"
+                              onClick={() => updateStatus(job.id, primaryAction.value)}
+                              sx={{
+                                minHeight: "auto",
+                                minWidth: 0,
+                                px: "10px",
+                                py: "4px",
+                                fontSize: "11px",
+                                textTransform: "none",
+                              }}
                             >
-                              {option.label}
+                              {primaryAction.label}
                             </Button>
-                          ))
-                        : null}
-                    </Stack>
-                  </TableCell>
-                </TableRow>
-              ))
+                          ) : null}
+                          {showOverflow ? (
+                            <IconButton
+                              size="small"
+                              sx={{ width: 28, height: 28 }}
+                              onClick={(event) => openActionMenu(event, job)}
+                              aria-label="More job actions"
+                            >
+                              <MoreVert />
+                            </IconButton>
+                          ) : null}
+                        </Stack>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                );
+              })
             )}
           </TableBody>
         </Table>
       </TableContainer>
+
+      <Menu
+        anchorEl={menuAnchor}
+        open={Boolean(menuAnchor)}
+        onClose={closeActionMenu}
+        PaperProps={{ sx: { minWidth: 160 } }}
+      >
+        {selectedActionJob ? (
+          <>
+            {getOverflowActions(selectedActionJob.status).map((action) => (
+              <MenuItem key={action.value} onClick={() => executeAction(selectedActionJob, action.value)}>
+                <ListItemText>{action.label}</ListItemText>
+              </MenuItem>
+            ))}
+            <MenuItem onClick={handleMenuEdit}>
+              <ListItemIcon>
+                <EditIcon fontSize="small" />
+              </ListItemIcon>
+              <ListItemText>Edit</ListItemText>
+            </MenuItem>
+            <MenuItem onClick={handleMenuDelete} disabled={deletingId === selectedActionJob.id}>
+              <ListItemIcon>
+                <DeleteIcon fontSize="small" />
+              </ListItemIcon>
+              <ListItemText>Delete</ListItemText>
+            </MenuItem>
+          </>
+        ) : null}
+      </Menu>
 
       <Dialog
         open={dialogOpen}

@@ -66,7 +66,7 @@ const PANEL_BORDER = "1px solid rgba(255,255,255,0.06)";
 const STATUS_COLORS = {
   draft: "#6b7280",
   sent: "#3b82f6",
-  viewed: "#8b5cf6",
+  viewed: "#14B8A6",
   approved: "#22c55e",
   declined: "#ef4444",
   expired: "#f59e0b",
@@ -507,7 +507,7 @@ function FSEstimates() {
     return [
       { label: "Created", key: "created", date: selectedEstimateDetails.created_at, color: "#6b7280" },
       { label: "Sent", key: "sent", date: selectedEstimateDetails.sent_at, color: "#3b82f6" },
-      { label: "Viewed", key: "viewed", date: selectedEstimateDetails.viewed_at, color: "#8b5cf6" },
+      { label: "Viewed", key: "viewed", date: selectedEstimateDetails.viewed_at, color: "#14B8A6" },
       { label: "Approved", key: "approved", date: selectedEstimateDetails.approved_at, color: "#22c55e" },
       { label: "Declined", key: "declined", date: selectedEstimateDetails.declined_at, color: "#ef4444" },
       { label: "Expired", key: "expired", date: selectedEstimateDetails.expired_at, color: "#f59e0b" },
@@ -1079,7 +1079,7 @@ function FSEstimates() {
             <StatCard label="Draft" value={stats.draft} color="#6b7280" />
             <StatCard label="Sent/Pending" value={stats.sentOrPending} color="#3b82f6" />
             <StatCard label="Approved" value={stats.approved} color="#22c55e" />
-            <StatCard label="Conversion Rate" value={stats.conversionRate} color="#a855f7" />
+            <StatCard label="Conversion Rate" value={stats.conversionRate} color="#2DD4BF" />
           </Box>
 
           <Paper

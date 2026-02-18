@@ -1,6 +1,6 @@
 # Onyx PM — Product Roadmap
 
-**Last Updated:** February 17, 2026
+**Last Updated:** February 18, 2026
 
 ---
 
@@ -15,6 +15,64 @@
 - [x] Add `run_agents` management command for automated AgentTask scans with optional preview enrichment
 - [x] Expand `create_admin` seeding to include demo tenant/vendor + Field Services org/profile scaffolding
 - [x] Add `/fs/*` route surface and workspace shell pages in `frontend/src/pages/fs`
+
+### Service Pro (SP) Vertical — Completed ✅
+
+#### Multi-Vertical Architecture
+- [x] Organization model extended with vertical field (`property_management` / `field_services`)
+- [x] Domain-based routing: `onyx-pm.com` → PM, `onyx-sp.com` → SP
+- [x] Domain detection utility (`domainContext.js`)
+- [x] Conditional sidebar navigation based on vertical
+- [x] Conditional Dashboard (command center tabs, quick actions, agent channels, suggestions)
+- [x] SP-specific landing page (`SPLandingPage.js`)
+- [x] SP-specific registration flow with trade type selection (`SPRegisterPage.js`)
+- [x] Teal Pro color scheme for SP vertical (`#14B8A6` primary)
+- [x] Rebranded from "Field Services (FS)" to "Service Pro (SP)"
+
+#### SP Data Models
+- [x] `FSCustomer` model (`company`, `address`, `source`, `type`)
+- [x] `WorkOrder` model (status lifecycle, priority, scheduling, costs, technician assignment)
+- [x] `PricebookCategory` + `PricebookItem` models (SKU, pricing, margins, tax)
+- [x] `Estimate` + `EstimateLineItem` models (multi-line estimates with pricebook integration)
+- [x] `ServiceAgreement` + `ServiceAgreementLineItem` models (recurring contracts)
+- [x] `Technician` model (internal staff + contractors)
+- [x] `Lead` model (sales pipeline with temperature tracking)
+- [x] `Review` model (multi-platform: Google/Yelp/Facebook, response tracking)
+- [x] `Campaign` model (email/SMS, audience targeting, send stats)
+
+#### SP API Layer
+- [x] All SP ViewSets in `fs_views.py` with CRUD + custom actions
+- [x] Summary/stats endpoints for dashboard cards
+- [x] Estimate workflow actions (`send`, `approve`, `decline`, `convert`)
+- [x] Review actions (`respond`, `request_review`)
+- [x] Campaign actions (`send`, `duplicate`, `templates`)
+- [x] All endpoints under `/api/fs/` namespace
+
+#### SP Frontend Pages
+- [x] Schedule page (Day/Week/Month views, technician filters, unassigned jobs sidebar)
+- [x] Dispatch Board (daily operations, technician job cards, status management)
+- [x] Jobs page (work order table with status/priority, search, filters)
+- [x] Customers page (customer database, search, source filtering)
+- [x] Technicians page (internal + contractors, tabs, status indicators)
+- [x] Estimates page (estimate table with status workflow, stats bar)
+- [x] Pricebook page (category sidebar, item table with pricing/margins)
+- [x] Service Agreements page (recurring contracts, stats, status management)
+- [x] Reviews & Reputation page (multi-platform reviews, rating distribution, respond flow)
+- [x] Campaigns page (campaign cards, stats, create/edit/send/duplicate)
+- [x] Leads page (shared with PM, seeded with SP data)
+
+#### SP Seed Data & Automation
+- [x] `seed_fs_data` command with `--only` flag (`customers`, `work-orders`, `pricebook`, `estimates`, `marketing`, `leads`, `agreements`)
+- [x] `seed_work_orders` command for schedule demo data
+- [x] `seed_agent_tasks --vertical=fs` for SP command center
+- [x] `build.sh` updated with SP seed commands for production deployment
+- [x] `create_admin` command creates demo-fs user with `ROLE_ADMIN` + SP organization
+
+#### SP Agent System
+- [x] SP-specific agent channels (Job Scheduling, Customer Follow-up, Bookkeeping, Estimates, Reviews, Marketing)
+- [x] SP-specific command center tabs (All, Active, Schedule, Jobs, Estimates, Customers)
+- [x] SP-specific quick action buttons (New Job, New Estimate, New Customer, Schedule, Dispatch, Pricebook)
+- [x] SP-specific command suggestions
 
 ### In-progress (this cycle)
 
@@ -105,28 +163,26 @@
 
 ---
 
-## Phase 2: Accounting Polish & Bank Integration 🔄
+## Phase 2: SP Polish & Production Readiness 🔄
 
-### Accounting Polish (Next Up)
-- [ ] Test Record Income / Record Expense / Transfer dialogs end-to-end
-- [ ] Test journal entry creation and posting flow
-- [ ] Verify P&L, balance sheet, trial balance reports produce correct data
-- [ ] Test accounting period locking (prevent posting to locked periods)
-- [ ] Add sample data: create a few manual journal entries to verify the system
-- [ ] Improve auditability for import/reconciliation actions and edge-case reporting
+### SP UI Polish (In Progress)
+- [ ] Schedule page: Fix calendar data rendering (jobs not appearing on Day/Week/Month views)
+- [ ] Schedule page: Current time indicator, compact time slots, job blocks on calendar
+- [ ] Dispatch page: Full redesign with technician row layout, compact job cards, timeline view
+- [ ] Jobs page: Fix action button alignment, overflow menu for secondary actions
+- [ ] Customers page: Avatar initials, clickable names, detail drawer, filter chips
+- [ ] Technicians page: Detail drawer, performance stats, realistic seed data
+- [ ] Pricebook page: Fix margin calculation display, SKU codes, sortable columns
+- [ ] Reviews page: Platform-colored borders, reviewer avatars, inline response display
+- [ ] Campaigns page: Progress bars for open/click rates, proper create/edit dialog
+- [ ] Dashboard: Add remaining agent channels (Bookkeeping, Estimates, Reviews, Marketing)
+- [ ] Dashboard: Seed and display command center feed with agent tasks
 
-### Bank Account Integration (Plaid)
-- [ ] Plaid Link integration for connecting bank accounts
-- [ ] BankAccount model (institution, account name, mask, Plaid tokens)
-- [ ] Automatic transaction import from Plaid
-- [ ] Duplicate detection via transaction hash
-- [ ] Manual Plaid export reconciliation UI for unresolved differences
-
-### Transaction Import (CSV/OFX)
-- [x] CSV upload and parse for manual bank statement import
-- [x] Column mapping UI for CSV imports
-- [x] Staged review before booking
-- [ ] OFX file support
+### SP Data Quality
+- [ ] Estimate titles: Replace generic "FS Demo" titles with realistic service descriptions
+- [ ] Technician seed data: Create named technicians with specialties instead of "Premier Plumbing Co."
+- [ ] Service agreement seed data: Populate with realistic recurring contracts
+- [ ] Lead seed data: Populate with realistic service inquiry leads
 
 ---
 
@@ -223,6 +279,37 @@
 - [ ] Role-based permissions (admin, accountant, maintenance, read-only)
 - [ ] API access for third-party integrations
 - [ ] White-label option
+
+---
+
+## Phase 7: SP Advanced Features
+
+### Mobile Technician App
+- [ ] Technician mobile view (today's jobs, navigation, job completion)
+- [ ] On-site estimate builder with pricebook integration
+- [ ] Photo capture and attachment to work orders
+- [ ] Customer signature capture on completion
+- [ ] GPS time tracking and travel logging
+
+## Phase 8: SP Integrations
+- [ ] QuickBooks Online sync (invoices, payments, chart of accounts)
+- [ ] Google Business Profile integration (real review sync)
+- [ ] Stripe payment processing for invoices
+- [ ] Twilio SMS for appointment reminders and "on my way" notifications
+- [ ] Google Maps / route optimization for dispatch
+
+## Phase 9: SP Reporting & Analytics
+- [ ] Technician performance reports (jobs completed, revenue, ratings)
+- [ ] Revenue by service type / trade / customer
+- [ ] Customer lifetime value tracking
+- [ ] Marketing campaign ROI tracking
+- [ ] Seasonal demand forecasting
+
+## Phase 10: Healthcare Vertical (Onyx HC)
+- [ ] Healthcare-specific models and workflows
+- [ ] Electric Blue color scheme (`#3B82F6` primary)
+- [ ] HC-specific landing page and registration flow
+- [ ] Domain: onyx-hc.com
 
 ---
 

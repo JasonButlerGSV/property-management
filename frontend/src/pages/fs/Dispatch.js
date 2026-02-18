@@ -2,7 +2,6 @@
 import {
   Alert,
   Avatar,
-  Badge,
   Box,
   Button,
   Card,
@@ -16,11 +15,14 @@ import {
   DialogTitle,
   Divider,
   IconButton,
+  Link,
   MenuItem,
   Paper,
   Snackbar,
   Stack,
+  SvgIcon,
   TextField,
+  Tooltip,
   Typography,
 } from "@mui/material";
 import ArrowBackIosNewIcon from "@mui/icons-material/ArrowBackIosNew";
@@ -33,6 +35,11 @@ import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import PersonIcon from "@mui/icons-material/Person";
 import DoneAllIcon from "@mui/icons-material/DoneAll";
 import TimerIcon from "@mui/icons-material/Timer";
+import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
+import ChevronRightIcon from "@mui/icons-material/ChevronRight";
+import DragIndicatorIcon from "@mui/icons-material/DragIndicator";
+import CalendarMonthIcon from "@mui/icons-material/CalendarMonth";
+import { Link as RouterLink } from "react-router-dom";
 
 import {
   addWorkOrderNote,
@@ -138,16 +145,81 @@ const formatDateTime = (value) => {
   }).format(date);
 };
 
-const formatDateLabel = (value) => {
+const formatLongDateLabel = (value) => {
   const date = parseDateFromInput(value);
   if (Number.isNaN(date.getTime())) return "";
   return new Intl.DateTimeFormat("en-US", {
-    weekday: "short",
-    month: "short",
+    weekday: "long",
+    month: "long",
     day: "numeric",
     year: "numeric",
   }).format(date);
 };
+
+const formatCurrentTimeLabel = (value) =>
+  new Intl.DateTimeFormat("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(value);
+
+const formatCurrency = (value) =>
+  new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: 0,
+  }).format(Number.isFinite(Number(value)) ? Number(value) : 0);
+
+const pluralize = (count, singular, plural) => `${count} ${count === 1 ? singular : plural}`;
+
+const getJobRevenueEstimate = (job) => {
+  const candidates = [
+    job.price,
+    job.quoted_price,
+    job.estimated_price,
+    job.estimated_cost,
+    job.total_amount,
+    job.amount,
+    job.charge_amount,
+  ];
+  for (const candidate of candidates) {
+    const parsed = Number(candidate);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return parsed;
+    }
+  }
+  return 0;
+};
+
+const LucideBriefcase = (props) => (
+  <SvgIcon viewBox="0 0 24 24" fill="none" stroke="currentColor" {...props}>
+    <path d="M2 7h20" />
+    <path d="M4 7v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7" />
+    <path d="M6 7V5a3 3 0 0 1 3-3h6a3 3 0 0 1 3 3v2" />
+    <path d="M8 11h8" />
+  </SvgIcon>
+);
+
+const LucideAlertCircle = (props) => (
+  <SvgIcon viewBox="0 0 24 24" fill="none" stroke="currentColor" {...props}>
+    <circle cx="12" cy="12" r="10" />
+    <line x1="12" y1="8" x2="12" y2="12" />
+    <path d="M12 16h.01" />
+  </SvgIcon>
+);
+
+const LucideClock = (props) => (
+  <SvgIcon viewBox="0 0 24 24" fill="none" stroke="currentColor" {...props}>
+    <circle cx="12" cy="12" r="10" />
+    <polyline points="12 6 12 12 16 14" />
+  </SvgIcon>
+);
+
+const LucideCheckCircle = (props) => (
+  <SvgIcon viewBox="0 0 24 24" fill="none" stroke="currentColor" {...props}>
+    <circle cx="12" cy="12" r="10" />
+    <path d="m9 12 2 2 4-4" />
+  </SvgIcon>
+);
 
 const normalizeList = (payload) => {
   if (Array.isArray(payload)) return payload;
@@ -173,12 +245,48 @@ const statusChipStyle = (status) => {
   };
 };
 
+const jobStatusDisplay = (status) => {
+  const statusMap = {
+    scheduled: { label: "Scheduled", color: "#f59e0b" },
+    assigned: { label: "Assigned", color: "#f59e0b" },
+    accepted: { label: "Accepted", color: "#f59e0b" },
+    in_progress: { label: "In Progress", color: "#3b82f6" },
+    completed: { label: "Completed", color: "#22c55e" },
+    en_route: { label: "En Route", color: "#a78bfa" },
+    cancelled: { label: "Cancelled", color: "#64748b" },
+    rejected: { label: "Rejected", color: "#64748b" },
+  };
+  return statusMap[status] || { label: humanizeStatus(status), color: "#3b82f6" };
+};
+
 const priorityChipStyle = (priority) => {
   const color = PRIORITY_COLORS[priority] || "#6b7280";
   return {
     backgroundColor: `${color}26`,
     color,
   };
+};
+
+const priorityDotColor = (priority) => {
+  const normalized = (priority || "medium").toLowerCase();
+  if (normalized.includes("high") || normalized === "emergency") return "#ef4444";
+  if (normalized === "medium") return "#f59e0b";
+  return "#22c55e";
+};
+
+const parseTechnicianStatus = (technician) => {
+  if (!technician) return { label: "Off Duty", color: "#94a3b8", tone: "off" };
+  if (technician.status === "off_duty" || technician.status === "off-duty" || technician.availability === "off") {
+    return { label: "Off Duty", color: "#64748b", tone: "off" };
+  }
+  const jobs = Array.isArray(technician.jobs) ? technician.jobs : [];
+  if (jobs.some((job) => ["in_progress", "accepted", "assigned", "scheduled"].includes(job.status))) {
+    return { label: "On Job", color: "#3b82f6", tone: "on" };
+  }
+  if (jobs.length > 0) {
+    return { label: "Available", color: "#22c55e", tone: "available" };
+  }
+  return { label: "Available", color: "#22c55e", tone: "available" };
 };
 
 const parseHourMinute = (value) => {
@@ -273,22 +381,43 @@ function FSDispatch() {
   const [newNoteText, setNewNoteText] = useState("");
   const [actioningId, setActioningId] = useState(null);
   const [noteSaving, setNoteSaving] = useState(false);
+  const [currentTime, setCurrentTime] = useState(new Date());
+  const [hoveredJobId, setHoveredJobId] = useState(null);
+  const [isUnassignedCollapsed, setIsUnassignedCollapsed] = useState(false);
 
   const [snack, setSnack] = useState({ open: false, message: "", severity: "success" });
   const intervalRef = useRef(null);
+  const tickerRef = useRef(null);
 
   const unassignedJobs = useMemo(() => sortJobs(dispatch.unassigned || []), [dispatch.unassigned]);
 
   const techColumns = useMemo(() =>
     (dispatch.technicians || []).map((technician) => {
       const jobs = sortJobs(technician.jobs || []);
-      const allOnTrack = jobs.every((job) => job.status !== "cancelled" && job.status !== "rejected");
-      return { ...technician, jobs, allOnTrack };
+      const availability = parseTechnicianStatus({ ...technician, jobs });
+      return { ...technician, jobs, availability };
     }),
     [dispatch.technicians]
   );
 
   const allAssignedJobs = useMemo(() => techColumns.flatMap((tech) => tech.jobs), [techColumns]);
+  const allBoardJobs = useMemo(() => {
+    const jobs = [...unassignedJobs, ...allAssignedJobs];
+    const indexed = new Map();
+    jobs.forEach((job) => {
+      if (job?.id != null) {
+        indexed.set(String(job.id), job);
+      }
+    });
+    return Array.from(indexed.values());
+  }, [allAssignedJobs, unassignedJobs]);
+  const hasUnassignedJobs = unassignedJobs.length > 0;
+  const hasTechnicians = techColumns.length > 0;
+  const hasJobsToday = allBoardJobs.length > 0 || completedToday > 0;
+  const upcomingJobs = allBoardJobs.filter(
+    (job) => !["completed", "cancelled", "rejected", "in_progress"].includes(job.status)
+  ).length;
+  const estimatedRevenue = allBoardJobs.reduce((accumulator, job) => accumulator + getJobRevenueEstimate(job), 0);
 
   const stats = useMemo(() => {
     const inProgress = allAssignedJobs.filter((job) => job.status === "in_progress").length;
@@ -333,7 +462,7 @@ function FSDispatch() {
       setCompletedToday(completedForDay.length);
       setTechnicians(normalizeList(techResponse?.data));
     } catch (error) {
-      showSnack(error?.response?.data?.detail || "Failed to load dispatch board", "error");
+    showSnack(error?.response?.data?.detail || "Failed to load dispatch board", "error");
     } finally {
       setLoading(false);
     }
@@ -355,10 +484,25 @@ function FSDispatch() {
     };
   }, [loadBoard]);
 
+  useEffect(() => {
+    tickerRef.current = window.setInterval(() => {
+      setCurrentTime(new Date());
+    }, 10000);
+    return () => {
+      if (tickerRef.current) {
+        window.clearInterval(tickerRef.current);
+      }
+    };
+  }, []);
+
   const adjustDate = (days) => {
     const next = parseDateFromInput(selectedDate);
     next.setDate(next.getDate() + days);
     setSelectedDate(parseDateInput(next));
+  };
+
+  const goToday = () => {
+    setSelectedDate(parseDateInput(new Date()));
   };
 
   const getTechValue = (technician) => {
@@ -372,10 +516,10 @@ function FSDispatch() {
     return technician.name;
   };
 
-  const openAssignDialog = (job) => {
+  const openAssignDialog = (job, preselectedTechnician = "") => {
     setAssignJob(job);
     setAssignForm({
-      assigned_to: "",
+      assigned_to: preselectedTechnician || "",
       scheduled_date: toDateTimeInputValue(job.scheduled_date || `${selectedDate}T09:00`),
       estimated_duration_minutes: Number(job.estimated_duration_minutes || 60),
     });
@@ -412,6 +556,7 @@ function FSDispatch() {
     setNewNoteText("");
     setActioningId(null);
   };
+
   const saveAssignment = async () => {
     if (!assignJob || !assignForm.assigned_to) {
       showSnack("Select a technician before saving", "warning");
@@ -530,501 +675,581 @@ function FSDispatch() {
         color: "#e2e8f0",
       }}
     >
-      <Stack spacing={3}>
-        <Stack spacing={2}>
-          <Stack spacing={0.5}>
-            <Typography variant="h4" fontWeight="700" color="#f8fafc">
-              Dispatch Board
-            </Typography>
-            <Typography color="#94a3b8">Manage today's field operations</Typography>
-          </Stack>
+      <Stack spacing={2.25}>
+        <Stack spacing={0.5}>
+          <Typography variant="h4" fontWeight="700" color="#f8fafc">
+            Dispatch Board
+          </Typography>
+          <Typography color="#94a3b8">Manage today's field operations</Typography>
+        </Stack>
 
-          <Paper
-            sx={{
-              p: 2,
-              borderRadius: 2,
-              border: "1px solid #1e293b",
-              backgroundColor: "#0b1220",
-            }}
-          >
-            <Stack
-              direction={{ xs: "column", sm: "row" }}
-              spacing={2}
-              alignItems={{ xs: "stretch", sm: "center" }}
-              justifyContent="space-between"
-            >
-              <Stack direction="row" spacing={1} alignItems="center">
+        <Paper
+          sx={{
+            p: 2,
+            borderRadius: 2,
+            border: "1px solid #1e293b",
+            backgroundColor: "#0b1220",
+          }}
+        >
+          <Stack direction={{ xs: "column", sm: "row" }} spacing={2} alignItems={{ xs: "stretch", sm: "center" }} justifyContent="space-between">
+            <Stack direction="row" spacing={1} alignItems="center">
+              <Tooltip title="Previous day">
                 <IconButton
-                  sx={{ color: "#93c5fd" }}
+                  sx={{
+                    color: "#93c5fd",
+                    border: "1px solid transparent",
+                    "&:hover": {
+                      backgroundColor: "rgba(59, 130, 246, 0.12)",
+                      borderColor: "rgba(147, 197, 253, 0.35)",
+                    },
+                  }}
                   onClick={() => adjustDate(-1)}
                   size="small"
                 >
                   <ArrowBackIosNewIcon fontSize="small" />
                 </IconButton>
-                <TextField
-                  type="date"
-                  size="small"
-                  value={selectedDate}
-                  onChange={(event) => setSelectedDate(parseDateInput(event.target.value))}
-                  sx={{ width: { xs: 150, sm: 180 }, input: { color: "#e2e8f0" } }}
-                />
-                <Typography color="#cbd5e1" minWidth={165}>
-                  {formatDateLabel(selectedDate)}
-                </Typography>
+              </Tooltip>
+              <Typography color="#e2e8f0" fontSize={16} fontWeight={600} minWidth={235}>
+                {formatLongDateLabel(selectedDate)}
+              </Typography>
+              <Tooltip title="Next day">
                 <IconButton
-                  sx={{ color: "#93c5fd" }}
+                  sx={{
+                    color: "#93c5fd",
+                    border: "1px solid transparent",
+                    "&:hover": {
+                      backgroundColor: "rgba(59, 130, 246, 0.12)",
+                      borderColor: "rgba(147, 197, 253, 0.35)",
+                    },
+                  }}
                   onClick={() => adjustDate(1)}
                   size="small"
                 >
                   <ArrowForwardIosIcon fontSize="small" />
                 </IconButton>
-                <Button
-                  color="secondary"
-                  variant="contained"
-                  startIcon={loading ? <CircularProgress size={16} color="inherit" /> : <RefreshIcon />}
-                  onClick={loadBoard}
-                  disabled={loading}
-                  sx={{ backgroundColor: "#334155", color: "#e2e8f0", ":hover": { backgroundColor: "#1e293b" } }}
-                >
-                  Refresh
-                </Button>
-              </Stack>
-            </Stack>
-          </Paper>
-
-          <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
-            <Paper
-              sx={{
-                flex: 1,
-                p: 2,
-                borderRadius: 2,
-                border: "1px solid #1e293b",
-                background: "linear-gradient(120deg, #0f172a 0%, #1e293b 100%)",
-              }}
-            >
-              <Typography color="#94a3b8">Total Jobs</Typography>
-              <Typography variant="h4" fontWeight="600" color="#f8fafc">
-                {stats.total}
-              </Typography>
-            </Paper>
-            <Paper
-              sx={{
-                flex: 1,
-                p: 2,
-                borderRadius: 2,
-                border: "1px solid #1e293b",
-                background: "linear-gradient(120deg, #0f172a 0%, #1e293b 100%)",
-              }}
-            >
-              <Typography color="#94a3b8">Unassigned</Typography>
-              <Typography
-                variant="h4"
-                fontWeight="600"
-                sx={{ color: stats.unassigned > 0 ? "#ef4444" : "#22c55e" }}
+              </Tooltip>
+              <Button
+                variant="outlined"
+                size="small"
+                onClick={goToday}
+                sx={{ borderColor: "#334155", color: "#cbd5e1", textTransform: "none" }}
               >
-                {stats.unassigned}
+                Today
+              </Button>
+            </Stack>
+            <Stack direction="row" spacing={1.5} alignItems="center">
+              <Typography color="#94a3b8" variant="body2">
+                Current time: {formatCurrentTimeLabel(currentTime)}
               </Typography>
-            </Paper>
-            <Paper
-              sx={{
-                flex: 1,
-                p: 2,
-                borderRadius: 2,
-                border: "1px solid #1e293b",
-                background: "linear-gradient(120deg, #0f172a 0%, #1e293b 100%)",
-              }}
-            >
-              <Typography color="#94a3b8">In Progress</Typography>
-              <Typography variant="h4" fontWeight="600" color="#f8fafc">
-                {stats.inProgress}
-              </Typography>
-            </Paper>
-            <Paper
-              sx={{
-                flex: 1,
-                p: 2,
-                borderRadius: 2,
-                border: "1px solid #1e293b",
-                background: "linear-gradient(120deg, #0f172a 0%, #1e293b 100%)",
-              }}
-            >
-              <Typography color="#94a3b8">Completed Today</Typography>
-              <Typography variant="h4" fontWeight="600" color="#22c55e">
-                {stats.completed}
-              </Typography>
-            </Paper>
+              <Tooltip title="Refresh">
+                <span>
+                  <IconButton onClick={loadBoard} disabled={loading} sx={{ color: "#93c5fd" }} size="small">
+                    {loading ? <CircularProgress size={16} color="inherit" /> : <RefreshIcon />}
+                  </IconButton>
+                </span>
+              </Tooltip>
+            </Stack>
           </Stack>
+        </Paper>
+
+        <Stack direction={{ xs: "column", lg: "row" }} spacing={2}>
+          {[
+            { label: "Total", value: stats.total, Icon: LucideBriefcase, color: "#14b8a6" },
+            { label: "Unassigned", value: stats.unassigned, Icon: LucideAlertCircle, color: "#f59e0b" },
+            { label: "In Progress", value: stats.inProgress, Icon: LucideClock, color: "#3b82f6" },
+            { label: "Completed", value: stats.completed, Icon: LucideCheckCircle, color: "#22c55e" },
+          ].map((card) => {
+            const CardIcon = card.Icon;
+            return (
+              <Paper
+                key={card.label}
+                sx={{
+                  flex: 1,
+                  p: 2,
+                  borderRadius: 2,
+                  border: "1px solid #1e293b",
+                  borderTop: `4px solid ${card.color}`,
+                  background: "linear-gradient(120deg, #0f172a 0%, #1e293b 100%)",
+                }}
+              >
+                <Stack direction="row" spacing={1.25} alignItems="center" mb={1}>
+                  <CardIcon sx={{ color: card.color, fontSize: 18 }} />
+                  <Typography color="#94a3b8">{card.label}</Typography>
+                </Stack>
+                <Typography sx={{ fontSize: "28px", lineHeight: 1.1, fontWeight: 700, color: "#f8fafc" }}>
+                  {card.value}
+                </Typography>
+              </Paper>
+            );
+          })}
         </Stack>
 
         <Stack direction={{ xs: "column", lg: "row" }} spacing={2} alignItems="stretch">
           <Paper
             sx={{
-              width: { xs: "100%", lg: 280 },
-              p: 2,
+              flex: 1,
+              minWidth: 0,
               borderRadius: 2,
               border: "1px solid #1e293b",
-              minHeight: 520,
               backgroundColor: "#0b1220",
             }}
           >
-            <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between" mb={2}>
+            <Stack direction="row" justifyContent="space-between" alignItems="center" p={2}>
               <Stack direction="row" spacing={1} alignItems="center">
-                <DoneAllIcon sx={{ color: "#22c55e" }} />
-                <Typography fontWeight="600">Unassigned</Typography>
+                <PersonIcon sx={{ color: "#94a3b8" }} />
+                <Typography fontWeight="600">Technician Board</Typography>
               </Stack>
-              <Badge
-                badgeContent={unassignedJobs.length}
-                color={unassignedJobs.length > 0 ? "error" : "success"}
-              />
+              <Typography color="#94a3b8">
+                {techColumns.length} {techColumns.length === 1 ? "Technician" : "Technicians"}
+              </Typography>
             </Stack>
 
-            <Stack spacing={1.5}>
+            <Stack spacing={1.25} sx={{ p: 2, pt: 0 }}>
               {loading ? (
-                <Box sx={{ display: "flex", justifyContent: "center", py: 4 }}>
-                  <CircularProgress size={24} color="secondary" />
+                <Box sx={{ display: "flex", justifyContent: "center", py: 8 }}>
+                  <CircularProgress />
                 </Box>
-              ) : unassignedJobs.length === 0 ? (
-                <Box
+              ) : !hasTechnicians ? (
+                <Paper
+                  variant="outlined"
                   sx={{
-                    p: 2,
-                    borderRadius: 1,
-                    border: "1px solid rgba(34, 197, 94, 0.3)",
-                    backgroundColor: "rgba(34, 197, 94, 0.08)",
+                    p: 3,
+                    borderRadius: 2,
+                    borderColor: "#334155",
+                    backgroundColor: "#111827",
                     textAlign: "center",
                   }}
                 >
-                  <Typography sx={{ color: "#22c55e", fontSize: 13 }}>&#10003; All jobs assigned</Typography>
-                </Box>
+                  <Stack spacing={1.5} alignItems="center">
+                    <PersonIcon sx={{ color: "#94a3b8", fontSize: 34 }} />
+                    <Typography color="#94a3b8">No technicians available</Typography>
+                    <Button
+                      variant="contained"
+                      size="small"
+                      component={RouterLink}
+                      to="/fs/technicians"
+                      sx={{ textTransform: "none", backgroundColor: "#334155" }}
+                    >
+                      Add Technician
+                    </Button>
+                  </Stack>
+                </Paper>
+              ) : !hasJobsToday ? (
+                <Paper
+                  variant="outlined"
+                  sx={{
+                    p: 4,
+                    borderRadius: 2,
+                    borderColor: "#334155",
+                    backgroundColor: "#111827",
+                  }}
+                >
+                  <Stack alignItems="center" spacing={1.5}>
+                    <CalendarMonthIcon sx={{ color: "#94a3b8", fontSize: 30 }} />
+                    <Typography align="center" color="#94a3b8">
+                      No jobs scheduled for today
+                    </Typography>
+                    <Link component={RouterLink} to="/fs/schedule" underline="hover">
+                      View Schedule
+                    </Link>
+                  </Stack>
+                </Paper>
               ) : (
-                unassignedJobs.map((job) => (
-                  <Card
-                    key={job.id}
-                    onClick={() => openJobDetails(job)}
+                techColumns.map((technician) => (
+                  <Paper
+                    key={technician.id}
                     sx={{
                       borderRadius: 2,
-                      backgroundColor: "#111827",
-                      border: "1px solid #1f2937",
-                      cursor: "pointer",
+                      border: "1px solid #1e293b",
+                      backgroundColor: "#0f172a",
+                      display: "flex",
+                      overflow: "hidden",
                     }}
                   >
-                    <CardContent sx={{ pb: 1 }}>
-                      <Stack spacing={1.2}>
-                        <Stack direction="row" justifyContent="space-between" alignItems="center">
-                          <Typography fontWeight="600" color="#f1f5f9">
-                            {getJobName(job)}
+                    <Stack
+                      sx={{
+                        width: 250,
+                        p: 1.5,
+                        borderRight: "1px solid #1e293b",
+                      }}
+                      justifyContent="space-between"
+                    >
+                      <Stack direction="row" spacing={1.2} alignItems="center">
+                        <Avatar sx={{ width: 40, height: 40, fontSize: "1rem", bgcolor: "#334155" }}>
+                          {initials(getTechName(technician)) || "T"}
+                        </Avatar>
+                        <Stack spacing={0.15} minWidth={0}>
+                          <Typography color="#f8fafc" fontSize={14} fontWeight={600} noWrap>
+                            {getTechName(technician)}
                           </Typography>
-                          <Chip
-                            size="small"
-                            label={timeWindow(job)}
-                            sx={{
-                              backgroundColor: "#0b1220",
-                              color: "#cbd5e1",
-                              border: "1px solid #334155",
-                              fontSize: "0.72rem",
-                            }}
-                          />
-                        </Stack>
-
-                        <Typography variant="body2" color="#94a3b8">
-                          {getCustomerName(job)}
-                        </Typography>
-                        <Typography variant="caption" color="#94a3b8">
-                          {getJobAddress(job)}
-                        </Typography>
-                        <Stack direction="row" spacing={1} alignItems="center">
-                          <Chip
-                            size="small"
-                            label={getJobTypeChipLabel(job)}
-                            sx={{
-                              backgroundColor: "#172554",
-                              color: "#93c5fd",
-                            }}
-                          />
-                          <Chip
-                            size="small"
-                            label={job.priority || "medium"}
-                            sx={priorityChipStyle(job.priority || "medium")}
-                          />
+                          <Typography color="#94a3b8" fontSize={12} noWrap>
+                            {technician.role || technician.type || "Technician"}
+                          </Typography>
                         </Stack>
                       </Stack>
-                    </CardContent>
-                    <CardActions>
-                      <Button
-                        size="small"
-                        startIcon={<AssignmentIndIcon fontSize="small" />}
-                        variant="contained"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          openAssignDialog(job);
-                        }}
-                        sx={{ color: "#e2e8f0", backgroundColor: "#334155", textTransform: "none" }}
-                      >
-                        Assign
-                      </Button>
-                      <Button
-                        size="small"
-                        startIcon={<VisibilityIcon fontSize="small" />}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          openJobDetails(job);
-                        }}
-                        sx={{ color: "#94a3e8", textTransform: "none" }}
-                      >
-                        View
-                      </Button>
-                    </CardActions>
-                  </Card>
-                ))
-              )}
-            </Stack>
-          </Paper>
-          <Box sx={{ flex: 1, minWidth: 0 }}>
-            <Paper
-              sx={{
-                p: 2,
-                borderRadius: 2,
-                border: "1px solid #1e293b",
-                backgroundColor: "#0b1220",
-                minHeight: 520,
-              }}
-            >
-              <Stack direction="row" justifyContent="space-between" alignItems="center" mb={2}>
-                <Typography variant="h6" color="#f8fafc">
-                  Technician Board
-                </Typography>
-                <Stack direction="row" spacing={1} alignItems="center">
-                  <PersonIcon sx={{ color: "#94a3b8" }} />
-                  <Typography variant="body2" color="#94a3b8">
-                    {techColumns.length} technicians
-                  </Typography>
-                </Stack>
-              </Stack>
 
-              <Box sx={{ display: "flex", gap: 2, overflowX: "auto", pb: 1 }}>
-                {loading ? (
-                  <Box sx={{ display: "flex", justifyContent: "center", width: "100%", py: 8 }}>
-                    <CircularProgress />
-                  </Box>
-                ) : techColumns.length === 0 ? (
-                  <Paper
-                    variant="outlined"
-                    sx={{
-                      minWidth: 280,
-                      borderRadius: 2,
-                      borderColor: "#334155",
-                      p: 3,
-                      backgroundColor: "#111827",
-                    }}
-                  >
-                    <Stack spacing={1} alignItems="center">
-                      <PersonIcon sx={{ color: "#94a3b8", fontSize: 34 }} />
-                      <Typography color="#94a3b8">No technicians available</Typography>
-                    </Stack>
-                  </Paper>
-                ) : (
-                  techColumns.map((technician) => (
-                    <Paper
-                      key={technician.id}
-                      sx={{
-                        minWidth: 320,
-                        maxWidth: 320,
-                        flex: "0 0 320px",
-                        borderRadius: 2,
-                        border: "1px solid #1e293b",
-                        backgroundColor: "#0f172a",
-                      }}
-                    >
-                      <Box
-                        sx={{
-                          p: 2,
-                          borderBottom: "1px solid #1e293b",
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                        }}
-                      >
-                        <Stack direction="row" spacing={1.5} alignItems="center">
-                          <Avatar
-                            sx={{
-                              width: 30,
-                              height: 30,
-                              fontSize: "0.75rem",
-                              bgcolor: "#334155",
-                            }}
-                          >
-                            {initials(getTechName(technician)) || "T"}
-                          </Avatar>
-                          <Stack spacing={0}>
-                            <Typography fontWeight="600" color="#f8fafc">
-                              {getTechName(technician)}
-                            </Typography>
-                            <Typography variant="caption" color="#94a3b8">
-                              {technician.role || technician.type || "Technician"}
-                            </Typography>
-                          </Stack>
-                        </Stack>
-                        <Stack direction="row" spacing={1} alignItems="center">
-                          <Badge
-                            color="primary"
-                            badgeContent={technician.jobs.length}
-                            sx={{
-                              "& .MuiBadge-badge": {
-                                backgroundColor: "#1e293b",
-                                color: "#e2e8f0",
-                              },
-                            }}
-                          >
-                            <Chip
-                              label="Jobs"
-                              size="small"
-                              sx={{ backgroundColor: "#1f2937", color: "#94a3b8" }}
-                            />
-                          </Badge>
+                      <Stack direction="row" spacing={1} alignItems="center" mt={1.5} justifyContent="space-between">
+                        <Chip
+                          size="small"
+                          label={pluralize(technician.jobs.length, "job", "jobs")}
+                          sx={{ backgroundColor: "#1f2937", color: "#94a3b8" }}
+                        />
+                        <Stack direction="row" spacing={0.5} alignItems="center">
                           <Box
                             sx={{
-                              width: 10,
-                              height: 10,
+                              width: 8,
+                              height: 8,
                               borderRadius: "50%",
-                              bgcolor: technician.allOnTrack ? "#22c55e" : "#f59e0b",
+                              bgcolor: technician.availability.color,
                             }}
                           />
+                          <Typography
+                            fontSize={12}
+                            color={technician.availability.tone === "off" ? "#94a3b8" : "#94a3e8"}
+                          >
+                            {technician.availability.label}
+                          </Typography>
                         </Stack>
-                      </Box>
+                      </Stack>
+                    </Stack>
 
-                      <Stack spacing={1.5} sx={{ p: 2 }}>
+                    <Box sx={{ flex: 1, minWidth: 0, p: 1.5 }}>
+                      <Box sx={{ display: "flex", alignItems: "stretch", gap: 1.5, overflowX: "auto", pb: 1 }}>
                         {technician.jobs.length === 0 ? (
                           <Paper
                             variant="outlined"
                             sx={{
-                              p: 3,
+                              width: 240,
+                              minHeight: 120,
                               borderRadius: 2,
                               borderColor: "#334155",
                               backgroundColor: "#111827",
-                              textAlign: "center",
+                              display: "flex",
+                              flexDirection: "column",
+                              justifyContent: "center",
+                              alignItems: "center",
+                              gap: 1.5,
                             }}
                           >
-                            <Typography color="#64748b">No jobs scheduled</Typography>
+                            <Typography color="#64748b" fontSize={13}>
+                              No jobs assigned
+                            </Typography>
+                            <Button
+                              component={RouterLink}
+                              to="/fs/schedule"
+                              size="small"
+                              variant="outlined"
+                              sx={{ textTransform: "none", color: "#94a3b8", borderColor: "#334155" }}
+                            >
+                              + Assign Job
+                            </Button>
                           </Paper>
                         ) : (
                           technician.jobs.map((job) => {
                             const isActioning = actioningId === job.id;
+                            const jobStatus = jobStatusDisplay(job.status);
                             return (
                               <Card
                                 key={job.id}
+                                onMouseEnter={() => setHoveredJobId(job.id)}
+                                onMouseLeave={() => setHoveredJobId(null)}
                                 onClick={() => openJobDetails(job)}
                                 sx={{
+                                  position: "relative",
+                                  width: 200,
+                                  minHeight: 120,
                                   borderRadius: 2,
-                                  border: "1px solid #374151",
+                                  border: "1px solid #334155",
+                                  borderLeft: `5px solid ${jobStatus.color}`,
                                   backgroundColor: "#111827",
+                                  boxShadow: "0 14px 30px rgba(2, 6, 23, 0.35)",
                                   cursor: "pointer",
+                                  overflow: "hidden",
                                 }}
                               >
                                 <CardContent sx={{ pb: 1 }}>
-                                  <Stack spacing={1}>
-                                    <Stack direction="row" justifyContent="space-between" alignItems="center">
-                                      <Typography fontWeight="600" color="#f8fafc">
-                                        {timeWindow(job)}
-                                      </Typography>
-                                      <Chip
-                                        size="small"
-                                        label={humanizeStatus(job.status)}
-                                        sx={{ ...statusChipStyle(job.status) }}
-                                      />
-                                    </Stack>
-                                    <Typography fontWeight="600" color="#f8fafc">
+                                  <Chip
+                                    size="small"
+                                    label={jobStatus.label}
+                                    sx={{
+                                      position: "absolute",
+                                      top: 8,
+                                      right: 8,
+                                      backgroundColor: `${jobStatus.color}20`,
+                                      color: jobStatus.color,
+                                      height: 22,
+                                      "& .MuiChip-label": { px: 1, fontSize: "0.72rem" },
+                                    }}
+                                  />
+                                  <Typography fontWeight={600} color="#e2e8f0" fontSize={13}>
+                                    {timeWindow(job)}
+                                  </Typography>
+                                  <Stack direction="row" spacing={0.5} alignItems="center" mt={0.75}>
+                                    <Box
+                                      sx={{
+                                        width: 8,
+                                        height: 8,
+                                        borderRadius: "50%",
+                                        bgcolor: priorityDotColor(job.priority),
+                                      }}
+                                    />
+                                    <Typography
+                                      fontWeight={600}
+                                      fontSize={14}
+                                      color="#f8fafc"
+                                      sx={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
+                                    >
                                       {getJobName(job)}
                                     </Typography>
-                                    <Typography variant="body2" color="#94a3b8">
-                                      {getCustomerName(job)}
-                                    </Typography>
-                                    <Typography variant="caption" color="#94a3b8">
-                                      {getJobAddress(job)}
-                                    </Typography>
-                                    <Stack direction="row" spacing={1}>
-                                      <Chip
-                                        size="small"
-                                        label={getJobTypeChipLabel(job)}
-                                        sx={{ backgroundColor: "#172554", color: "#93c5fd" }}
-                                      />
-                                      <Chip
-                                        size="small"
-                                        label={job.priority || "medium"}
-                                        sx={priorityChipStyle(job.priority || "medium")}
-                                      />
-                                    </Stack>
                                   </Stack>
+                                  <Typography
+                                    fontSize={12}
+                                    color="#94a3b8"
+                                    mt={0.5}
+                                    sx={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
+                                  >
+                                    {getCustomerName(job)}
+                                  </Typography>
+                                  <Typography
+                                    fontSize={11}
+                                    color="#94a3b8"
+                                    mt={0.5}
+                                    sx={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
+                                  >
+                                    {getJobAddress(job)}
+                                  </Typography>
                                 </CardContent>
-                                <CardActions>
-                                  <Button
-                                    size="small"
-                                    startIcon={<AssignmentIndIcon fontSize="small" />}
-                                    onClick={(event) => {
-                                      event.stopPropagation();
-                                      openAssignDialog(job);
-                                    }}
-                                    sx={{ color: "#93c5fd", textTransform: "none" }}
-                                  >
-                                    Reassign
-                                  </Button>
 
+                                <Box
+                                  sx={{
+                                    position: "absolute",
+                                    left: 0,
+                                    right: 0,
+                                    bottom: 0,
+                                    display: "flex",
+                                    justifyContent: "flex-end",
+                                    gap: 0.25,
+                                    p: 0.5,
+                                    borderTop: "1px solid rgba(148, 163, 184, 0.2)",
+                                    bgcolor: "rgba(2, 6, 23, 0.85)",
+                                    opacity: hoveredJobId === job.id ? 1 : 0,
+                                    transform: hoveredJobId === job.id ? "translateY(0)" : "translateY(8px)",
+                                    pointerEvents: hoveredJobId === job.id ? "auto" : "none",
+                                    transition: "opacity 160ms ease, transform 160ms ease",
+                                  }}
+                                >
+                                  <Tooltip title="Reassign">
+                                    <IconButton
+                                      size="small"
+                                      onClick={(event) => {
+                                        event.stopPropagation();
+                                        openAssignDialog(job);
+                                      }}
+                                      sx={{ color: "#cbd5e1" }}
+                                    >
+                                      <AssignmentIndIcon fontSize="small" />
+                                    </IconButton>
+                                  </Tooltip>
                                   {canStartWork(job.status) && (
-                                    <Button
-                                      size="small"
-                                      variant="contained"
-                                      startIcon={<PlayArrowIcon fontSize="small" />}
-                                      onClick={(event) => {
-                                        event.stopPropagation();
-                                        startJob(job);
-                                      }}
-                                      disabled={isActioning}
-                                      sx={{ backgroundColor: "#3b82f6", textTransform: "none" }}
-                                    >
-                                      Start
-                                    </Button>
+                                    <Tooltip title="Start">
+                                      <IconButton
+                                        size="small"
+                                        onClick={(event) => {
+                                          event.stopPropagation();
+                                          startJob(job);
+                                        }}
+                                        disabled={isActioning}
+                                        sx={{ color: "#93c5fd" }}
+                                      >
+                                        <PlayArrowIcon fontSize="small" />
+                                      </IconButton>
+                                    </Tooltip>
                                   )}
-
                                   {canCompleteWork(job.status) && (
-                                    <Button
+                                    <Tooltip title="Complete">
+                                      <IconButton
+                                        size="small"
+                                        onClick={(event) => {
+                                          event.stopPropagation();
+                                          completeJobAction(job);
+                                        }}
+                                        disabled={isActioning}
+                                        sx={{ color: "#22c55e" }}
+                                      >
+                                        <CheckCircleIcon fontSize="small" />
+                                      </IconButton>
+                                    </Tooltip>
+                                  )}
+                                  <Tooltip title="View">
+                                    <IconButton
                                       size="small"
-                                      variant="contained"
-                                      startIcon={<CheckCircleIcon fontSize="small" />}
                                       onClick={(event) => {
                                         event.stopPropagation();
-                                        completeJobAction(job);
+                                        openJobDetails(job);
                                       }}
-                                      disabled={isActioning}
-                                      sx={{ backgroundColor: "#22c55e", textTransform: "none" }}
+                                      sx={{ color: "#94a3b8" }}
                                     >
-                                      Complete
-                                    </Button>
-                                  )}
-
-                                  <Button
-                                    size="small"
-                                    startIcon={<VisibilityIcon fontSize="small" />}
-                                    onClick={(event) => {
-                                      event.stopPropagation();
-                                      openJobDetails(job);
-                                    }}
-                                    sx={{ color: "#cbd5e1", textTransform: "none" }}
-                                  >
-                                    View
-                                  </Button>
-                                </CardActions>
+                                      <VisibilityIcon fontSize="small" />
+                                    </IconButton>
+                                  </Tooltip>
+                                </Box>
                               </Card>
                             );
                           })
                         )}
-                      </Stack>
-                    </Paper>
-                  ))
-                )}
-              </Box>
-            </Paper>
-          </Box>
-        </Stack>
-      </Stack>
+                      </Box>
+                    </Box>
+                  </Paper>
+                ))
+              )}
+            </Stack>
+          </Paper>
 
+          <Paper
+            sx={{
+              width: hasUnassignedJobs ? (isUnassignedCollapsed ? 58 : 250) : 58,
+              borderRadius: 2,
+              border: "1px solid #1e293b",
+              backgroundColor: "#0b1220",
+              transition: "width 150ms ease",
+              flexShrink: 0,
+            }}
+          >
+            {hasUnassignedJobs ? (
+              isUnassignedCollapsed ? (
+                <Stack alignItems="center" spacing={1.5} sx={{ py: 2 }}>
+                  <Tooltip title="Expand unassigned">
+                    <IconButton
+                      size="small"
+                      onClick={() => setIsUnassignedCollapsed(false)}
+                      sx={{ color: "#93c5fd" }}
+                    >
+                      <ChevronLeftIcon />
+                    </IconButton>
+                  </Tooltip>
+                  <Typography
+                    fontSize={11}
+                    color="#94a3b8"
+                    sx={{ writingMode: "vertical-rl", transform: "rotate(180deg)" }}
+                  >
+                    Unassigned ({unassignedJobs.length})
+                  </Typography>
+                </Stack>
+              ) : (
+                <Stack spacing={1.2} sx={{ p: 1.5 }}>
+                  <Stack direction="row" spacing={0.75} alignItems="center" justifyContent="space-between">
+                    <Stack direction="row" spacing={0.75} alignItems="center">
+                      <DoneAllIcon sx={{ color: "#f59e0b", fontSize: 18 }} />
+                      <Typography fontWeight={600} sx={{ fontSize: 14 }}>
+                        Unassigned ({unassignedJobs.length})
+                      </Typography>
+                    </Stack>
+                    <Tooltip title="Collapse">
+                      <IconButton
+                        size="small"
+                        onClick={() => setIsUnassignedCollapsed(true)}
+                        sx={{ color: "#94a3b8" }}
+                      >
+                        <ChevronRightIcon />
+                      </IconButton>
+                    </Tooltip>
+                  </Stack>
+
+                  <Stack spacing={1}>
+                    {loading ? (
+                      <Box sx={{ display: "flex", justifyContent: "center", py: 3 }}>
+                        <CircularProgress size={20} />
+                      </Box>
+                    ) : (
+                      unassignedJobs.map((job) => {
+                        const priorityColor = priorityDotColor(job.priority);
+                        return (
+                          <Card
+                            key={job.id}
+                            variant="outlined"
+                            onClick={() => openJobDetails(job)}
+                            sx={{
+                              p: 1,
+                              borderRadius: 2,
+                              borderColor: "#1e293b",
+                              cursor: "grab",
+                              backgroundColor: "#111827",
+                              "&:hover": {
+                                borderColor: "#3b82f6",
+                                backgroundColor: "#1a243a",
+                              },
+                            }}
+                          >
+                            <Stack spacing={0.6}>
+                              <Stack direction="row" spacing={0.5} alignItems="center">
+                                <DragIndicatorIcon fontSize="small" sx={{ color: "#64748b" }} />
+                                <Typography fontSize={13} fontWeight={600} sx={{ whiteSpace: "nowrap" }}>
+                                  {getJobName(job)}
+                                </Typography>
+                              </Stack>
+                              <Typography
+                                color="#94a3b8"
+                                fontSize={12}
+                                sx={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
+                              >
+                                {getCustomerName(job)}
+                              </Typography>
+                              <Stack direction="row" spacing={0.5} alignItems="center">
+                                <Box
+                                  sx={{
+                                    width: 8,
+                                    height: 8,
+                                    borderRadius: "50%",
+                                    backgroundColor: priorityColor,
+                                  }}
+                                />
+                                <Typography fontSize={12} color="#94a3b8">
+                                  {job.priority || "medium"}
+                                </Typography>
+                              </Stack>
+                              <Button
+                                size="small"
+                                startIcon={<AssignmentIndIcon fontSize="small" />}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  openAssignDialog(job);
+                                }}
+                                sx={{ textTransform: "none", alignSelf: "flex-start", color: "#e2e8f0", px: 1 }}
+                              >
+                                Assign
+                              </Button>
+                            </Stack>
+                          </Card>
+                        );
+                      })
+                    )}
+                  </Stack>
+                </Stack>
+              )
+            ) : (
+              <Stack alignItems="center" spacing={1} sx={{ py: 2.5, px: 1 }}>
+                <DoneAllIcon sx={{ color: "#22c55e", fontSize: 20 }} />
+                <Typography fontSize={12} color="#22c55e">
+                  All jobs assigned
+                </Typography>
+              </Stack>
+            )}
+          </Paper>
+        </Stack>
+
+        <Paper
+          sx={{
+            p: 1.25,
+            borderRadius: 2,
+            border: "1px solid #1e293b",
+            background: "linear-gradient(120deg, #0f172a 0%, #1e293b 100%)",
+          }}
+        >
+          <Typography color="#94a3b8" fontSize={13}>
+            {stats.total} jobs today · {stats.completed} completed · {stats.inProgress} in progress · {upcomingJobs} upcoming · Est. revenue: {formatCurrency(estimatedRevenue)}
+          </Typography>
+        </Paper>
+      </Stack>
       <Dialog
         open={assignOpen}
         onClose={closeAssignDialog}
@@ -1343,4 +1568,5 @@ function FSDispatch() {
 }
 
 export default FSDispatch;
+
 

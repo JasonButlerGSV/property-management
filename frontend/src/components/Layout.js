@@ -57,6 +57,8 @@ import AiAgent from "./AiAgent";
 import verticalConfig from "../services/verticalConfig";
 
 const drawerWidth = 240;
+const FS_NAV_ACTIVE_BG = "rgba(20,184,166,0.12)";
+const FS_NAV_ACTIVE_BORDER = "#14B8A6";
 
 function BrandLogo({ accentColor = "#7C3AED", badgeLabel = "PM", isDark }) {
   return (
@@ -353,7 +355,7 @@ function Layout({ children }) {
     }));
   };
 
-  const navItemSx = (active, accentColor = theme.palette.primary.main) => ({
+  const navItemSx = (active, accentColor = theme.palette.primary.main, useFSAccent = false) => ({
     borderRadius: "8px",
     minHeight: 44,
     pl: "16px",
@@ -362,9 +364,13 @@ function Layout({ children }) {
     mx: "8px",
     gap: "12px",
     alignItems: "center",
-    backgroundColor: active ? alpha(accentColor, isDark ? 0.1 : 0.08) : "transparent",
+    backgroundColor: active
+      ? useFSAccent
+        ? FS_NAV_ACTIVE_BG
+        : alpha(accentColor, isDark ? 0.1 : 0.08)
+      : "transparent",
     borderLeft: active ? "2px solid" : "2px solid transparent",
-    borderColor: active ? accentColor : "transparent",
+    borderColor: active ? (useFSAccent ? FS_NAV_ACTIVE_BORDER : accentColor) : "transparent",
     "&:hover": {
       backgroundColor: alpha(theme.palette.text.secondary, isDark ? 0.06 : 0.04),
       "& .MuiListItemIcon-root": { color: "text.primary" },
@@ -419,7 +425,7 @@ function Layout({ children }) {
         <ListItemButton
           {...(!disableComingSoonNav ? { component: Link, to: item.path } : { component: "div", disableRipple: true })}
           sx={{
-            ...navItemSx(active, activeColor),
+            ...navItemSx(active, activeColor, isFS),
             pl: "40px",
             ...(disableComingSoonNav
               ? {
@@ -497,7 +503,7 @@ function Layout({ children }) {
     const activeColor = options.accentColor || theme.palette.primary.main;
     return (
       <ListItem disablePadding sx={{ px: 0, py: 0 }}>
-        <ListItemButton component={Link} to={item.path} sx={navItemSx(active, activeColor)}>
+        <ListItemButton component={Link} to={item.path} sx={navItemSx(active, activeColor, isFS)}>
           <ListItemIcon
             sx={{
               color: active ? activeColor : "text.secondary",
@@ -549,7 +555,7 @@ function Layout({ children }) {
   const userRoleText = isVendor
     ? "Vendor"
     : isFS
-    ? "Field Services"
+    ? "Service Pro"
     : role === "tenant"
     ? "Tenant"
     : "Landlord";

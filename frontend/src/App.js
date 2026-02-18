@@ -1,3 +1,4 @@
+import React, { Suspense } from "react";
 import {
   BrowserRouter,
   Navigate,
@@ -82,7 +83,11 @@ import FSSchedule from "./pages/fs/Schedule";
 import FSDispatch from "./pages/fs/Dispatch";
 import FSBills from "./pages/fs/Bills";
 import { UserProvider, useUser } from "./services/userContext";
+import { isSPDomain } from "./services/domainContext";
 import { ThemeModeProvider, useThemeMode } from "./services/themeContext";
+
+const SPLandingPage = React.lazy(() => import("./pages/SPLandingPage"));
+const SPRegisterPage = React.lazy(() => import("./pages/SPRegisterPage"));
 
 const createAppTheme = (mode) => {
   const isLight = mode === "light";
@@ -250,6 +255,7 @@ function OrgAdminRoute({ children }) {
 function AppContent() {
   const { mode } = useThemeMode();
   const theme = createAppTheme(mode);
+  const showSPDomain = isSPDomain();
 
   return (
     <ThemeProvider theme={theme}>
@@ -257,10 +263,11 @@ function AppContent() {
       <Box sx={{ minHeight: "100vh", bgcolor: "background.default", color: "text.primary", transition: "background-color 0.3s ease, color 0.3s ease" }}>
         <UserProvider>
             <BrowserRouter>
-            <Routes>
-                <Route path="/" element={<LandingPage />} />
+              <Suspense fallback={<CircularProgress size={20} />}>
+                <Routes>
+                <Route path="/" element={showSPDomain ? <SPLandingPage /> : <LandingPage />} />
                 <Route path="/login" element={<Login />} />
-                <Route path="/register" element={<Register />} />
+                <Route path="/register" element={showSPDomain ? <SPRegisterPage /> : <Register />} />
                 <Route path="/verify-email/:token" element={<VerifyEmail />} />
                 <Route path="/vendor/register/:token" element={<VendorRegister />} />
                 <Route path="/listing/:slug" element={<ListingPublic />} />
@@ -366,7 +373,8 @@ function AppContent() {
                   }
                 />
               </Route>
-            </Routes>
+                </Routes>
+              </Suspense>
           </BrowserRouter>
         </UserProvider>
       </Box>

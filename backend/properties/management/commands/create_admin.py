@@ -786,7 +786,7 @@ class Command(BaseCommand):
         else:
             self.stdout.write("Skipping expense journal entry lines: missing chart accounts")
 
-        # --- Demo FS ---
+        # --- Demo SP ---
         fs_org_name = "Premier Plumbing Co."
         fs_username = "demo-fs"
         fs_email = "demo-fs@onyx-pm.com"
@@ -797,7 +797,7 @@ class Command(BaseCommand):
             fs_email,
             fs_password,
         )
-        report("Demo FS user", fs_user_created)
+        report("Demo SP user", fs_user_created)
 
         fs_organization = Organization.objects.filter(owner=fs_user).filter(
             name=fs_org_name
@@ -822,7 +822,7 @@ class Command(BaseCommand):
                 "vertical": Organization.VERTICAL_FS,
             },
         )
-        self.stdout.write(f"Demo FS organization: {'created' if fs_org_created else 'already exists'}")
+        self.stdout.write(f"Demo SP organization: {'created' if fs_org_created else 'already exists'}")
 
         fs_profile, fs_profile_created = UserProfile.objects.get_or_create(
             user=fs_user,
@@ -854,7 +854,7 @@ class Command(BaseCommand):
                     "email_verified",
                 ]
             )
-        report("Demo FS user profile", fs_profile_created)
+        report("Demo SP user profile", fs_profile_created)
 
         fs_vendor, fs_vendor_created = Vendor.objects.get_or_create(
             organization=fs_organization,
@@ -868,7 +868,7 @@ class Command(BaseCommand):
                 "category": "plumbing",
                 "tax_id": "98-7654321",
                 "is_1099_eligible": True,
-                "notes": "Auto-created Field Services vendor account.",
+                "notes": "Auto-created Service Pro vendor account.",
                 "is_active": True,
                 "address": "2140 Market St, Denver, CO 80202",
             },
@@ -885,10 +885,10 @@ class Command(BaseCommand):
                     "category": "plumbing",
                     "tax_id": "98-7654321",
                     "is_1099_eligible": True,
-                    "notes": "Auto-created Field Services vendor account.",
+                    "notes": "Auto-created Service Pro vendor account.",
                     "is_active": True,
                     "organization": fs_organization,
                     "address": "2140 Market St, Denver, CO 80202",
                 },
             )
-        report("Demo FS vendor record", fs_vendor_created)
+        report("Demo SP vendor record", fs_vendor_created)

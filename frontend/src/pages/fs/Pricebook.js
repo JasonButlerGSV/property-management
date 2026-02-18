@@ -26,6 +26,7 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  TableSortLabel,
   TextField,
   Typography,
   Chip,
@@ -57,6 +58,27 @@ const UNIT_TYPE_OPTIONS = [
   { value: "linear_ft", label: "Linear Ft" },
   { value: "flat", label: "Flat Rate" },
 ];
+
+const UNIT_TYPE_LABELS = {
+  each: "Each",
+  hour: "Hour",
+  sqft: "Sq Ft",
+  linear_ft: "Linear Ft",
+  flat: "Flat Rate",
+};
+
+const CATEGORY_SKU_PREFIX = {
+  hvac: "HVAC",
+  plumbing: "PLMB",
+  electrical: "ELEC",
+  "general maintenance": "MAINT",
+  "appliance repair": "APPL",
+  painting: "PAINT",
+  flooring: "FLOOR",
+  roofing: "ROOF",
+  handyman: "HANDY",
+  landscaping: "LAND",
+};
 
 const EMPTY_ITEM_FORM = {
   name: "",
@@ -113,6 +135,29 @@ const parseNum = (value, fallback = 0) => {
   return Number.isFinite(parsed) ? parsed : fallback;
 };
 
+const calculateMarginPercent = (price, cost) => {
+  const safePrice = parseNum(price);
+  const safeCost = parseNum(cost);
+  if (!Number.isFinite(safePrice) || safePrice <= 0) {
+    return 0;
+  }
+  return ((safePrice - safeCost) / safePrice) * 100;
+};
+
+const marginColor = (margin) => {
+  if (margin > 25) return "#22c55e";
+  if (margin >= 15) return "#eab308";
+  return "#ef4444";
+};
+
+const formatUnitType = (value) => UNIT_TYPE_LABELS[normalize(value)] || "-";
+
+const formatSku = (category, index, providedSku) => {
+  if (normalize(providedSku)) return providedSku.trim();
+  const prefix = CATEGORY_SKU_PREFIX[normalize(category)] || "ITEM";
+  return `${prefix}-${String(index).padStart(3, "0")}`;
+};
+
 const parseApiError = (error) => {
   const data = error?.response?.data;
   if (!data) return "Request failed.";
@@ -133,6 +178,9 @@ function FSPricebook() {
   const [selectedCategory, setSelectedCategory] = useState(ALL_CATEGORIES_ID);
   const [categories, setCategories] = useState([]);
   const [items, setItems] = useState([]);
+  const [categorySortBy, setCategorySortBy] = useState("sort_order");
+  const [editCategoriesMode, setEditCategoriesMode] = useState(false);
+  const [tableSort, setTableSort] = useState({ key: "name", direction: "asc" });
 
   const [itemDialogOpen, setItemDialogOpen] = useState(false);
   const [itemForm, setItemForm] = useState(EMPTY_ITEM_FORM);
@@ -140,7 +188,6 @@ function FSPricebook() {
   const [editingItem, setEditingItem] = useState(null);
   const [savingItem, setSavingItem] = useState(false);
   const [deletingItemId, setDeletingItemId] = useState("");
-  const [updatingItemId, setUpdatingItemId] = useState("");
 
   const [categoryDialogOpen, setCategoryDialogOpen] = useState(false);
   const [categoryForm, setCategoryForm] = useState(EMPTY_CATEGORY_FORM);
@@ -194,20 +241,33 @@ function FSPricebook() {
 
   const categoryRows = useMemo(() => {
     const sorted = [...categories].sort((a, b) => {
+      if (categorySortBy === "name") {
+        return normalize(a.name).localeCompare(normalize(b.name));
+      }
+      if (categorySortBy === "count") {
+        const aCount = countsByCategory[toId(a.id)] || Number(a.item_count || 0);
+        const bCount = countsByCategory[toId(b.id)] || Number(b.item_count || 0);
+        if (aCount !== bCount) return bCount - aCount;
+        return normalize(a.name).localeCompare(normalize(b.name));
+      }
       const byOrder = Number(a.sort_order || 0) - Number(b.sort_order || 0);
       if (byOrder !== 0) return byOrder;
       return normalize(a.name).localeCompare(normalize(b.name));
     });
+    const visibleCategories = sorted.filter((category) => {
+      const count = countsByCategory[toId(category.id)] ?? Number(category.item_count || 0);
+      return editCategoriesMode || count > 0;
+    });
     return [
       { id: ALL_CATEGORIES_ID, name: "All Items", count: items.length, fixed: true },
       { id: UNCATEGORIZED_ID, name: "Uncategorized", count: countsByCategory[""] || 0, fixed: true },
-      ...sorted.map((category) => ({
+      ...visibleCategories.map((category) => ({
         ...category,
         id: toId(category.id),
         count: countsByCategory[toId(category.id)] ?? Number(category.item_count || 0),
       })),
     ];
-  }, [categories, countsByCategory, items.length]);
+  }, [categories, countsByCategory, items.length, categorySortBy, editCategoriesMode]);
 
   const categoryMap = useMemo(() => {
     const map = new Map();
@@ -215,7 +275,7 @@ function FSPricebook() {
     return map;
   }, [categories]);
 
-  const rows = useMemo(() => {
+  const baseRows = useMemo(() => {
     let rows = [...items];
     const normalizedCategory = normalize(selectedCategory);
 
@@ -236,6 +296,55 @@ function FSPricebook() {
     }
     return rows;
   }, [items, searchTerm, selectedCategory]);
+
+  const rows = useMemo(() => {
+    const sorted = [...baseRows].sort((a, b) => {
+      if (tableSort.key === "name") {
+        return normalize(a.name).localeCompare(normalize(b.name));
+      }
+      if (tableSort.key === "unit_price") {
+        return parseNum(a.unit_price) - parseNum(b.unit_price);
+      }
+      if (tableSort.key === "cost") {
+        return parseNum(a.cost) - parseNum(b.cost);
+      }
+      if (tableSort.key === "margin") {
+        return calculateMarginPercent(a.unit_price, a.cost) - calculateMarginPercent(b.unit_price, b.cost);
+      }
+      return 0;
+    });
+    if (tableSort.direction === "desc") sorted.reverse();
+
+    const skuCounters = {};
+    return sorted.map((item) => {
+      const displayCategory = item.category_name || categoryMap.get(toId(item.category)) || "Uncategorized";
+      const prefix = normalize(displayCategory);
+      const nextIndex = (skuCounters[prefix] || 0) + 1;
+      skuCounters[prefix] = nextIndex;
+      return {
+        ...item,
+        _displayCategory: displayCategory,
+        _margin: calculateMarginPercent(item.unit_price, item.cost),
+        _displaySku: formatSku(displayCategory, nextIndex, item.sku),
+      };
+    });
+  }, [baseRows, categoryMap, tableSort]);
+
+  const showTaxRateColumn = useMemo(() => {
+    const uniqueRates = new Set(
+      rows.map((item) => parseNum(item.tax_rate, 0).toFixed(2))
+    );
+    return uniqueRates.size > 1;
+  }, [rows]);
+
+  const tableColumnCount = showTaxRateColumn ? 10 : 9;
+
+  const cycleTableSort = (key) => {
+    setTableSort((previous) => {
+      if (previous.key !== key) return { key, direction: "asc" };
+      return { ...previous, direction: previous.direction === "asc" ? "desc" : "asc" };
+    });
+  };
 
   const openCategoryMenu = (event, category) => {
     event.stopPropagation();
@@ -349,20 +458,6 @@ function FSPricebook() {
     }
   };
 
-  const toggleItemStatus = async (item, isActive) => {
-    setUpdatingItemId(String(item.id));
-    try {
-      await updatePricebookItem(item.id, { is_active: isActive });
-      await loadPricebook();
-    } catch (submitError) {
-      const message = parseApiError(submitError);
-      showSnackbar(message, "error");
-      console.error(submitError);
-    } finally {
-      setUpdatingItemId("");
-    }
-  };
-
   const closeCategoryDialog = () => {
     setCategoryDialogOpen(false);
     setEditingCategory(null);
@@ -468,7 +563,12 @@ function FSPricebook() {
           </Typography>
         </Box>
 
-        <Stack direction="row" spacing={1}>
+        <Stack
+          direction="row"
+          spacing={1}
+          alignItems="center"
+          sx={{ flexWrap: "wrap", justifyContent: { xs: "flex-start", md: "flex-end" } }}
+        >
           <Button
             variant="contained"
             startIcon={<Add />}
@@ -483,6 +583,9 @@ function FSPricebook() {
             sx={{ textTransform: "none", borderColor: "rgba(255,255,255,0.45)" }}
           >
             + Add Category
+          </Button>
+          <Button variant="outlined" onClick={() => {}} sx={{ textTransform: "none" }}>
+            Export
           </Button>
         </Stack>
       </Box>
@@ -499,9 +602,37 @@ function FSPricebook() {
             bgcolor: "rgba(255,255,255,0.03)",
           }}
         >
-          <Typography variant="h6" sx={{ fontWeight: 700 }}>
-            Categories
-          </Typography>
+          <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 1 }}>
+            <Typography variant="h6" sx={{ fontWeight: 700 }}>
+              Categories
+            </Typography>
+            <Stack direction="row" spacing={1} alignItems="center">
+              <FormControl size="small" sx={{ minWidth: 120 }}>
+                <Select
+                  value={categorySortBy}
+                  onChange={(event) => setCategorySortBy(event.target.value)}
+                  size="small"
+                  displayEmpty
+                >
+                  <MenuItem value="sort_order">Default</MenuItem>
+                  <MenuItem value="name">Name</MenuItem>
+                  <MenuItem value="count">Items</MenuItem>
+                </Select>
+              </FormControl>
+              <Button
+                size="small"
+                variant={editCategoriesMode ? "contained" : "outlined"}
+                onClick={() => setEditCategoriesMode((previous) => !previous)}
+                sx={
+                  editCategoriesMode
+                    ? { backgroundColor: ACCENT, textTransform: "none", "&:hover": { backgroundColor: "#6749d6" } }
+                    : { textTransform: "none", borderColor: "rgba(255,255,255,0.45)" }
+                }
+              >
+                {editCategoriesMode ? "Done" : "Edit"}
+              </Button>
+            </Stack>
+          </Box>
           <Stack spacing={1} sx={{ mt: 1.5 }}>
             {loading ? (
               <Box sx={{ py: 2, display: "flex", justifyContent: "center" }}>
@@ -526,6 +657,7 @@ function FSPricebook() {
                     alignItems: "center",
                     gap: 1,
                     cursor: "pointer",
+                    borderLeft: selectedCategory === category.id ? "4px solid #7c5cfc" : "4px solid transparent",
                     backgroundColor:
                       selectedCategory === category.id ? "rgba(124,92,252,0.12)" : "rgba(255,255,255,0.02)",
                     "&:hover": {
@@ -538,10 +670,16 @@ function FSPricebook() {
                     <Typography sx={{ fontWeight: 600, color: "text.primary" }}>
                       {category.name}
                     </Typography>
-                    <Typography variant="caption" sx={{ color: "text.secondary", mt: 0.25, display: "block" }}>
-                      {category.count} items
-                    </Typography>
                   </Box>
+                  <Chip
+                    size="small"
+                    label={`${category.count} items`}
+                    sx={{
+                      fontFamily: "monospace",
+                      color: "text.secondary",
+                      backgroundColor: "rgba(255,255,255,0.06)",
+                    }}
+                  />
                   {!category.fixed ? (
                     <IconButton
                       size="small"
@@ -583,75 +721,109 @@ function FSPricebook() {
 
           <TableContainer sx={{ mt: 1.5 }}>
             <Table size="small">
-              <TableHead>
-                <TableRow>
-                  <TableCell>Name</TableCell>
-                  <TableCell>SKU</TableCell>
-                  <TableCell>Category</TableCell>
-                  <TableCell>Unit Type</TableCell>
-                  <TableCell align="right">Price</TableCell>
-                  <TableCell align="right">Cost</TableCell>
-                  <TableCell align="right">Margin %</TableCell>
-                  <TableCell align="right">Tax Rate</TableCell>
-                  <TableCell>Status</TableCell>
-                  <TableCell>Actions</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {loading ? (
+                <TableHead>
                   <TableRow>
-                    <TableCell colSpan={10} align="center" sx={{ py: 6 }}>
-                      <CircularProgress size={22} />
+                    <TableCell>
+                      <TableSortLabel
+                        active={tableSort.key === "name"}
+                        direction={tableSort.key === "name" ? tableSort.direction : "asc"}
+                        onClick={() => cycleTableSort("name")}
+                      >
+                        Name
+                      </TableSortLabel>
                     </TableCell>
-                  </TableRow>
-                ) : rows.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={10} align="center" sx={{ py: 4, color: "text.secondary" }}>
-                      {searchTerm ? "No matching items found." : "No items found."}
+                    <TableCell>SKU</TableCell>
+                    <TableCell>Category</TableCell>
+                    <TableCell>Unit Type</TableCell>
+                    <TableCell align="right">
+                      <TableSortLabel
+                        active={tableSort.key === "unit_price"}
+                        direction={tableSort.key === "unit_price" ? tableSort.direction : "asc"}
+                        onClick={() => cycleTableSort("unit_price")}
+                      >
+                        Price
+                      </TableSortLabel>
                     </TableCell>
+                    <TableCell align="right">
+                      <TableSortLabel
+                        active={tableSort.key === "cost"}
+                        direction={tableSort.key === "cost" ? tableSort.direction : "asc"}
+                        onClick={() => cycleTableSort("cost")}
+                      >
+                        Cost
+                      </TableSortLabel>
+                    </TableCell>
+                    <TableCell align="right">
+                      <TableSortLabel
+                        active={tableSort.key === "margin"}
+                        direction={tableSort.key === "margin" ? tableSort.direction : "asc"}
+                        onClick={() => cycleTableSort("margin")}
+                      >
+                        Margin %
+                      </TableSortLabel>
+                    </TableCell>
+                    {showTaxRateColumn ? <TableCell align="right">Tax Rate</TableCell> : null}
+                    <TableCell>Status</TableCell>
+                    <TableCell>Actions</TableCell>
                   </TableRow>
+                </TableHead>
+                <TableBody>
+                  {loading ? (
+                    <TableRow>
+                      <TableCell colSpan={tableColumnCount} align="center" sx={{ py: 6 }}>
+                        <CircularProgress size={22} />
+                      </TableCell>
+                    </TableRow>
+                  ) : rows.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={tableColumnCount} align="center" sx={{ py: 4, color: "text.secondary" }}>
+                        {searchTerm ? "No matching items found." : "No items found."}
+                      </TableCell>
+                    </TableRow>
                 ) : (
-                  rows.map((item) => (
-                    <TableRow key={item.id} hover>
+                  rows.map((item, index) => (
+                    <TableRow
+                      key={item.id}
+                      hover
+                      sx={{
+                        backgroundColor: index % 2 === 1 ? "rgba(255,255,255,0.02)" : "transparent",
+                        "&:hover": {
+                          backgroundColor: "rgba(255,255,255,0.05)",
+                        },
+                      }}
+                    >
                       <TableCell>
-                        <Typography sx={{ color: "text.primary", fontWeight: 600 }}>{item.name || "Untitled"}</Typography>
+                        <Typography sx={{ color: "text.primary", fontWeight: 600, fontSize: 14 }}>
+                          {item.name || "Untitled"}
+                        </Typography>
                         {item.description ? (
-                          <Typography variant="caption" sx={{ color: "text.secondary", display: "block" }}>
+                          <Typography sx={{ color: "text.secondary", fontSize: 12, display: "block", mt: 0.25 }}>
                             {item.description}
                           </Typography>
                         ) : null}
                       </TableCell>
                       <TableCell>
-                        <Chip
-                          size="small"
-                          label={item.sku || "—"}
-                          sx={{
-                            fontFamily: "monospace",
-                            backgroundColor: "rgba(124,92,252,0.16)",
-                            color: "#ddd6fe",
-                          }}
-                        />
+                        <Typography sx={{ color: "text.secondary", fontFamily: "monospace" }}>
+                          {item._displaySku || "-"}
+                        </Typography>
                       </TableCell>
-                      <TableCell>{item.category_name || categoryMap.get(toId(item.category)) || "Uncategorized"}</TableCell>
-                      <TableCell>{item.unit_type || "-"}</TableCell>
+                      <TableCell>{item._displayCategory}</TableCell>
+                      <TableCell>{formatUnitType(item.unit_type)}</TableCell>
                       <TableCell align="right">{formatCurrency(item.unit_price)}</TableCell>
                       <TableCell align="right">{formatCurrency(item.cost)}</TableCell>
-                      <TableCell align="right" sx={{ color: Number(item.margin) >= 0 ? "#22c55e" : "#ef4444" }}>
-                        {formatPercent(item.margin)}
+                      <TableCell align="right" sx={{ color: marginColor(item._margin), fontWeight: 600 }}>
+                        {formatPercent(item._margin)}
                       </TableCell>
-                      <TableCell align="right">{formatPercent(item.tax_rate)}</TableCell>
+                      {showTaxRateColumn ? <TableCell align="right">{formatPercent(item.tax_rate)}</TableCell> : null}
                       <TableCell>
-                        <Stack direction="row" spacing={1} alignItems="center">
-                          <Switch
-                            size="small"
-                            checked={Boolean(item.is_active)}
-                            onChange={(event) => toggleItemStatus(item, event.target.checked)}
-                            disabled={updatingItemId === String(item.id)}
-                          />
-                          <Typography variant="caption" sx={{ color: item.is_active ? "#22c55e" : "text.secondary" }}>
-                            {item.is_active ? "Active" : "Inactive"}
-                          </Typography>
-                        </Stack>
+                        <Box
+                          sx={{
+                            width: 10,
+                            height: 10,
+                            borderRadius: "50%",
+                            backgroundColor: item.is_active ? "#22c55e" : "#94a3b8",
+                          }}
+                        />
                       </TableCell>
                       <TableCell>
                         <Stack direction="row" spacing={0.5}>
@@ -773,7 +945,7 @@ function FSPricebook() {
               />
               <FormControlLabel
                 control={
-                  <Checkbox
+                  <Switch
                     checked={Boolean(itemForm.is_active)}
                     onChange={(event) => setItemForm((previous) => ({ ...previous, is_active: event.target.checked }))}
                   />

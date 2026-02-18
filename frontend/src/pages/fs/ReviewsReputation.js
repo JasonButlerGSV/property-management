@@ -5,6 +5,7 @@ import {
   Avatar,
   Box,
   Button,
+  Checkbox,
   CircularProgress,
   Dialog,
   DialogActions,
@@ -12,6 +13,8 @@ import {
   DialogTitle,
   Divider,
   FormControl,
+  FormControlLabel,
+  FormGroup,
   Chip,
   MenuItem,
   Paper,
@@ -22,13 +25,13 @@ import {
   Stack,
   Tab,
   Tabs,
-  TextField,
   Typography,
+  TextField,
 } from "@mui/material";
 import { Link as RouterLink } from "react-router-dom";
 import { Star, StarBorder } from "@mui/icons-material";
 import LaunchRoundedIcon from "@mui/icons-material/LaunchRounded";
-import RateReviewIcon from "@mui/icons-material/RateReview";
+import ReplyRoundedIcon from "@mui/icons-material/ReplyRounded";
 import {
   getCustomers,
   getReviewSummary,
@@ -43,6 +46,15 @@ const SUBTLE_BORDER = "1px solid rgba(255,255,255,0.12)";
 const MUTED_TEXT = "rgba(255,255,255,0.67)";
 const STAR_COLOR = "#F59E0B";
 const UNRESPONDED_WARNING = "#F59E0B";
+const REQUEST_PLATFORMS = ["Google", "Yelp", "Facebook"];
+const DEFAULT_REQUEST_FORM = {
+  customer: null,
+  email: "",
+  platform: "Google",
+  sendMethod: "Email",
+  platforms: ["Google"],
+  message: "",
+};
 
 const PLATFORM_META = {
   google: {
@@ -158,12 +170,6 @@ const RESPONSE_TEMPLATES = {
   ],
 };
 
-const DEFAULT_REQUEST_FORM = {
-  customer: null,
-  platform: "Google",
-  sendMethod: "Email",
-};
-
 const parseList = (response) => {
   const payload = response?.data;
   if (Array.isArray(payload)) return payload;
@@ -206,6 +212,29 @@ const formatDateTime = (value) => {
     hour: "numeric",
     minute: "2-digit",
   }).format(parsed);
+};
+
+const formatRelativeTime = (value) => {
+  if (!value) return "";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return "";
+
+  const diffMinutes = Math.round((Date.now() - parsed.getTime()) / (1000 * 60));
+
+  if (diffMinutes < 1) return "just now";
+  if (diffMinutes < 60) return `${diffMinutes} minute${diffMinutes === 1 ? "" : "s"} ago`;
+
+  const diffHours = Math.round(diffMinutes / 60);
+  if (diffHours < 24) return `${diffHours} hour${diffHours === 1 ? "" : "s"} ago`;
+
+  const diffDays = Math.round(diffHours / 24);
+  if (diffDays < 30) return `${diffDays} day${diffDays === 1 ? "" : "s"} ago`;
+
+  const diffMonths = Math.round(diffDays / 30);
+  if (diffMonths < 12) return `${diffMonths} month${diffMonths === 1 ? "" : "s"} ago`;
+
+  const diffYears = Math.round(diffDays / 365);
+  return `${diffYears} year${diffYears === 1 ? "" : "s"} ago`;
 };
 
 const parsePlatform = (value) => {
@@ -254,7 +283,18 @@ const getReviewResponseDate = (review = {}) => {
 };
 
 const buildReviewDateLabel = (review = {}) =>
-  formatDate(review?.review_date || review?.created_at || "");
+  (() => {
+    const dateValue = review?.review_date || review?.created_at;
+    const formatted = formatDate(dateValue);
+    if (formatted === "—") return "—";
+    const relative = formatRelativeTime(dateValue);
+    return `${formatted}${relative ? ` · ${relative}` : ""}`;
+  })();
+
+const getReviewerInitial = (name = "") => {
+  const initial = `${name || ""}`.trim();
+  return initial ? initial.charAt(0).toUpperCase() : "?";
+};
 
 const hasResponse = (review) => Boolean(getReviewResponseText(review));
 
@@ -459,12 +499,24 @@ function FSReviewsReputation() {
     const rating = parseNumber(activeReview?.rating, 0);
     return rating >= 4 ? RESPONSE_TEMPLATES.positive : RESPONSE_TEMPLATES.negative;
   }, [activeReview]);
-  const requestCustomerPreview = useMemo(() => parseCustomer(requestForm.customer || {}), [requestForm.customer]);
-
-  const requestText = useMemo(
-    () => buildRequestPreview(requestForm, requestCustomerPreview),
-    [requestForm, requestCustomerPreview]
+  const requestCustomerPreview = useMemo(() => {
+    if (requestForm.customer) return parseCustomer(requestForm.customer);
+    if (requestForm.email) return { name: requestForm.email, email: requestForm.email };
+    return null;
+  }, [requestForm.customer, requestForm.email]);
+  const activeRequestPlatforms = useMemo(
+    () => (requestForm.platforms?.length ? requestForm.platforms : [requestForm.platform]),
+    [requestForm.platform, requestForm.platforms]
   );
+  const requestText = useMemo(
+    () =>
+      buildRequestPreview(
+        { ...requestForm, platform: activeRequestPlatforms[0] || requestForm.platform },
+        requestCustomerPreview
+      ),
+    [requestForm.platforms, requestForm.platform, requestForm.sendMethod, requestCustomerPreview]
+  );
+  const requestMessageValue = requestForm.message || "";
 
   const loadReviews = useCallback(async () => {
     setLoading(true);
@@ -563,12 +615,14 @@ function FSReviewsReputation() {
   }, [requestCustomersLoaded]);
 
   const openRequestDialog = useCallback(async () => {
+    setRequestForm(DEFAULT_REQUEST_FORM);
     setRequestOpen(true);
     await loadRequestCustomers();
   }, [loadRequestCustomers]);
 
   const closeRequestDialog = () => {
     setRequestOpen(false);
+    setRequestForm(DEFAULT_REQUEST_FORM);
   };
 
   const requestCustomerLabel = (customer) => {
@@ -578,6 +632,21 @@ function FSReviewsReputation() {
       return `${customer.company_name}${customer?.email ? ` (${customer.email})` : ""}`;
     }
     return customer?.email || `Customer ${customer?.id || ""}`;
+  };
+
+  const handleRequestPlatformToggle = (platform) => {
+    const normalized = platform;
+    setRequestForm((previous) => {
+      const current = previous.platforms || [];
+      const next = current.includes(normalized)
+        ? current.filter((value) => value !== normalized)
+        : [...current, normalized];
+
+      return {
+        ...previous,
+        platforms: next.length ? next : [platform],
+      };
+    });
   };
 
   const openResponseDialog = (review) => {
@@ -647,29 +716,53 @@ function FSReviewsReputation() {
   };
 
   const submitRequest = async () => {
-    if (!requestForm.customer) {
+    if (!requestForm.customer && !requestForm.email?.trim()) {
       setSnackbar({
         open: true,
         severity: "error",
-        message: "Please select a customer.",
+        message: "Select a customer or enter an email.",
       });
       return;
     }
 
+    if (!activeRequestPlatforms.length) {
+      setSnackbar({
+        open: true,
+        severity: "error",
+        message: "Select at least one platform.",
+      });
+      return;
+    }
+
+    const message = requestMessageValue.trim() || requestText;
+    const basePayload = {
+      send_method: normalize(requestForm.sendMethod),
+      message,
+    };
+
+    if (requestForm.customer?.id || requestForm.customer) {
+      basePayload.customer_id = requestForm.customer?.id || requestForm.customer;
+    } else {
+      basePayload.customer_email = requestForm.email.trim();
+    }
+
     setSendingRequest(true);
     try {
-      const payload = {
-        customer_id: requestForm.customer?.id || requestForm.customer,
-        platform: normalize(requestForm.platform),
-        send_method: normalize(requestForm.sendMethod),
-        message: requestText,
-      };
+      for (const platform of activeRequestPlatforms) {
+        await requestReview({
+          ...basePayload,
+          platform: normalize(platform),
+          message: requestMessageValue.trim() ? message : buildRequestPreview({ ...requestForm, platform }, requestCustomerPreview),
+        });
+      }
 
-      await requestReview(payload);
       setSnackbar({
         open: true,
         severity: "success",
-        message: "Review request queued.",
+        message:
+          activeRequestPlatforms.length === 1
+            ? "Review request queued."
+            : `${activeRequestPlatforms.length} review requests queued.`,
       });
       setRequestOpen(false);
       setRequestForm(DEFAULT_REQUEST_FORM);
@@ -694,10 +787,69 @@ function FSReviewsReputation() {
     }
   };
 
-  const unrespondedHighlight = summary.unrespondedCount > 0;
+  const reviewStats = useMemo(() => {
+    const platformCounts = reviews.reduce(
+      (accumulator, review) => {
+        const platform = parsePlatform(review?.platform);
+        if (accumulator[platform] !== undefined) {
+          accumulator[platform] += 1;
+        }
+        return accumulator;
+      },
+      { google: 0, yelp: 0, facebook: 0 }
+    );
+
+    const totalReviews = parseNumber(summary.totalReviews, reviews.length);
+    const unrespondedCount = Number.isFinite(summary.unrespondedCount)
+      ? summary.unrespondedCount
+      : reviews.filter((review) => !hasResponse(review)).length;
+    const respondedCount = Number.isFinite(summary.respondedCount)
+      ? summary.respondedCount
+      : reviews.filter((review) => hasResponse(review)).length;
+
+    const possibleWeeklyKeys = [
+      "reviews_this_week",
+      "reviewsThisWeek",
+      "weekly_reviews",
+      "this_week_count",
+      "this_week_reviews",
+    ];
+    const weeklyCountFromSummary = possibleWeeklyKeys.find((key) =>
+      Object.prototype.hasOwnProperty.call(summary, key)
+    )
+      ? parseNumber(summary[possibleWeeklyKeys.find((key) => Object.prototype.hasOwnProperty.call(summary, key))], 0)
+      : Number.NaN;
+
+    const weeklyCount = Number.isFinite(weeklyCountFromSummary)
+      ? weeklyCountFromSummary
+      : reviews.filter((review) => {
+          const reviewDate = getReviewDateValue(review);
+          if (Number.isNaN(reviewDate)) return false;
+          return reviewDate >= Date.now() - 7 * 24 * 60 * 60 * 1000;
+        }).length;
+
+    return {
+      counts: {
+        all: totalReviews,
+        new: unrespondedCount,
+        responded: respondedCount,
+        google: platformCounts.google,
+        yelp: platformCounts.yelp,
+        facebook: platformCounts.facebook,
+      },
+      weeklyCount,
+      platformCounts,
+    };
+  }, [reviews, summary]);
+
+  const { counts: tabCounts, weeklyCount, platformCounts } = reviewStats;
+  const facebookRatingDisplay = platformCounts.facebook > 0 ? toDecimal(summary.facebookRating) : "N/A";
+  const overallWeeklyTrend = `↑ ${weeklyCount} this week`;
+
+  const unrespondedHighlight = tabCounts.new > 0;
 
   return (
-    <Box sx={{ display: "flex", flexDirection: "column", gap: 2, py: 2 }}>
+    <Box sx={{ display: "flex", flexDirection: "column", gap: 2, py: 2, px: { xs: 2, md: 3 }, maxWidth: 1400, mx: "auto" }}>
       <Stack
         direction={{ xs: "column", sm: "row" }}
         justifyContent="space-between"
@@ -719,11 +871,14 @@ function FSReviewsReputation() {
         <Paper sx={{ flex: 1, p: 2, border: "1px solid rgba(245, 158, 11, 0.22)", backgroundColor: "rgba(245, 158, 11, 0.08)" }}>
           <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <Typography sx={{ color: MUTED_TEXT }}>Overall Rating</Typography>
-            <RateReviewIcon sx={{ color: STAR_COLOR }} />
           </Box>
-          <Typography sx={{ color: STAR_COLOR, mt: 1, fontSize: 32, lineHeight: 1.1, fontWeight: 700 }}>
-            {toDecimal(summary.overallRating)} ★
-          </Typography>
+          <Stack direction="row" alignItems="center" spacing={1} sx={{ mt: 1 }}>
+            <Typography sx={{ color: STAR_COLOR, fontSize: 32, lineHeight: 1.1, fontWeight: 700 }}>
+              {toDecimal(summary.overallRating)}
+            </Typography>
+            {renderStars(summary.overallRating)}
+          </Stack>
+          <Typography sx={{ mt: 0.3, color: MUTED_TEXT }}>out of 5</Typography>
         </Paper>
 
         <Paper sx={{ flex: 1, p: 2, border: "1px solid rgba(148,163,184,0.24)", backgroundColor: "rgba(59,130,246,0.08)" }}>
@@ -731,6 +886,7 @@ function FSReviewsReputation() {
           <Typography sx={{ color: "#bfdbfe", mt: 1, fontSize: 32, lineHeight: 1.1, fontWeight: 700 }}>
             {summary.totalReviews}
           </Typography>
+          <Typography sx={{ mt: 0.3, color: MUTED_TEXT }}>{overallWeeklyTrend}</Typography>
         </Paper>
 
         <Paper
@@ -764,71 +920,125 @@ function FSReviewsReputation() {
               fontSize: 32,
               lineHeight: 1.1,
               fontWeight: 700,
-              animation: unrespondedHighlight ? "warningPulse 1.8s ease-in-out infinite" : "none",
-              "@keyframes warningPulse": {
-                "0%, 100%": {
-                  filter: "brightness(1)",
-                },
-                "50%": {
-                  filter: "brightness(1.2)",
-                },
-              },
             }}
           >
-            {summary.unrespondedCount}
+            {tabCounts.new}
           </Typography>
         </Paper>
 
-        <Paper sx={{ flex: 1, p: 2, border: "1px solid rgba(34, 197, 94, 0.25)", backgroundColor: "rgba(34,197,94,0.08)" }}>
-          <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <Typography sx={{ color: MUTED_TEXT }}>Google Rating</Typography>
-            <Box
-              sx={{
-                width: 22,
-                height: 22,
-                borderRadius: "50%",
-                display: "grid",
-                placeItems: "center",
-                fontSize: 11,
-                fontWeight: 700,
-                color: PLATFORM_META.google.chipColor,
-                backgroundColor: PLATFORM_META.google.chipBg,
-              }}
-            >
-              G
-            </Box>
+        <Paper
+          sx={{
+            flex: 1,
+            p: 2,
+            border: "1px solid rgba(34, 197, 94, 0.25)",
+            backgroundColor: "rgba(34,197,94,0.08)",
+            position: "relative",
+          }}
+        >
+          <Box
+            sx={{
+              width: 22,
+              height: 22,
+              borderRadius: "50%",
+              position: "absolute",
+              top: 10,
+              right: 10,
+              display: "grid",
+              placeItems: "center",
+              fontSize: 11,
+              fontWeight: 700,
+              color: PLATFORM_META.google.chipColor,
+              backgroundColor: PLATFORM_META.google.chipBg,
+            }}
+          >
+            {PLATFORM_META.google.icon}
           </Box>
-          <Typography sx={{ color: "#86efac", mt: 1, fontSize: 32, lineHeight: 1.1, fontWeight: 700 }}>
-            {toDecimal(summary.googleRating)} ★
-          </Typography>
+          <Typography sx={{ color: MUTED_TEXT }}>Google Rating</Typography>
+          <Stack direction="row" alignItems="center" spacing={1} sx={{ mt: 1 }}>
+            <Typography sx={{ color: "#86efac", fontSize: 32, lineHeight: 1.1, fontWeight: 700 }}>
+              {toDecimal(summary.googleRating)}
+            </Typography>
+            {renderStars(summary.googleRating)}
+          </Stack>
         </Paper>
 
-        <Paper sx={{ flex: 1, p: 2, border: "1px solid rgba(239, 68, 68, 0.25)", backgroundColor: "rgba(239,68,68,0.08)" }}>
-          <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <Typography sx={{ color: MUTED_TEXT }}>Yelp Rating</Typography>
-            <Box
-              sx={{
-                width: 22,
-                height: 22,
-                borderRadius: "50%",
-                display: "grid",
-                placeItems: "center",
-                fontSize: 11,
-                fontWeight: 700,
-                color: PLATFORM_META.yelp.chipColor,
-                backgroundColor: PLATFORM_META.yelp.chipBg,
-              }}
-            >
-              Y
-            </Box>
+        <Paper
+          sx={{
+            flex: 1,
+            p: 2,
+            border: "1px solid rgba(239, 68, 68, 0.25)",
+            backgroundColor: "rgba(239,68,68,0.08)",
+            position: "relative",
+          }}
+        >
+          <Box
+            sx={{
+              width: 22,
+              height: 22,
+              borderRadius: "50%",
+              position: "absolute",
+              top: 10,
+              right: 10,
+              display: "grid",
+              placeItems: "center",
+              fontSize: 11,
+              fontWeight: 700,
+              color: PLATFORM_META.yelp.chipColor,
+              backgroundColor: PLATFORM_META.yelp.chipBg,
+            }}
+          >
+            {PLATFORM_META.yelp.icon}
           </Box>
-          <Typography sx={{ color: "#fca5a5", mt: 1, fontSize: 32, lineHeight: 1.1, fontWeight: 700 }}>
-            {toDecimal(summary.yelpRating)} ★
-          </Typography>
+          <Typography sx={{ color: MUTED_TEXT }}>Yelp Rating</Typography>
+          <Stack direction="row" alignItems="center" spacing={1} sx={{ mt: 1 }}>
+            <Typography sx={{ color: "#fca5a5", fontSize: 32, lineHeight: 1.1, fontWeight: 700 }}>
+              {toDecimal(summary.yelpRating)}
+            </Typography>
+            {renderStars(summary.yelpRating)}
+          </Stack>
+        </Paper>
+
+        <Paper
+          sx={{
+            flex: 1,
+            p: 2,
+            border: "1px solid rgba(24, 119, 242, 0.25)",
+            backgroundColor: "rgba(24,119,242,0.06)",
+            position: "relative",
+          }}
+        >
+          <Box
+            sx={{
+              width: 22,
+              height: 22,
+              borderRadius: "50%",
+              position: "absolute",
+              top: 10,
+              right: 10,
+              display: "grid",
+              placeItems: "center",
+              fontSize: 11,
+              fontWeight: 700,
+              color: PLATFORM_META.facebook.chipColor,
+              backgroundColor: PLATFORM_META.facebook.chipBg,
+            }}
+          >
+            {PLATFORM_META.facebook.icon}
+          </Box>
+          <Typography sx={{ color: MUTED_TEXT }}>Facebook Rating</Typography>
+          <Stack direction="row" alignItems="center" spacing={1} sx={{ mt: 1 }}>
+            <Typography sx={{ color: "#93c5fd", fontSize: 32, lineHeight: 1.1, fontWeight: 700 }}>
+              {facebookRatingDisplay}
+            </Typography>
+            {platformCounts.facebook > 0 ? renderStars(summary.facebookRating) : null}
+          </Stack>
+          {platformCounts.facebook === 0 ? (
+            <Typography sx={{ mt: 0.3, color: MUTED_TEXT }}>N/A</Typography>
+          ) : null}
         </Paper>
       </Stack>
 
-      <Paper sx={{ p: 2, border: PANEL_BORDER, backgroundColor: PANEL_BG }}>
+      <Paper sx={{ p: 2, border: PANEL_BORDER, backgroundColor: PANEL_BG, borderRadius: 2 }}>
         <Typography sx={{ mb: 1.5, fontWeight: 600, color: "text.primary" }}>Rating Distribution</Typography>
         <Stack spacing={1.2}>
           {distributionRows.map((row) => (
@@ -836,26 +1046,26 @@ function FSReviewsReputation() {
               key={`distribution-${row.value}`}
               sx={{
                 display: "grid",
-                gridTemplateColumns: "48px 1fr 52px",
+                gridTemplateColumns: "40px 1fr auto",
                 alignItems: "center",
                 gap: 1,
               }}
             >
-              <Typography sx={{ color: "text.secondary", fontWeight: 600 }}>{row.value} ★</Typography>
-              <Box sx={{ borderRadius: 999, height: 16, overflow: "hidden", backgroundColor: "rgba(255,255,255,0.08)" }}>
+              <Typography sx={{ width: 40, color: "text.secondary", fontWeight: 600 }}>{row.value} ★</Typography>
+              <Box sx={{ borderRadius: "10px", height: 20, overflow: "hidden", backgroundColor: "rgba(255,255,255,0.08)" }}>
                 <Box
                   sx={{
                     width: `${row.width}%`,
                     height: "100%",
                     minWidth: row.count ? 4 : 0,
-                    borderRadius: 999,
+                    borderRadius: "10px",
                     backgroundColor: row.color,
                     transition: "width 0.3s ease",
                   }}
                 />
               </Box>
-              <Typography sx={{ color: MUTED_TEXT, textAlign: "right" }}>
-                {row.count} ({row.percent}%)
+              <Typography sx={{ color: MUTED_TEXT, textAlign: "right", minWidth: 52 }}>
+                {row.percent}%
               </Typography>
             </Box>
           ))}
@@ -877,24 +1087,40 @@ function FSReviewsReputation() {
             scrollButtons="auto"
             sx={{ borderBottom: "1px solid rgba(255,255,255,0.12)", minHeight: 36 }}
           >
-            <Tab label="All" value="all" />
-            <Tab label="New" value="new" />
-            <Tab label="Responded" value="responded" />
-            <Tab label="Google" value="google" />
-            <Tab label="Yelp" value="yelp" />
-            <Tab label="Facebook" value="facebook" />
+            <Tab label={`All (${tabCounts.all})`} value="all" />
+            <Tab label={`New (${tabCounts.new})`} value="new" />
+            <Tab label={`Responded (${tabCounts.responded})`} value="responded" />
+            <Tab label={`Google (${tabCounts.google})`} value="google" />
+            <Tab label={`Yelp (${tabCounts.yelp})`} value="yelp" />
+            <Tab label={`Facebook (${tabCounts.facebook})`} value="facebook" />
           </Tabs>
           <ToggleButtonGroup
             size="small"
             value={sortNewestFirst ? "newest" : "oldest"}
             exclusive
             onChange={handleSortChange}
-            sx={{ alignSelf: "flex-start", borderRadius: 1, overflow: "hidden", backgroundColor: "rgba(255,255,255,0.02)" }}
+            sx={{
+              alignSelf: "flex-start",
+              borderRadius: 2,
+              border: "1px solid rgba(255,255,255,0.14)",
+              overflow: "hidden",
+              backgroundColor: "rgba(255,255,255,0.03)",
+              "& .MuiToggleButton-root": {
+                border: 0,
+                color: "text.secondary",
+                textTransform: "none",
+                px: 1.5,
+              },
+              "& .MuiToggleButton-root.Mui-selected": {
+                color: "text.primary",
+                backgroundColor: "rgba(255,255,255,0.12)",
+              },
+            }}
           >
-            <ToggleButton value="newest" color="primary" sx={{ textTransform: "none", px: 1.5 }}>
+            <ToggleButton value="newest" sx={{ textTransform: "none", px: 1.5 }}>
               Newest First
             </ToggleButton>
-            <ToggleButton value="oldest" color="primary" sx={{ textTransform: "none", px: 1.5 }}>
+            <ToggleButton value="oldest" sx={{ textTransform: "none", px: 1.5 }}>
               Oldest First
             </ToggleButton>
           </ToggleButtonGroup>
@@ -910,120 +1136,139 @@ function FSReviewsReputation() {
           <Typography sx={{ color: MUTED_TEXT, py: 6, textAlign: "center" }}>No reviews found in this view.</Typography>
         ) : (
           <Stack spacing={1.5}>
-              {filteredReviews.map((review) => {
-                const platformMeta = getPlatformMeta(review?.platform);
-                const customer = parseCustomer(review);
-                const customerName = customer?.name || "Customer";
-                const customerPath = customer?.id ? `/fs/customers?customer=${customer.id}` : "/fs/customers";
-                const reviewerName = `${review?.reviewer_name || customerName}`.trim();
-                const formattedReviewDate = buildReviewDateLabel(review);
-                const hasDifferentCustomer = Boolean(
-                  customerName &&
-                    reviewerName &&
-                    normalize(customerName) !== normalize(reviewerName)
-                );
-                const responseText = getReviewResponseText(review);
-                const subtitleText = hasDifferentCustomer
-                  ? `${customerName} · ${formattedReviewDate}`
-                  : `${formattedReviewDate}`;
+            {filteredReviews.map((review) => {
+              const platformMeta = getPlatformMeta(review?.platform);
+              const customer = parseCustomer(review);
+              const customerName = customer?.name || "Customer";
+              const customerPath = customer?.id ? `/fs/customers?customer=${customer.id}` : "/fs/customers";
+              const reviewerName = `${review?.reviewer_name || customerName}`.trim();
+              const reviewResponseText = getReviewResponseText(review);
+              const hasDifferentCustomer = Boolean(
+                customerName &&
+                  reviewerName &&
+                  normalize(customerName) !== normalize(reviewerName)
+              );
 
               return (
                 <Paper
                   key={review.id}
                   sx={{
-                    p: 1.75,
+                    p: 2,
                     border: PANEL_BORDER,
                     borderLeft: `4px solid ${platformMeta.accent}`,
                     backgroundColor: "rgba(255,255,255,0.02)",
                     position: "relative",
                     overflow: "hidden",
+                    transition: "transform 0.16s ease, border-color 0.16s ease",
+                    "&:hover": {
+                      transform: "translateY(-1px)",
+                      borderColor: "rgba(255,255,255,0.22)",
+                    },
                   }}
                 >
-                  <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1} sx={{ mb: 0.8 }}>
-                    <Stack direction="row" spacing={1} alignItems="center">
-                      <Chip
-                        size="small"
-                        avatar={
-                          <Avatar
-                            sx={{
-                              width: 19,
-                              height: 19,
-                              fontSize: 11,
-                              backgroundColor: platformMeta.chipBg,
-                              color: platformMeta.chipColor,
-                            }}
-                          >
-                            {platformMeta.icon}
-                          </Avatar>
-                        }
-                        label={platformMeta.label}
-                        sx={{
-                          borderRadius: 1,
-                          backgroundColor: "rgba(255,255,255,0.06)",
-                          border: `1px solid ${platformMeta.chipBorder}`,
-                          color: platformMeta.chipColor,
-                          textTransform: "capitalize",
-                        }}
-                      />
+                  <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1.5}>
+                    <Avatar
+                      sx={{
+                        width: 36,
+                        height: 36,
+                        fontSize: 14,
+                        fontWeight: 600,
+                        bgcolor: "rgba(255,255,255,0.14)",
+                        color: "text.primary",
+                        textTransform: "uppercase",
+                      }}
+                    >
+                      {getReviewerInitial(reviewerName)}
+                    </Avatar>
 
-                      <Typography sx={{ color: "text.primary", fontWeight: 600 }}>{reviewerName}</Typography>
-                    </Stack>
+                    <Box sx={{ minWidth: 0, flex: 1 }}>
+                      <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap">
+                        <Typography sx={{ color: "text.primary", fontWeight: 600 }}>{reviewerName}</Typography>
+                        <Typography variant="caption" sx={{ color: MUTED_TEXT }}>
+                          {buildReviewDateLabel(review)}
+                        </Typography>
+                        <Chip
+                          size="small"
+                          label={platformMeta.label}
+                          sx={{
+                            borderRadius: 2,
+                            height: 22,
+                            backgroundColor: "rgba(255,255,255,0.06)",
+                            border: `1px solid ${platformMeta.chipBorder}`,
+                            color: platformMeta.chipColor,
+                          }}
+                        />
+                      </Stack>
+                      {hasDifferentCustomer ? (
+                        <Typography sx={{ mt: 0.2, color: MUTED_TEXT, fontSize: 12 }}>
+                          {customerName}
+                        </Typography>
+                      ) : null}
+                    </Box>
+
                     {renderStars(review.rating)}
                   </Stack>
 
-                  <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.55)" }}>
-                    {subtitleText}
-                  </Typography>
-
-                  <Typography sx={{ color: "text.primary", mt: 1.25, whiteSpace: "pre-wrap" }}>
+                  <Typography sx={{ color: "text.primary", mt: 1.1, whiteSpace: "pre-wrap", fontSize: 14, lineHeight: 1.6 }}>
                     {review.review_text || "—"}
                   </Typography>
 
-                    {customer?.id ? (
+                  {customer?.id ? (
                     <Box sx={{ mt: 1.25 }}>
-                      <Button
+                      <Chip
                         size="small"
+                        clickable
                         component={RouterLink}
                         to={customerPath}
-                        startIcon={<LaunchRoundedIcon sx={{ fontSize: 16 }} />}
-                        sx={{ color: "#60a5fa", p: 0 }}
-                      >
-                        View Customer: {customerName}
-                      </Button>
+                        icon={<LaunchRoundedIcon sx={{ fontSize: 14 }} />}
+                        label={`View Customer: ${customerName}`}
+                        sx={{
+                          borderRadius: 2,
+                          color: platformMeta.chipColor,
+                          borderColor: platformMeta.chipBorder,
+                          backgroundColor: "rgba(255,255,255,0.05)",
+                        }}
+                      />
                     </Box>
                   ) : null}
 
-                  <Divider sx={{ borderColor: "rgba(255,255,255,0.12)", my: 1.2 }} />
+                  {reviewResponseText ? (
+                    <>
+                      <Divider sx={{ borderColor: "rgba(255,255,255,0.12)", my: 1.2 }} />
+                      <Box
+                        sx={{
+                          border: "1px solid rgba(255,255,255,0.12)",
+                          borderLeft: `3px solid ${platformMeta.accent}`,
+                          borderRadius: 2,
+                          p: 1.25,
+                          mt: 1,
+                          ml: 0.75,
+                          backgroundColor: "rgba(255,255,255,0.03)",
+                        }}
+                      >
+                        <Typography sx={{ fontWeight: 600, color: "text.primary", fontSize: 13, display: "flex", alignItems: "center", gap: 0.5 }}>
+                          ↪ Response
+                        </Typography>
+                        <Typography sx={{ mt: 0.4, color: "text.secondary", whiteSpace: "pre-wrap" }}>
+                          {reviewResponseText || "—"}
+                        </Typography>
+                        <Typography variant="caption" sx={{ color: MUTED_TEXT, display: "block", mt: 0.3 }}>
+                          {getReviewResponseDate(review)}
+                        </Typography>
+                      </Box>
+                    </>
+                  ) : null}
 
-                  {hasResponse(review) ? (
-                    <Box
-                      sx={{
-                        border: "1px solid rgba(255,255,255,0.12)",
-                        borderLeft: `3px solid ${platformMeta.accent}`,
-                        borderRadius: 2,
-                        p: 1,
-                        ml: 1.5,
-                        mt: 1,
-                        backgroundColor: "rgba(255,255,255,0.03)",
-                      }}
+                  <Box sx={{ mt: 1.2, display: "flex", justifyContent: "flex-end" }}>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      startIcon={<ReplyRoundedIcon sx={{ fontSize: 16 }} />}
+                      onClick={() => openResponseDialog(review)}
                     >
-                      <Typography sx={{ fontWeight: 600, color: "text.primary", fontSize: 13 }}>
-                        Your Response
-                      </Typography>
-                      <Typography sx={{ mt: 0.4, color: "text.secondary", whiteSpace: "pre-wrap" }}>
-                        {responseText || "—"}
-                      </Typography>
-                      <Typography variant="caption" sx={{ color: MUTED_TEXT, display: "block", mt: 0.3 }}>
-                        {getReviewResponseDate(review)}
-                      </Typography>
-                    </Box>
-                  ) : (
-                    <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
-                      <Button size="small" variant="contained" onClick={() => openResponseDialog(review)}>
-                        Respond
-                      </Button>
-                    </Box>
-                  )}
+                      {reviewResponseText ? "Edit Response" : "Respond"}
+                    </Button>
+                  </Box>
                 </Paper>
               );
             })}
@@ -1110,26 +1355,43 @@ function FSReviewsReputation() {
             getOptionLabel={requestCustomerLabel}
             isOptionEqualToValue={(option, value) => option.id === value?.id}
             renderInput={(inputProps) => (
-              <TextField
-                {...inputProps}
-                fullWidth
-                size="small"
-                label="Customer"
-                InputProps={{ ...inputProps.InputProps, sx: { color: "white" } }}
-              />
-            )}
+                <TextField
+                  {...inputProps}
+                  fullWidth
+                  size="small"
+                  label="Customer (optional)"
+                  InputProps={{ ...inputProps.InputProps, sx: { color: "white" } }}
+                />
+              )}
+            />
+
+          <TextField
+            label="Customer email (optional)"
+            value={requestForm.email || ""}
+            onChange={(event) => setRequestForm((prev) => ({ ...prev, email: event.target.value }))}
+            size="small"
+            fullWidth
+            InputProps={{ sx: { color: "white" } }}
           />
 
+          <Typography sx={{ color: MUTED_TEXT, mb: -1 }}>Platform preference</Typography>
           <FormControl fullWidth size="small">
-            <Select
-              value={requestForm.platform}
-              onChange={(event) => setRequestForm((prev) => ({ ...prev, platform: event.target.value }))}
-              sx={{ color: "white" }}
-            >
-              <MenuItem value="Google">Google</MenuItem>
-              <MenuItem value="Yelp">Yelp</MenuItem>
-              <MenuItem value="Facebook">Facebook</MenuItem>
-            </Select>
+            <FormGroup row sx={{ gap: 1 }}>
+              {REQUEST_PLATFORMS.map((platform) => (
+                <FormControlLabel
+                  key={platform}
+                  control={
+                    <Checkbox
+                      checked={(requestForm.platforms || []).includes(platform)}
+                      onChange={() => handleRequestPlatformToggle(platform)}
+                      sx={{ py: 0, color: "rgba(255,255,255,0.8)", "&.Mui-checked": { color: STAR_COLOR } }}
+                    />
+                  }
+                  label={platform}
+                  sx={{ m: 0, color: "white" }}
+                />
+              ))}
+            </FormGroup>
           </FormControl>
 
           <FormControl fullWidth size="small">
@@ -1143,13 +1405,15 @@ function FSReviewsReputation() {
             </Select>
           </FormControl>
 
-          <Typography sx={{ color: MUTED_TEXT }}>Message Preview</Typography>
+          <Typography sx={{ color: MUTED_TEXT }}>Custom message (optional)</Typography>
           <TextField
             multiline
             minRows={5}
             fullWidth
-            value={requestText}
-            InputProps={{ readOnly: true, sx: { color: "white" } }}
+            value={requestMessageValue}
+            placeholder={requestText}
+            onChange={(event) => setRequestForm((prev) => ({ ...prev, message: event.target.value }))}
+            InputProps={{ sx: { color: "white" } }}
           />
         </DialogContent>
         <DialogActions sx={{ px: 2.5, pb: 2 }}>

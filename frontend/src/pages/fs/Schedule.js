@@ -3,6 +3,7 @@ import {
   Alert,
   Autocomplete,
   Box,
+  Avatar,
   Button,
   Card,
   CardActions,
@@ -112,6 +113,37 @@ const STATUS_STYLES = {
   },
 };
 
+const PRIORITY_STYLES = {
+  low: {
+    label: "Low",
+    border: "#16a34a",
+    background: "rgba(34, 197, 94, 0.16)",
+    chip: "#86efac",
+    fallback: "scheduled",
+  },
+  medium: {
+    label: "Medium",
+    border: "#3b82f6",
+    background: "rgba(59, 130, 246, 0.16)",
+    chip: "#93c5fd",
+    fallback: "assigned",
+  },
+  high: {
+    label: "High",
+    border: "#f59e0b",
+    background: "rgba(245, 158, 11, 0.16)",
+    chip: "#fde68a",
+    fallback: "in_progress",
+  },
+  emergency: {
+    label: "Emergency",
+    border: "#ef4444",
+    background: "rgba(239, 68, 68, 0.16)",
+    chip: "#fecaca",
+    fallback: "rejected",
+  },
+};
+
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 const parseList = (payload) => {
@@ -139,8 +171,55 @@ const toIdString = (value) => {
 
 const parseDate = (value) => {
   if (!value) return null;
-  const date = value instanceof Date ? value : new Date(value);
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+
+  const valueAsString = String(value).trim();
+  const dateOnlyMatch = valueAsString.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (dateOnlyMatch) {
+    const year = Number.parseInt(dateOnlyMatch[1], 10);
+    const month = Number.parseInt(dateOnlyMatch[2], 10);
+    const day = Number.parseInt(dateOnlyMatch[3], 10);
+    if ([year, month, day].some(Number.isNaN)) return null;
+    const fallback = new Date(year, month - 1, day, 0, 0, 0, 0);
+    return Number.isNaN(fallback.getTime()) ? null : fallback;
+  }
+
+  const date = new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
+};
+
+const toLocalDateKey = (value) => {
+  const date = parseDate(value);
+  return date ? toDateKey(date) : "";
+};
+
+
+const parseScheduledAt = (job) => {
+  const candidates = [
+    job?.scheduled_date,
+    job?.scheduled_datetime,
+    job?.scheduled_at,
+    job?.scheduledDate,
+    job?.scheduledDateTime,
+    job?.starts_at,
+    job?.start_at,
+    job?.start_time,
+    job?.date_scheduled,
+    job?.datetime,
+    job?.scheduled?.scheduled_date,
+    job?.scheduled?.date,
+    job?.scheduled?.datetime,
+    job?.scheduled?.scheduled_at,
+    job?.start_time?.datetime,
+    job?.start_time?.dateTime,
+  ];
+
+  for (const candidate of candidates) {
+    const parsed = parseDate(candidate);
+    if (parsed) return parsed;
+  }
+
+  return null;
 };
 
 const toMinutesFromDate = (date) => date.getHours() * 60 + date.getMinutes();
@@ -175,6 +254,29 @@ const formatTime = (value) =>
     hour: "numeric",
     minute: "2-digit",
   }).format(value);
+
+const formatSlotLabel = (minuteOfDay) => {
+  const hour = Math.floor(minuteOfDay / 60);
+  const suffix = hour >= 12 ? "PM" : "AM";
+  const displayHour = hour % 12 || 12;
+  return `${displayHour} ${suffix}`;
+};
+
+const formatClockTime = (value) => {
+  if (!value) return "";
+  const minutes = Math.max(0, value.getMinutes());
+  return `${`${value.getHours()}`.padStart(2, "0")}:${`${minutes}`.padStart(2, "0")}`;
+};
+
+const formatDurationText = (minutes) => {
+  const totalMinutes = Math.max(0, Number(minutes) || 0);
+  if (!Number.isFinite(totalMinutes) || totalMinutes <= 0) return "0 min";
+  const hours = Math.floor(totalMinutes / 60);
+  const remainder = totalMinutes % 60;
+  if (hours && remainder) return `${hours}h ${remainder}m`;
+  if (hours) return `${hours}h`;
+  return `${remainder}m`;
+};
 
 const formatMonthName = (date) =>
   new Intl.DateTimeFormat("en-US", {
@@ -219,6 +321,48 @@ const normalizeStatus = (status) => {
     return "rejected";
   }
   return normalized || "scheduled";
+};
+
+const normalizePriority = (priority) => {
+  const normalized = String(priority || "").trim().toLowerCase();
+  if (["high", "urgent", "critical"].includes(normalized)) return "high";
+  if (["emergency", "critical_urgent", "very_high"].includes(normalized)) return "emergency";
+  if (["low", "minor"].includes(normalized)) return "low";
+  if (["medium", "normal", "default", "standard", "moderate"].includes(normalized)) return "medium";
+  return "";
+};
+
+const getTechnicianInitial = (technician) => {
+  const fullName = String(technician?.name || "").trim();
+  const initials = fullName
+    .split(/\s+/)
+    .map((part) => part[0]?.toUpperCase())
+    .filter(Boolean)
+    .slice(0, 2)
+    .join("");
+  return initials || "T";
+};
+
+const getTechnicianRole = (technician) => {
+  const role = String(
+    technician?.role ||
+      technician?.specialty ||
+      technician?.department ||
+      technician?.team ||
+      technician?.type ||
+      "Technician",
+  ).trim();
+  return role;
+};
+
+const getJobBlockStyle = (job) => {
+  const priority = normalizePriority(job?.priority);
+  if (priority && PRIORITY_STYLES[priority]) {
+    return PRIORITY_STYLES[priority];
+  }
+
+  const statusKey = normalizeStatus(job?.status || job?.statusKey);
+  return STATUS_STYLES[statusKey] || STATUS_STYLES.scheduled;
 };
 
 const startOfDay = (date) => {
@@ -317,6 +461,10 @@ function FSSchedule({ onOpenJobDetails } = {}) {
     date: "",
     time: "09:00",
     duration: 60,
+  });
+  const [currentLineMinutes, setCurrentLineMinutes] = useState(() => {
+    const now = new Date();
+    return now.getHours() * 60 + now.getMinutes();
   });
 
   const todayKey = useMemo(() => toDateKey(startOfDay(new Date())), []);
@@ -418,6 +566,13 @@ function FSSchedule({ onOpenJobDetails } = {}) {
         id,
         name,
         type: String(technician.type || "member"),
+        role: String(
+          technician.role ||
+            technician.specialty ||
+            technician.department ||
+            technician.team ||
+            "",
+        ).trim(),
       });
     });
 
@@ -436,6 +591,7 @@ function FSSchedule({ onOpenJobDetails } = {}) {
         id: vendorTechId,
         name,
         type: "vendor",
+        role: "Vendor",
       });
     });
 
@@ -449,7 +605,7 @@ function FSSchedule({ onOpenJobDetails } = {}) {
 
   const normalizedJobs = useMemo(() => {
     return parseList(jobs).map((job) => {
-      const scheduledAt = parseDate(job.scheduled_date);
+      const scheduledAt = parseScheduledAt(job);
       const requestId = toIdString(job.maintenance_request || job.maintenance_request_id);
       const rawCustomerId = toIdString(job.customer || job.customer_id || job.customer_detail?.id);
       const customerRecord = customerById.get(rawCustomerId) || null;
@@ -461,16 +617,29 @@ function FSSchedule({ onOpenJobDetails } = {}) {
       const requestedDuration = Number(job.estimated_duration_minutes);
       const durationMinutes =
         Number.isFinite(requestedDuration) && requestedDuration > 0 ? Math.round(requestedDuration) : 60;
-      const assignedToId = toIdString(job.assigned_to);
+      const assignedToId =
+        toIdString(job.assigned_to) ||
+        toIdString(job.assigned_to_id) ||
+        toIdString(job.technician) ||
+        toIdString(job.technician_id) ||
+        toIdString(job.assigned_technician) ||
+        toIdString(job.assigned_technician_id) ||
+        "";
       const vendorRawId = toIdString(job.vendor || job.vendor_id);
       const vendorId = vendorRawId ? Number(vendorRawId) : NaN;
       const vendorTechId = Number.isFinite(vendorId) ? `vendor-${vendorId}` : "";
       const assignedToName = String(
         job.assigned_to_name ||
           job.assigned_to_full_name ||
+          job.technician_name ||
+          job.assigned_technician_name ||
           (typeof job.assigned_to === "object" && job.assigned_to != null
             ? `${String(job.assigned_to.first_name || "").trim()} ${String(job.assigned_to.last_name || "").trim()}`.trim()
-            : ""),
+            : typeof job.technician === "object" && job.technician != null
+              ? `${String(job.technician.first_name || "").trim()} ${String(job.technician.last_name || "").trim()}`.trim()
+              : typeof job.assigned_technician === "object" && job.assigned_technician != null
+                ? `${String(job.assigned_technician.first_name || "").trim()} ${String(job.assigned_technician.last_name || "").trim()}`.trim()
+                : ""),
       ).trim();
       const vendorName = String(
         job.vendor_name ||
@@ -479,13 +648,15 @@ function FSSchedule({ onOpenJobDetails } = {}) {
             : ""),
       ).trim();
       const technicianKey = assignedToId || vendorTechId || "unassigned";
-      const technicianName = assignedToName || vendorName || (technicianKey === "unassigned" ? "Unassigned" : technicianKey);
+      const technicianName = String(assignedToName || vendorName || (technicianKey === "unassigned" ? "Unassigned" : technicianKey)).trim();
       const filterIds = [];
       if (assignedToId) filterIds.push(assignedToId);
       if (vendorTechId) filterIds.push(vendorTechId);
       if (!filterIds.length) filterIds.push("unassigned");
       const statusKey = normalizeStatus(job.status);
-      const style = STATUS_STYLES[statusKey] || STATUS_STYLES.scheduled;
+      const priority = normalizePriority(job.priority) || "medium";
+      const style = getJobBlockStyle({ status: statusKey, priority });
+      const priorityLabel = style.label;
       const addressParts = [
         job.job_address,
         job.job_address_line1,
@@ -503,12 +674,13 @@ function FSSchedule({ onOpenJobDetails } = {}) {
             new Date(scheduledAt.getTime() + durationMinutes * 60 * 1000),
           )}`
         : "Unscheduled";
-
+      const durationLabel = formatDurationText(durationMinutes);
       return {
         ...job,
         status: String(job.status || "scheduled").trim(),
+        priority: priority || String(job.priority || "").trim(),
         scheduledAt,
-        scheduledDateKey: scheduledAt ? toDateKey(scheduledAt) : "",
+        scheduledDateKey: toLocalDateKey(scheduledAt),
         title,
         serviceType,
         technicianKey,
@@ -528,6 +700,8 @@ function FSSchedule({ onOpenJobDetails } = {}) {
         statusStyle: style,
         timeRange,
         timeLabel: timeRange,
+        durationLabel,
+        priorityLabel,
         isUnassigned: technicianKey === "unassigned" || !scheduledAt,
       };
     });
@@ -596,16 +770,6 @@ function FSSchedule({ onOpenJobDetails } = {}) {
     return map;
   }, [technicianOptions]);
 
-  const weekViewTechnicians = useMemo(() => {
-    const technicianIdsWithJobs = new Set(
-      displayedJobs
-        .filter((job) => job.technicianGridId && job.technicianGridId !== "unassigned")
-        .map((job) => job.technicianGridId),
-    );
-
-    return filterableTechnicians.filter((technician) => technicianIdsWithJobs.has(technician.id));
-  }, [displayedJobs, filterableTechnicians]);
-
   const unassignedJobs = useMemo(() => {
     return normalizedJobs.filter((job) => job.isUnassigned).sort((left, right) => {
       const leftText = (left.customerName || "").toLowerCase();
@@ -613,6 +777,85 @@ function FSSchedule({ onOpenJobDetails } = {}) {
       return leftText.localeCompare(rightText);
     });
   }, [normalizedJobs]);
+
+  const scheduledJobs = useMemo(() => normalizedJobs.filter((job) => Boolean(job.scheduledAt)), [normalizedJobs]);
+  const scheduledJobsCount = scheduledJobs.length;
+  const technicianCount = new Set(
+    scheduledJobs
+      .flatMap((job) => (job.filterTechnicianIds || []))
+      .map((id) => String(id || ""))
+      .filter((id) => id && id !== "unassigned" && !id.startsWith("vendor-")),
+  ).size;
+  const scheduledSummaryLabel = useMemo(
+    () =>
+      `${scheduledJobsCount} jobs scheduled \u00b7 ${unassignedJobs.length} unassigned \u00b7 ${technicianCount} technicians`,
+    [scheduledJobsCount, unassignedJobs.length, technicianCount],
+  );
+  const technicianJobCounts = useMemo(() => {
+    const map = new Map();
+    filterableTechnicians.forEach((technician) => {
+      map.set(technician.id, 0);
+    });
+    scheduledJobs.forEach((job) => {
+      (job.filterTechnicianIds || []).forEach((id) => {
+        const technicianId = String(id);
+        if (!technicianId || technicianId === "unassigned") return;
+        map.set(technicianId, (map.get(technicianId) || 0) + 1);
+      });
+    });
+    return map;
+  }, [filterableTechnicians, scheduledJobs]);
+  const technicianColumnSeedJobs = useMemo(
+    () =>
+      allTechSelected
+        ? scheduledJobs
+        : filteredJobs.filter((job) => Boolean(job.scheduledAt)),
+    [allTechSelected, scheduledJobs, filteredJobs],
+  );
+  const weekViewTechnicians = useMemo(() => {
+    const techniciansById = new Map();
+
+    technicianColumnSeedJobs.forEach((job) => {
+      const techId = String(job.technicianGridId || "").trim();
+      if (!techId) return;
+      if (techniciansById.has(techId)) return;
+
+      if (techId === "unassigned") {
+        techniciansById.set(techId, {
+          id: techId,
+          name: "Unassigned",
+          type: "member",
+          role: "Unassigned",
+        });
+        return;
+      }
+
+      if (techId.startsWith("vendor-")) {
+        const vendorId = Number(techId.replace("vendor-", ""));
+        techniciansById.set(techId, {
+          id: techId,
+          name: Number.isFinite(vendorId) ? `Vendor ${vendorId}` : `Vendor ${techId}`,
+          type: "vendor",
+          role: "Vendor",
+        });
+        return;
+      }
+
+      const technician = filterableTechnicians.find((candidate) => String(candidate.id) === techId);
+      techniciansById.set(techId, technician || {
+        id: techId,
+        name: `Technician ${techId}`,
+        type: "member",
+        role: "Technician",
+      });
+    });
+
+    return Array.from(techniciansById.values()).sort((left, right) => {
+      if (left.type !== right.type) return left.type.localeCompare(right.type);
+      return String(left.name).localeCompare(String(right.name));
+    });
+  }, [technicianColumnSeedJobs, filterableTechnicians]);
+
 
   const dayBuckets = useMemo(() => {
     const buckets = new Map();
@@ -641,8 +884,10 @@ function FSSchedule({ onOpenJobDetails } = {}) {
   const weekBuckets = useMemo(() => {
     const keys = new Set(weekDateKeys);
     const map = new Map();
+    const mapExistsForJobTech = new Set();
 
     filterableTechnicians.forEach((technician) => {
+      mapExistsForJobTech.add(technician.id);
       const dayMap = new Map();
       weekDates.forEach((date) => dayMap.set(toDateKey(date), []));
       map.set(technician.id, dayMap);
@@ -652,6 +897,14 @@ function FSSchedule({ onOpenJobDetails } = {}) {
       if (!job.scheduledAt) return;
       const key = job.scheduledDateKey;
       if (!keys.has(key)) return;
+      if (!mapExistsForJobTech.has(job.technicianGridId)) {
+        if (job.technicianGridId === "unassigned" || job.technicianGridId.startsWith("vendor-")) {
+          mapExistsForJobTech.add(job.technicianGridId);
+          const dayMap = new Map();
+          weekDates.forEach((date) => dayMap.set(toDateKey(date), []));
+          map.set(job.technicianGridId, dayMap);
+        }
+      }
       const byDay = map.get(job.technicianGridId);
       if (!byDay) return;
       const list = byDay.get(key);
@@ -670,8 +923,6 @@ function FSSchedule({ onOpenJobDetails } = {}) {
 
     return map;
   }, [displayedJobs, weekDateKeys, weekDates, filterableTechnicians]);
-
-  const weekViewData = weekBuckets;
 
   const monthBuckets = useMemo(() => {
     const keys = new Set(monthDays.map(toDateKey));
@@ -789,6 +1040,17 @@ function FSSchedule({ onOpenJobDetails } = {}) {
   useEffect(() => {
     loadSchedule();
   }, [loadSchedule]);
+
+  useEffect(() => {
+    const updateLineTime = () => {
+      const now = new Date();
+      setCurrentLineMinutes(now.getHours() * 60 + now.getMinutes());
+    };
+    const interval = setInterval(updateLineTime, 30000);
+    return () => {
+      clearInterval(interval);
+    };
+  }, []);
 
   const goPrevious = () => {
     if (viewMode === "day") {
@@ -1048,6 +1310,8 @@ function FSSchedule({ onOpenJobDetails } = {}) {
     leftAccent = false,
     includeRightSpace = false,
     onClickJob = openJobDetailsView,
+    currentLineTop = null,
+    showCurrentLine = false,
   ) => {
     return (
       <Box
@@ -1081,10 +1345,25 @@ function FSSchedule({ onOpenJobDetails } = {}) {
           );
         })}
 
+        {showCurrentLine && Number.isFinite(currentLineTop) ? (
+          <Box
+            sx={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              top: currentLineTop,
+              height: 1.4,
+              backgroundColor: "#ef4444",
+              pointerEvents: "none",
+              zIndex: 3,
+            }}
+          />
+        ) : null}
+
         {(jobsInCell || []).map((job) => {
           const position = daySlotTop(job);
           if (!position) return null;
-          const statusStyle = job.statusStyle || STATUS_STYLES.scheduled;
+          const statusStyle = getJobBlockStyle(job);
           return (
             <Paper
               key={job.id}
@@ -1111,35 +1390,50 @@ function FSSchedule({ onOpenJobDetails } = {}) {
               <Typography sx={{ fontSize: 11.5, fontWeight: 700, color: "text.primary" }}>
                 {job.title}
               </Typography>
-              <Typography sx={{ fontSize: 10.8, color: "text.secondary" }}>
-                {job.customerName}
-              </Typography>
-              <Typography sx={{ fontSize: 10.4, color: "text.secondary" }}>
-                {job.timeLabel}
-              </Typography>
-              <Stack direction="row" alignItems="center" spacing={0.6} mt={0.3}>
-                <Chip
-                  size="small"
-                  label={statusStyle.label}
-                  sx={{
-                    height: 16,
-                    fontSize: 9,
-                    backgroundColor: `${statusStyle.border}22`,
-                    color: statusStyle.chip,
-                  }}
-                />
-              </Stack>
-            </Paper>
-          );
-        })}
+                <Typography sx={{ fontSize: 10.8, color: "text.secondary" }}>
+                  {job.customerName}
+                </Typography>
+                <Typography sx={{ fontSize: 10.4, color: "text.secondary" }}>
+                  {job.durationLabel}
+                </Typography>
+              </Paper>
+            );
+          })}
       </Box>
     );
   };
 
   const renderDayView = () => {
-    const techRows = filterableTechnicians.length
-      ? filterableTechnicians
-      : [{ id: "unassigned", name: "Unassigned", type: "member" }];
+    const techRows = [...filterableTechnicians];
+    const existingTechnicianIds = new Set(filterableTechnicians.map((technician) => technician.id));
+
+    displayedJobs.forEach((job) => {
+      if (!job.scheduledAt || !job.technicianGridId) return;
+      if (existingTechnicianIds.has(job.technicianGridId)) return;
+
+      if (job.technicianGridId === "unassigned" || job.technicianGridId.startsWith("vendor-")) {
+        techRows.push({
+          id: job.technicianGridId,
+          name:
+            job.technicianName ||
+            (job.technicianGridId.startsWith("vendor-")
+              ? `Vendor ${job.technicianGridId.replace("vendor-", "")}`
+              : "Unassigned"),
+          type: job.technicianGridId.startsWith("vendor-") ? "vendor" : "member",
+        });
+        existingTechnicianIds.add(job.technicianGridId);
+      }
+    });
+
+    if (!techRows.length) {
+      techRows.push({ id: "unassigned", name: "Unassigned", type: "member" });
+    }
+    const isViewingCurrentDay = dayKey === todayKey;
+    const isCurrentLineInRange =
+      isViewingCurrentDay && currentLineMinutes >= DAY_START_HOUR * 60 && currentLineMinutes <= DAY_END_HOUR * 60;
+    const currentLineTop = isCurrentLineInRange
+      ? ((currentLineMinutes - DAY_START_HOUR * 60) / SLOT_MINUTES) * DAY_SLOT_HEIGHT + 0.2
+      : null;
 
     return (
       <Box sx={{ width: "100%", overflowX: "auto" }}>
@@ -1160,13 +1454,22 @@ function FSSchedule({ onOpenJobDetails } = {}) {
                 key={technician.id}
                 sx={{
                   p: 1,
-                  borderRight: "1px solid rgba(148, 163, 184, 0.28)",
-                  backgroundColor: "rgba(15, 23, 42, 0.2)",
-                }}
-              >
-                <Typography sx={{ fontSize: 12, fontWeight: 700 }}>{technician.name}</Typography>
-                <Typography sx={{ fontSize: 10.6, color: "text.secondary" }}>{technician.type}</Typography>
-              </Box>
+                borderRight: "1px solid rgba(148, 163, 184, 0.28)",
+                backgroundColor: "rgba(15, 23, 42, 0.2)",
+              }}
+            >
+              <Stack direction="row" spacing={0.8} alignItems="center">
+                <Avatar sx={{ width: 24, height: 24, fontSize: 11, bgcolor: "rgba(148, 163, 184, 0.3)" }}>
+                  {getTechnicianInitial(technician)}
+                </Avatar>
+                <Stack spacing={0.1}>
+                  <Typography sx={{ fontSize: 12, fontWeight: 700 }}>{technician.name}</Typography>
+                  <Typography sx={{ fontSize: 10.4, color: "text.secondary" }}>
+                    {getTechnicianRole(technician)}
+                  </Typography>
+                </Stack>
+              </Stack>
+            </Box>
             ))}
           </Box>
 
@@ -1179,9 +1482,7 @@ function FSSchedule({ onOpenJobDetails } = {}) {
             <Box sx={{ borderLeft: "1px solid rgba(148, 163, 184, 0.28)" }}>
               {daySlots.map((slot) => {
                 const totalMinutes = DAY_START_HOUR * 60 + slot * SLOT_MINUTES;
-                const hour = Math.floor(totalMinutes / 60);
-                const minute = totalMinutes % 60;
-                const label = `${`${hour}`.padStart(2, "0")} : ${`${minute}`.padStart(2, "0")}`;
+                const label = formatSlotLabel(totalMinutes);
                 return (
                   <Box
                     key={`label-${slot}`}
@@ -1192,35 +1493,37 @@ function FSSchedule({ onOpenJobDetails } = {}) {
                           ? "1px dashed rgba(148, 163, 184, 0.2)"
                           : "none",
                       display: "grid",
-                      alignItems: "center",
-                      justifyItems: "end",
-                      p: 0.5,
-                    }}
-                  >
-                    <Typography sx={{ color: "text.secondary", fontSize: 10.5 }}>{slot % 2 === 0 ? label : ""}</Typography>
-                  </Box>
-                );
-              })}
-            </Box>
-
-            {techRows.map((technician) => {
-              const jobsForTechnician = dayBuckets.get(technician.id) || [];
-              return (
-                <Box
-                  key={technician.id}
-                  sx={{ borderRight: "1px solid rgba(148, 163, 184, 0.28)" }}
+                    alignItems: "center",
+                    justifyItems: "end",
+                    p: 0.5,
+                  }}
                 >
-                  {renderSlotContainer(
-                    dayStart,
-                    jobsForTechnician,
-                    (slot) => openQuickCreateFromSlot(dayStart, slot, technician.id),
-                    false,
-                    true,
-                    openJobDetailsView,
-                  )}
+                  <Typography sx={{ color: "text.secondary", fontSize: 10.5 }}>{slot % 2 === 0 ? label : ""}</Typography>
                 </Box>
               );
             })}
+            </Box>
+
+              {techRows.map((technician) => {
+                const jobsForTechnician = dayBuckets.get(technician.id) || [];
+                return (
+                  <Box
+                    key={technician.id}
+                    sx={{ borderRight: "1px solid rgba(148, 163, 184, 0.28)" }}
+                  >
+                    {renderSlotContainer(
+                      dayStart,
+                      jobsForTechnician,
+                      (slot) => openQuickCreateFromSlot(dayStart, slot, technician.id),
+                      false,
+                      true,
+                      openJobDetailsView,
+                      currentLineTop,
+                      isViewingCurrentDay,
+                    )}
+                  </Box>
+                );
+              })}
           </Box>
         </Box>
       </Box>
@@ -1232,26 +1535,7 @@ function FSSchedule({ onOpenJobDetails } = {}) {
     for (let i = 0; i < 7; i++) {
       weekDays.push(addDays(weekStart, i));
     }
-    const techMap = {};
-    displayedJobs.forEach((job) => {
-      if (!job?.technicianKey || job.technicianKey === "unassigned") return;
-      if (!techMap[job.technicianKey]) {
-        techMap[job.technicianKey] = {
-          key: job.technicianKey,
-          name: job.technicianName || "Unknown",
-          type: job.technicianKey.startsWith("vendor-") ? "vendor" : "member",
-        };
-      }
-    });
-    const techs = Object.values(techMap);
-
-    const jobGrid = {};
-    displayedJobs.forEach((job) => {
-      if (!job.scheduledAt || job.technicianKey === "unassigned") return;
-      const key = `${job.technicianKey}|${toDateKey(job.scheduledAt)}`;
-      if (!jobGrid[key]) jobGrid[key] = [];
-      jobGrid[key].push(job);
-    });
+    const techs = weekViewTechnicians;
 
     const todayKey = toDateKey(new Date());
 
@@ -1295,25 +1579,26 @@ function FSSchedule({ onOpenJobDetails } = {}) {
 
             rowCells.push(
               <Box
-                key={`name-${tech.key}`}
+                key={`name-${tech.id || tech.key}`}
                 sx={{
                   p: 1.5,
                   borderBottom: "1px solid rgba(255,255,255,0.08)",
-                  display: "flex",
-                  flexDirection: "column",
-                  justifyContent: "flex-start",
                   borderRight: "1px solid rgba(255,255,255,0.08)",
                 }}
               >
-                <Typography sx={{ fontSize: 13, fontWeight: 600, color: "text.primary" }}>{tech.name}</Typography>
-                <Typography sx={{ fontSize: 11, color: "text.secondary" }}>{tech.type}</Typography>
+                <Stack direction="row" spacing={0.8} alignItems="center">
+                  <Avatar sx={{ width: 23, height: 23, fontSize: 10, bgcolor: "rgba(148, 163, 184, 0.3)" }}>
+                    {getTechnicianInitial(tech)}
+                  </Avatar>
+                  <Typography sx={{ fontSize: 13, fontWeight: 600, color: "text.primary" }}>{tech.name}</Typography>
+                </Stack>
               </Box>,
             );
 
             weekDays.forEach((day) => {
               const dk = toDateKey(day);
               const isToday = dk === todayKey;
-              const cellJobs = jobGrid[`${tech.key}|${dk}`] || [];
+              const cellJobs = weekBuckets.get(tech.id || tech.key)?.get(dk) || [];
               const sortedCellJobs = [...cellJobs].sort(
                 (left, right) =>
                   (left.scheduledAt ? left.scheduledAt.getTime() : 0) -
@@ -1322,13 +1607,13 @@ function FSSchedule({ onOpenJobDetails } = {}) {
 
               rowCells.push(
                 <Box
-                  key={`${tech.key}-${dk}`}
-                  onClick={() => openQuickCreateFromSlot(day, 4, tech.key)}
+                  key={`${tech.id || tech.key}-${dk}`}
+                  onClick={() => openQuickCreateFromSlot(day, 4, tech.id || tech.key)}
                   sx={{
                     p: 0.5,
                     borderBottom: "1px solid rgba(255,255,255,0.08)",
                     borderLeft: "1px solid rgba(255,255,255,0.08)",
-                    backgroundColor: isToday ? "rgba(245, 158, 11, 0.04)" : "transparent",
+                    backgroundColor: isToday ? "rgba(20, 184, 166, 0.04)" : "transparent",
                     minHeight: 80,
                     display: "flex",
                     flexDirection: "column",
@@ -1336,17 +1621,20 @@ function FSSchedule({ onOpenJobDetails } = {}) {
                     cursor: "pointer",
                   }}
                 >
-                  {sortedCellJobs.map((job) => {
-                    const style = STATUS_STYLES[job.statusKey] || STATUS_STYLES.scheduled;
+                    {sortedCellJobs.map((job) => {
+                     const startTime = job.scheduledAt ? formatClockTime(job.scheduledAt) : "Unscheduled";
+                     const style = getJobBlockStyle(job);
                     return (
                       <Box
                         key={job.id}
                         sx={{
                           p: 0.75,
-                          borderRadius: 1,
+                          borderRadius: 0.7,
                           fontSize: 11,
-                          backgroundColor: style.background,
-                          border: `1px solid ${style.border}`,
+                          borderLeft: `4px solid ${style.border}`,
+                          border: `1px solid ${style.border}33`,
+                          backgroundColor: `${style.border}12`,
+                          overflow: "hidden",
                           cursor: "pointer",
                         }}
                         onClick={(event) => {
@@ -1354,14 +1642,8 @@ function FSSchedule({ onOpenJobDetails } = {}) {
                           openJobDetailsView(job);
                         }}
                       >
-                        <Typography sx={{ fontSize: 10, fontWeight: 600, color: style.chip }}>
-                          {job.timeRange}
-                        </Typography>
-                        <Typography sx={{ fontSize: 11, fontWeight: 500, color: "text.primary" }} noWrap>
-                          {job.title}
-                        </Typography>
-                        <Typography sx={{ fontSize: 10, color: "text.secondary" }} noWrap>
-                          {job.customerName}
+                        <Typography sx={{ fontSize: 10.4, fontWeight: 600, color: "text.primary" }} noWrap>
+                          {`${startTime} - ${job.title}`}
                         </Typography>
                       </Box>
                     );
@@ -1374,18 +1656,18 @@ function FSSchedule({ onOpenJobDetails } = {}) {
           })}
 
           {techs.length === 0 && (
-            <Box
-              sx={{
-                gridColumn: "1 / -1",
-                p: 4,
-                textAlign: "center",
-                color: "text.secondary",
-                borderTop: "1px solid rgba(255,255,255,0.08)",
-              }}
-            >
-              No technicians with scheduled jobs this week.
-            </Box>
-          )}
+              <Box
+                sx={{
+                  gridColumn: "1 / -1",
+                  p: 4,
+                  textAlign: "center",
+                  color: "text.secondary",
+                  borderTop: "1px solid rgba(255,255,255,0.08)",
+                }}
+              >
+                No technicians with scheduled jobs.
+              </Box>
+            )}
         </Box>
       </Box>
     );
@@ -1430,7 +1712,7 @@ function FSSchedule({ onOpenJobDetails } = {}) {
             const dateJobs = monthBuckets.get(key) || [];
             const isCurrentMonth = date.getMonth() === monthStart.getMonth();
             const isToday = key === todayKey;
-            const previewJobs = dateJobs.slice(0, 2);
+            const previewJobs = dateJobs.slice(0, 4);
             return (
               <Paper
                 key={key}
@@ -1454,26 +1736,48 @@ function FSSchedule({ onOpenJobDetails } = {}) {
                   cursor: "pointer",
                 }}
               >
-                <Typography sx={{ fontWeight: 700, fontSize: 12, color: "text.primary" }}>
-                  {date.getDate()}
-                </Typography>
-                <Stack direction="column" spacing={0.4} mt={0.6} flexWrap="wrap">
-                  {previewJobs.map((job) => (
-                    <Typography
-                      key={job.id}
-                      sx={{ fontSize: 10.5, color: "text.primary", lineHeight: 1.2 }}
-                      noWrap
-                    >
-                      - {job.title}
-                    </Typography>
-                  ))}
-                  {dateJobs.length > previewJobs.length ? (
-                    <Typography sx={{ fontSize: 10.2, color: "text.secondary", lineHeight: 1.2 }}>
-                      +{dateJobs.length - previewJobs.length} more
-                    </Typography>
-                  ) : null}
+                <Box
+                  sx={{
+                    width: 24,
+                    height: 24,
+                    borderRadius: "50%",
+                    display: "grid",
+                    placeItems: "center",
+                    backgroundColor: isToday ? "rgba(59, 130, 246, 0.24)" : "transparent",
+                    border: isToday ? "1px solid rgba(59, 130, 246, 0.6)" : "none",
+                  }}
+                >
+                  <Typography sx={{ fontWeight: 700, fontSize: 12, color: "text.primary" }}>
+                    {date.getDate()}
+                  </Typography>
+                </Box>
+                <Stack
+                  direction="row"
+                  spacing={0.5}
+                  mt={0.7}
+                  sx={{ minHeight: 12, alignItems: "center", flexWrap: "wrap", gap: 0.45 }}
+                >
+                  {previewJobs.map((job) => {
+                    const style = getJobBlockStyle(job);
+                    return (
+                      <Box
+                        key={job.id}
+                        sx={{
+                          width: 7,
+                          height: 7,
+                          borderRadius: "50%",
+                          backgroundColor: style.border,
+                        }}
+                      />
+                    );
+                  })}
                 </Stack>
-                <Typography sx={{ mt: 0.5, color: "text.secondary", fontSize: 11 }}>
+                {dateJobs.length > previewJobs.length ? (
+                  <Typography sx={{ fontSize: 10.4, color: "text.secondary", lineHeight: 1.2, mt: 0.45 }}>
+                    +{dateJobs.length - previewJobs.length} more
+                  </Typography>
+                ) : null}
+                <Typography sx={{ mt: 0.35, color: "text.secondary", fontSize: 10.9 }}>
                   {dateJobs.length} {dateJobs.length === 1 ? "job" : "jobs"}
                 </Typography>
               </Paper>
@@ -1490,6 +1794,7 @@ function FSSchedule({ onOpenJobDetails } = {}) {
     return renderMonthView();
   }, [renderDayView, renderMonthView, renderWeekView, viewMode]);
 
+  const isViewingToday = toDateKey(cursorDate) === todayKey;
   return (
     <Box sx={{ width: "100%", display: "flex", flexDirection: "column", gap: 2 }}>
       <Box
@@ -1506,13 +1811,37 @@ function FSSchedule({ onOpenJobDetails } = {}) {
             Schedule
           </Typography>
           <Stack direction="row" spacing={0.8} alignItems="center">
-            <Button size="small" startIcon={<CalendarMonthIcon />} onClick={goToday}>
+            <Button
+              size="small"
+              variant={isViewingToday ? "text" : "contained"}
+              startIcon={<CalendarMonthIcon />}
+              color={isViewingToday ? "inherit" : "primary"}
+              onClick={goToday}
+            >
               Today
             </Button>
-            <IconButton size="small" onClick={goPrevious}>
+            <IconButton
+              size="small"
+              onClick={goPrevious}
+              sx={{
+                "&:hover": {
+                  backgroundColor: "rgba(148, 163, 184, 0.2)",
+                  transform: "translateX(-1px)",
+                },
+              }}
+            >
               <ChevronLeftRoundedIcon />
             </IconButton>
-            <IconButton size="small" onClick={goNext}>
+            <IconButton
+              size="small"
+              onClick={goNext}
+              sx={{
+                "&:hover": {
+                  backgroundColor: "rgba(148, 163, 184, 0.2)",
+                  transform: "translateX(1px)",
+                },
+              }}
+            >
               <ChevronRightRoundedIcon />
             </IconButton>
           </Stack>
@@ -1533,16 +1862,16 @@ function FSSchedule({ onOpenJobDetails } = {}) {
               <ToggleButton key={option.value} value={option.value}>
                 {option.label}
               </ToggleButton>
-            ))}
-          </ToggleButtonGroup>
+          ))}
+        </ToggleButtonGroup>
           <Typography sx={{ color: "text.secondary", fontSize: 14 }}>{rangeLabel}</Typography>
         </Stack>
-
+        <Typography sx={{ color: "text.secondary", fontSize: 12 }}>{scheduledSummaryLabel}</Typography>
         <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
           <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
             <Chip
               size="small"
-              label="All Technicians"
+              label={`All Technicians (${technicianCount})`}
               color={allTechSelected ? "primary" : "default"}
               onClick={clearTechnicianFilters}
               sx={{ fontWeight: 600 }}
@@ -1553,7 +1882,7 @@ function FSSchedule({ onOpenJobDetails } = {}) {
                 <Chip
                   key={technician.id}
                   size="small"
-                  label={technician.name}
+                  label={technician.name + " (" + (technicianJobCounts.get(technician.id) || 0) + ")"}
                   color={selected ? "primary" : "default"}
                   variant={selected ? "filled" : "outlined"}
                   onClick={() => toggleTechnicianFilter(technician.id)}
@@ -1603,11 +1932,13 @@ function FSSchedule({ onOpenJobDetails } = {}) {
               alignItems="center"
               px={isUnassignedPanelOpen ? 1.1 : 0.5}
               py={0.9}
-              sx={{ borderBottom: isUnassignedPanelOpen ? "1px solid rgba(148, 163, 184, 0.22)" : "none" }}
-            >
-              {isUnassignedPanelOpen ? (
-                <Typography sx={{ fontWeight: 700, fontSize: 14 }}>Unassigned Jobs</Typography>
-              ) : null}
+            sx={{ borderBottom: isUnassignedPanelOpen ? "1px solid rgba(148, 163, 184, 0.22)" : "none" }}
+          >
+            {isUnassignedPanelOpen ? (
+              <Typography sx={{ fontWeight: 700, fontSize: 14 }}>
+                Unassigned Jobs ({unassignedJobs.length})
+              </Typography>
+            ) : null}
               <IconButton
                 size="small"
                 onClick={() => setIsUnassignedPanelOpen((previous) => !previous)}
@@ -1617,50 +1948,53 @@ function FSSchedule({ onOpenJobDetails } = {}) {
             </Stack>
 
             {isUnassignedPanelOpen ? (
-              <Box sx={{ p: 1 }}>
+              <Box sx={{ p: 1, maxHeight: 430, overflowY: unassignedJobs.length > 5 ? "auto" : "hidden" }}>
                 {unassignedJobs.length === 0 ? (
                   <Typography sx={{ color: "text.secondary", fontSize: 13 }}>
                     No unassigned jobs.
                   </Typography>
                 ) : (
-                  <Stack spacing={1}>
-                    {unassignedJobs.map((job) => (
-                      <Card key={job.id} variant="outlined" sx={{ backgroundColor: "rgba(15, 23, 42, 0.2)" }}>
-                        <CardContent sx={{ p: 1.2 }}>
-                          <Typography sx={{ fontSize: 12.5, fontWeight: 700 }}>
-                            {job.title}
-                          </Typography>
-                          <Typography sx={{ fontSize: 11.5, color: "text.secondary" }}>{job.customerName}</Typography>
-                          <Typography sx={{ fontSize: 11, color: "text.secondary", mt: 0.5 }}>{job.timeLabel}</Typography>
-                          <Typography sx={{ fontSize: 11, color: "text.secondary" }}>
-                            {job.job_address || "No address"}
-                          </Typography>
-                          <Chip
-                            size="small"
-                            label={job.statusLabel}
-                            sx={{
-                              mt: 0.7,
-                              height: 17,
-                              fontSize: 10,
-                              backgroundColor: `${job.statusStyle.border}22`,
-                              color: job.statusStyle.chip,
-                            }}
-                          />
-                        </CardContent>
-                        <Divider />
-                        <CardActions sx={{ p: 0.8, justifyContent: "flex-end" }}>
-                          <Button
-                            size="small"
-                            startIcon={<EventIcon />}
-                            onClick={() => openRescheduleFromUnassigned(job)}
-                          >
-                            Schedule
-                          </Button>
-                        </CardActions>
-                      </Card>
-                    ))}
-                  </Stack>
-                )}
+                    <Stack spacing={0.85}>
+                      {unassignedJobs.map((job) => (
+                        <Card key={job.id} variant="outlined" sx={{ backgroundColor: "rgba(15, 23, 42, 0.2)" }}>
+                          <CardContent sx={{ p: 0.85 }}>
+                            <Stack spacing={0.5}>
+                              <Typography sx={{ fontSize: 14, fontWeight: 700 }}>
+                                {job.title}
+                              </Typography>
+                              <Typography sx={{ fontSize: 12, color: "text.secondary" }}>{job.customerName}</Typography>
+                              <Typography sx={{ fontSize: 11, color: "text.secondary" }}>
+                                {job.job_address || "No address"}
+                              </Typography>
+                              <Stack direction="row" spacing={0.5} alignItems="center">
+                                <Box
+                                  sx={{
+                                    width: 8,
+                                    height: 8,
+                                    borderRadius: "50%",
+                                    bgcolor: getJobBlockStyle(job).border || "text.secondary",
+                                  }}
+                                />
+                                <Typography sx={{ fontSize: 11, color: "text.secondary" }}>
+                                  {job.priorityLabel || "Low"}
+                                </Typography>
+                              </Stack>
+                            </Stack>
+                          </CardContent>
+                          <Divider />
+                          <CardActions sx={{ p: 0.5, justifyContent: "flex-end" }}>
+                            <IconButton
+                              size="small"
+                              onClick={() => openRescheduleFromUnassigned(job)}
+                              aria-label="Schedule job"
+                            >
+                              <EventIcon />
+                            </IconButton>
+                          </CardActions>
+                        </Card>
+                      ))}
+                    </Stack>
+                  )}
               </Box>
             ) : (
               <Box sx={{ px: 1, py: 2, textAlign: "center" }}>
@@ -1926,4 +2260,6 @@ function FSSchedule({ onOpenJobDetails } = {}) {
 }
 
 export default FSSchedule;
+
+
 

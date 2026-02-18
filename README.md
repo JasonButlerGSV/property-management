@@ -1,11 +1,11 @@
-# Onyx Property Management
+﻿# Onyx Property Management
 
 ## Context for agents
 
 `onyx` is a full-stack property-management application with a Django REST Framework backend and a React SPA frontend.  
 The code base is already organized around tenant-facing flows, landlord operations, accounting, and document/signature workflows.
   
-**Last Context Refresh:** February 17, 2026
+**Last Context Refresh:** February 18, 2026
 
 Primary references for onboarding and planning:
 
@@ -14,11 +14,15 @@ Primary references for onboarding and planning:
 
 ## High-level architecture
 
+- **Dual verticals**: Property Management (PM) and Service Pro (SP), formerly Field Services/FS
+- **Shared platform**: both verticals run from the same `backend/` and `frontend/` codebase
 - **Backend**: Django 6 + Django REST Framework in `backend/`
 - **Frontend**: React + Material UI in `frontend/`
+- **Domain routing**: `onyx-pm.com` routes to PM, `onyx-sp.com` routes to SP before app bootstrap
+- **Post-login behavior**: user organization `vertical` controls landing dashboard and sidebar section set after auth
 - **Data model boundary**: Organization-level tenancy isolation using `Organization` + `UserProfile`
 - **Auth**: JWT via `djangorestframework-simplejwt`
-- **Organization dimensioning**: `Organization.vertical` supports `property_management`, `field_services`, `point_of_sale`, and `nonprofit`; frontend branding/nav adapts via vertical config
+- **Organization dimensioning**: `Organization.vertical` now drives both PM and SP behavior; legacy aliases are still tolerated during transition
 - **Background/automation**: Django management commands + model signals
 
 ## Backend architecture
@@ -146,6 +150,15 @@ Protected/admin endpoints are under `/api/` (JWT required unless noted), served 
 | Vendor ops | `/api/vendors/`, `/api/work-orders/`, `/api/vendor-invoices/`, `/api/vendor-portal/work-orders/`, `/api/vendor-portal/invoices/`, `/api/vendor-portal/dashboard/` | CRUD + action routes | Landlord, vendor | Vendor onboarding, assignment, invoicing, and portal execution |
 | Leads & tasks | `/api/leads/`, `/api/leads/{id}/schedule_tour/`, `/api/agent/tasks/{id}/approve/`, `/api/agent/tasks/{id}/execute/` | CRUD / action routes | Landlord | Lead conversion and AI task orchestration |
 | Operations | `/api/expenses/`, `/api/accounting/late-fee-rules/`, `/api/maintenance-requests/`, `/api/messages/`, `/api/notifications/`, `/api/documents/` | CRUD / action routes | JWT | Operational/supporting modules |
+| SP customers | `/api/fs/customers/`, `/api/fs/customers/{id}/`, `/api/fs/customers/{id}/summary/` | CRUD + action routes | JWT | SP customer registry with source and type attributes |
+| SP work orders | `/api/fs/work-orders/`, `/api/fs/work-orders/{id}/`, `/api/fs/work-orders/{id}/status/`, `/api/fs/work-orders/{id}/schedule/`, `/api/fs/work-orders/{id}/summary/` | CRUD + action routes | JWT | Work order lifecycle and dispatch operations for SP field teams |
+| SP pricebook | `/api/fs/pricebook-categories/`, `/api/fs/pricebook-items/`, `/api/fs/pricebook-categories/{id}/`, `/api/fs/pricebook-items/{id}/` | CRUD | JWT | Service catalog and pricing/margin management |
+| SP estimates | `/api/fs/estimates/`, `/api/fs/estimates/{id}/`, `/api/fs/estimates/{id}/send/`, `/api/fs/estimates/{id}/approve/`, `/api/fs/estimates/{id}/decline/`, `/api/fs/estimates/{id}/convert/`, `/api/fs/estimates/{id}/summary/` | CRUD + action routes | JWT | Estimate lifecycle and conversion to work orders |
+| SP service agreements | `/api/fs/service-agreements/`, `/api/fs/service-agreements/{id}/`, `/api/fs/service-agreements/{id}/summary/` | CRUD | JWT | Recurring service contract lifecycle |
+| SP technicians | `/api/fs/technicians/`, `/api/fs/technicians/{id}/` | CRUD | JWT | Technician assignment and availability management |
+| SP leads | `/api/fs/leads/`, `/api/fs/leads/{id}/` | CRUD + action routes | JWT | Sales pipeline and temperature-aware prioritization |
+| SP reviews | `/api/fs/reviews/`, `/api/fs/reviews/{id}/`, `/api/fs/reviews/{id}/summary/`, `/api/fs/reviews/{id}/respond/`, `/api/fs/reviews/{id}/request_review/` | CRUD + action routes | JWT | Cross-channel review ingestion and response state transitions |
+| SP campaigns | `/api/fs/campaigns/`, `/api/fs/campaigns/{id}/`, `/api/fs/campaigns/{id}/summary/`, `/api/fs/campaigns/{id}/send/`, `/api/fs/campaigns/{id}/duplicate/`, `/api/fs/campaigns/{id}/templates/` | CRUD + action routes | JWT | Campaign lifecycle and delivery metric capture |
 
 ### Security / tenancy model
 
@@ -166,7 +179,7 @@ Protected/admin endpoints are under `/api/` (JWT required unless noted), served 
 - Frontend COA display now handles both nested and flat chart payloads, sorts by account code, indents hierarchy, and exposes account code + header/balance rendering behavior.
 - Rent roll API and UI now include/read explicit `property_name` and `unit_number` fields.
 - `seed_accounts` and `run_recurring_transactions` commands are still pending; duplicate cleanup command is now available.
-- New management commands now include `run_recurring_transactions.py`, `process_autopay.py`, `run_agents.py`, `seed_vendors.py`, `seed_leads.py`, `seed_work_orders.py`.
+- New management commands now include `run_recurring_transactions.py`, `process_autopay.py`, `run_agents.py`, `seed_data.py`, `seed_fs_data.py`, `seed_agent_tasks.py`, `seed_vendors.py`, `seed_leads.py`, `seed_work_orders.py`.
 - Bank import and reconciliation endpoints are now live (`/api/accounting/imports/*`, `/api/accounting/imported-transactions/*`, `/api/accounting/reconciliations/*`) plus `ClassificationRule`.
 - Some accounting report paths still read legacy `Transaction` totals in selected legacy views while journal-line-backed endpoints are now primary for new reporting flows.
 
@@ -174,6 +187,9 @@ Protected/admin endpoints are under `/api/` (JWT required unless noted), served 
 
 - `frontend/src/App.js`
   - Route map for auth, public pages, and protected dashboard pages
+  - Public route logic is domain-aware:
+    - PM domain (`onyx-pm.com`) resolves to PM landing/register
+    - SP domain (`onyx-sp.com`) resolves to Service Pro marketing + registration flow
   - Public routes:
     - `/`
     - `/login`, `/register`
@@ -185,8 +201,14 @@ Protected/admin endpoints are under `/api/` (JWT required unless noted), served 
   - `/my-lease`, `/pay-rent`, `/listings`, `/settings`, `/leads`, `/vendors`, `/work-orders` etc.
   - `/vendor-portal`, `/vendor-portal/work-orders`, `/vendor-portal/invoices`
   - `/fs/dashboard`, `/fs/jobs`, `/fs/customers`, `/fs/technicians`, `/fs/estimates`, `/fs/reviews`, `/fs/campaigns`, `/fs/pricebook`, `/fs/schedule`, `/fs/dispatch`, `/fs/bills`, `/fs/service-agreements`
+- `frontend/src/services/domainContext.js`
+  - Detects host/domain and resolves active vertical for route and landing logic
 - `frontend/src/services/auth.js`
   - In-memory token handling and register/login/refresh/logout helpers
+- `frontend/src/pages/SPLandingPage.js`
+  - Service Pro public marketing homepage
+- `frontend/src/pages/SPRegisterPage.js`
+  - SP-focused registration flow with trade type selection
 - `frontend/src/services/api.js`
   - Central API client (axios) with request/refresh interceptors
   - Dedicated methods for each backend endpoint including public + tenant/landlord flows
@@ -199,6 +221,9 @@ Protected/admin endpoints are under `/api/` (JWT required unless noted), served 
   - Session-scoped dark/light theme
 - `frontend/src/components/Layout.js`
   - Sidebar, role-based nav sections, top bar, notifications
+  - Sidebar section ordering is now conditional:
+    - SP: Marketing, Sales, Operations, Finance
+    - PM: Leasing, Operations, Finance
 - `frontend/src/components/NotificationBell.js`
   - Read/unread UX with mark-as-read and popover list
 - `frontend/src/pages/Dashboard.js`
@@ -206,6 +231,65 @@ Protected/admin endpoints are under `/api/` (JWT required unless noted), served 
   - Filterable agent message list by skill type (All, Collections, Leasing, Maintenance, Bookkeeping, Compliance).
   - Message-level actions: preview (`Show Me`), execute (`Approve & Run`), and `Skip`.
   - Natural-language command input (`scan`, `run`, `check`, `approve all`, `run all`, `dismiss all`) to trigger active agent scans.
+
+## Service Pro (SP) Architecture
+
+### SP-specific models (`backend/properties/models.py`)
+
+- `FSCustomer` - field service customer with company, address, source, and type (`commercial` / `residential`)
+- `WorkOrder` - jobs/work orders with status, priority, scheduling, costs, and assigned technician
+- `PricebookCategory` and `PricebookItem` - service catalog with SKUs, pricing, and margin values
+- `Estimate` and `EstimateLineItem` - customer estimate headers and line items sourced from pricebook
+- `ServiceAgreement` and `ServiceAgreementLineItem` - recurring service contract structure
+- `Technician` - contractor/vendor technician records with competency and availability fields
+- `Lead` - sales leads with temperature (`hot`, `warm`, `cold`)
+- `Review` - customer reviews from Google/Yelp/Facebook with response state tracking
+- `Campaign` - marketing campaigns with audience targeting and delivery stats
+
+### SP-specific views (`backend/properties/fs_views.py`)
+
+- `FSCustomerViewSet` - CRUD + `summary` action
+- `WorkOrderViewSet` - CRUD + status transitions + scheduling actions
+- `PricebookCategoryViewSet` and `PricebookItemViewSet` - catalog management viewsets
+- `EstimateViewSet` - CRUD + `send`, `approve`, `decline`, `convert`, and `summary` actions
+- `ServiceAgreementViewSet` - CRUD + `summary` action
+- `TechnicianViewSet` - CRUD for internal staff and contractors
+- `LeadViewSet` - sales pipeline management
+- `ReviewViewSet` - CRUD + `summary`, `respond`, `request_review` actions
+- `CampaignViewSet` - CRUD + `summary`, `send`, `duplicate`, `templates` actions
+
+### SP API endpoints (all under `/api/fs/`)
+
+- `/api/fs/customers/`
+- `/api/fs/work-orders/`
+- `/api/fs/pricebook-categories/`
+- `/api/fs/pricebook-items/`
+- `/api/fs/estimates/`
+- `/api/fs/service-agreements/`
+- `/api/fs/technicians/`
+- `/api/fs/leads/`
+- `/api/fs/reviews/`
+- `/api/fs/campaigns/`
+
+### SP frontend pages (`frontend/src/pages/fs/`)
+
+- `Schedule.js` - day/week/month calendar with technician filtering and unassigned-job side panel
+- `Dispatch.js` - daily dispatch board with technician assignment controls
+- `Jobs.js` - work order management, status tracking, and cost visibility
+- `Customers.js` - customer database with search, filters, and source tracking
+- `Technicians.js` - internal staff and contractor management
+- `Estimates.js` - estimate creation, sending, and approval workflow
+- `Pricebook.js` - service catalog by category with pricing + margins
+- `ServiceAgreements.js` - recurring service contract administration
+- `ReviewsReputation.js` - review monitoring and response workflow
+- `Campaigns.js` - campaign creation, scheduling, and tracking
+
+### Shared pages used by both PM and SP
+
+- `frontend/src/pages/Dashboard.js` - adaptive command center and quick actions by vertical
+- `frontend/src/pages/Leads.js` - shared lead model with context-aware display
+- `frontend/src/pages/Messages.js` - internal messaging
+- `frontend/src/pages/Documents.js` - document management
 
 ## Data flow diagrams (agent quick references)
 
@@ -248,7 +332,48 @@ Draft JE only
   -> set status=voided
 ```
 
-### 5) Dashboard agent feed workflow
+### 5) SP Work Order lifecycle
+
+```text
+Created
+  -> Scheduled
+  -> Assigned
+  -> In Progress
+  -> Completed
+Optional: Cancelled, On Hold
+```
+
+### 6) SP Estimate flow
+
+```text
+Draft
+  -> Sent
+  -> Approved or Declined
+  -> Converted to Work Order
+```
+
+### 7) SP Review flow
+
+```text
+New review ingested
+  -> status: new
+  -> Owner responds
+  -> status: responded
+  -> Owner flags
+  -> status: flagged
+```
+
+### 8) SP Campaign flow
+
+```text
+Draft
+  -> Scheduled
+  -> Sending
+  -> Sent
+  -> tracks: sent_count, opened_count, clicked_count
+```
+
+### 9) Dashboard agent feed workflow
 
 ```text
 Dashboard user types command / reviews feed
@@ -258,7 +383,7 @@ Dashboard user types command / reviews feed
   -> optional api.previewAgentTask(taskId) for inline preview before execution
 ```
 
-### 3) Reporting from posted lines
+### 10) Reporting from posted lines
 
 ```text
 JournalEntry(status=posted)
@@ -272,7 +397,7 @@ JournalEntry(status=posted)
   -> running balances use account.normal_balance
 ```
 
-### 4) Org request context flow
+### 11) Org request context flow
 
 ```text
 Request
@@ -318,25 +443,30 @@ Configured as Django management commands (callable manually, suitable for schedu
   - removes duplicate COA categories per organization for name-based collisions
 - `backend/properties/management/commands/seed_data.py`
   - loads demo dataset for local environments
+- `backend/properties/management/commands/seed_fs_data.py`
+  - seeds SP demo data (customers, work orders, pricebook, estimates, reviews, campaigns, leads, service agreements)
+  - supports `--only=<scope>` for targeted seeding
 - `backend/properties/management/commands/process_autopay.py`
   - enqueues and processes automated autopay charges from active enrollments
 - `backend/properties/management/commands/run_agents.py`
   - runs active skill scanners and generates AgentTask entries for collections, leasing, maintenance, bookkeeping, and compliance
   - optional `--with-ai` flag enriches task recommendations via executor previews
+- `backend/properties/management/commands/seed_agent_tasks.py`
+  - seeds command center tasks and supports `--vertical=fs`
 - `backend/properties/management/commands/seed_vendors.py`
   - creates vendor, bill, and work-order sample data
 - `backend/properties/management/commands/seed_leads.py`
   - creates lead and lead activity sample data
 - `backend/properties/management/commands/seed_work_orders.py`
-  - creates recurring vendor work-order fixtures
+  - creates work-order and schedule fixture data
 - `backend/properties/management/commands/create_admin.py`
   - creates default admin + org (used by backend startup config)
 
-### Current work snapshot (as of 2026-02-17)
+### Current work snapshot (as of 2026-02-18)
 
 - `Organization.vertical` is active and influences UI shell rendering through `frontend/src/services/verticalConfig.js`; `isFS`/`isPOS`/`isNP` are derived from org context in `userContext`.
 - `backend/properties/agent_executors.py` and `backend/properties/management/commands/run_agents.py` now provide agent action execution and preview generation for command center tasks.
-- Field-Services is scaffolded in frontend route surface and nav (`/fs/*`) with core pages like `FSDashboard`, `FSJobs`, and `FSCustomers`; many FS pages remain placeholders and need API integration.
+- Service Pro is fully represented across backend and frontend: `backend/properties/fs_views.py`, `backend/properties/models.py`, and `frontend/src/pages/fs/*` now drive SP workflows, not placeholders.
 - `backend/properties/migrations/0033_add_organization_vertical.py` and `0034_rename_user_profile_roles.py` are the active role/vertical migrations; role aliases `landlord`/`vendor` map to `admin`/`staff`.
 
 ## Environment and run notes
@@ -353,6 +483,15 @@ Frontend expects:
 
 - `REACT_APP_API_URL` (base API URL)
 - `REACT_APP_STRIPE_PUBLISHABLE_KEY`
+- `frontend/src/services/domainContext.js` expects host-domain detection for PM/SP routing
+
+Both `onyx-pm.com` and `onyx-sp.com` point at the same frontend deployment; routing is resolved by host at runtime.
+
+## Color Schemes
+
+- PM vertical accent: `#7C3AED` (purple)
+- SP vertical accent: `#14B8A6` (teal)
+- Color and accent application is conditional by organization vertical across dashboard and shared navigation shells.
 
 ## Quick start
 
@@ -365,6 +504,9 @@ pip install -r requirements.txt
 cp .env.example .env   # if you create one from backend/.env
 python manage.py migrate
 python manage.py create_admin
+python manage.py seed_fs_data
+python manage.py seed_fs_data --only=marketing
+python manage.py seed_agent_tasks --vertical=fs
 python manage.py runserver
 
 # frontend
@@ -377,10 +519,13 @@ npm start
 
 - `backend/Procfile`: runs `create_admin` then `gunicorn backend.wsgi`
 - `frontend/Dockerfile`: builds static React bundle and serves on port 3000 via `serve`
-- `backend/build.sh`: install deps, collectstatic, migrate, create default superuser
+- `backend/build.sh`: install deps, collectstatic, migrate, create default superuser, seed SP command/landing data with `seed_fs_data` and `seed_agent_tasks --vertical=fs`
 
 ## Notes for contributors
 
 This README is intended as a fast onboarding map for agents:
 - start by reading `backend/properties/models.py`, `backend/properties/views.py`, and `frontend/src/App.js`
 - for cross-cutting tenancy behavior, inspect `backend/properties/middleware.py`, `mixins.py`, and `permissions.py`
+
+
+

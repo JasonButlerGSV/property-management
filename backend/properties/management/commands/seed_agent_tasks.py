@@ -330,7 +330,7 @@ class Command(BaseCommand):
             self.stdout.write(
                 self.style.WARNING(
                     f"Deleted {deleted_count} existing agent tasks for {organization.name} "
-                    f"({organization.slug}) before seeding FS tasks."
+                    f"({organization.slug}) before seeding SP tasks."
                 )
             )
 
@@ -346,7 +346,7 @@ class Command(BaseCommand):
 
         self.stdout.write(
             self.style.SUCCESS(
-                f"Seeded {created_count} FS agent tasks for {organization.name} "
+                f"Seeded {created_count} SP agent tasks for {organization.name} "
                 f"({organization.slug})."
             )
         )

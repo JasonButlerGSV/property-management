@@ -1,4 +1,4 @@
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 import random
 
@@ -14,8 +14,11 @@ from properties.models import (
     EstimateLine,
     Organization,
     Campaign,
+    Lead,
     PricebookCategory,
     PricebookItem,
+    ServiceAgreement,
+    ServiceAgreementLine,
     WorkOrderNote,
     Review,
     WorkOrder,
@@ -23,7 +26,7 @@ from properties.models import (
 
 
 class Command(BaseCommand):
-    help = "Create demo Field Services seed data."
+    help = "Create demo Service Pro seed data."
 
     FS_STATUS_PLAN = [
         ("draft", 3),
@@ -46,6 +49,23 @@ class Command(BaseCommand):
         {"name": "Landscaping", "description": "Yard and outdoor maintenance"},
     ]
 
+    PRICEBOOK_SKU_PREFIXES = {
+        "HVAC": "HVAC",
+        "Plumbing": "PLMB",
+        "Electrical": "ELEC",
+        "General Maintenance": "MAINT",
+        "Appliance Repair": "APPL",
+        "Painting": "PAINT",
+        "Flooring": "FLOOR",
+        "Roofing": "ROOF",
+    }
+
+    PRICEBOOK_MATERIAL_CATEGORY_NAMES = {
+        "Painting",
+        "Flooring",
+        "Roofing",
+    }
+
     CUSTOMERS = [
         {"first_name": "Maya", "last_name": "Torres", "email": "maya.torres@example.com", "phone": "(865) 555-0142", "address_line1": "214 Oak Street", "city": "Knoxville", "state": "TN", "zip_code": "37917", "source": "residential"},
         {"first_name": "Daniel", "last_name": "Keller", "email": "daniel.keller@example.com", "phone": "(865) 555-0178", "address_line1": "1888 Riverbend Ave", "city": "Knoxville", "state": "TN", "zip_code": "37916", "source": "residential"},
@@ -63,8 +83,299 @@ class Command(BaseCommand):
         {"first_name": "Riverview", "last_name": "Medical Center", "company_name": "Riverview Medical Center", "email": "maintenance@riverviewmc.org", "phone": "(865) 555-0244", "address_line1": "301 Eastgate Circle", "city": "Knoxville", "state": "TN", "zip_code": "37902", "source": "commercial"},
         {"first_name": "Pine", "last_name": "Street Cafe", "company_name": "Pine Street Cafe", "email": "ops@pinestreetcafe.com", "phone": "(865) 555-0255", "address_line1": "640 South Broadway", "city": "Knoxville", "state": "TN", "zip_code": "37902", "source": "commercial"},
         {"first_name": "Maple", "last_name": "Bakery", "company_name": "Maple Bakery Co", "email": "maintenance@maplebakery.com", "phone": "(865) 555-0266", "address_line1": "12 Chestnut Ave", "city": "Knoxville", "state": "TN", "zip_code": "37919", "source": "commercial"},
+        {"first_name": "Apex", "last_name": "Manufacturing", "company_name": "Apex Manufacturing", "email": "facility.apex@apexmanufacturing.com", "phone": "(865) 555-0391", "address_line1": "1800 Manufacturing Way", "city": "Knoxville", "state": "TN", "zip_code": "37920", "source": "commercial"},
+        {"first_name": "Blue", "last_name": "Mountain Brewery", "company_name": "Blue Mountain Brewery", "email": "ops@bluemountainbrewery.com", "phone": "(865) 555-0412", "address_line1": "122 Distillery Row", "city": "Knoxville", "state": "TN", "zip_code": "37902", "source": "commercial"},
+        {"first_name": "Cornerstone", "last_name": "Church", "company_name": "Cornerstone Church", "email": "facility@cornerstonechurch.org", "phone": "(865) 555-0501", "address_line1": "800 Faith Circle", "city": "Knoxville", "state": "TN", "zip_code": "37924", "source": "commercial"},
+        {"first_name": "Davis", "last_name": "Property Group", "company_name": "Davis Property Group", "email": "leasing@davispropertygroup.com", "phone": "(865) 555-0519", "address_line1": "900 Housing District", "city": "Knoxville", "state": "TN", "zip_code": "37921", "source": "commercial"},
+        {"first_name": "River Valley", "last_name": "HOA", "company_name": "River Valley HOA", "email": "hoa@rivervalleycommunity.org", "phone": "(865) 555-0661", "address_line1": "400 Community Lane", "city": "Knoxville", "state": "TN", "zip_code": "37922", "source": "commercial"},
         {"first_name": "Willow", "last_name": "Office Building", "company_name": "Willow Office Building LLC", "email": "facilities@willowoffice.com", "phone": "(865) 555-0277", "address_line1": "9 Riverwalk Terrace", "city": "Knoxville", "state": "TN", "zip_code": "37902", "source": "commercial"},
         {"first_name": "Ridge", "last_name": "Retail Center", "company_name": "Ridge Retail Center", "email": "ops@ridgeretail.com", "phone": "(865) 555-0299", "address_line1": "450 Commerce Loop", "city": "Knoxville", "state": "TN", "zip_code": "37931", "source": "commercial"},
+    ]
+
+    SERVICE_AGREEMENTS = [
+        {
+            "title": "Annual HVAC Maintenance Plan",
+            "customer": "Maple Bakery",
+            "status": ServiceAgreement.STATUS_ACTIVE,
+            "frequency": ServiceAgreement.FREQUENCY_QUARTERLY,
+            "total": "596.00",
+            "start_date": date(2026, 1, 1),
+            "end_date": date(2026, 12, 31),
+            "auto_renew": True,
+            "next_service_date": date(2026, 1, 1),
+            "created_days_before_start": 45,
+            "description": "Quarterly preventive maintenance for comfort and system reliability.",
+            "customer_message": "Annual HVAC maintenance contract with planned inspections and filter replacement.",
+            "notes": "Includes four-quarter tune-ups with seasonal prep and cleanup.",
+            "lines": [
+                {
+                    "description": "AC Tune-Up",
+                    "pricebook_name": "AC Tune-Up",
+                    "quantity": "4",
+                    "unit_price": "149.00",
+                    "tax_rate": "0.00",
+                    "is_taxable": False,
+                },
+                {
+                    "description": "Furnace Filter Replacement",
+                    "pricebook_name": "Furnace Filter Replacement",
+                    "quantity": "1",
+                    "unit_price": "0.00",
+                    "tax_rate": "0.00",
+                    "is_taxable": False,
+                },
+            ],
+        },
+        {
+            "title": "Commercial Plumbing Maintenance",
+            "customer": "Summit Dental Group",
+            "status": ServiceAgreement.STATUS_ACTIVE,
+            "frequency": ServiceAgreement.FREQUENCY_MONTHLY,
+            "total": "2100.00",
+            "start_date": date(2025, 11, 1),
+            "end_date": date(2026, 10, 31),
+            "auto_renew": True,
+            "next_service_date": date(2025, 11, 1),
+            "created_days_before_start": 60,
+            "description": "Monthly commercial plumbing maintenance with monitoring and tune-up visits.",
+            "customer_message": "Recurring commercial plumbing agreement with scheduled preventive visits.",
+            "notes": "Includes routine drain and leak inspection scope each month.",
+            "lines": [
+                {
+                    "description": "Drain Cleaning",
+                    "pricebook_name": "Drain Cleaning",
+                    "quantity": "11",
+                    "unit_price": "175.00",
+                    "tax_rate": "0.00",
+                    "is_taxable": False,
+                },
+                {
+                    "description": "Leak Detection",
+                    "pricebook_name": "Leak Detection",
+                    "quantity": "1",
+                    "unit_price": "150.00",
+                    "tax_rate": "0.00",
+                    "is_taxable": False,
+                },
+                {
+                    "description": "Pipe Insulation inspection",
+                    "pricebook_name": "Pipe Insulation",
+                    "quantity": "1",
+                    "unit_price": "25.00",
+                    "tax_rate": "0.00",
+                    "is_taxable": False,
+                },
+            ],
+        },
+        {
+            "title": "Backflow Prevention Program",
+            "customer": "Cornerstone Church",
+            "status": ServiceAgreement.STATUS_ACTIVE,
+            "frequency": ServiceAgreement.FREQUENCY_ANNUAL,
+            "total": "450.00",
+            "start_date": date(2026, 3, 1),
+            "end_date": date(2027, 2, 28),
+            "auto_renew": True,
+            "next_service_date": date(2026, 3, 1),
+            "created_days_before_start": 30,
+            "description": "Annual backflow prevention testing and documentation support.",
+            "customer_message": "Backflow program covering all site buildings each inspection cycle.",
+            "notes": "Service plan includes testing and compliance log updates.",
+            "lines": [
+                {
+                    "description": "Backflow testing x3 buildings",
+                    "quantity": "3",
+                    "unit_price": "150.00",
+                    "tax_rate": "0.00",
+                    "is_taxable": False,
+                },
+            ],
+        },
+        {
+            "title": "Water Heater Service Contract",
+            "customer": "Harbor Boutique Suites",
+            "status": ServiceAgreement.STATUS_ACTIVE,
+            "frequency": ServiceAgreement.FREQUENCY_SEMI_ANNUAL,
+            "total": "380.00",
+            "start_date": date(2026, 2, 1),
+            "end_date": date(2027, 1, 31),
+            "auto_renew": False,
+            "next_service_date": date(2026, 2, 1),
+            "created_days_before_start": 22,
+            "description": "Semi-annual water heater maintenance and replacement check-ins.",
+            "customer_message": "Water heater care program with inspection, flush, and anode inspection.",
+            "notes": "Two annual visits to keep heaters efficient and safe.",
+            "lines": [
+                {
+                    "description": "Water heater inspection",
+                    "quantity": "1",
+                    "unit_price": "120.00",
+                    "tax_rate": "0.00",
+                    "is_taxable": False,
+                },
+                {
+                    "description": "Water heater flush",
+                    "quantity": "1",
+                    "unit_price": "120.00",
+                    "tax_rate": "0.00",
+                    "is_taxable": False,
+                },
+                {
+                    "description": "Anode rod check",
+                    "quantity": "1",
+                    "unit_price": "140.00",
+                    "tax_rate": "0.00",
+                    "is_taxable": False,
+                },
+            ],
+        },
+        {
+            "title": "Property Maintenance Package",
+            "customer": "Davis Property Group",
+            "status": ServiceAgreement.STATUS_DRAFT,
+            "frequency": ServiceAgreement.FREQUENCY_MONTHLY,
+            "total": "3600.00",
+            "start_date": date(2026, 1, 1),
+            "end_date": date(2026, 12, 31),
+            "auto_renew": False,
+            "next_service_date": date(2026, 1, 1),
+            "created_days_before_start": 25,
+            "description": "Draft comprehensive property maintenance agreement for multi-unit coverage.",
+            "customer_message": "Draft package for recurring maintenance across all 12 units.",
+            "notes": "Prepared for monthly maintenance scope and recurring billing setup.",
+            "lines": [
+                {
+                    "description": "Drain cleaning",
+                    "pricebook_name": "Drain Cleaning",
+                    "quantity": "12",
+                    "unit_price": "150.00",
+                    "tax_rate": "0.00",
+                    "is_taxable": False,
+                },
+                {
+                    "description": "Faucet maintenance",
+                    "quantity": "12",
+                    "unit_price": "100.00",
+                    "tax_rate": "0.00",
+                    "is_taxable": False,
+                },
+                {
+                    "description": "Water heater check across 12 units",
+                    "quantity": "12",
+                    "unit_price": "50.00",
+                    "tax_rate": "0.00",
+                    "is_taxable": False,
+                },
+            ],
+        },
+        {
+            "title": "Restaurant Kitchen Plumbing Plan",
+            "customer": "Blue Mountain Brewery",
+            "status": ServiceAgreement.STATUS_DRAFT,
+            "frequency": ServiceAgreement.FREQUENCY_QUARTERLY,
+            "total": "1200.00",
+            "start_date": date(2026, 1, 15),
+            "end_date": date(2026, 12, 31),
+            "auto_renew": False,
+            "next_service_date": date(2026, 1, 15),
+            "created_days_before_start": 18,
+            "description": "Draft kitchen-focused preventive program for restaurant operations.",
+            "customer_message": "Quarterly kitchen plumbing plan with grease-control support.",
+            "notes": "Draft status for proposal review and signature.",
+            "lines": [
+                {
+                    "description": "Grease trap service",
+                    "quantity": "1",
+                    "unit_price": "400.00",
+                    "tax_rate": "0.00",
+                    "is_taxable": False,
+                },
+                {
+                    "description": "Drain cleaning",
+                    "pricebook_name": "Drain Cleaning",
+                    "quantity": "1",
+                    "unit_price": "400.00",
+                    "tax_rate": "0.00",
+                    "is_taxable": False,
+                },
+                {
+                    "description": "Fixture inspection",
+                    "quantity": "1",
+                    "unit_price": "400.00",
+                    "tax_rate": "0.00",
+                    "is_taxable": False,
+                },
+            ],
+        },
+        {
+            "title": "Pool System Maintenance",
+            "customer": "River Valley HOA",
+            "status": ServiceAgreement.STATUS_PAUSED,
+            "frequency": ServiceAgreement.FREQUENCY_MONTHLY,
+            "total": "1800.00",
+            "start_date": date(2025, 12, 1),
+            "end_date": date(2026, 11, 30),
+            "auto_renew": True,
+            "next_service_date": date(2025, 12, 1),
+            "created_days_before_start": 20,
+            "description": "Paused seasonally during winter; monthly pool systems service.",
+            "customer_message": "Resume operations resumes in spring once service weather window opens.",
+            "notes": "Paused reason: seasonal (winter).",
+            "lines": [
+                {
+                    "description": "Pool pump inspection",
+                    "quantity": "1",
+                    "unit_price": "600.00",
+                    "tax_rate": "0.00",
+                    "is_taxable": False,
+                },
+                {
+                    "description": "Filter replacement",
+                    "quantity": "1",
+                    "unit_price": "600.00",
+                    "tax_rate": "0.00",
+                    "is_taxable": False,
+                },
+                {
+                    "description": "Chemical line check",
+                    "quantity": "1",
+                    "unit_price": "600.00",
+                    "tax_rate": "0.00",
+                    "is_taxable": False,
+                },
+            ],
+        },
+        {
+            "title": "Emergency Response Retainer",
+            "customer": "Apex Manufacturing",
+            "status": ServiceAgreement.STATUS_EXPIRED,
+            "frequency": ServiceAgreement.FREQUENCY_ANNUAL,
+            "total": "2500.00",
+            "start_date": date(2025, 1, 1),
+            "end_date": date(2025, 12, 31),
+            "auto_renew": False,
+            "created_days_before_start": 14,
+            "next_service_date": None,
+            "description": "Annual emergency retainer with priority dispatch and response SLA.",
+            "customer_message": "Contract expired for 2025 coverage period.",
+            "notes": "Priority dispatch and 4-hour response SLA for facility incidents.",
+            "lines": [
+                {
+                    "description": "Priority dispatch",
+                    "quantity": "1",
+                    "unit_price": "1250.00",
+                    "tax_rate": "0.00",
+                    "is_taxable": False,
+                },
+                {
+                    "description": "4-hour response SLA",
+                    "quantity": "1",
+                    "unit_price": "1250.00",
+                    "tax_rate": "0.00",
+                    "is_taxable": False,
+                },
+            ],
+        },
     ]
 
     PRICEBOOK_ITEMS = [
@@ -307,21 +618,204 @@ class Command(BaseCommand):
         },
     ]
 
+    LEAD_SOURCE_MAP = {
+        "website": Lead.SOURCE_LISTING,
+        "google": Lead.SOURCE_SOCIAL_MEDIA,
+        "phone": Lead.SOURCE_PHONE,
+        "referral": Lead.SOURCE_REFERRAL,
+    }
+
+    LEADS = [
+        {
+            "name": "Jennifer Walsh",
+            "source": "website",
+            "status": "hot",
+            "phone": "(865) 555-0142",
+            "email": "jennifer.walsh@walshcommercialplumbing.com",
+            "notes": "Needs full plumbing inspection for new commercial space, 4,200 sqft office building. Wants quote ASAP.",
+            "days_ago": 1,
+            "hours_ago": 8,
+        },
+        {
+            "name": "Marcus Chen",
+            "source": "referral",
+            "status": "hot",
+            "phone": "(865) 555-0287",
+            "email": "marcus.chen@harborrecommendations.com",
+            "notes": "Water heater replacement for restaurant. Current unit failing. Referred by Harbor Boutique Suites.",
+            "days_ago": 2,
+            "hours_ago": 13,
+        },
+        {
+            "name": "Apex Manufacturing",
+            "source": "phone",
+            "status": "hot",
+            "phone": "(865) 555-0391",
+            "email": "facility.apex@apexmanufacturing.com",
+            "notes": "Emergency pipe burst in warehouse. Need same-day assessment.",
+            "days_ago": 3,
+            "hours_ago": 4,
+        },
+        {
+            "name": "Sarah Blackwood",
+            "source": "google",
+            "status": "warm",
+            "phone": "(865) 555-0456",
+            "email": "sarah.blackwood@greenvalleyhomes.com",
+            "notes": "Bathroom remodel plumbing for residential property. 2 bathrooms.",
+            "days_ago": 5,
+            "hours_ago": 10,
+        },
+        {
+            "name": "Blue Mountain Brewery",
+            "source": "website",
+            "status": "warm",
+            "phone": "(865) 555-0412",
+            "email": "ops@bluemountainbrewery.com",
+            "notes": "Grease trap installation and kitchen plumbing setup for new restaurant location.",
+            "days_ago": 7,
+            "hours_ago": 16,
+        },
+        {
+            "name": "Cornerstone Church",
+            "source": "referral",
+            "status": "warm",
+            "phone": "(865) 555-0501",
+            "email": "facility@cornerstonechurch.org",
+            "notes": "Backflow prevention testing for 3 buildings on campus.",
+            "days_ago": 9,
+            "hours_ago": 9,
+        },
+        {
+            "name": "Davis Property Group",
+            "source": "website",
+            "status": "warm",
+            "phone": "(865) 555-0519",
+            "email": "leasing@davispropertygroup.com",
+            "notes": "Plumbing maintenance contract for 12-unit apartment complex.",
+            "days_ago": 10,
+            "hours_ago": 18,
+        },
+        {
+            "name": "Greenfield Academy",
+            "source": "google",
+            "status": "warm",
+            "phone": "(865) 555-0527",
+            "email": "facilities@greenfieldacademy.org",
+            "notes": "Replace aging water fountain system, 15 units across 2 buildings.",
+            "days_ago": 12,
+            "hours_ago": 6,
+        },
+        {
+            "name": "River Valley HOA",
+            "source": "website",
+            "status": "cold",
+            "phone": "(865) 555-0661",
+            "email": "hoa@rivervalleycommunity.org",
+            "notes": "Looking for quotes on community pool plumbing maintenance. No rush.",
+            "days_ago": 21,
+            "hours_ago": 11,
+        },
+        {
+            "name": "Teresa Nguyen",
+            "source": "phone",
+            "status": "cold",
+            "phone": "(865) 555-0770",
+            "email": "teresa.nguyen@nguyenresidence.com",
+            "notes": "Slow drain in kitchen, been dealing with it for months.",
+            "days_ago": 23,
+            "hours_ago": 14,
+        },
+        {
+            "name": "Lakewood Senior Living",
+            "source": "referral",
+            "status": "cold",
+            "phone": "(865) 555-0822",
+            "email": "ops@lakewoodseniorliving.org",
+            "notes": "Exploring options for water softener system for entire facility.",
+            "days_ago": 24,
+            "hours_ago": 3,
+        },
+        {
+            "name": "Mountain View Dental",
+            "source": "google",
+            "status": "cold",
+            "phone": "(865) 555-0870",
+            "email": "office@mountainviewdental.com",
+            "notes": "Interested in upgrading plumbing for new dental chair installations.",
+            "days_ago": 26,
+            "hours_ago": 8,
+        },
+        {
+            "name": "Summit Dental Group",
+            "source": "referral",
+            "status": "converted",
+            "phone": "(865) 555-0932",
+            "email": "facilities@summitdentalgroup.com",
+            "notes": "Pipe replacement project — converted to customer and work order.",
+            "days_ago": 14,
+            "hours_ago": 22,
+        },
+        {
+            "name": "Maple Bakery",
+            "source": "website",
+            "status": "converted",
+            "phone": "(865) 555-0944",
+            "email": "owner@maplebakery.com",
+            "notes": "HVAC condensate drain service — converted to recurring customer.",
+            "days_ago": 15,
+            "hours_ago": 4,
+        },
+        {
+            "name": "Ridgeline Construction",
+            "source": "phone",
+            "status": "lost",
+            "phone": "(865) 555-0998",
+            "email": "projects@ridgelineconstruction.com",
+            "notes": "Commercial plumbing for new build — went with competitor.",
+            "days_ago": 18,
+            "hours_ago": 17,
+        },
+    ]
+
+    LEAD_STATUS_MAP = {
+        "hot": {
+            "priority": Lead.PRIORITY_HOT,
+            "stage": Lead.STAGE_CONTACTED,
+        },
+        "warm": {
+            "priority": Lead.PRIORITY_WARM,
+            "stage": Lead.STAGE_TOUR_SCHEDULED,
+        },
+        "cold": {
+            "priority": Lead.PRIORITY_COLD,
+            "stage": Lead.STAGE_NEW,
+        },
+        "converted": {
+            "priority": Lead.PRIORITY_WARM,
+            "stage": Lead.STAGE_LEASED,
+        },
+        "lost": {
+            "priority": Lead.PRIORITY_COLD,
+            "stage": Lead.STAGE_LOST,
+        },
+    }
+
     def add_arguments(self, pythonparser):
         pythonparser.add_argument(
             "--only",
             type=str,
-            help="Seed only a specific section: reviews, campaigns, marketing",
+            help="Seed only a specific section: reviews, campaigns, marketing, leads, agreements",
         )
 
     def handle(self, *args, **options):
         random.seed(2026)
         only = (options.get("only") or "").strip().lower()
 
-        if only and only not in {"reviews", "campaigns", "marketing"}:
+        if only and only not in {"reviews", "campaigns", "marketing", "leads", "agreements"}:
             self.stdout.write(
                 self.style.ERROR(
-                    "Invalid --only value. Use one of: reviews, campaigns, marketing."
+                    "Invalid --only value. Use one of: reviews, campaigns, marketing, leads, agreements."
                 )
             )
             return
@@ -331,13 +825,13 @@ class Command(BaseCommand):
         with transaction.atomic():
             organization = self._resolve_organization()
             if not organization:
-                self.stdout.write(self.style.WARNING("No Field Services organization found. Run create_admin first."))
+                self.stdout.write(self.style.WARNING("No Service Pro organization found. Run create_admin first."))
                 return
 
             if full_seed and self._seed_exists(organization):
                 self.stdout.write(
                     self.style.WARNING(
-                        "Field Services seed data already exists for this organization. Skipping."
+                        "Service Pro seed data already exists for this organization. Skipping."
                     )
                 )
                 return
@@ -345,9 +839,16 @@ class Command(BaseCommand):
             if not full_seed:
                 customers = list(Customer.objects.filter(organization=organization))
                 if not customers:
+                    only_warning_message = "No existing customers found for the organization. "
+                    if only == "agreements":
+                        only_warning_message += (
+                            "Service agreements will be skipped without matching customers."
+                        )
+                    else:
+                        only_warning_message += "Reviews will be seeded without customer links."
                     self.stdout.write(
                         self.style.WARNING(
-                            "No existing customers found for the organization. Reviews will be seeded without customer links."
+                            only_warning_message
                         )
                     )
 
@@ -365,9 +866,21 @@ class Command(BaseCommand):
                 if only in {"campaigns", "marketing"}:
                     campaigns = self._seed_campaigns(organization=organization)
                     self.stdout.write(self.style.SUCCESS(f"Created {len(campaigns)} campaigns."))
+                if only == "leads":
+                    leads = self._seed_leads(organization=organization)
+                    self.stdout.write(self.style.SUCCESS(f"Created {len(leads)} leads."))
+                if only == "agreements":
+                    agreements = self._seed_service_agreements(
+                        organization=organization,
+                        customers=customers,
+                    )
+                    self.stdout.write(
+                        self.style.SUCCESS(f"Created {len(agreements)} service agreements.")
+                    )
                 return
 
             customers = self._seed_customers(organization)
+            leads = self._seed_leads(organization=organization)
             categories = self._seed_categories(organization)
             items = self._seed_pricebook_items(organization, categories)
 
@@ -400,7 +913,7 @@ class Command(BaseCommand):
                 if demo_fs_user is None:
                     self.stdout.write(
                         self.style.WARNING(
-                            "Demo FS user not found. Assigned jobs will remain unassigned."
+                "Demo SP user not found. Assigned jobs will remain unassigned."
                         )
                     )
                 work_orders = self._seed_work_orders(
@@ -417,13 +930,14 @@ class Command(BaseCommand):
             )
             campaigns = self._seed_campaigns(organization=organization)
 
-            self.stdout.write(self.style.SUCCESS(f"Created {len(customers)} FS customers."))
+            self.stdout.write(self.style.SUCCESS(f"Created {len(customers)} SP customers."))
             self.stdout.write(self.style.SUCCESS(f"Created {len(categories)} pricebook categories."))
             self.stdout.write(self.style.SUCCESS(f"Created {len(items)} pricebook items."))
             self.stdout.write(self.style.SUCCESS(f"Created {len(estimates)} estimates."))
             self.stdout.write(self.style.SUCCESS(f"Created {len(work_orders)} work orders."))
             self.stdout.write(self.style.SUCCESS(f"Created {len(reviews)} reviews."))
             self.stdout.write(self.style.SUCCESS(f"Created {len(campaigns)} campaigns."))
+            self.stdout.write(self.style.SUCCESS(f"Created {len(leads)} leads."))
 
     def _resolve_organization(self):
         return (
@@ -432,6 +946,124 @@ class Command(BaseCommand):
             .first()
             or Organization.objects.filter(vertical=Organization.VERTICAL_FS).order_by("id").first()
         )
+
+    def _seed_service_agreements(self, organization, customers):
+        ServiceAgreement.objects.filter(organization=organization).delete()
+        created = []
+
+        customer_map = {}
+        for customer in customers:
+            customer_map[customer.full_name.lower()] = customer
+            if customer.company_name:
+                customer_map[customer.company_name.lower()] = customer
+
+        pricebook_items = {
+            item.name.lower(): item for item in PricebookItem.objects.filter(organization=organization)
+        }
+
+        for index, payload in enumerate(self.SERVICE_AGREEMENTS, start=1):
+            customer_name = payload["customer"].lower()
+            customer = customer_map.get(customer_name)
+            if customer is None:
+                self.stdout.write(
+                    self.style.WARNING(
+                        f"Skipping service agreement '{payload['title']}'. Customer '{payload['customer']}' was not found."
+                    )
+                )
+                continue
+
+            total = Decimal(str(payload["total"]))
+            agreement = ServiceAgreement.objects.create(
+                organization=organization,
+                customer=customer,
+                agreement_number=f"SA-{index:04d}",
+                title=payload["title"],
+                description=payload.get("description", ""),
+                status=payload["status"],
+                frequency=payload["frequency"],
+                start_date=payload["start_date"],
+                end_date=payload["end_date"],
+                next_service_date=payload.get("next_service_date"),
+                subtotal=total,
+                tax_amount=Decimal("0.00"),
+                total=total,
+                auto_renew=payload["auto_renew"],
+                notes=payload.get("notes", ""),
+                customer_message=payload.get("customer_message", ""),
+            )
+
+            agreement.created_at = timezone.make_aware(
+                datetime.combine(
+                    agreement.start_date
+                    - timedelta(days=payload.get("created_days_before_start", 30)),
+                    time(hour=9, minute=random.choice([0, 15, 30, 45])),
+                ),
+                timezone.get_current_timezone(),
+            )
+            agreement.save(update_fields=["created_at"])
+
+            for sort_order, line_payload in enumerate(payload.get("lines", [])):
+                item_name = line_payload.get("pricebook_name") or line_payload["description"]
+                item_name_normalized = item_name.lower()
+                pricebook_item = pricebook_items.get(item_name_normalized)
+                if not pricebook_item:
+                    for candidate_name, candidate_item in pricebook_items.items():
+                        if candidate_name in item_name_normalized or item_name_normalized in candidate_name:
+                            pricebook_item = candidate_item
+                            break
+
+                ServiceAgreementLine.objects.create(
+                    agreement=agreement,
+                    pricebook_item=pricebook_item,
+                    description=line_payload["description"],
+                    quantity=Decimal(str(line_payload.get("quantity", "1"))),
+                    unit_price=Decimal(str(line_payload.get("unit_price", "0.00"))),
+                    tax_rate=Decimal(str(line_payload.get("tax_rate", "0.00"))),
+                    is_taxable=line_payload.get("is_taxable", True),
+                    sort_order=sort_order,
+                )
+
+            agreement.recalculate_totals()
+            agreement.subtotal = total
+            agreement.tax_amount = Decimal("0.00")
+            agreement.total = total
+            agreement.save(update_fields=["subtotal", "tax_amount", "total"])
+            created.append(agreement)
+
+        return created
+
+    def _seed_leads(self, organization):
+        Lead.objects.filter(organization=organization).delete()
+        now = timezone.now()
+        created = []
+
+        for payload in self.LEADS:
+            name_parts = payload["name"].split(maxsplit=1)
+            first_name = name_parts[0]
+            last_name = name_parts[1] if len(name_parts) > 1 else name_parts[0]
+            status = payload["status"]
+            status_data = self.LEAD_STATUS_MAP[status]
+
+            lead = Lead.objects.create(
+                organization=organization,
+                first_name=first_name,
+                last_name=last_name,
+                email=payload["email"],
+                phone=payload["phone"],
+                source=self.LEAD_SOURCE_MAP[payload["source"]],
+                stage=status_data["stage"],
+                priority=status_data["priority"],
+                notes=payload["notes"],
+            )
+            lead.created_at = now - timedelta(
+                days=payload["days_ago"],
+                hours=payload["hours_ago"],
+                minutes=random.randint(0, 59),
+            )
+            lead.save(update_fields=["created_at"])
+            created.append(lead)
+
+        return created
 
     def _seed_exists(self, organization):
         category_names = [category["name"] for category in self.CATEGORIES]
@@ -456,7 +1088,7 @@ class Command(BaseCommand):
                 "city": payload.get("city", ""),
                 "state": payload.get("state", ""),
                 "zip_code": payload.get("zip_code", ""),
-                "notes": "FS Demo customer",
+                            "notes": "SP Demo customer",
                 "source": payload.get("source", "direct"),
                 "email": payload.get("email", ""),
             }
@@ -517,21 +1149,36 @@ class Command(BaseCommand):
 
     def _seed_pricebook_items(self, organization, categories):
         category_map = {category.name: category for category in categories}
+        model_field_names = {field.name for field in PricebookItem._meta.get_fields()}
+        has_margin_field = "margin" in model_field_names
+        has_sku_field = "sku" in model_field_names
+        sku_counters = {name: 0 for name in self.PRICEBOOK_SKU_PREFIXES}
         items = []
 
         for payload in self.PRICEBOOK_ITEMS:
+            category_name = payload["category"]
+            unit_price = Decimal(payload["unit_price"])
+            cost = self._pricebook_cost(category_name, unit_price)
             defaults = {
-                "category": category_map[payload["category"]],
+                "category": category_map[category_name],
                 "description": payload.get("description", ""),
                 "unit_type": payload.get("unit_type", "each"),
-                "unit_price": Decimal(payload["unit_price"]),
-                "cost": (Decimal(payload["unit_price"]) * Decimal("0.65")).quantize(
-                    Decimal("0.01")
-                ),
+                "unit_price": unit_price,
+                "cost": cost,
                 "tax_rate": Decimal(payload.get("tax_rate", "0")),
                 "is_taxable": True,
                 "is_active": True,
             }
+            if has_sku_field:
+                prefix = self.PRICEBOOK_SKU_PREFIXES.get(
+                    category_name,
+                    "".join(char for char in category_name.upper() if char.isalnum())[:5]
+                    or "ITEM",
+                )
+                sku_counters[prefix] = sku_counters.get(prefix, 0) + 1
+                defaults["sku"] = f"{prefix}-{sku_counters[prefix]:03d}"
+            if has_margin_field:
+                defaults["margin"] = self._pricebook_margin(unit_price, cost)
 
             item, created = PricebookItem.objects.get_or_create(
                 organization=organization,
@@ -547,32 +1194,74 @@ class Command(BaseCommand):
                 item.tax_rate = defaults["tax_rate"]
                 item.is_taxable = defaults["is_taxable"]
                 item.is_active = defaults["is_active"]
-                item.save(
-                    update_fields=[
-                        "category",
-                        "description",
-                        "unit_type",
-                        "unit_price",
-                        "cost",
-                        "tax_rate",
-                        "is_taxable",
-                        "is_active",
-                    ]
-                )
+                update_fields = [
+                    "category",
+                    "description",
+                    "unit_type",
+                    "unit_price",
+                    "cost",
+                    "tax_rate",
+                    "is_taxable",
+                    "is_active",
+                ]
+                if has_sku_field:
+                    item.sku = defaults["sku"]
+                    update_fields.append("sku")
+                if has_margin_field:
+                    item.margin = defaults["margin"]
+                    update_fields.append("margin")
+                item.save(update_fields=update_fields)
             items.append(item)
         return items
+
+    def _pricebook_cost(self, category_name, unit_price):
+        if unit_price <= 0:
+            return Decimal("0.00")
+        if category_name in self.PRICEBOOK_MATERIAL_CATEGORY_NAMES:
+            ratio = Decimal(str(round(random.uniform(0.80, 0.90), 4))
+            return (unit_price * ratio).quantize(Decimal("0.01"))
+        ratio = Decimal(str(round(random.uniform(0.60, 0.70), 4))
+        return (unit_price * ratio).quantize(Decimal("0.01"))
+
+    def _pricebook_margin(self, unit_price, cost):
+        if unit_price <= 0:
+            return Decimal("0.0")
+        return (((unit_price - cost) / unit_price) * Decimal("100")).quantize(Decimal("0.1"))
 
     def _seed_estimates(self, organization, customers, items, completed_work_orders):
         now = timezone.now()
         created = []
+        estimate_titles_by_status = {
+            "draft": [
+                "Kitchen & Bathroom Pipe Replacement",
+                "Bathroom Remodel Plumbing - 2 Full Baths",
+                "Grease Trap Installation & Kitchen Plumbing",
+            ],
+            "sent": [
+                "Water Softener System Installation",
+                "Emergency Pipe Repair - Warehouse Section B",
+                "Sewer Line Camera Inspection & Repair",
+            ],
+            "approved": [
+                "Commercial Water Heater Installation",
+                "Commercial Restroom Fixture Replacement",
+            ],
+            "declined": [
+                "Tankless Water Heater Upgrade",
+            ],
+            "converted": [
+                "Backflow Prevention Testing - 3 Buildings",
+            ],
+        }
 
         for status, count in self.FS_STATUS_PLAN:
             for idx in range(1, count + 1):
                 customer = random.choice(customers)
+                title = estimate_titles_by_status[status][idx - 1]
                 estimate = Estimate.objects.create(
                     organization=organization,
                     customer=customer,
-                    title=f"FS Demo {status.title()} estimate #{idx:02d}",
+                    title=title,
                     description=f"Seeded {status} estimate for {customer.full_name}.",
                     status=status,
                     job_address_line1=customer.address_line1,
@@ -581,7 +1270,7 @@ class Command(BaseCommand):
                     job_state=customer.state,
                     job_zip_code=customer.zip_code,
                     valid_until=(now + timedelta(days=random.randint(14, 60))).date(),
-                    notes="FS Demo estimate",
+                    notes="SP Demo estimate",
                     customer_message="Thank you for choosing our field services team.",
                 )
 
@@ -867,7 +1556,7 @@ class Command(BaseCommand):
             customer=customer,
             assigned_to=None if force_unassigned else assigned_to,
             title=selected_item.name,
-            description=f"Seeded FS work order for {customer.full_name}.",
+            description=f"Seeded SP work order for {customer.full_name}.",
             priority=priority,
             status=status,
             estimated_duration_minutes=duration_minutes,
@@ -882,7 +1571,7 @@ class Command(BaseCommand):
             job_state=customer.state,
             job_zip_code=customer.zip_code,
             estimated_cost=selected_item.unit_price,
-            landlord_notes="Seeded Field Services work order",
+            landlord_notes="Seeded Service Pro work order",
             vendor_notes="Seeded work order for schedule demo",
         )
         return work_order
@@ -896,7 +1585,7 @@ class Command(BaseCommand):
                 author_name=(
                     self._format_user_name(author)
                     if author is not None
-                    else "FS Demo Dispatcher"
+                    else "SP Demo Dispatcher"
                 ),
                 is_vendor=False,
                 message=self.WORK_ORDER_NOTE_TEMPLATES[index % len(self.WORK_ORDER_NOTE_TEMPLATES)],
@@ -904,10 +1593,10 @@ class Command(BaseCommand):
 
     def _format_user_name(self, user):
         if not user:
-            return "FS Demo Dispatcher"
+            return "SP Demo Dispatcher"
 
         full_name = user.get_full_name()
-        return full_name or user.username or "FS Demo Dispatcher"
+        return full_name or user.username or "SP Demo Dispatcher"
 
     def _build_scheduled_datetime(self, scheduled_date):
         slot_hour = random.randint(7, 17)

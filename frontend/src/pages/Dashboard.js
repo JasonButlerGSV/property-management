@@ -37,6 +37,7 @@ const C = {
   red: "#ef4444",
   blue: "#60a5fa",
 };
+const FS_PRIMARY = "#14b8a6";
 const CHAT_FEED_TIMESTAMP_STYLE = {
   minWidth: "65px",
   display: "inline-flex",
@@ -46,7 +47,7 @@ const CHAT_FEED_TIMESTAMP_STYLE = {
 const CHAT_ERROR_MESSAGE = "Sorry, I couldn't process that request.";
 
 const AGENT_ACTIVATE_MS = 300;
-const AGENT_CARD_ANIMATION_STYLE = `
+const AGENT_CARD_ANIMATION_STYLE_PM = `
 @keyframes agentActivate {
   0% { transform: translateX(0); border-color: rgba(255, 255, 255, 0.16); }
   15% { transform: translateX(-2px); border-color: rgba(124, 58, 237, 0.3); }
@@ -54,6 +55,21 @@ const AGENT_CARD_ANIMATION_STYLE = `
   45% { transform: translateX(-1.5px); border-color: rgba(124, 58, 237, 0.3); }
   60% { transform: translateX(1.5px); border-color: rgba(124, 58, 237, 0.3); }
   75% { transform: translateX(-0.5px); border-color: rgba(124, 58, 237, 0.3); }
+  100% { transform: translateX(0); border-color: rgba(255, 255, 255, 0.16); }
+}
+
+.agent-activate-flash {
+  animation: agentActivate ${AGENT_ACTIVATE_MS}ms linear;
+}
+`;
+const AGENT_CARD_ANIMATION_STYLE_FS = `
+@keyframes agentActivate {
+  0% { transform: translateX(0); border-color: rgba(255, 255, 255, 0.16); }
+  15% { transform: translateX(-2px); border-color: rgba(20, 184, 166, 0.3); }
+  30% { transform: translateX(2px); border-color: rgba(20, 184, 166, 0.3); }
+  45% { transform: translateX(-1.5px); border-color: rgba(20, 184, 166, 0.3); }
+  60% { transform: translateX(1.5px); border-color: rgba(20, 184, 166, 0.3); }
+  75% { transform: translateX(-0.5px); border-color: rgba(20, 184, 166, 0.3); }
   100% { transform: translateX(0); border-color: rgba(255, 255, 255, 0.16); }
 }
 
@@ -303,52 +319,71 @@ export const PM_AGENT_FEED_CONFIG = {
 export const FS_AGENT_FEED_CONFIG = {
   agentTypes: [
     {
-      code: "SLS",
-      tabLabel: "Sales Agent",
-      badgeLabel: "SLS",
-      matchers: ["sales", "quote", "estimate", "follow-up", "follow up", "lea"],
+      code: "COL",
+      tabLabel: "Customer Follow-up",
+      badgeLabel: "COL",
+      matchers: ["collections", "invoice", "payment", "follow-up", "follow up"],
+      color: C.amber,
+      badgeBg: "rgba(251,191,36,0.1)",
+      badgeBorder: "rgba(251,191,36,0.15)",
+      summary: "Track customer communications and follow-ups",
+    },
+    {
+      code: "ACC",
+      tabLabel: "Bookkeeping",
+      badgeLabel: "ACC",
+      matchers: ["bookkeeping", "expenses", "invoices", "financial", "report"],
+      label: "Bookkeeping",
+      summary: "Track expenses, invoices, and financial reports",
+      color: FS_PRIMARY,
+      badgeBg: "rgba(20, 184, 166, 0.1)",
+      badgeBorder: "rgba(20, 184, 166, 0.15)",
+    },
+    {
+      code: "LEA",
+      tabLabel: "Estimates",
+      badgeLabel: "LEA",
+      matchers: ["estimate", "estimates", "quote", "proposal"],
+      label: "Estimates",
+      summary: "Generate and manage customer estimates",
       color: C.blue,
       badgeBg: "rgba(96,165,250,0.1)",
       badgeBorder: "rgba(96,165,250,0.15)",
     },
     {
-      code: "DSP",
-      tabLabel: "Dispatch Agent",
-      badgeLabel: "DSP",
-      matchers: ["dispatch", "maintenance", "sched", "technician"],
+      code: "CMP",
+      tabLabel: "Job Scheduling",
+      badgeLabel: "CMP",
+      matchers: ["scheduling", "dispatch", "job", "jobs", "technician", "route", "appointment"],
+      color: C.red,
+      badgeBg: "rgba(248,113,113,0.1)",
+      badgeBorder: "rgba(248,113,113,0.25)",
+      summary: "Optimize scheduling and dispatch operations",
+    },
+    {
+      code: "MNT",
+      tabLabel: "Reviews",
+      badgeLabel: "MNT",
+      matchers: ["reviews", "review", "rating", "feedback", "customer feedback"],
+      label: "Reviews",
+      summary: "Monitor and respond to customer reviews",
       color: C.green,
       badgeBg: "rgba(74,222,128,0.1)",
       badgeBorder: "rgba(74,222,128,0.15)",
     },
     {
-      code: "COL",
-      tabLabel: "Collections Agent",
-      badgeLabel: "COL",
-      matchers: ["collections", "invoice", "payment"],
-      color: C.amber,
-      badgeBg: "rgba(251,191,36,0.1)",
-      badgeBorder: "rgba(251,191,36,0.15)",
-    },
-    {
-      code: "BOK",
-      tabLabel: "Bookkeeping Agent",
-      badgeLabel: "BOK",
-      matchers: ["bookkeeping", "accounting", "transaction", "reconcil"],
-      color: C.purple,
-      badgeBg: "rgba(139,92,246,0.1)",
-      badgeBorder: "rgba(139,92,246,0.15)",
-    },
-    {
-      code: "CMP",
-      tabLabel: "Compliance Agent",
-      badgeLabel: "CMP",
-      matchers: ["compliance", "license", "insurance", "certif"],
-      color: C.red,
-      badgeBg: "rgba(248,113,113,0.1)",
-      badgeBorder: "rgba(248,113,113,0.25)",
+      code: "MKT",
+      tabLabel: "Marketing",
+      badgeLabel: "MKT",
+      matchers: ["marketing", "campaign", "promotion", "social"],
+      label: "Marketing",
+      summary: "Plan and track marketing campaigns",
+      color: FS_PRIMARY,
+      badgeBg: "rgba(20, 184, 166, 0.16)",
+      badgeBorder: "rgba(20, 184, 166, 0.35)",
     },
   ],
-  runOrder: ["SLS", "DSP", "COL", "BOK", "CMP"],
+  runOrder: ["MKT", "LEA", "CMP", "MNT", "ACC", "COL"],
   summaryCardAccentColor: C.amber,
 };
 
@@ -648,6 +683,8 @@ const initialMessages = [
 function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   const navigate = useNavigate();
   const { isFS, isLandlord, isTenant, role, loading: userLoading } = useUser();
+  const fsAccent = isFS ? FS_PRIMARY : C.purple;
+  const agentCardAnimationStyle = isFS ? AGENT_CARD_ANIMATION_STYLE_FS : AGENT_CARD_ANIMATION_STYLE_PM;
   const dashboardConfig = useMemo(() => {
     const normalized = normalizeAgentConfig(agentFeedConfig);
     if (!isFS) {
@@ -1141,7 +1178,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   if (userLoading) {
     return (
       <Box className="dashboard-loading-state">
-        <CircularProgress size={20} sx={{ color: C.purple }} />
+        <CircularProgress size={20} sx={{ color: fsAccent }} />
       </Box>
     );
   }
@@ -1151,8 +1188,8 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   }
 
   return (
-    <Box className="dashboard-page">
-      <style>{AGENT_CARD_ANIMATION_STYLE}</style>
+    <Box className={`dashboard-page${isFS ? " dashboard-page-fs" : ""}`}>
+       <style>{agentCardAnimationStyle}</style>
       <Box className="dashboard-top-row">
         <Typography className="dashboard-page-title">Command Center</Typography>
       </Box>
@@ -1183,7 +1220,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
         <Box className="dashboard-scroll dashboard-scroll-area" aria-live="polite">
           {taskLoading && !tasks.length ? (
             <Box className="dashboard-empty-log">
-              <CircularProgress size={18} sx={{ color: C.purple }} />
+              <CircularProgress size={18} sx={{ color: fsAccent }} />
             </Box>
           ) : logRows.length === 0 ? (
             <Box className="dashboard-empty-log">No entries in this view</Box>
@@ -1268,7 +1305,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
               const IconComponent = entry.icon || IconBookkeeping;
               const config = displayConfig.find((item) => item.code === entry.agentType);
               const isUrgent = isPending && entry.priority === "high";
-              const urgentColor = isUrgent ? "#EF4444" : "#7C3AED";
+              const urgentColor = isUrgent ? "#EF4444" : fsAccent;
 
                 return (
                   <Box
@@ -1472,7 +1509,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                 sx={{ transition: isActivated ? "border-color 220ms ease" : undefined }}
               >
                 <Box className="dashboard-agent-card-top">
-                  <span className="dashboard-agent-card-icon" style={{ color: channel.color || C.purple }}>
+                  <span className="dashboard-agent-card-icon" style={{ color: channel.color || fsAccent }}>
                     <channel.icon size={13} />
                   </span>
                   <Typography>{channel.label}</Typography>

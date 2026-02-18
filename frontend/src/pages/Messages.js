@@ -85,14 +85,14 @@ const getInitials = (name) =>
     .toUpperCase()
     .slice(0, 2);
 
-const getAvatarColor = (name) => {
+const getAvatarColor = (name, isFS = false) => {
   const colors = [
-    "#7C5CFC",
+    isFS ? "#14B8A6" : "#7C5CFC",
     "#3b82f6",
     "#059669",
     "#d97706",
     "#dc2626",
-    "#8b5cf6",
+    isFS ? "#2DD4BF" : "#8b5cf6",
     "#06b6d4",
     "#ec4899",
   ];
@@ -175,8 +175,12 @@ const getThreadDateLabel = (value) => {
 };
 
 function Messages() {
-  const { user } = useUser();
+  const { user, isFS } = useUser();
   const theme = useTheme();
+  const primaryActionColor = isFS ? "#14B8A6" : "#7C5CFC";
+  const primaryActionHoverColor = isFS ? "#0D9488" : "#6b52e5";
+  const primaryActionAlpha = (alpha) =>
+    isFS ? `rgba(20,184,166,${alpha})` : `rgba(124,92,252,${alpha})`;
   const [inbox, setInbox] = useState([]);
   const [sent, setSent] = useState([]);
   const [recipients, setRecipients] = useState({ users: [], tenants: [] });
@@ -546,8 +550,8 @@ function Messages() {
                 variant="outlined"
                 onClick={() => setComposeOpen(true)}
                 sx={{
-                  borderColor: "#7C5CFC",
-                  color: "#7C5CFC",
+                  borderColor: primaryActionColor,
+                  color: primaryActionColor,
                   "&:hover": {
                     borderColor: "primary.main",
                     color: "primary.main",
@@ -601,15 +605,15 @@ function Messages() {
                     sx={{
                       cursor: "pointer",
                       borderRadius: "999px",
-                      borderColor: active ? "#7C5CFC" : "rgba(255,255,255,0.2)",
-                      color: active ? "#7C5CFC" : "text.secondary",
-                      backgroundColor: active ? "rgba(124,92,252,0.12)" : "transparent",
+                      borderColor: active ? primaryActionColor : "rgba(255,255,255,0.2)",
+                      color: active ? primaryActionColor : "text.secondary",
+                      backgroundColor: active ? primaryActionAlpha(0.12) : "transparent",
                       textDecoration: active ? "underline" : "none",
                       textDecorationThickness: active ? "2px" : "auto",
                       textUnderlineOffset: active ? "4px" : "0px",
                       "&:hover": {
                         backgroundColor: active
-                          ? "rgba(124,92,252,0.16)"
+                          ? primaryActionAlpha(0.16)
                           : "rgba(255,255,255,0.04)",
                       },
                     }}
@@ -644,10 +648,10 @@ function Messages() {
                       borderBottom: "1px solid",
                       borderColor: "divider",
                       backgroundColor: isActive
-                        ? "rgba(124,92,252,0.1)"
+                        ? primaryActionAlpha(0.1)
                         : "transparent",
                       borderLeft: isActive
-                        ? "3px solid #7C5CFC"
+                        ? `3px solid ${primaryActionColor}`
                         : "3px solid transparent",
                       position: "relative",
                       "&:hover": { backgroundColor: "rgba(255,255,255,0.03)" },
@@ -664,7 +668,7 @@ function Messages() {
                         width: 36,
                         height: 36,
                         borderRadius: "50%",
-                        backgroundColor: getAvatarColor(thread.counterpart.name),
+                        backgroundColor: getAvatarColor(thread.counterpart.name, isFS),
                         color: "#fff",
                         display: "flex",
                         alignItems: "center",
@@ -700,7 +704,7 @@ function Messages() {
                           {thread.unreadCount > 0 ? (
                             <Box
                               sx={{
-                                backgroundColor: "#7C5CFC",
+                                backgroundColor: primaryActionColor,
                                 color: "#fff",
                                 fontSize: "0.65rem",
                                 fontWeight: 700,
@@ -842,7 +846,7 @@ function Messages() {
                                   width: 28,
                                   height: 28,
                                   borderRadius: "50%",
-                                  backgroundColor: getAvatarColor(senderName),
+                                  backgroundColor: getAvatarColor(senderName, isFS),
                                   color: "#fff",
                                   display: "flex",
                                   alignItems: "center",
@@ -864,7 +868,7 @@ function Messages() {
                                 borderRadius: mine
                                   ? "16px 4px 16px 16px"
                                   : "4px 16px 16px 16px",
-                                backgroundColor: mine ? "#7C5CFC" : "rgba(255,255,255,0.06)",
+                                backgroundColor: mine ? primaryActionColor : "rgba(255,255,255,0.06)",
                                 color: mine ? "#fff" : "text.primary",
                               }}
                             >
@@ -942,10 +946,10 @@ function Messages() {
                         width: 38,
                         height: 38,
                         borderRadius: "50%",
-                        bgcolor: "#7C5CFC",
+                        bgcolor: primaryActionColor,
                         color: "#fff",
                         "&:hover": {
-                          bgcolor: "#6b52e5",
+                          bgcolor: primaryActionHoverColor,
                         },
                         flexShrink: 0,
                       }}
@@ -982,10 +986,10 @@ function Messages() {
                   size="small"
                   variant="outlined"
                   onClick={() => setComposeOpen(true)}
-                  sx={{
+                sx={{
                     mt: 1,
-                    borderColor: "#7C5CFC",
-                    color: "#7C5CFC",
+                    borderColor: primaryActionColor,
+                    color: primaryActionColor,
                   }}
                 >
                   Compose New Message

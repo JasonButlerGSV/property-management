@@ -6,10 +6,10 @@ const verticalConfig = {
     accentColor: "#7C3AED",
   },
   field_services: {
-    label: "FS",
-    fullName: "Field Services",
-    badgeColor: "#F59E0B",
-    accentColor: "#F59E0B",
+    label: "SP",
+    fullName: "Service Pro",
+    badgeColor: "#14B8A6",
+    accentColor: "#14B8A6",
   },
   point_of_sale: {
     label: "POS",

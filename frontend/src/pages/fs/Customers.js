@@ -1,5 +1,6 @@
-﻿import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  Avatar,
   Alert,
   Box,
   Button,
@@ -15,9 +16,14 @@ import {
   IconButton,
   InputAdornment,
   InputLabel,
+  Link,
+  ListItemIcon,
+  ListItemText,
+  Menu,
   MenuItem,
   Paper,
   Select,
+  TableSortLabel,
   Snackbar,
   Stack,
   Tab,
@@ -29,12 +35,22 @@ import {
   TableHead,
   TableRow,
   TextField,
+  Tooltip,
   Typography,
 } from "@mui/material";
 import AddRoundedIcon from "@mui/icons-material/AddRounded";
 import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
+import AttachMoneyRoundedIcon from "@mui/icons-material/AttachMoneyRounded";
+import AddCircleOutlineRoundedIcon from "@mui/icons-material/AddCircleOutlineRounded";
+import DeleteOutlineRoundedIcon from "@mui/icons-material/DeleteOutlineRounded";
 import EditRoundedIcon from "@mui/icons-material/EditRounded";
+import MailOutlineRoundedIcon from "@mui/icons-material/MailOutlineRounded";
+import MoreVertRoundedIcon from "@mui/icons-material/MoreVertRounded";
+import PeopleRoundedIcon from "@mui/icons-material/People";
+import PersonAddRoundedIcon from "@mui/icons-material/PersonAdd";
 import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
+import VisibilityRoundedIcon from "@mui/icons-material/Visibility";
+import WorkRoundedIcon from "@mui/icons-material/Work";
 import {
   createCustomer,
   getCustomers,
@@ -70,6 +86,24 @@ const sourceChoices = [
   "partner",
   "other",
 ];
+
+const CUSTOMER_FILTERS = [
+  { value: "all", label: "All" },
+  { value: "commercial", label: "Commercial" },
+  { value: "residential", label: "Residential" },
+  { value: "with_active_jobs", label: "With Active Jobs" },
+  { value: "inactive", label: "Inactive" },
+];
+
+const SORT_PRESETS = [
+  { value: "name_az", label: "Name A-Z", field: "name", direction: "asc" },
+  { value: "newest_first", label: "Newest First", field: "created", direction: "desc" },
+  { value: "most_jobs", label: "Most Jobs", field: "jobs", direction: "desc" },
+  { value: "highest_revenue", label: "Highest Revenue", field: "revenue", direction: "desc" },
+];
+
+const INACTIVE_DAYS = 90;
+const INACTIVE_WINDOW_MS = INACTIVE_DAYS * 24 * 60 * 60 * 1000;
 
 const parseList = (response) => {
   const payload = response?.data;
@@ -111,6 +145,67 @@ const formatCurrency = (value) =>
     currency: "USD",
     maximumFractionDigits: 2,
   }).format(Number(value || 0));
+
+const relativeTimeFormatter = new Intl.RelativeTimeFormat("en-US", { numeric: "auto" });
+
+const formatRelativeDate = (value) => {
+  if (!value) return "";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return "";
+
+  const diffSeconds = (parsed.getTime() - Date.now()) / 1000;
+  const units = [
+    ["year", 60 * 60 * 24 * 365],
+    ["month", 60 * 60 * 24 * 30],
+    ["day", 60 * 60 * 24],
+    ["hour", 60 * 60],
+    ["minute", 60],
+    ["second", 1],
+  ];
+
+  for (const [unit, secondsInUnit] of units) {
+    const amount = diffSeconds / secondsInUnit;
+    if (Math.abs(amount) >= 1) {
+      return relativeTimeFormatter.format(Math.round(amount), unit);
+    }
+  }
+
+  return "just now";
+};
+
+const formatPhone = (value) => {
+  const digits = String(value || "").replace(/\D/g, "");
+  if (!digits) return "";
+
+  const normalized = digits.startsWith("1") ? digits.slice(1) : digits;
+  if (normalized.length === 10) {
+    return `(${normalized.slice(0, 3)}) ${normalized.slice(3, 6)}-${normalized.slice(6)}`;
+  }
+
+  if (normalized.length > 10) {
+    return `+${normalized.slice(0, -10)} (${normalized.slice(-10, -7)}) ${normalized.slice(-7, -4)}-${normalized.slice(-4)}`;
+  }
+
+  return value ? String(value).trim() : "";
+};
+
+const avatarBgFromName = (value) => {
+  const normalized = String(value || "").trim().toLowerCase();
+  if (!normalized) return "hsl(220, 70%, 45%)";
+
+  let hash = 0;
+  for (let i = 0; i < normalized.length; i += 1) {
+    hash = (hash * 31 + normalized.charCodeAt(i)) % 360;
+  }
+  return `hsl(${hash}, 65%, 45%)`;
+};
+
+const getSortValueForPreset = (field, direction) => {
+  const preset = SORT_PRESETS.find((item) => item.field === field && item.direction === direction);
+  return preset?.value || "name_az";
+};
+
+const getCustomerType = (customer) => normalize(customer.type || customer.customer_type || "");
 
 const formatDate = (value) => {
   if (!value) return "—";
@@ -173,6 +268,11 @@ const isCurrentMonth = (value) => {
   return parsed.getUTCFullYear() === now.getUTCFullYear() && parsed.getUTCMonth() === now.getUTCMonth();
 };
 
+const monthYearFormatter = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  year: "numeric",
+});
+
 const baseForm = {
   first_name: "",
   last_name: "",
@@ -185,6 +285,7 @@ const baseForm = {
   state: "",
   zip_code: "",
   source: "direct",
+  customerType: "",
   notes: "",
   tags: "",
 };
@@ -199,6 +300,13 @@ function FSCustomers() {
 
   const [search, setSearch] = useState("");
   const [sourceFilter, setSourceFilter] = useState("");
+  const [customerFilter, setCustomerFilter] = useState("all");
+  const [sortBy, setSortBy] = useState("name");
+  const [sortDirection, setSortDirection] = useState("asc");
+  const [sortPreset, setSortPreset] = useState("name_az");
+
+  const [actionMenuAnchor, setActionMenuAnchor] = useState(null);
+  const [actionMenuCustomer, setActionMenuCustomer] = useState(null);
 
   const [detailOpen, setDetailOpen] = useState(false);
   const [activeCustomer, setActiveCustomer] = useState(null);
@@ -340,52 +448,102 @@ function FSCustomers() {
     return byJob;
   }, [invoices]);
 
-  const stats = useMemo(() => {
-    const totalCustomers = customers.length;
-    const newThisMonth = customers.filter((customer) => isCurrentMonth(customer.created_at)).length;
+  const customerRows = useMemo(() => {
+    const now = Date.now();
+    return customers.map((customer) => {
+      const customerId = asId(customer.id);
+      const customerJobs = jobsByCustomer[customerId] || [];
+      const jobCount = customerJobs.length;
+      const lastService = getLastServiceDate(customerJobs);
+      const lastServiceDate = lastService ? new Date(lastService) : null;
+      const hasLastService = Boolean(lastServiceDate && !Number.isNaN(lastServiceDate.getTime()));
+      const activeJobs = customerJobs.some((job) => ACTIVE_JOB_STATES.has(normalize(job.status)));
+      const revenue = customerJobs.reduce(
+        (sum, job) => sum + (normalize(job.status) === "completed" ? Number(job.actual_cost ?? job.estimated_cost ?? 0) : 0),
+        0
+      );
+      const jobRevenueTotal = customerJobs.reduce(
+        (sum, job) => sum + Number(job.actual_cost ?? job.estimated_cost ?? 0),
+        0
+      );
 
-    let withActiveJobs = 0;
-    let totalRevenue = 0;
+      const createdAt = new Date(customer.created_at || 0);
+      const isCreatedAtValid = !Number.isNaN(createdAt.getTime());
+      const displayName = fullName(customer);
+      const companyName = String(customer.company_name || "").trim();
+      const customerType = getCustomerType(customer);
+      const isInactive = !activeJobs && (!hasLastService || lastServiceDate.getTime() < now - INACTIVE_WINDOW_MS);
 
-    customers.forEach((customer) => {
-      const jobList = jobsByCustomer[asId(customer.id)] || [];
-      if (jobList.some((job) => ACTIVE_JOB_STATES.has(normalize(job.status)))) {
-        withActiveJobs += 1;
-      }
-
-      jobList.forEach((job) => {
-        if (normalize(job.status) === "completed") {
-          totalRevenue += Number(job.actual_cost ?? job.estimated_cost ?? 0);
-        }
-      });
+      return {
+        ...customer,
+        _id: customerId,
+        _jobs: customerJobs,
+        _jobCount: jobCount,
+        _activeJobs: activeJobs,
+        _revenue: revenue,
+        _jobRevenueTotal: jobRevenueTotal,
+        _lastService: lastService,
+        _customerType: customerType,
+        _lastServiceDate: hasLastService ? lastServiceDate : null,
+        _displayName: displayName,
+        _companyName: companyName,
+        _hasNoService: !hasLastService,
+        _isInactive: isInactive,
+        _isCommercial: customerType === "commercial",
+        _isResidential: customerType === "residential",
+        _cityState: formatCityState(customer),
+        _fullAddress: formatAddress(customer),
+        _createdAt: isCreatedAtValid ? createdAt : null,
+      };
     });
+  }, [customers, jobsByCustomer]);
+
+  const stats = useMemo(() => {
+    const totalCustomers = customerRows.length;
+    const newThisMonth = customers.filter((customer) => isCurrentMonth(customer.created_at)).length;
+    const withActiveJobs = customerRows.filter((row) => row._activeJobs).length;
+    const totalRevenue = customerRows.reduce((sum, row) => sum + row._revenue, 0);
+    const jobsWithRevenueData = customerRows.reduce((sum, row) => sum + row._jobCount, 0);
+    const revenueTotalAcrossJobs = customerRows.reduce((sum, row) => sum + row._jobRevenueTotal, 0);
 
     return {
       totalCustomers,
       newThisMonth,
       withActiveJobs,
       totalRevenue,
+      avgJobValue: jobsWithRevenueData ? revenueTotalAcrossJobs / jobsWithRevenueData : null,
     };
-  }, [customers, jobsByCustomer]);
+  }, [customerRows, customers]);
 
-  const customerRows = useMemo(() => {
+  const visibleRows = useMemo(() => {
     const term = normalize(search);
+    const filtered = customerRows.filter((row) => {
+      if (sourceFilter && normalize(row.source) !== normalize(sourceFilter)) return false;
 
-    return customers.filter((customer) => {
-      if (sourceFilter && normalize(customer.source) !== normalize(sourceFilter)) return false;
+      if (customerFilter === "commercial") {
+        if (!row._isCommercial) return false;
+      } else if (customerFilter === "residential") {
+        if (!row._isResidential) return false;
+      } else if (customerFilter === "with_active_jobs") {
+        if (!row._activeJobs) return false;
+      } else if (customerFilter === "inactive") {
+        if (!row._isInactive) return false;
+      }
+
       if (!term) return true;
 
       const values = [
-        fullName(customer),
-        customer.company_name,
-        customer.email,
-        customer.phone,
-        customer.city,
-        customer.state,
-        customer.zip_code,
-        customer.source,
-        String(customer.notes || ""),
-        Array.isArray(customer.tags) ? customer.tags.join(" ") : "",
+        row._displayName,
+        row._companyName,
+        row.email,
+        row.phone,
+        row.city,
+        row.state,
+        row.zip_code,
+        row.source,
+        String(row.notes || ""),
+        Array.isArray(row.tags) ? row.tags.join(" ") : "",
+        row._customerType,
       ];
 
       const haystack = values
@@ -395,7 +553,69 @@ function FSCustomers() {
 
       return haystack.includes(term);
     });
-  }, [customers, sourceFilter, search]);
+
+    const sortOrder = [...filtered].sort((a, b) => {
+      let result = 0;
+
+      switch (sortBy) {
+        case "name": {
+          result = a._displayName.localeCompare(b._displayName);
+          break;
+        }
+        case "company": {
+          result = a._companyName.localeCompare(b._companyName);
+          break;
+        }
+        case "email": {
+          result = normalize(a.email).localeCompare(normalize(b.email));
+          break;
+        }
+        case "phone": {
+          result = normalize(a.phone).localeCompare(normalize(b.phone));
+          break;
+        }
+        case "address": {
+          result = a._cityState.localeCompare(b._cityState);
+          break;
+        }
+        case "jobs": {
+          result = a._jobCount - b._jobCount;
+          break;
+        }
+        case "lastService": {
+          const left = a._lastServiceDate ? a._lastServiceDate.getTime() : 0;
+          const right = b._lastServiceDate ? b._lastServiceDate.getTime() : 0;
+          result = left - right;
+          break;
+        }
+        case "source": {
+          result = normalize(a.source).localeCompare(normalize(b.source));
+          break;
+        }
+        case "created": {
+          const left = a._createdAt ? a._createdAt.getTime() : 0;
+          const right = b._createdAt ? b._createdAt.getTime() : 0;
+          result = left - right;
+          break;
+        }
+        case "revenue": {
+          result = a._revenue - b._revenue;
+          break;
+        }
+        default: {
+          result = a._displayName.localeCompare(b._displayName);
+        }
+      }
+
+      if (result === 0) {
+        return a._displayName.localeCompare(b._displayName);
+      }
+
+      return sortDirection === "asc" ? result : -result;
+    });
+
+    return sortOrder;
+  }, [customerRows, customerFilter, search, sourceFilter, sortBy, sortDirection]);
 
   const activeCustomerJobs = useMemo(() => {
     if (!activeCustomer) return [];
@@ -415,6 +635,31 @@ function FSCustomers() {
     return ids.flatMap((jobId) => invoicesByJobId[jobId] || []);
   }, [activeCustomer, activeCustomerJobs, invoicesByJobId]);
 
+  const navigateToCustomerJobs = (customer) => {
+    const customerId = asId(customer?.id);
+    if (!customerId) return;
+    window.location.assign(`/jobs?customer=${encodeURIComponent(customerId)}`);
+  };
+
+  const handleSortPresetChange = (event) => {
+    const value = event.target.value;
+    const preset = SORT_PRESETS.find((item) => item.value === value);
+    if (!preset) return;
+
+    setSortPreset(value);
+    setSortBy(preset.field);
+    setSortDirection(preset.direction);
+  };
+
+  const handleSortField = (field, defaultDirection = "asc") => {
+    setSortDirection((currentDirection) => {
+      const nextDirection = sortBy === field ? (currentDirection === "asc" ? "desc" : "asc") : defaultDirection;
+
+      setSortBy(field);
+      setSortPreset(getSortValueForPreset(field, nextDirection));
+      return nextDirection;
+    });
+  };
   const openCreate = () => {
     setEditingCustomerId(null);
     setForm(baseForm);
@@ -436,12 +681,67 @@ function FSCustomers() {
       state: customer.state || "",
       zip_code: customer.zip_code || "",
       source: customer.source || "direct",
+      customerType: getCustomerType(customer),
       notes: customer.notes || "",
       tags: Array.isArray(customer.tags) ? customer.tags.join(", ") : "",
     });
     setFormErrors({});
     setDialogOpen(true);
     setDetailOpen(false);
+  };
+
+  const openActionMenu = (event, customer) => {
+    event.stopPropagation();
+    setActionMenuAnchor(event.currentTarget);
+    setActionMenuCustomer(customer);
+  };
+
+  const closeActionMenu = () => {
+    setActionMenuAnchor(null);
+    setActionMenuCustomer(null);
+  };
+
+  const handleMenuAction = (action) => () => {
+    if (!actionMenuCustomer) {
+      closeActionMenu();
+      return;
+    }
+
+    if (action === "view") {
+      closeActionMenu();
+      openCustomerDetails(actionMenuCustomer);
+      return;
+    }
+
+    if (action === "edit") {
+      closeActionMenu();
+      openEdit(actionMenuCustomer);
+      return;
+    }
+
+    if (action === "create_job") {
+      closeActionMenu();
+      const customerId = asId(actionMenuCustomer?.id);
+      if (!customerId) return;
+      window.location.assign(`/jobs/new?customer=${encodeURIComponent(customerId)}`);
+      return;
+    }
+
+    if (action === "message") {
+      closeActionMenu();
+      if (!actionMenuCustomer.email) {
+        showSnack("No email on file for this customer.", "warning");
+        return;
+      }
+      window.location.href = `mailto:${actionMenuCustomer.email}`;
+      return;
+    }
+
+    if (action === "delete") {
+      closeActionMenu();
+      showSnack("Delete action not implemented in this version.", "warning");
+      return;
+    }
   };
 
   const openCustomerDetails = (customer) => {
@@ -493,6 +793,10 @@ function FSCustomers() {
         .map((tag) => tag.trim())
         .filter(Boolean),
     };
+    const normalizedType = getCustomerType(form);
+    if (normalizedType) {
+      payload.type = normalizedType;
+    }
 
     try {
       if (editingCustomerId) {
@@ -511,6 +815,11 @@ function FSCustomers() {
       setSaving(false);
     }
   };
+
+  const newThisMonthScope = monthYearFormatter.format(new Date());
+  const tableRows = visibleRows;
+  const tableRowCount = tableRows.length;
+  const totalCustomerCount = customerRows.length;
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 2, py: 2 }}>
@@ -535,38 +844,79 @@ function FSCustomers() {
 
       <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
         <Paper sx={{ flex: 1, p: 2, border: "1px solid rgba(96,165,250,0.35)", backgroundColor: "rgba(59,130,246,0.08)" }}>
-          <Typography variant="body2" sx={{ color: "text.secondary" }}>
-            Total Customers
-          </Typography>
+          <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1 }}>
+            <PeopleRoundedIcon sx={{ fontSize: 20, color: "text.secondary" }} />
+            <Typography variant="body2" sx={{ color: "text.secondary" }}>
+              Total Customers
+            </Typography>
+          </Stack>
           <Typography sx={{ mt: 1, fontSize: 24, color: "white", fontWeight: 700 }}>
             {stats.totalCustomers}
           </Typography>
         </Paper>
 
         <Paper sx={{ flex: 1, p: 2, border: "1px solid rgba(251,191,36,0.35)", backgroundColor: "rgba(251,191,36,0.08)" }}>
-          <Typography variant="body2" sx={{ color: "text.secondary" }}>
-            New This Month
-          </Typography>
+          <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1 }}>
+            <PersonAddRoundedIcon sx={{ fontSize: 20, color: "text.secondary" }} />
+            <Typography variant="body2" sx={{ color: "text.secondary" }}>
+              New This Month
+            </Typography>
+          </Stack>
           <Typography sx={{ mt: 1, fontSize: 24, color: "#fbbf24", fontWeight: 700 }}>
             {stats.newThisMonth}
+          </Typography>
+          <Typography variant="caption" sx={{ color: "text.secondary" }}>
+            {newThisMonthScope}
           </Typography>
         </Paper>
 
         <Paper sx={{ flex: 1, p: 2, border: "1px solid rgba(56,189,248,0.35)", backgroundColor: "rgba(56,189,248,0.08)" }}>
-          <Typography variant="body2" sx={{ color: "text.secondary" }}>
-            With Active Jobs
-          </Typography>
-          <Typography sx={{ mt: 1, fontSize: 24, color: "#38bdf8", fontWeight: 700 }}>
+          <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1 }}>
+            <WorkRoundedIcon sx={{ fontSize: 20, color: "text.secondary" }} />
+            <Typography variant="body2" sx={{ color: "text.secondary" }}>
+              With Active Jobs
+            </Typography>
+          </Stack>
+          <Typography
+            sx={{
+              mt: 1,
+              fontSize: 24,
+              color: stats.withActiveJobs === 0 ? "warning.main" : "text.primary",
+              fontWeight: 700,
+            }}
+          >
             {stats.withActiveJobs}
           </Typography>
         </Paper>
 
         <Paper sx={{ flex: 1, p: 2, border: "1px solid rgba(16,185,129,0.35)", backgroundColor: "rgba(16,185,129,0.08)" }}>
-          <Typography variant="body2" sx={{ color: "text.secondary" }}>
-            Total Revenue
+          <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1 }}>
+            <AttachMoneyRoundedIcon sx={{ fontSize: 20, color: "text.secondary" }} />
+            <Typography variant="body2" sx={{ color: "text.secondary" }}>
+              Total Revenue
+            </Typography>
+          </Stack>
+          <Typography
+            sx={{
+              mt: 1,
+              fontSize: 24,
+              color: stats.totalRevenue > 0 ? "success.main" : "text.secondary",
+              fontWeight: 700,
+            }}
+          >
+            {stats.totalRevenue > 0 ? formatCurrency(stats.totalRevenue) : formatCurrency(0)}
           </Typography>
-          <Typography sx={{ mt: 1, fontSize: 24, color: "#6ee7b7", fontWeight: 700 }}>
-            {formatCurrency(stats.totalRevenue)}
+        </Paper>
+
+        <Paper sx={{ flex: 1, p: 2, border: "1px solid rgba(148,163,184,0.35)", backgroundColor: "rgba(148,163,184,0.08)" }}>
+          <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1 }}>
+            <AttachMoneyRoundedIcon sx={{ fontSize: 20, color: "text.secondary" }} />
+            <Typography variant="body2" sx={{ color: "text.secondary" }}>
+              Avg. Job Value
+            </Typography>
+          </Stack>
+          <Typography sx={{ mt: 1, fontSize: 24, color: "text.primary", fontWeight: 700 }}>
+            {stats.avgJobValue === null ? "—" : formatCurrency(stats.avgJobValue)}
           </Typography>
         </Paper>
       </Stack>
@@ -598,6 +948,28 @@ function FSCustomers() {
               ))}
             </Select>
           </FormControl>
+          <FormControl sx={{ minWidth: 220 }} size="small">
+            <InputLabel>Sort</InputLabel>
+            <Select value={sortPreset} label="Sort" onChange={handleSortPresetChange}>
+              {SORT_PRESETS.map((option) => (
+                <MenuItem key={option.value} value={option.value}>
+                  {option.label}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+        </Stack>
+        <Stack direction="row" spacing={1} flexWrap="wrap" sx={{ mt: 1.2 }}>
+          {CUSTOMER_FILTERS.map((option) => (
+            <Chip
+              key={option.value}
+              label={option.label}
+              clickable
+              variant={customerFilter === option.value ? "filled" : "outlined"}
+              onClick={() => setCustomerFilter(option.value)}
+              size="small"
+            />
+          ))}
         </Stack>
       </Paper>
 
@@ -608,65 +980,223 @@ function FSCustomers() {
           <Table size="small">
             <TableHead>
               <TableRow>
-                <TableCell>Name</TableCell>
-                <TableCell>Company</TableCell>
-                <TableCell>Email</TableCell>
-                <TableCell>Phone</TableCell>
-                <TableCell>Address</TableCell>
-                <TableCell align="center">Jobs</TableCell>
-                <TableCell>Last Service Date</TableCell>
-                <TableCell>Source</TableCell>
+                <TableCell>
+                  <TableSortLabel
+                    active={sortBy === "name"}
+                    direction={sortBy === "name" ? sortDirection : "asc"}
+                    onClick={() => handleSortField("name", "asc")}
+                  >
+                    Name
+                  </TableSortLabel>
+                </TableCell>
+                <TableCell>
+                  <TableSortLabel
+                    active={sortBy === "company"}
+                    direction={sortBy === "company" ? sortDirection : "asc"}
+                    onClick={() => handleSortField("company", "asc")}
+                  >
+                    Company
+                  </TableSortLabel>
+                </TableCell>
+                <TableCell>
+                  <TableSortLabel
+                    active={sortBy === "email"}
+                    direction={sortBy === "email" ? sortDirection : "asc"}
+                    onClick={() => handleSortField("email", "asc")}
+                  >
+                    Email
+                  </TableSortLabel>
+                </TableCell>
+                <TableCell>
+                  <TableSortLabel
+                    active={sortBy === "phone"}
+                    direction={sortBy === "phone" ? sortDirection : "asc"}
+                    onClick={() => handleSortField("phone", "asc")}
+                  >
+                    Phone
+                  </TableSortLabel>
+                </TableCell>
+                <TableCell>
+                  <TableSortLabel
+                    active={sortBy === "address"}
+                    direction={sortBy === "address" ? sortDirection : "asc"}
+                    onClick={() => handleSortField("address", "asc")}
+                  >
+                    Address
+                  </TableSortLabel>
+                </TableCell>
+                <TableCell align="center">
+                  <TableSortLabel
+                    active={sortBy === "jobs"}
+                    direction={sortBy === "jobs" ? sortDirection : "asc"}
+                    onClick={() => handleSortField("jobs", "desc")}
+                  >
+                    Jobs
+                  </TableSortLabel>
+                </TableCell>
+                <TableCell>
+                  <TableSortLabel
+                    active={sortBy === "lastService"}
+                    direction={sortBy === "lastService" ? sortDirection : "asc"}
+                    onClick={() => handleSortField("lastService", "desc")}
+                  >
+                    Last Service Date
+                  </TableSortLabel>
+                </TableCell>
+                <TableCell>
+                  <TableSortLabel
+                    active={sortBy === "source"}
+                    direction={sortBy === "source" ? sortDirection : "asc"}
+                    onClick={() => handleSortField("source", "asc")}
+                  >
+                    Source
+                  </TableSortLabel>
+                </TableCell>
                 <TableCell align="right">Actions</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
               {loading ? (
                 <TableRow>
-                  <TableCell colSpan={8} align="center" sx={{ py: 6 }}>
+                  <TableCell colSpan={9} align="center" sx={{ py: 6 }}>
                     <CircularProgress size={22} />
                   </TableCell>
                 </TableRow>
-              ) : customerRows.length === 0 ? (
+              ) : tableRows.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={8} align="center" sx={{ py: 6, color: "text.secondary" }}>
+                  <TableCell colSpan={9} align="center" sx={{ py: 6, color: "text.secondary" }}>
                     No customers found.
                   </TableCell>
                 </TableRow>
               ) : (
-                customerRows.map((customer) => {
+                tableRows.map((customer, rowIndex) => {
                   const customerId = asId(customer.id);
-                  const customerJobs = jobsByCustomer[customerId] || [];
-                  const count = customerJobs.length;
-                  const lastService = getLastServiceDate(customerJobs);
+                  const count = customer._jobCount;
+                  const lastService = customer._lastService;
+                  const companyName = customer._companyName || "—";
+                  const showCompany = normalize(companyName) !== normalize(customer._displayName);
+                  const phoneValue = formatPhone(customer.phone);
+                  const emailValue = String(customer.email || "").trim();
+                  const cityState = customer._cityState || "—";
+                  const inactiveByRules = customer._jobCount === 0 && customer._hasNoService;
 
                   return (
                     <TableRow
-                      key={customerId || `customer-${count}`}
+                      key={customerId || `customer-${rowIndex}`}
                       hover
                       onClick={() => openCustomerDetails(customer)}
-                      sx={{ cursor: "pointer" }}
+                      sx={{
+                        cursor: "pointer",
+                        backgroundColor: rowIndex % 2 === 1 ? "action.hover" : "transparent",
+                        opacity: inactiveByRules ? 0.8 : 1,
+                      }}
                     >
-                      <TableCell sx={{ color: "text.primary", fontWeight: 600 }}>{fullName(customer)}</TableCell>
-                      <TableCell>{customer.company_name || "—"}</TableCell>
-                      <TableCell>{customer.email || "—"}</TableCell>
-                      <TableCell>{customer.phone || "—"}</TableCell>
-                      <TableCell>{formatCityState(customer) || "—"}</TableCell>
-                      <TableCell align="center">{count}</TableCell>
-                      <TableCell>{formatDate(lastService)}</TableCell>
                       <TableCell>
-                        <Chip
-                          size="small"
-                          label={formatSourceLabel(customer.source || "direct")}
-                          sx={{ backgroundColor: "rgba(139,92,246,0.16)", color: "#c4b5fd", textTransform: "capitalize" }}
-                        />
+                        <Stack direction="row" spacing={1.2} alignItems="center">
+                          <Avatar
+                            sx={{ width: 32, height: 32, bgcolor: avatarBgFromName(customer._displayName), fontSize: 14, fontWeight: 600 }}
+                          >
+                            {(customer._displayName || "?").charAt(0).toUpperCase()}
+                          </Avatar>
+                          <Link
+                            component="button"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              openCustomerDetails(customer);
+                            }}
+                            color="text.primary"
+                            underline="none"
+                            sx={{ fontSize: "14px", fontWeight: 600, color: "text.primary" }}
+                          >
+                            {customer._displayName}
+                          </Link>
+                        </Stack>
                       </TableCell>
+                       <TableCell>
+                         <Typography color="text.secondary" sx={{ fontSize: "0.875rem" }}>
+                           {showCompany ? companyName : "—"}
+                         </Typography>
+                       </TableCell>
+                      <TableCell sx={{ minWidth: 190 }}>
+                        {emailValue ? (
+                          <Tooltip title={emailValue}>
+                            <Link
+                              href={`mailto:${emailValue}`}
+                              onClick={(event) => event.stopPropagation()}
+                              underline="none"
+                              sx={{ color: "text.primary", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", display: "block", maxWidth: 180, fontSize: "0.875rem", "&:hover": { textDecoration: "underline" } }}
+                            >
+                              {emailValue}
+                            </Link>
+                          </Tooltip>
+                        ) : (
+                          <Typography color="text.secondary">—</Typography>
+                        )}
+                      </TableCell>
+                      <TableCell>{phoneValue || "—"}</TableCell>
+                      <Tooltip title={customer._fullAddress || cityState}>
+                        <TableCell>
+                          <Typography noWrap sx={{ maxWidth: 160 }}>
+                            {cityState}
+                          </Typography>
+                        </TableCell>
+                      </Tooltip>
+                      <TableCell align="center">
+                        {count > 0 ? (
+                          <Link
+                            component="button"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              navigateToCustomerJobs(customer);
+                            }}
+                            color="text.primary"
+                            underline="none"
+                            onMouseDown={(event) => event.stopPropagation()}
+                            sx={{ textDecoration: "underline", "&:hover": { textDecoration: "none" } }}
+                          >
+                            <Chip size="small" label={count} variant="outlined" clickable />
+                          </Link>
+                        ) : (
+                          <Typography variant="body2" color="text.disabled">
+                            —
+                          </Typography>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        {customer._hasNoService ? (
+                          <Typography variant="caption" color="text.disabled" sx={{ fontStyle: "italic" }}>
+                            No service yet
+                          </Typography>
+                        ) : (
+                          <Tooltip title={formatDate(customer._lastService)}>
+                            <Typography variant="body2" color="text.secondary">
+                              {formatRelativeDate(customer._lastService)}
+                            </Typography>
+                          </Tooltip>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                          <Chip
+                            size="small"
+                            label={formatSourceLabel(customer.source || "direct")}
+                            variant="outlined"
+                            sx={{
+                              borderRadius: "12px",
+                              padding: "3px 10px",
+                              textTransform: "capitalize",
+                            }}
+                          />
+                        </TableCell>
                       <TableCell align="right">
-                        <Stack
-                          direction="row"
-                          spacing={0.5}
-                          justifyContent="flex-end"
-                          onClick={(event) => event.stopPropagation()}
-                        >
+                        <Stack direction="row" spacing={0.5} justifyContent="flex-end" onClick={(event) => event.stopPropagation()}>
+                          <IconButton
+                            size="small"
+                            onClick={() => openCustomerDetails(customer)}
+                            title="View details"
+                            sx={{ color: "text.secondary" }}
+                          >
+                            <VisibilityRoundedIcon fontSize="small" />
+                          </IconButton>
                           <IconButton
                             size="small"
                             onClick={() => openEdit(customer)}
@@ -674,6 +1204,14 @@ function FSCustomers() {
                             sx={{ color: "text.secondary" }}
                           >
                             <EditRoundedIcon fontSize="small" />
+                          </IconButton>
+                          <IconButton
+                            size="small"
+                            onClick={(event) => openActionMenu(event, customer)}
+                            title="More actions"
+                            sx={{ color: "text.secondary" }}
+                          >
+                            <MoreVertRoundedIcon fontSize="small" />
                           </IconButton>
                         </Stack>
                       </TableCell>
@@ -685,6 +1223,49 @@ function FSCustomers() {
           </Table>
         </TableContainer>
       </Paper>
+
+      <Typography variant="body2" color="text.secondary" sx={{ alignSelf: "flex-end" }}>
+        Showing {tableRowCount} of {totalCustomerCount} customers
+      </Typography>
+
+      <Menu
+        anchorEl={actionMenuAnchor}
+        open={Boolean(actionMenuAnchor)}
+        onClose={closeActionMenu}
+        anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
+        transformOrigin={{ vertical: "top", horizontal: "left" }}
+      >
+        <MenuItem onClick={handleMenuAction("view")}>
+          <ListItemIcon>
+            <VisibilityRoundedIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText primary="View Details" />
+        </MenuItem>
+        <MenuItem onClick={handleMenuAction("edit")}>
+          <ListItemIcon>
+            <EditRoundedIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText primary="Edit" />
+        </MenuItem>
+        <MenuItem onClick={handleMenuAction("create_job")}>
+          <ListItemIcon>
+            <AddCircleOutlineRoundedIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText primary="Create Job" />
+        </MenuItem>
+        <MenuItem onClick={handleMenuAction("message")}>
+          <ListItemIcon>
+            <MailOutlineRoundedIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText primary="Send Message" />
+        </MenuItem>
+        <MenuItem onClick={handleMenuAction("delete")} sx={{ color: "error.main" }}>
+          <ListItemIcon>
+            <DeleteOutlineRoundedIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText primary="Delete" />
+        </MenuItem>
+      </Menu>
 
       <Dialog open={dialogOpen} onClose={() => setDialogOpen(false)} fullWidth maxWidth="md">
         <DialogTitle>{editingCustomerId ? "Edit Customer" : "Add Customer"}</DialogTitle>
@@ -717,6 +1298,35 @@ function FSCustomers() {
             value={form.company_name}
             onChange={(event) => setForm((prev) => ({ ...prev, company_name: event.target.value }))}
           />
+
+          <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5}>
+            <FormControl fullWidth size="small">
+              <InputLabel>Type</InputLabel>
+              <Select
+                value={form.customerType}
+                label="Type"
+                onChange={(event) => setForm((prev) => ({ ...prev, customerType: event.target.value }))}
+              >
+                <MenuItem value="">Not set</MenuItem>
+                <MenuItem value="commercial">Commercial</MenuItem>
+                <MenuItem value="residential">Residential</MenuItem>
+              </Select>
+            </FormControl>
+            <FormControl fullWidth size="small">
+              <InputLabel>Source</InputLabel>
+              <Select
+                value={form.source || "direct"}
+                label="Source"
+                onChange={(event) => setForm((prev) => ({ ...prev, source: event.target.value }))}
+              >
+                {dialogSourceOptions.map((option) => (
+                  <MenuItem key={option.value} value={option.value}>
+                    {option.label}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+          </Stack>
 
           <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5}>
             <TextField
@@ -778,21 +1388,6 @@ function FSCustomers() {
               onChange={(event) => setForm((prev) => ({ ...prev, zip_code: event.target.value }))}
             />
           </Stack>
-
-          <FormControl fullWidth size="small">
-            <InputLabel>Source</InputLabel>
-            <Select
-              value={form.source || "direct"}
-              label="Source"
-              onChange={(event) => setForm((prev) => ({ ...prev, source: event.target.value }))}
-            >
-              {dialogSourceOptions.map((option) => (
-                <MenuItem key={option.value} value={option.value}>
-                  {option.label}
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
 
           <TextField
             label="Notes"

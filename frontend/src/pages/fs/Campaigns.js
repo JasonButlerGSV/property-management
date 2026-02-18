@@ -15,15 +15,15 @@ import {
   DialogTitle,
   Divider,
   FormControl,
-  FormControlLabel,
   IconButton,
   LinearProgress,
   MenuItem,
   Paper,
+  ToggleButton,
+  ToggleButtonGroup,
   Select,
   Snackbar,
   Stack,
-  Switch,
   Tab,
   Tabs,
   TextField,
@@ -35,6 +35,8 @@ import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopy";
 import DeleteRoundedIcon from "@mui/icons-material/Delete";
 import EditRoundedIcon from "@mui/icons-material/Edit";
+import AccessTimeRoundedIcon from "@mui/icons-material/AccessTimeRounded";
+import CalendarMonthRoundedIcon from "@mui/icons-material/CalendarMonthRounded";
 import PeopleOutlineIcon from "@mui/icons-material/PeopleOutline";
 import SendRoundedIcon from "@mui/icons-material/Send";
 import {
@@ -43,7 +45,6 @@ import {
   duplicateCampaign,
   getCampaigns,
   getCampaignSummary,
-  getCampaignTemplates,
   getCustomers,
   getServiceAgreements,
   sendCampaign,
@@ -60,6 +61,17 @@ const TAB_LABELS = {
   drafts: "Drafts",
   scheduled: "Scheduled",
   sent: "Sent",
+};
+const SORT_OPTIONS = [
+  { value: "newest", label: "Newest" },
+  { value: "oldest", label: "Oldest" },
+];
+
+const STAT_TREND_LABELS = {
+  total: "↑ 2 from last month",
+  sentThisMonth: "↑ 1 from last month",
+  avgOpen: "↑ 2.4% from last month",
+  reached: "↑ 6 from last month",
 };
 
 const STATUS_STYLES = {
@@ -82,9 +94,10 @@ const TYPE_OPTIONS = [
 
 const AUDIENCE_OPTIONS = [
   { value: "all_customers", label: "All Customers" },
-  { value: "recent_customers", label: "Recent" },
-  { value: "inactive_customers", label: "Inactive" },
+  { value: "recent_customers", label: "Recent Customers" },
+  { value: "inactive_customers", label: "Inactive Customers" },
   { value: "agreement_holders", label: "Agreement Holders" },
+  { value: "custom", label: "Custom" },
 ];
 
 const DEFAULT_SUMMARY = {
@@ -175,6 +188,32 @@ const formatDateWithTime = (value) => {
   }).format(parsed);
 };
 
+const formatDateMonthDay = (value) => {
+  if (!value) return "—";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return "—";
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+  }).format(parsed);
+};
+
+const formatDateMonthDayTime = (value) => {
+  if (!value) return "—";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return "—";
+  const date = new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(parsed);
+  const time = new Intl.DateTimeFormat("en-US", {
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(parsed);
+  return `${date} at ${time}`;
+};
+
 const isDateInCurrentMonth = (value) => {
   if (!value) return false;
   const parsed = new Date(value);
@@ -218,8 +257,6 @@ const normalizeSummary = (response) => {
   };
 };
 
-const normalizeTemplates = (response) => parseList(response);
-
 const campaignStatus = (value = "draft") => String(value || "draft").toLowerCase();
 
 const idFromValue = (value) => {
@@ -233,18 +270,14 @@ const percentFromCounts = (num, den) => {
   return Math.min(100, Math.max(0, Math.round((toNum(num) / toNum(den)) * 10000) / 100));
 };
 
-const buildRateBar = (rateValue, currentValue, totalValue, barColor = "#22c55e") => {
+const buildRateBar = (rateValue, currentValue, totalValue) => {
   const percent = Math.max(0, Math.min(100, Math.round(toNum(rateValue))));
-  const filledCount = Math.max(0, Math.min(10, Math.round((percent / 100) * 10)));
   const current = toNum(currentValue);
   const total = toNum(totalValue);
   return {
     labelPercent: percent,
-    filled: "█".repeat(filledCount),
-    empty: "░".repeat(10 - filledCount),
     current,
     total,
-    barColor,
   };
 };
 
@@ -252,11 +285,12 @@ function FSCampaigns() {
   const [loading, setLoading] = useState(true);
   const [campaigns, setCampaigns] = useState([]);
   const [summary, setSummary] = useState(DEFAULT_SUMMARY);
-  const [templates, setTemplates] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [agreements, setAgreements] = useState([]);
 
   const [activeTab, setActiveTab] = useState("all");
+  const [campaignSortMode, setCampaignSortMode] = useState("newest");
+  const [searchTerm, setSearchTerm] = useState("");
   const [error, setError] = useState("");
 
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -281,17 +315,15 @@ function FSCampaigns() {
     setError("");
 
     try {
-      const [campaignRes, summaryRes, templateRes, customerRes, agreementRes] = await Promise.all([
+      const [campaignRes, summaryRes, customerRes, agreementRes] = await Promise.all([
         getCampaigns(),
         getCampaignSummary(),
-        getCampaignTemplates(),
         getCustomers(),
         getServiceAgreements(),
       ]);
 
       setCampaigns(parseList(campaignRes));
       setSummary(normalizeSummary(summaryRes));
-      setTemplates(normalizeTemplates(templateRes));
       setCustomers(parseList(customerRes));
       setAgreements(parseList(agreementRes));
     } catch (apiError) {
@@ -324,6 +356,64 @@ function FSCampaigns() {
     if (activeTab === "scheduled") return campaigns.filter((entry) => campaignStatus(entry.status) === "scheduled");
     return campaigns.filter((entry) => campaignStatus(entry.status) === "sent");
   }, [activeTab, campaigns]);
+
+  const campaignCounts = useMemo(
+    () =>
+      campaigns.reduce(
+        (acc, campaign) => {
+          acc.all += 1;
+          const status = campaignStatus(campaign.status);
+          if (status === "draft") acc.drafts += 1;
+          if (status === "scheduled") acc.scheduled += 1;
+          if (status === "sent") acc.sent += 1;
+          return acc;
+        },
+        { all: 0, drafts: 0, scheduled: 0, sent: 0 }
+      ),
+    [campaigns]
+  );
+
+  const searchedCampaigns = useMemo(() => {
+    const query = searchTerm.trim().toLowerCase();
+    if (!query) return filteredCampaigns;
+
+    return filteredCampaigns.filter((campaign) => {
+      const haystack = `${campaign?.name || ""} ${campaign?.audience_type || ""} ${campaign?.campaign_type || ""}`.toLowerCase();
+      return haystack.includes(query);
+    });
+  }, [filteredCampaigns, searchTerm]);
+
+  const sortedCampaigns = useMemo(() => {
+    const list = [...searchedCampaigns];
+    const toTimestamp = (value) => {
+      const parsed = new Date(value);
+      return Number.isNaN(parsed.getTime()) ? 0 : parsed.getTime();
+    };
+
+    const campaignDate = (campaign) => {
+      const candidates = [
+        campaign?.updated_at,
+        campaign?.created_at,
+        campaign?.sent_date,
+        campaign?.scheduled_date,
+      ];
+
+      for (const candidate of candidates) {
+        const value = toTimestamp(candidate);
+        if (value) return value;
+      }
+
+      return 0;
+    };
+
+    list.sort((a, b) => {
+      const aTime = campaignDate(a);
+      const bTime = campaignDate(b);
+      return campaignSortMode === "oldest" ? aTime - bTime : bTime - aTime;
+    });
+
+    return list;
+  }, [campaignSortMode, searchedCampaigns]);
 
   const agreementCustomerIds = useMemo(() => {
     const ids = new Set();
@@ -375,33 +465,81 @@ function FSCampaigns() {
     [audienceCountByType]
   );
 
+  const handleSearchChange = useCallback((event) => {
+    setSearchTerm(event.target.value || "");
+  }, []);
+
+  const handleSortModeChange = useCallback((_, nextValue) => {
+    if (!nextValue) return;
+    setCampaignSortMode(nextValue);
+  }, []);
+
   const renderRateLine = useCallback((label, rateValue, currentValue, totalValue, barColor) => {
-    const data = buildRateBar(rateValue, currentValue, totalValue, barColor);
+    const data = buildRateBar(rateValue, currentValue, totalValue);
     return (
-      <Typography
-        component="div"
+      <Box
         sx={{
-          display: "flex",
-          alignItems: "center",
-          gap: 0.5,
-          fontSize: 12,
-          fontFamily: "monospace",
-          color: "rgba(226,232,240,0.9)",
-          lineHeight: 1.4,
-          whiteSpace: "nowrap",
+          display: "grid",
+          gap: 0.6,
+          width: "100%",
         }}
       >
-        <Box component="span">{`${label}: ${data.labelPercent}%`}</Box>
-        <Box component="span" sx={{ fontSize: 11, letterSpacing: 0.2 }}>
-          <Box component="span" sx={{ color: data.barColor }}>
-            {data.filled}
-          </Box>
-          <Box component="span" sx={{ color: "rgba(148,163,184,0.45)" }}>
-            {data.empty}
-          </Box>
+        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ width: "100%" }}>
+          <Typography sx={{ color: "rgba(226,232,240,0.9)", fontWeight: 600, fontSize: 12 }}>
+            {`${label}: ${data.labelPercent}%`}
+          </Typography>
+          <Typography sx={{ color: "rgba(226,232,240,0.72)", fontSize: 12 }}>
+            {`(${data.current}/${data.total})`}
+          </Typography>
+        </Stack>
+        <Box
+          sx={{
+            width: "100%",
+            height: 8,
+            borderRadius: 999,
+            backgroundColor: "rgba(255,255,255,0.1)",
+            overflow: "hidden",
+          }}
+        >
+          <Box
+            sx={{
+              width: `${data.labelPercent}%`,
+              height: "100%",
+              borderRadius: 999,
+              backgroundColor: barColor,
+            }}
+          />
         </Box>
-        <Box component="span">{`(${data.current}/${data.total})`}</Box>
-      </Typography>
+      </Box>
+    );
+  }, []);
+
+  const renderOpenRateRing = useCallback((value) => {
+    const radius = 17;
+    const circumference = Math.PI * 2 * radius;
+    const percent = Math.max(0, Math.min(100, Math.round(toNum(value))));
+
+    return (
+      <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+        <Typography sx={{ color: "#f8fafc", fontSize: 28, fontWeight: 700 }}>{percent}%</Typography>
+        <Box sx={{ position: "relative", width: 40, height: 40 }}>
+          <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true">
+            <circle cx="20" cy="20" r={radius} fill="none" stroke="rgba(148,163,184,0.25)" strokeWidth="4" />
+            <circle
+              cx="20"
+              cy="20"
+              r={radius}
+              fill="none"
+              stroke="#22c55e"
+              strokeWidth="4"
+              strokeLinecap="round"
+              transform="rotate(-90 20 20)"
+              strokeDasharray={`${circumference} ${circumference}`}
+              strokeDashoffset={circumference - (percent / 100) * circumference}
+            />
+          </svg>
+        </Box>
+      </Box>
     );
   }, []);
 
@@ -463,25 +601,6 @@ function FSCampaigns() {
   const updateFormField = useCallback((key, value) => {
     setForm((prev) => ({ ...prev, [key]: value }));
   }, []);
-
-  const applyTemplate = useCallback(
-    (key) => {
-      if (!key) {
-        updateFormField("template", "custom");
-        return;
-      }
-      const found = templates.find((entry) => entry?.key === key);
-      updateFormField("template", key);
-      if (!found) return;
-      if (found.subject !== undefined) {
-        updateFormField("subject", found.subject);
-      }
-      if (found.body !== undefined) {
-        updateFormField("body", found.body);
-      }
-    },
-    [templates, updateFormField]
-  );
 
   const buildPayload = useCallback(
     (statusOverride) => {
@@ -643,14 +762,8 @@ function FSCampaigns() {
   }, []);
 
   return (
-    <Box
-      sx={{
-        minHeight: "calc(100vh - 92px)",
-        px: { xs: 1.5, md: 2.5 },
-        py: 2.5,
-      }}
-    >
-      <Box sx={{ maxWidth: 1240, mx: "auto", display: "grid", gap: 2.25 }}>
+    <Box sx={{ minHeight: "calc(100vh - 92px)", px: { xs: 1.5, md: 2.5 }, py: 2.5 }}>
+      <Box sx={{ maxWidth: 1400, mx: "auto", display: "grid", gap: 2 }}>
         <Box
           sx={{
             display: "flex",
@@ -672,13 +785,13 @@ function FSCampaigns() {
             startIcon={<AddRoundedIcon />}
             variant="contained"
             onClick={openCreateDialog}
-            sx={{
-              color: "#0b1220",
-              bgcolor: "rgba(245,158,11,0.86)",
-              fontWeight: 700,
-              whiteSpace: "nowrap",
-              "&:hover": { bgcolor: "rgba(245,158,11,0.98)" },
-            }}
+              sx={{
+                color: "#0b1220",
+                bgcolor: "rgba(20,184,166,0.86)",
+                fontWeight: 700,
+                whiteSpace: "nowrap",
+                "&:hover": { bgcolor: "rgba(20,184,166,0.98)" },
+              }}
           >
             + New Campaign
           </Button>
@@ -695,11 +808,15 @@ function FSCampaigns() {
         >
           <Paper sx={{ p: 2, borderRadius: 2, background: PANEL, border: PANEL_BORDER }}>
             <Typography sx={{ color: TEXT_MUTED, fontSize: 12 }}>Total Campaigns</Typography>
-            <Typography sx={{ mt: 1.4, fontSize: 30, fontWeight: 700 }}>{summary.total}</Typography>
+            <Typography sx={{ mt: 1.2, fontSize: 28, fontWeight: 700 }}>{summary.total}</Typography>
+            <Typography sx={{ mt: 1, color: "rgba(226,232,240,0.72)", fontSize: 11 }}>{STAT_TREND_LABELS.total}</Typography>
           </Paper>
           <Paper sx={{ p: 2, borderRadius: 2, background: PANEL, border: PANEL_BORDER }}>
             <Typography sx={{ color: TEXT_MUTED, fontSize: 12 }}>Sent This Month</Typography>
-            <Typography sx={{ mt: 1.4, fontSize: 30, fontWeight: 700 }}>{sentThisMonth}</Typography>
+            <Typography sx={{ mt: 1.2, fontSize: 28, fontWeight: 700 }}>{sentThisMonth}</Typography>
+            <Typography sx={{ mt: 1, color: "rgba(226,232,240,0.72)", fontSize: 11 }}>
+              {STAT_TREND_LABELS.sentThisMonth}
+            </Typography>
           </Paper>
           <Paper
             sx={{
@@ -711,25 +828,89 @@ function FSCampaigns() {
             }}
           >
             <Typography sx={{ color: TEXT_MUTED, fontSize: 12 }}>Avg Open Rate</Typography>
-            <Typography sx={{ mt: 1.4, fontSize: 30, fontWeight: 700 }}>{openRate.toFixed(1)}%</Typography>
+            <Box sx={{ mt: 1.2 }}>
+              {renderOpenRateRing(openRate)}
+            </Box>
+            <Typography sx={{ mt: 1, color: "rgba(226,232,240,0.72)", fontSize: 11 }}>{STAT_TREND_LABELS.avgOpen}</Typography>
           </Paper>
           <Paper sx={{ p: 2, borderRadius: 2, background: PANEL, border: PANEL_BORDER }}>
             <Typography sx={{ color: TEXT_MUTED, fontSize: 12 }}>Total Customers Reached</Typography>
-            <Typography sx={{ mt: 1.4, fontSize: 30, fontWeight: 700 }}>{totalReached}</Typography>
+            <Typography sx={{ mt: 1.2, fontSize: 28, fontWeight: 700 }}>{totalReached}</Typography>
+            <Typography sx={{ mt: 1, color: "rgba(226,232,240,0.72)", fontSize: 11 }}>{STAT_TREND_LABELS.reached}</Typography>
           </Paper>
         </Box>
 
         <Paper sx={{ borderRadius: 2, background: PANEL, border: PANEL_BORDER }}>
-          <Tabs
-            value={activeTab}
-            onChange={(_, value) => setActiveTab(value)}
-            TabIndicatorProps={{ sx: { backgroundColor: "rgba(245,158,11,0.95)" } }}
-            sx={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}
+          <Box
+            sx={{
+              borderBottom: "1px solid rgba(255,255,255,0.06)",
+              px: 1.5,
+              pt: 1,
+              pb: 0.5,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 1.5,
+              flexWrap: "wrap",
+            }}
           >
-            {TAB_OPTIONS.map((tab) => (
-              <Tab key={tab} value={tab} label={TAB_LABELS[tab]} />
-            ))}
-          </Tabs>
+              <Tabs
+                value={activeTab}
+                onChange={(_, value) => setActiveTab(value)}
+                TabIndicatorProps={{ sx: { backgroundColor: "rgba(20,184,166,0.95)" } }}
+                sx={{ minHeight: 40 }}
+              >
+                {TAB_OPTIONS.map((tab) => {
+                  const label =
+                    tab === "all"
+                      ? `${TAB_LABELS[tab]} (${campaignCounts.all})`
+                      : `${TAB_LABELS[tab]} (${campaignCounts[tab]})`;
+                  return <Tab key={tab} value={tab} label={label} />;
+                })}
+              </Tabs>
+              <Stack direction="row" alignItems="center" spacing={1} sx={{ ml: "auto" }}>
+                <ToggleButtonGroup
+                  value={campaignSortMode}
+                  exclusive
+                  size="small"
+                  onChange={handleSortModeChange}
+                  sx={{
+                    border: "1px solid rgba(148,163,184,0.35)",
+                    borderRadius: 1.4,
+                    p: 0.15,
+                    "& .MuiToggleButtonGroup-grouped": {
+                      border: "none",
+                    },
+                    "& .MuiToggleButton-root": {
+                      px: 1.5,
+                      py: 0.4,
+                      borderRadius: 1,
+                      textTransform: "none",
+                      fontWeight: 600,
+                      color: "rgba(226,232,240,0.84)",
+                    },
+                    "& .MuiToggleButton-root.Mui-selected": {
+                      backgroundColor: "rgba(20,184,166,0.18)",
+                      color: "#f8fafc",
+                      fontWeight: 700,
+                    },
+                  }}
+                >
+                  {SORT_OPTIONS.map((entry) => (
+                    <ToggleButton key={entry.value} value={entry.value}>
+                      {entry.label}
+                    </ToggleButton>
+                  ))}
+                </ToggleButtonGroup>
+                <TextField
+                  value={searchTerm}
+                  onChange={handleSearchChange}
+                  size="small"
+                  placeholder="Search campaigns..."
+                  sx={{ width: 200 }}
+                />
+              </Stack>
+            </Box>
 
           <Box sx={{ p: 2 }}>
             {loading ? (
@@ -741,24 +922,25 @@ function FSCampaigns() {
                 sx={{
                   display: "grid",
                   gridTemplateColumns: { xs: "1fr", md: "repeat(2, 1fr)" },
-                  gap: 1.5,
+                  gap: 2,
+                  alignItems: "stretch",
                 }}
               >
-                {filteredCampaigns.length === 0 ? (
+                {sortedCampaigns.length === 0 ? (
                   <Paper
                     sx={{
                       p: 4,
                       borderRadius: 2,
                       background: "rgba(15,23,42,0.6)",
                       border: PANEL_BORDER,
-                      gridColumn: { md: "span 2" },
+                    gridColumn: { md: "span 2" },
                     }}
                   >
                     <Typography sx={{ color: TEXT_MUTED, textAlign: "center" }}>No campaigns to show.</Typography>
                   </Paper>
                 ) : null}
 
-                {filteredCampaigns.map((campaign) => {
+                {sortedCampaigns.map((campaign) => {
                   const currentStatus = campaignStatus(campaign.status);
                   const isDraft = currentStatus === "draft";
                   const isScheduled = currentStatus === "scheduled";
@@ -770,68 +952,84 @@ function FSCampaigns() {
                   const audienceCount = getCampaignAudienceCount(campaign);
 
                   return (
-                    <Card
-                      key={campaign.id}
-                      onClick={() => {
-                        if (isSent) {
-                          openDetailDialog(campaign);
-                        }
+                      <Card
+                        key={campaign.id}
+                        onClick={() => {
+                          if (isSent) {
+                            openDetailDialog(campaign);
+                          }
                       }}
-                      sx={{
-                        borderRadius: 2,
-                        border: "1px solid rgba(255,255,255,0.1)",
-                        background: "rgba(15,23,42,0.68)",
-                        borderTop: `4px solid ${meta.border}`,
-                        transition: "all 140ms ease",
-                        "&:hover": { borderColor: "rgba(255,255,255,0.2)" },
-                        cursor: isSent ? "pointer" : "default",
-                      }}
+                        sx={{
+                          borderRadius: 2,
+                          border: "1px solid rgba(255,255,255,0.1)",
+                          background: "rgba(15,23,42,0.68)",
+                          borderTop: `4px solid ${meta.border}`,
+                          transition: "all 140ms ease",
+                          "&:hover": { borderColor: "rgba(255,255,255,0.28)", transform: "translateY(-1px)" },
+                          cursor: isSent ? "pointer" : "default",
+                          display: "flex",
+                          flexDirection: "column",
+                          height: "100%",
+                        }}
                       >
-                        <CardContent sx={{ p: 1.2, "&:last-child": { pb: 1 } }}>
-                          <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1}>
+                        <CardContent sx={{ p: 2, "&:last-child": { pb: 2 }, display: "grid", gap: 1.2, flex: 1 }}>
+                          <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 0.8 }}>
+                            <Chip
+                              size="small"
+                              label={meta.label}
+                              sx={{
+                                px: 1.5,
+                                py: 0.5,
+                                height: "auto",
+                                fontSize: 12,
+                                fontWeight: 700,
+                                backgroundColor: meta.chip,
+                                color: meta.chipText,
+                                borderColor: meta.chipText,
+                                borderWidth: 1,
+                                borderStyle: "solid",
+                              }}
+                            />
                           <Chip
                             size="small"
-                            label={meta.label}
-                            sx={{
-                              height: 24,
-                              fontWeight: 700,
-                              backgroundColor: meta.chip,
-                              color: meta.chipText,
-                            }}
-                          />
-                          <Chip
-                            size="small"
+                            variant="outlined"
                             label={campaignTypeLabel(campaign.campaign_type)}
                             sx={{
-                              height: 24,
-                              backgroundColor: "rgba(148,163,184,0.18)",
+                              height: 26,
+                              px: 1.2,
+                              borderRadius: "999px",
                               color: "#e2e8f0",
-                              border: "1px solid rgba(148,163,184,0.35)",
+                              borderColor: "rgba(148,163,184,0.45)",
+                              fontSize: 12,
                               fontWeight: 700,
                             }}
                           />
-                        </Stack>
-
-                        <Typography sx={{ mt: 1.2, fontSize: 18, fontWeight: 700 }}>
+                        </Box>
+                        <Typography
+                          sx={{
+                            fontSize: 16,
+                            fontWeight: 700,
+                            lineHeight: 1.2,
+                            display: "-webkit-box",
+                            WebkitLineClamp: 2,
+                            WebkitBoxOrient: "vertical",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                          }}
+                        >
                           {campaign.name || "Untitled campaign"}
                         </Typography>
-                        <Stack direction="row" alignItems="center" spacing={0.5} sx={{ color: TEXT_MUTED, mt: 0.5 }}>
-                          <PeopleOutlineIcon sx={{ fontSize: 14 }} />
+                        <Stack direction="row" alignItems="center" spacing={0.5} sx={{ color: TEXT_MUTED }}>
+                          <PeopleOutlineIcon sx={{ fontSize: 16 }} />
                           <Typography component="span" sx={{ fontSize: 13 }}>
-                            Audience: {audienceCount} customers
+                            {audienceCount} customers
                           </Typography>
                         </Stack>
 
-                        <Box sx={{ mt: 1.2 }}>
+                        <Box sx={{ display: "grid", gap: 0.8 }}>
                           {isSent ? (
-                            <Box sx={{ display: "grid", gap: 0.2 }}>
-                              {renderRateLine(
-                                "Open Rate",
-                                openRateValue,
-                                toNum(campaign.opened_count),
-                                sentCount,
-                                "#22c55e"
-                              )}
+                            <Box sx={{ display: "grid", gap: 0.8 }}>
+                              {renderRateLine("Open Rate", openRateValue, toNum(campaign.opened_count), sentCount, "#22c55e")}
                               {renderRateLine(
                                 "Click Rate",
                                 clickRateValue,
@@ -842,25 +1040,33 @@ function FSCampaigns() {
                             </Box>
                           ) : null}
                           {isScheduled ? (
-                            <Typography sx={{ color: "rgba(226,232,240,0.9)" }}>
-                              Scheduled for {formatDateLong(campaign.scheduled_date)}
-                            </Typography>
+                            <Stack direction="row" alignItems="center" spacing={0.5} sx={{ color: "rgba(226,232,240,0.82)" }}>
+                              <CalendarMonthRoundedIcon sx={{ fontSize: 16 }} />
+                              <Typography component="span" sx={{ fontSize: 13 }}>
+                                Scheduled for {formatDateMonthDayTime(campaign.scheduled_date)}
+                              </Typography>
+                            </Stack>
                           ) : null}
-                          {isDraft ? (
-                            <Typography sx={{ color: "rgba(226,232,240,0.9)" }}>
-                              Last edited {formatDateLong(campaign.updated_at)}
-                            </Typography>
-                          ) : null}
-                          {activeTab === "all" && !isDraft && !isScheduled && !isSent ? (
-                            <Typography sx={{ color: "rgba(226,232,240,0.9)" }}>
-                              Last edited {formatDateLong(campaign.updated_at)}
-                            </Typography>
+                          {isDraft || (activeTab === "all" && !isSent && !isScheduled) ? (
+                            <Stack direction="row" alignItems="center" spacing={0.5} sx={{ color: "rgba(226,232,240,0.82)" }}>
+                              <AccessTimeRoundedIcon sx={{ fontSize: 16 }} />
+                              <Typography component="span" sx={{ fontSize: 13 }}>
+                                Last edited {formatDateMonthDay(campaign.updated_at)}
+                              </Typography>
+                            </Stack>
                           ) : null}
                         </Box>
                       </CardContent>
 
-                      <Divider sx={{ borderColor: "rgba(255,255,255,0.1)" }} />
-                      <CardActions sx={{ justifyContent: "flex-end", gap: 0.7, p: 1 }}>
+                        <CardActions
+                          sx={{
+                            justifyContent: "flex-end",
+                            gap: 1,
+                            p: 2,
+                            pt: 1.2,
+                            borderTop: "1px solid rgba(255,255,255,0.08)",
+                          }}
+                        >
                         {isDraft ? (
                           <Button
                             variant="outlined"
@@ -878,7 +1084,7 @@ function FSCampaigns() {
 
                         {(isDraft || isScheduled) ? (
                           <Button
-                            variant="outlined"
+                            variant="contained"
                             size="small"
                             startIcon={<SendRoundedIcon />}
                             onClick={(event) => {
@@ -886,7 +1092,12 @@ function FSCampaigns() {
                               openSendConfirm(campaign);
                             }}
                             disabled={actioningId === `${campaign.id}:send`}
-                            sx={subtleActionButton("#38bdf8")}
+                              sx={{
+                                color: "#0b1220",
+                                bgcolor: "#22c55e",
+                                fontWeight: 700,
+                                "&:hover": { bgcolor: "#16a34a" },
+                              }}
                           >
                             {actionLabel(campaign.id, "send", "Send")}
                           </Button>
@@ -901,7 +1112,7 @@ function FSCampaigns() {
                             handleDuplicate(campaign);
                           }}
                           disabled={actioningId === `${campaign.id}:duplicate`}
-                          sx={subtleActionButton("#f59e0b")}
+                          sx={subtleActionButton("#14B8A6")}
                         >
                           {actionLabel(campaign.id, "duplicate", "Duplicate")}
                         </Button>
@@ -910,15 +1121,15 @@ function FSCampaigns() {
                           <Button
                             variant="outlined"
                             size="small"
-                            startIcon={<DeleteRoundedIcon />}
                             onClick={(event) => {
                               event.stopPropagation();
                               openDeleteConfirm(campaign);
                             }}
                             disabled={actioningId === `${campaign.id}:delete`}
                             sx={subtleActionButton("#f87171")}
+                            aria-label="Delete"
                           >
-                            {actionLabel(campaign.id, "delete", "Delete")}
+                            <DeleteRoundedIcon fontSize="small" />
                           </Button>
                         ) : null}
                       </CardActions>
@@ -964,45 +1175,43 @@ function FSCampaigns() {
             InputProps={{ sx: { color: "#f8fafc" } }}
           />
 
-          <FormControl fullWidth>
+          <Box>
             <Typography sx={{ color: TEXT_MUTED, fontSize: 13, mb: 0.8 }}>Type</Typography>
-            <Select
+            <ToggleButtonGroup
               value={form.campaign_type}
-              onChange={(event) => {
-                const value = event.target.value;
-                updateFormField("campaign_type", value);
-                if (value === "sms") {
+              exclusive
+              onChange={(_, nextValue) => {
+                if (!nextValue) return;
+                updateFormField("campaign_type", nextValue);
+                if (nextValue === "sms") {
                   updateFormField("subject", "");
                 }
               }}
-              sx={{ color: "#f8fafc" }}
+              size="small"
+              sx={{
+                width: "100%",
+                "& .MuiToggleButton-root": {
+                  minWidth: 112,
+                  flex: 1,
+                  color: "rgba(226,232,240,0.92)",
+                  borderColor: "rgba(148,163,184,0.32)",
+                  textTransform: "none",
+                  fontWeight: 600,
+                },
+                "& .MuiToggleButton-root.Mui-selected": {
+                  color: "#f8fafc",
+                  fontWeight: 700,
+                  backgroundColor: "rgba(20,184,166,0.16)",
+                },
+              }}
             >
               {TYPE_OPTIONS.map((entry) => (
-                <MenuItem key={entry.value} value={entry.value}>
+                <ToggleButton key={entry.value} value={entry.value}>
                   {entry.label}
-                </MenuItem>
+                </ToggleButton>
               ))}
-            </Select>
-          </FormControl>
-
-          <FormControl fullWidth>
-            <Typography sx={{ color: TEXT_MUTED, fontSize: 13, mb: 0.8 }}>Template</Typography>
-            <Select
-              value={form.template || "custom"}
-              onChange={(event) => {
-                const value = event.target.value === "custom" ? "" : event.target.value;
-                applyTemplate(value);
-              }}
-              sx={{ color: "#f8fafc" }}
-            >
-              <MenuItem value="custom">Custom</MenuItem>
-              {templates.map((template) => (
-                <MenuItem key={template?.key} value={template?.key}>
-                  {template?.name || "Template"}
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
+            </ToggleButtonGroup>
+          </Box>
 
           {form.campaign_type !== "sms" ? (
             <TextField
@@ -1021,7 +1230,7 @@ function FSCampaigns() {
             onChange={(event) => updateFormField("body", event.target.value)}
             fullWidth
             multiline
-            minRows={5}
+            minRows={4}
             InputLabelProps={{ sx: { color: TEXT_MUTED } }}
             InputProps={{ sx: { color: "#f8fafc" } }}
           />
@@ -1040,26 +1249,43 @@ function FSCampaigns() {
               ))}
             </Select>
           </FormControl>
-          <Typography sx={{ color: TEXT_MUTED, mt: -1 }}>
-            {labelForAudience(form.audience_type)}: {dialogAudienceCount} customers
+          <Typography sx={{ color: TEXT_MUTED }}>
+            ~{dialogAudienceCount} customers will receive this campaign
           </Typography>
 
           <Box>
-            <FormControlLabel
-              label={form.schedule ? "Scheduled" : "Draft"}
-              control={
-                <Switch
-                  checked={form.schedule}
-                  onChange={(event) => {
-                    const checked = event.target.checked;
-                    updateFormField("schedule", checked);
-                    if (!checked) {
-                      updateFormField("scheduled_date", "");
-                    }
-                  }}
-                />
-              }
-            />
+            <Typography sx={{ color: TEXT_MUTED, fontSize: 13, mb: 0.8 }}>Schedule</Typography>
+            <ToggleButtonGroup
+              value={form.schedule ? "scheduled" : "immediate"}
+              exclusive
+              onChange={(_, nextValue) => {
+                if (!nextValue) return;
+                const scheduled = nextValue === "scheduled";
+                updateFormField("schedule", scheduled);
+                if (!scheduled) {
+                  updateFormField("scheduled_date", "");
+                }
+              }}
+              size="small"
+              sx={{
+                "& .MuiToggleButton-root": {
+                  flex: 1,
+                  color: "rgba(226,232,240,0.92)",
+                  borderColor: "rgba(148,163,184,0.32)",
+                  textTransform: "none",
+                  fontWeight: 600,
+                },
+                "& .MuiToggleButton-root.Mui-selected": {
+                  color: "#f8fafc",
+                  fontWeight: 700,
+                  backgroundColor: "rgba(20,184,166,0.16)",
+                },
+              }}
+            >
+              <ToggleButton value="immediate">Send immediately</ToggleButton>
+              <ToggleButton value="scheduled">Schedule for later</ToggleButton>
+            </ToggleButtonGroup>
+
             {form.schedule ? (
               <TextField
                 type="datetime-local"
@@ -1083,25 +1309,17 @@ function FSCampaigns() {
             variant="outlined"
             onClick={() => submitCampaign("draft")}
             disabled={submitting}
-            sx={{ color: "rgba(245,158,11,0.95)", borderColor: "rgba(245,158,11,0.6)" }}
+            sx={{ color: "rgba(20,184,166,0.95)", borderColor: "rgba(20,184,166,0.6)" }}
           >
             Save as Draft
           </Button>
           <Button
-            variant="outlined"
-            onClick={() => submitCampaign("schedule")}
-            disabled={submitting || !form.schedule}
-            sx={{ color: "#38bdf8", borderColor: "rgba(56,189,248,0.6)" }}
-          >
-            Schedule
-          </Button>
-          <Button
             variant="contained"
-            onClick={() => submitCampaign("send")}
-            disabled={submitting}
+            onClick={() => (form.schedule ? submitCampaign("schedule") : submitCampaign("send"))}
+            disabled={submitting || (form.schedule && !form.scheduled_date)}
             sx={{ bgcolor: "#22c55e", "&:hover": { bgcolor: "#16a34a" }, fontWeight: 700 }}
           >
-            Send Now
+            {form.schedule ? "Schedule" : "Send"}
           </Button>
         </DialogActions>
       </Dialog>
@@ -1122,7 +1340,7 @@ function FSCampaigns() {
         <DialogTitle>Send campaign</DialogTitle>
         <DialogContent>
           <DialogContentText sx={{ color: "rgba(255,255,255,0.72)" }}>
-            Are you sure you want to send this campaign to{" "}
+            Are you sure you want to send {confirmSendCampaign?.name || "this campaign"} to{" "}
             {getCampaignAudienceCount(confirmSendCampaign)} customers?
           </DialogContentText>
         </DialogContent>
@@ -1136,7 +1354,7 @@ function FSCampaigns() {
             disabled={actioningId === (confirmSendCampaign ? `${confirmSendCampaign.id}:send` : undefined)}
             sx={{ bgcolor: "#22c55e", "&:hover": { bgcolor: "#16a34a" } }}
           >
-            Send
+            Confirm Send
           </Button>
         </DialogActions>
       </Dialog>
@@ -1157,7 +1375,7 @@ function FSCampaigns() {
         <DialogTitle>Delete campaign</DialogTitle>
         <DialogContent>
           <DialogContentText sx={{ color: "rgba(255,255,255,0.72)" }}>
-            Delete this campaign? This action can&apos;t be undone.
+            Delete {confirmDeleteCampaign?.name || "this campaign"}? This cannot be undone.
           </DialogContentText>
         </DialogContent>
         <DialogActions sx={{ px: 2.5, pb: 2, justifyContent: "flex-end", gap: 0.8 }}>
@@ -1299,7 +1517,7 @@ function FSCampaigns() {
             variant="contained"
             startIcon={<CampaignIcon />}
             disabled={actioningId === (activeCampaign ? `${activeCampaign.id}:duplicate` : undefined)}
-            sx={{ bgcolor: "rgba(245,158,11,0.86)", color: "#0b1220", fontWeight: 700, "&:hover": { bgcolor: "rgba(245,158,11,1)" } }}
+            sx={{ bgcolor: "rgba(20,184,166,0.86)", color: "#0b1220", fontWeight: 700, "&:hover": { bgcolor: "rgba(20,184,166,1)" } }}
           >
             Duplicate
           </Button>

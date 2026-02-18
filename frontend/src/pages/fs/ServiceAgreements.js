@@ -70,7 +70,7 @@ import {
 } from "../../services/api";
 
 const ACCENT = "#7C5CFC";
-const FS_ACCENT = "rgba(245, 158, 11, 0.72)";
+const FS_ACCENT = "rgba(20, 184, 166, 0.72)";
 const MUTED = "rgba(255,255,255,0.55)";
 const PANEL_BG = "rgba(255,255,255,0.03)";
 const PANEL_BORDER = "1px solid rgba(255,255,255,0.06)";
@@ -830,7 +830,7 @@ function ServiceAgreements() {
         key: "pause",
         label: "Pause",
         variant: "contained",
-        sx: { backgroundColor: "#f59e0b", "&:hover": { backgroundColor: "#d97706" }, textTransform: "none", color: "#fff" },
+        sx: { backgroundColor: "#14B8A6", "&:hover": { backgroundColor: "#0F766E" }, textTransform: "none", color: "#fff" },
       });
       actions.push({
         key: "cancel",

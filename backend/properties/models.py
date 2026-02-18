@@ -23,7 +23,7 @@ class Organization(models.Model):
     VERTICAL_NP = "nonprofit"
     VERTICAL_CHOICES = [
         (VERTICAL_PM, "Property Management"),
-        (VERTICAL_FS, "Field Services"),
+        (VERTICAL_FS, "Service Pro"),
         (VERTICAL_POS, "Point of Sale"),
         (VERTICAL_NP, "Nonprofit"),
     ]
