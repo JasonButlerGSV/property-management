@@ -117,10 +117,15 @@ from .emails import (
     send_lease_signing_request,
     send_lease_signed_confirmation,
     send_maintenance_request_submitted,
-    send_maintenance_status_update,
     send_screening_consent_request,
 )
-from .email_utils import generate_verification_token, send_verification_email
+from .email_utils import (
+    generate_verification_token,
+    send_lease_welcome_email,
+    send_maintenance_update_email,
+    send_verification_email,
+    send_welcome_email,
+)
 
 SITEMAP_BASE_URL = "https://www.onyx-pm.com"
 
@@ -2038,6 +2043,7 @@ class LeaseViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
     @action(detail=True, methods=["post"], url_path="landlord-sign")
     def landlord_sign(self, request, pk=None):
         lease = self._resolve_lease()
+        previous_signature_status = lease.signature_status
         signature = (request.data.get("signature") or "").strip()
         if not signature:
             return Response(
@@ -2075,6 +2081,14 @@ class LeaseViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
                 )
         except Exception:
             logger.exception("Failed to send fully executed lease emails for lease=%s", lease.id)
+        try:
+            if (
+                previous_signature_status != Lease.SIGNATURE_SIGNED
+                and lease.signature_status == Lease.SIGNATURE_SIGNED
+            ):
+                send_lease_welcome_email(tenant=lease.tenant, lease=lease)
+        except Exception:
+            logger.exception("Failed to send lease welcome email for lease=%s", lease.id)
         return Response(
             {
                 "detail": "Landlord signature saved.",
@@ -2176,6 +2190,7 @@ class LeaseSigningPublicView(APIView):
         if agreed and not signature:
             return Response({"signature": "Signature is required when agreeing."}, status=status.HTTP_400_BAD_REQUEST)
 
+        previous_signature_status = lease.signature_status
         if agreed:
             lease.tenant_signature = signature
             lease.tenant_signed_date = timezone.now()
@@ -2223,6 +2238,14 @@ class LeaseSigningPublicView(APIView):
                 )
         except Exception:
             logger.exception("Failed to send lease notification after tenant signature for lease=%s", lease.id)
+        try:
+            if (
+                previous_signature_status != Lease.SIGNATURE_SIGNED
+                and lease.signature_status == Lease.SIGNATURE_SIGNED
+            ):
+                send_lease_welcome_email(tenant=lease.tenant, lease=lease)
+        except Exception:
+            logger.exception("Failed to send lease welcome email for lease=%s", lease.id)
         return Response(
             {
                 "detail": "Tenant signature recorded.",
@@ -2348,14 +2371,10 @@ class MaintenanceRequestViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet
             )
             updated_instance.save(update_fields=["timeline", "updated_at"])
             try:
-                property_obj = updated_instance.unit.property if updated_instance.unit else None
-                property_name = property_obj.name if property_obj else ""
-                unit_number = updated_instance.unit.unit_number if updated_instance.unit else ""
                 if updated_instance.tenant and updated_instance.tenant.email:
-                    send_maintenance_status_update(
-                        tenant_email=updated_instance.tenant.email,
-                        tenant_name=f"{updated_instance.tenant.first_name} {updated_instance.tenant.last_name}".strip(),
-                        request_title=updated_instance.title,
+                    send_maintenance_update_email(
+                        tenant=updated_instance.tenant,
+                        maintenance_request=updated_instance,
                         new_status=updated_instance.status,
                     )
             except Exception:
@@ -5316,6 +5335,10 @@ class VerifyEmailView(APIView):
         profile.email_verification_token = ""
         profile.email_verification_sent_at = None
         profile.save(update_fields=["email_verified", "email_verification_token", "email_verification_sent_at"])
+        try:
+            send_welcome_email(profile.user)
+        except Exception:
+            logger.exception("Failed to send welcome email after verification for user=%s", profile.user_id)
 
         return Response(
             {"message": "Email verified successfully. You can now log in.", "verified": True}
