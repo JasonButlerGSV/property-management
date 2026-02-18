@@ -161,10 +161,13 @@ export default function PublicNavBar() {
                 <Box
                   onMouseEnter={() => setFeaturesMenuOpen(true)}
                   onMouseLeave={() => setFeaturesMenuOpen(false)}
+                  onFocus={() => setFeaturesMenuOpen(true)}
+                  onBlur={() => setFeaturesMenuOpen(false)}
                   sx={{ position: "relative", display: "inline-flex", alignItems: "center" }}
                 >
                   <Button
                     size="small"
+                    onClick={() => setFeaturesMenuOpen((open) => !open)}
                     sx={{
                       color: "#878C9E",
                       minWidth: "auto",

@@ -18,6 +18,7 @@ import {
   TextField,
   Stack,
   Typography,
+  useMediaQuery,
 } from "@mui/material";
 import AccountBalanceIcon from "@mui/icons-material/AccountBalance";
 import BuildIcon from "@mui/icons-material/Build";
@@ -847,9 +848,10 @@ function LandingPage() {
   const [activeTab, setActiveTab] = useState(0);
   const [isLogoHovered, setIsLogoHovered] = useState(false);
   const sectionRefs = useRef({});
+  const isMobile = useMediaQuery("(max-width: 600px)");
   const heroParticles = useMemo(() => {
-    const ambientCount = 80;
-    const logoClusterCount = 30;
+    const ambientCount = isMobile ? 24 : 80;
+    const logoClusterCount = isMobile ? 10 : 30;
 
     const ambientParticles = Array.from({ length: ambientCount }, () => {
       const isLarge = Math.random() < 0.2;
@@ -884,7 +886,7 @@ function LandingPage() {
     });
 
     return [...ambientParticles, ...logoClusterParticles];
-  }, []);
+  }, [isMobile]);
 
   useEffect(() => {
     const observer = new IntersectionObserver(
@@ -1095,7 +1097,7 @@ function LandingPage() {
               <Typography
                 component="h1"
                 sx={{
-                  fontSize: { xs: "2rem", md: "3rem", lg: "3.2rem" },
+                  fontSize: { xs: "2rem", sm: "2.4rem", md: "3rem", lg: "3.2rem" },
                   lineHeight: 1.05,
                   fontWeight: 700,
                   letterSpacing: "-0.03em",
@@ -1105,7 +1107,16 @@ function LandingPage() {
               >
                 AI-Native Property Management Software
               </Typography>
-              <Typography sx={{ mt: 2, maxWidth: 640, mx: "auto", color: "#878C9E", fontSize: 18, lineHeight: 1.45 }}>
+                <Typography
+                  sx={{
+                    mt: 2,
+                    maxWidth: 640,
+                    mx: "auto",
+                    color: "#878C9E",
+                    fontSize: { xs: 16, md: 18 },
+                    lineHeight: 1.45,
+                  }}
+                >
                 Modern interface, intelligent automation, and zero legacy baggage.
               </Typography>
               <Stack direction={{ xs: "column", sm: "row" }} spacing={1.2} justifyContent="center" sx={{ mt: 3 }}>
@@ -1114,7 +1125,8 @@ function LandingPage() {
                   to="/register"
                   size="medium"
                   variant="contained"
-                sx={{
+                  sx={{
+                    width: { xs: "100%", sm: "auto" },
                     px: 2.2,
                     py: 1,
                     backgroundColor: "#6347f5",
@@ -1171,7 +1183,7 @@ function LandingPage() {
               <Box
                 sx={{
                   mt: 4,
-                  width: "75%",
+                  width: { xs: "100%", md: "75%" },
                   maxWidth: "900px",
                   mx: "auto",
                   height: "440px",
@@ -1228,7 +1240,7 @@ function LandingPage() {
               sx={{
                 mt: 3.8,
                 textAlign: "center",
-                fontSize: { xs: 30, md: 36 },
+                  fontSize: { xs: 28, md: 30, lg: 36 },
                 fontWeight: 700,
                 letterSpacing: "-0.01em",
                 color: "#fff",
@@ -1310,7 +1322,7 @@ function LandingPage() {
                   border: "1px solid rgba(255, 255, 255, 0.08)",
                   borderRadius: "16px",
                   p: 4,
-                  width: "75%",
+                  width: { xs: "100%", md: "75%" },
                   display: "flex",
                   flexDirection: "column",
                   justifyContent: "space-between",
@@ -1362,6 +1374,7 @@ function LandingPage() {
                   to="/register"
                   variant="contained"
                   sx={{
+                    width: { xs: "100%", sm: "auto" },
                     mt: "auto",
                     py: 1,
                     px: 3,
@@ -1385,7 +1398,7 @@ function LandingPage() {
                   border: "1px solid rgba(124, 92, 252, 0.2)",
                   borderRadius: "16px",
                   p: 4,
-                  width: "75%",
+                  width: { xs: "100%", md: "75%" },
                   display: "flex",
                   flexDirection: "column",
                   justifyContent: "space-between",
@@ -1429,6 +1442,7 @@ function LandingPage() {
                   to="/register"
                   variant="outlined"
                   sx={{
+                    width: { xs: "100%", sm: "auto" },
                     mt: "auto",
                     py: 1,
                     px: 3,
@@ -1450,10 +1464,18 @@ function LandingPage() {
 
         <SectionFadeIn id="faq" visibleSections={visibleSections} ref={registerSection("faq")}>
           <Box component="section" aria-label="Frequently asked questions">
-            <Typography component="h2" sx={{ fontSize: 36, fontWeight: 700, textAlign: "center", color: "#fff" }}>
-              Frequently asked questions
-            </Typography>
-            <Box sx={{ mt: 3.4, maxWidth: 900, mx: "auto" }}>
+              <Typography
+                component="h2"
+                sx={{
+                  fontSize: { xs: 28, md: 36 },
+                  fontWeight: 700,
+                  textAlign: "center",
+                  color: "#fff",
+                }}
+              >
+                Frequently asked questions
+              </Typography>
+            <Box sx={{ mt: 3.4, maxWidth: { xs: "100%", md: 900 }, mx: "auto", px: { xs: 0.5, md: 0 } }}>
             {faqItems.map((faq) => (
               <Accordion
                 key={faq.q}

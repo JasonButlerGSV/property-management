@@ -20,6 +20,7 @@ import {
   Stack,
   TextField,
   Typography,
+  useMediaQuery,
 } from "@mui/material";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -1039,6 +1040,7 @@ export default function SPLandingPage() {
   );
   const [isLogoHovered, setIsLogoHovered] = useState(false);
   const sectionRefs = useRef({});
+  const isMobile = useMediaQuery("(max-width: 600px)");
 
   const registerSection = useCallback((id) => {
     return (node) => {
@@ -1080,20 +1082,19 @@ export default function SPLandingPage() {
     };
   }, []);
 
-  const heroParticles = useMemo(
-    () =>
-      Array.from({ length: 48 }).map((_, index) => ({
-        id: `hero-particle-${index}`,
-        left: `${(index * 17) % 100}%`,
-        top: `${Math.min(85, (index * 11) % 85 + 5)}%`,
-        size: 2 + (index % 5),
-        color: `rgba(20, 184, 166, ${0.05 + (index % 6) * 0.05})`,
-        duration: `${3.5 + (index % 8)}s`,
-        delay: `${(index % 11) * -0.45}s`,
-        drift: `${(index % 4) - 2}px`,
-      })),
-    [],
-  );
+  const heroParticles = useMemo(() => {
+    const length = isMobile ? 20 : 48;
+    return Array.from({ length }).map((_, index) => ({
+      id: `hero-particle-${index}`,
+      left: `${(index * 17) % 100}%`,
+      top: `${Math.min(85, (index * 11) % 85 + 5)}%`,
+      size: 2 + (index % 5),
+      color: `rgba(20, 184, 166, ${0.05 + (index % 6) * 0.05})`,
+      duration: `${3.5 + (index % 8)}s`,
+      delay: `${(index % 11) * -0.45}s`,
+      drift: `${(index % 4) - 2}px`,
+    }));
+  }, [isMobile]);
 
   return (
     <>
@@ -1231,7 +1232,7 @@ export default function SPLandingPage() {
                     component="h1"
                     sx={{
                       mt: 0.8,
-                      fontSize: { xs: "2.1rem", md: "3rem", lg: "3.35rem" },
+                      fontSize: { xs: "2rem", sm: "2.4rem", md: "3rem", lg: "3.35rem" },
                       lineHeight: 1.05,
                       fontWeight: 700,
                       letterSpacing: "-0.03em",
@@ -1247,7 +1248,7 @@ export default function SPLandingPage() {
                       maxWidth: 670,
                       mx: "auto",
                       color: "#878C9E",
-                      fontSize: 18,
+                      fontSize: { xs: 16, md: 18 },
                       lineHeight: 1.45,
                     }}
                   >
@@ -1261,6 +1262,7 @@ export default function SPLandingPage() {
                       size="medium"
                       variant="contained"
                       sx={{
+                        width: { xs: "100%", sm: "auto" },
                         px: 2.2,
                         py: 1,
                         backgroundColor: ACCENT.main,
@@ -1297,7 +1299,7 @@ export default function SPLandingPage() {
                 sx={{
                   mt: 3.8,
                   textAlign: "center",
-                  fontSize: { xs: 30, md: 36 },
+                  fontSize: { xs: 28, md: 30, lg: 36 },
                   fontWeight: 700,
                   letterSpacing: "-0.01em",
                   color: "#fff",
@@ -1428,6 +1430,7 @@ export default function SPLandingPage() {
                   to="/register"
                   variant="contained"
                   sx={{
+                    width: { xs: "100%", sm: "auto" },
                     mt: "auto",
                     py: 1,
                     px: 3,
@@ -1496,6 +1499,7 @@ export default function SPLandingPage() {
                   to="/register"
                   variant="outlined"
                   sx={{
+                    width: { xs: "100%", sm: "auto" },
                     mt: "auto",
                     py: 1,
                     px: 3,
@@ -1520,10 +1524,20 @@ export default function SPLandingPage() {
 
           <SectionFadeIn id="faq" visibleSections={visibleSections} ref={registerSection("faq")}>
             <Box component="section" aria-label="Frequently asked questions">
-              <Typography component="h2" sx={{ fontSize: 36, fontWeight: 700, textAlign: "center", color: "#fff" }}>
+              <Typography
+                component="h2"
+                sx={{ fontSize: { xs: 28, md: 36 }, fontWeight: 700, textAlign: "center", color: "#fff" }}
+              >
                 Frequently asked questions
               </Typography>
-              <Box sx={{ mt: 3.4, maxWidth: 900, mx: "auto" }}>
+              <Box
+                sx={{
+                  mt: 3.4,
+                  maxWidth: { xs: "100%", md: 900 },
+                  mx: "auto",
+                  px: { xs: 0.5, md: 0 },
+                }}
+              >
                 {faqItems.map((faq) => (
                   <Accordion
                     key={faq.q}

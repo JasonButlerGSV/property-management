@@ -342,7 +342,13 @@ function Register() {
             </Typography>
           ) : null}
         </Box>
-        <Box sx={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 1.4 }}>
+        <Box
+          sx={{
+            display: "grid",
+            gap: 1.4,
+            gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))" },
+          }}
+        >
           <Box>
             <TextField
               label="First Name"

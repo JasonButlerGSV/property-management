@@ -982,7 +982,7 @@ function PaymentsList() {
           onChange={(event) => setSearchTerm(event.target.value)}
           placeholder="Search by tenant, property, or unit..."
           size="small"
-          sx={{ maxWidth: 300, width: "100%" }}
+          sx={{ maxWidth: { xs: "100%", sm: 300 }, width: "100%" }}
           InputProps={{
             startAdornment: (
               <InputAdornment position="start">
@@ -1185,6 +1185,7 @@ function PaymentsList() {
                 </TableCell>
                 <TableCell
                   sx={{
+                    display: { xs: "none", md: "table-cell" },
                     color: "rgba(255,255,255,0.5)",
                     fontWeight: 600,
                     textTransform: "uppercase",
@@ -1207,6 +1208,7 @@ function PaymentsList() {
                 </TableCell>
                 <TableCell
                   sx={{
+                    display: { xs: "none", md: "table-cell" },
                     color: "rgba(255,255,255,0.5)",
                     fontWeight: 600,
                     textTransform: "uppercase",
@@ -1261,7 +1263,7 @@ function PaymentsList() {
                       borderBottom: "1px solid rgba(255,255,255,0.04)",
                     }}
                   >
-                    <TableCell>
+                    <TableCell sx={{ display: { xs: "none", md: "table-cell" } }}>
                       <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
                         <Box
                           sx={{
@@ -1293,7 +1295,7 @@ function PaymentsList() {
                       </Box>
                     </TableCell>
 
-                    <TableCell>
+                    <TableCell sx={{ display: { xs: "none", md: "table-cell" } }}>
                       <Typography variant="body2" sx={{ color: "#fff", fontWeight: 600 }}>
                         {propertyName}
                       </Typography>
@@ -1314,7 +1316,7 @@ function PaymentsList() {
                       </Box>
                     </TableCell>
 
-                    <TableCell>
+                    <TableCell sx={{ display: { xs: "none", md: "table-cell" } }}>
                       <Typography variant="body2" sx={{ color: "#fff", fontWeight: 600 }}>
                         {formatDate(paymentDate)}
                       </Typography>

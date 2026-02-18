@@ -534,8 +534,7 @@ function Layout({ children }) {
     );
   };
 
-  const renderVendorNavItem = (path, Icon, label) => {
-    const onClick = arguments[3];
+  const renderVendorNavItem = (path, Icon, label, onClick = null) => {
     const active = isActive(path);
     return (
       <ListItem disablePadding sx={{ px: 0, py: 0 }}>
@@ -790,11 +789,29 @@ function Layout({ children }) {
             justifyContent: "space-between",
             flexWrap: "wrap",
             gap: 1.2,
-            gap: 1.2,
           }}
         >
-          <Typography sx={{ fontSize: 15, fontWeight: 600, color: "text.primary" }}>{pageTitle}</Typography>
-          <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+          <Typography
+            sx={{
+              fontSize: 15,
+              fontWeight: 600,
+              color: "text.primary",
+              flex: 1,
+              minWidth: 0,
+            }}
+          >
+            {pageTitle}
+          </Typography>
+          <Box
+            sx={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: { xs: "flex-end", md: "flex-end" },
+              gap: 1,
+              flexWrap: "wrap",
+              width: { xs: "100%", md: "auto" },
+            }}
+          >
             {isMobile ? (
               <IconButton
                 aria-label="Open navigation"

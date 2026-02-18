@@ -239,7 +239,7 @@ export default function TenantList() {
         onChange={(e) => setSearchTerm(e.target.value)}
         placeholder="Search by name, email, or phone..."
         size="small"
-        sx={{ maxWidth: 400, mb: 2 }}
+        sx={{ maxWidth: { xs: "100%", sm: 400 }, mb: 2 }}
         InputProps={{
           startAdornment: (
             <InputAdornment position="start">
@@ -292,6 +292,7 @@ export default function TenantList() {
                 </TableCell>
                 <TableCell
                   sx={{
+                    display: { xs: "none", md: "table-cell" },
                     color: 'rgba(255,255,255,0.5)',
                     fontWeight: 600,
                     textTransform: 'uppercase',
@@ -374,7 +375,9 @@ export default function TenantList() {
                         </Typography>
                       )}
                     </TableCell>
-                    <TableCell sx={{ color: 'rgba(255,255,255,0.6)' }}>{getTenantPhone(tenant)}</TableCell>
+                    <TableCell sx={{ color: 'rgba(255,255,255,0.6)', display: { xs: "none", md: "table-cell" } }}>
+                      {getTenantPhone(tenant)}
+                    </TableCell>
                     <TableCell align="right">
                       <IconButton
                         size="small"
