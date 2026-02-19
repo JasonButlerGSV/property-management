@@ -1,21 +1,39 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Alert,
   Box,
   Button,
   Card,
   CardContent,
+  Checkbox,
   CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  Divider,
+  FormControl,
+  FormControlLabel,
+  FormGroup,
   Grid,
+  InputLabel,
+  MenuItem,
+  Select,
   Skeleton,
   Snackbar,
+  TextField,
   Typography,
 } from "@mui/material";
 import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
 import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
 import { useNavigate } from "react-router-dom";
 import {
+  createAgentProfile,
+  deleteAgentProfile,
   executeTaskAction,
+  getAgentProfiles,
+  getSkillsLibrary,
   getInboxMessages,
   getAgentTaskSummary,
   getAgentTasks,
@@ -24,6 +42,7 @@ import {
   getPaymentHistory,
   scanAgentTasks,
   sendAgentChat,
+  updateAgentProfile,
 } from "../services/api";
 import { useUser } from "../services/userContext";
 import { useThemeMode } from "../services/themeContext";
@@ -266,8 +285,6 @@ const FS_TABS = [
   { key: "ACC", label: "Customers" },
 ];
 
-const CHANNEL_DISPLAY_ORDER = ["MKT", "LEA", "CMP", "MNT", "ACC", "COL"];
-
 export const PM_AGENT_FEED_CONFIG = {
   agentTypes: [
     {
@@ -454,14 +471,181 @@ const SKILL_TO_CODE = {
   marketing: "MKT",
 };
 
-const CODE_TO_SKILL = {
+const AGENT_CHANNEL_OPTIONS = [
+  { value: "collections", label: "Collections", code: "COL" },
+  { value: "leasing", label: "Leasing", code: "LEA" },
+  { value: "maintenance", label: "Maintenance", code: "MNT" },
+  { value: "bookkeeping", label: "Bookkeeping", code: "ACC" },
+  { value: "compliance", label: "Compliance", code: "CMP" },
+  { value: "marketing", label: "Marketing", code: "MKT" },
+  { value: "custom", label: "Custom", code: null },
+];
+
+const CHANNEL_VALUE_TO_CODE = AGENT_CHANNEL_OPTIONS.reduce((acc, option) => {
+  if (option.code) {
+    acc[option.value] = option.code;
+  }
+  return acc;
+}, {});
+
+const CHANNEL_VALUE_ALIASES = {
+  collections: "collections",
+  collection: "collections",
+  col: "collections",
   COL: "collections",
+  leasing: "leasing",
+  lease: "leasing",
+  lea: "leasing",
   LEA: "leasing",
+  maintenance: "maintenance",
+  mnt: "maintenance",
   MNT: "maintenance",
+  bookkeeping: "bookkeeping",
+  accounting: "bookkeeping",
+  account: "bookkeeping",
+  acc: "bookkeeping",
   ACC: "bookkeeping",
+  compliance: "compliance",
+  cmp: "compliance",
   CMP: "compliance",
+  marketing: "marketing",
+  mkt: "marketing",
   MKT: "marketing",
+  custom: "custom",
 };
+
+const CHANNEL_MATCHERS = {
+  collections: ["collections", "collection", "invoice", "payment"],
+  leasing: ["leasing", "lease", "showing", "tour"],
+  maintenance: ["maintenance", "repair", "work order", "dispatch"],
+  bookkeeping: ["bookkeeping", "accounting", "ledger", "expense", "invoice"],
+  compliance: ["compliance", "license", "certificate", "permit"],
+  marketing: ["marketing", "campaign", "promotion", "lead"],
+  custom: ["custom"],
+};
+
+const CHANNEL_ICON_MAP = {
+  collections: IconCollections,
+  leasing: IconLeasing,
+  maintenance: IconMaintenance,
+  bookkeeping: IconBookkeeping,
+  compliance: IconCompliance,
+  marketing: IconMarketing,
+  custom: IconSparkle,
+};
+
+const CHANNEL_SKILL_MAP = {
+  collections: ["send_notice", "apply_late_fee", "record_payment", "get_overdue_tenants", "send_message", "email_tenants"],
+  leasing: ["approve_application", "send_renewal_offer", "send_message", "email_tenants"],
+  maintenance: ["assign_vendor", "send_message", "email_tenants"],
+  bookkeeping: ["get_revenue_summary", "generate_rent_charges", "record_payment", "get_property_summary"],
+  compliance: ["get_property_summary", "send_notice", "send_message", "email_tenants"],
+  marketing: ["get_vacancy_rate", "email_tenants", "send_message", "get_property_summary"],
+  custom: null,
+};
+
+const CHANNEL_DEFAULT_SKILLS = {
+  collections: ["send_notice", "apply_late_fee", "get_overdue_tenants", "record_payment"],
+  leasing: ["approve_application", "send_renewal_offer", "send_message"],
+  maintenance: ["assign_vendor", "send_message"],
+  bookkeeping: ["get_revenue_summary", "generate_rent_charges", "record_payment"],
+  compliance: ["get_property_summary"],
+  marketing: ["get_vacancy_rate", "email_tenants"],
+  custom: [],
+};
+
+const AGENT_COLOR_PRESETS = [
+  "#7c3aed",
+  "#10b981",
+  "#f59e0b",
+  "#ef4444",
+  "#3b82f6",
+  "#ec4899",
+  "#14b8a6",
+  "#f97316",
+];
+
+const normalizeAgentChannelValue = (value) => {
+  const raw = `${value || ""}`.trim();
+  if (!raw) {
+    return "custom";
+  }
+  if (CHANNEL_VALUE_ALIASES[raw]) {
+    return CHANNEL_VALUE_ALIASES[raw];
+  }
+  const normalized = raw.toLowerCase();
+  if (CHANNEL_VALUE_ALIASES[normalized]) {
+    return CHANNEL_VALUE_ALIASES[normalized];
+  }
+  return normalized;
+};
+
+const getAgentChannelLabel = (value) => {
+  const normalized = normalizeAgentChannelValue(value);
+  const option = AGENT_CHANNEL_OPTIONS.find((item) => item.value === normalized);
+  if (option) {
+    return option.label;
+  }
+  return normalized.charAt(0).toUpperCase() + normalized.slice(1);
+};
+
+const getSkillKey = (skill) => {
+  if (skill === null || skill === undefined) {
+    return "";
+  }
+  if (typeof skill === "string" || typeof skill === "number") {
+    return String(skill);
+  }
+  return String(
+    skill.id ??
+    skill.skill_id ??
+    skill.slug ??
+    skill.code ??
+    skill.key ??
+    skill.name ??
+    ""
+  );
+};
+
+const getSkillName = (skill) => {
+  if (skill === null || skill === undefined) {
+    return "Skill";
+  }
+  if (typeof skill === "string") {
+    return skill;
+  }
+  return `${skill.name || skill.title || skill.label || skill.code || "Skill"}`;
+};
+
+const getSkillDescription = (skill) => {
+  if (!skill || typeof skill !== "object") {
+    return "";
+  }
+  return `${skill.description || skill.summary || skill.help_text || ""}`;
+};
+
+const normalizeProfileSkills = (skills) => {
+  if (!Array.isArray(skills)) {
+    return [];
+  }
+  const dedupe = new Set();
+  return skills
+    .map((item) => getSkillKey(item))
+    .filter((key) => {
+      if (!key || dedupe.has(key)) {
+        return false;
+      }
+      dedupe.add(key);
+      return true;
+    });
+};
+
+const getProfileLastScan = (profile) =>
+  profile?.last_scan_at ||
+  profile?.last_scanned_at ||
+  profile?.last_scan ||
+  profile?.last_scan_time ||
+  null;
 
 const normalizeAgentConfig = (agentFeedConfig = PM_AGENT_FEED_CONFIG) => {
   const base = PM_AGENT_FEED_CONFIG;
@@ -895,6 +1079,13 @@ const parseList = (payload) => {
   if (!payload) return [];
   if (Array.isArray(payload)) return payload;
   if (Array.isArray(payload.results)) return payload.results;
+  if (payload && typeof payload === "object") {
+    for (const key of Object.keys(payload)) {
+      if (key !== "errors" && Array.isArray(payload[key])) {
+        return payload[key];
+      }
+    }
+  }
   return [];
 };
 
@@ -1295,26 +1486,44 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   const [rowBusy, setRowBusy] = useState({});
   const [expandedTasks, setExpandedTasks] = useState({});
   const [toastMessage, setToastMessage] = useState("");
-  const [channelScan, setChannelScan] = useState({
-    COL: null,
-    LEA: null,
-    MNT: null,
-    ACC: null,
-    CMP: null,
-    MKT: null,
-  });
-  const [channelEnabled, setChannelEnabled] = useState({
-    COL: true,
-    LEA: true,
-    MNT: true,
-    ACC: true,
-    CMP: true,
-    MKT: true,
-  });
+  const [agentProfiles, setAgentProfiles] = useState([]);
+  const [profilesLoading, setProfilesLoading] = useState(false);
+  const [channelScan, setChannelScan] = useState({});
   const [justActivatedChannel, setJustActivatedChannel] = useState(null);
   const [channelBusy, setChannelBusy] = useState({});
   const [chatInput, setChatInput] = useState("");
   const [chatThinking, setChatThinking] = useState(false);
+  const [agentDialogOpen, setAgentDialogOpen] = useState(false);
+  const [editingAgent, setEditingAgent] = useState(null);
+  const [agentForm, setAgentForm] = useState({
+    name: "",
+    channel: "collections",
+    icon_color: AGENT_COLOR_PRESETS[0],
+    description: "",
+    skills: [],
+  });
+  const [agentFormError, setAgentFormError] = useState("");
+  const [skillsLibrary, setSkillsLibrary] = useState([]);
+  const [skillsLoading, setSkillsLoading] = useState(false);
+  const [agentSaving, setAgentSaving] = useState(false);
+  const [agentDeleting, setAgentDeleting] = useState(false);
+  const selectedChannelSkillMap = useMemo(() => {
+    const normalizedChannel = normalizeAgentChannelValue(agentForm.channel);
+    const mappedSkills = CHANNEL_SKILL_MAP[normalizedChannel];
+    return Array.isArray(mappedSkills) ? new Set(mappedSkills) : null;
+  }, [agentForm.channel]);
+  const filteredSkillsLibrary = useMemo(() => {
+    if (!Array.isArray(skillsLibrary)) {
+      return [];
+    }
+    if (!selectedChannelSkillMap) {
+      return skillsLibrary;
+    }
+    return skillsLibrary.filter((skill) => {
+      const skillKey = getSkillKey(skill);
+      return Boolean(skillKey) && selectedChannelSkillMap.has(skillKey);
+    });
+  }, [skillsLibrary, selectedChannelSkillMap]);
   const formatRelativeTime = (ts, now) => {
     if (!ts) return "--";
     const diff = Math.floor((now - new Date(ts).getTime()) / 1000);
@@ -1326,12 +1535,62 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   const CHAT_ERROR_MESSAGE = "Sorry, I couldn't process that command. Please try again.";
   const [relativeNow, setRelativeNow] = useState(Date.now());
   const activateTimerRef = useRef(null);
+  const buildAgentFormState = useCallback(
+    (profile) => {
+      const normalizedChannel = normalizeAgentChannelValue(profile?.channel);
+      const fallbackCode = CHANNEL_VALUE_TO_CODE[normalizedChannel] || "ACC";
+      const fallbackColor = AGENT_LIBRARY[fallbackCode]?.color || fsAccent;
+      return {
+        name: `${profile?.name || ""}`,
+        channel: normalizedChannel,
+        icon_color: profile?.icon_color || fallbackColor,
+        description: `${profile?.description || ""}`,
+        skills: normalizeProfileSkills(profile?.skills),
+      };
+    },
+    [fsAccent]
+  );
   const activeAgentChannels = useMemo(
     () => {
-      const byCode = new Map(displayConfig.map((item) => [item.code, item]));
-      return CHANNEL_DISPLAY_ORDER.map((code) => byCode.get(code)).filter(Boolean);
+      const sortOrder = AGENT_CHANNEL_OPTIONS.reduce((acc, option, index) => {
+        acc[option.value] = index;
+        return acc;
+      }, {});
+
+      const sortedProfiles = [...(Array.isArray(agentProfiles) ? agentProfiles : [])].sort((a, b) => {
+        const aChannel = normalizeAgentChannelValue(a?.channel);
+        const bChannel = normalizeAgentChannelValue(b?.channel);
+        const aOrder = sortOrder[aChannel] ?? AGENT_CHANNEL_OPTIONS.length;
+        const bOrder = sortOrder[bChannel] ?? AGENT_CHANNEL_OPTIONS.length;
+        if (aOrder !== bOrder) {
+          return aOrder - bOrder;
+        }
+        return `${a?.name || ""}`.localeCompare(`${b?.name || ""}`);
+      });
+
+      return sortedProfiles.map((profile) => {
+        const channelValue = normalizeAgentChannelValue(profile?.channel);
+        const code =
+          CHANNEL_VALUE_TO_CODE[channelValue] ||
+          resolveAgentType(profile?.name, channelValue, displayConfig);
+        const base = AGENT_LIBRARY[code] || AGENT_LIBRARY.ACC;
+        const icon = CHANNEL_ICON_MAP[channelValue] || base.icon || IconSparkle;
+        return {
+          id: profile?.id,
+          code,
+          channelValue,
+          label: profile?.name || getAgentChannelLabel(channelValue),
+          icon,
+          color: profile?.icon_color || base.color || fsAccent,
+          summary: profile?.description || base.summary || "Operational agent channel.",
+          is_active: Boolean(profile?.is_active),
+          is_default: Boolean(profile?.is_default),
+          lastScanAt: getProfileLastScan(profile),
+          profile,
+        };
+      });
     },
-    [displayConfig]
+    [agentProfiles, displayConfig, fsAccent]
   );
 
   useEffect(() => {
@@ -1426,10 +1685,29 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     await loadTasks();
   }, [loadTasks]);
 
+  const loadAgentProfiles = useCallback(async () => {
+    setProfilesLoading(true);
+    try {
+      const response = await getAgentProfiles();
+      setAgentProfiles(parseList(response?.data));
+    } catch (error) {
+      console.error("Failed to load agent profiles", error);
+      setToastMessage("Failed to load agent profiles.");
+      setAgentProfiles([]);
+    } finally {
+      setProfilesLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (!isLandlord) return;
     loadDashboardData();
   }, [isLandlord, loadDashboardData]);
+
+  useEffect(() => {
+    if (!isLandlord) return;
+    loadAgentProfiles();
+  }, [isLandlord, loadAgentProfiles]);
 
   useEffect(() => {
     if (!isLandlord) return;
@@ -1443,6 +1721,43 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     window.addEventListener("onyx-tasks-updated", onUpdated);
     return () => window.removeEventListener("onyx-tasks-updated", onUpdated);
   }, [isLandlord, loadTasks]);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setRelativeNow(Date.now());
+    }, 30000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!agentDialogOpen) {
+      return;
+    }
+    let cancelled = false;
+    const fetchSkills = async () => {
+      setSkillsLoading(true);
+      try {
+        const response = await getSkillsLibrary();
+        if (!cancelled) {
+          setSkillsLibrary(parseList(response?.data));
+        }
+      } catch (error) {
+        console.error("Failed to load skills library", error);
+        if (!cancelled) {
+          setSkillsLibrary([]);
+          setToastMessage("Failed to load skills library.");
+        }
+      } finally {
+        if (!cancelled) {
+          setSkillsLoading(false);
+        }
+      }
+    };
+    fetchSkills();
+    return () => {
+      cancelled = true;
+    };
+  }, [agentDialogOpen]);
 
   const setBusy = (id, busy) => {
     setRowBusy((previous) => {
@@ -1500,49 +1815,22 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     setExpandedTasks((prev) => ({ ...prev, [taskId]: !prev[taskId] }));
   };
 
-  const runChannelScan = useCallback(
-    async (code, options = {}) => {
-      const { showToast = true } = options;
-      const channel = CODE_TO_SKILL[code];
-      if (!channel) {
-        return null;
-      }
-
-      setChannelBusy((prev) => ({ ...prev, [code]: true }));
-      try {
-        const response = await scanAgentTasks(channel);
-        const now = new Date().toISOString();
-        setChannelScan((prev) => ({ ...prev, [code]: now }));
-        await loadTasks();
-        if (showToast) {
-          const count = Number(response?.data?.new_tasks || 0);
-          setToastMessage(`Scan complete: ${count} new task${count === 1 ? "" : "s"} found`);
-        }
-        return response?.data || null;
-      } catch (error) {
-        console.error(`Failed to scan channel ${code}`, error);
-        if (showToast) {
-          setToastMessage("Channel scan failed.");
-        }
-        return null;
-      } finally {
-        setChannelBusy((prev) => ({ ...prev, [code]: false }));
-      }
-    },
-    [loadTasks]
-  );
-
   const runAll = async () => {
     if (runAllLoading) return;
     setRunAllLoading(true);
     setToastMessage("");
 
-    const enabledCodes = activeAgentChannels
-      .map((channel) => channel.code)
-      .filter((code) => channelEnabled[code] !== false);
+    const enabledProfileIds = activeAgentChannels
+      .filter((channel) => channel.is_active && channel.id !== null && channel.id !== undefined)
+      .map((channel) => channel.id);
+    if (enabledProfileIds.length === 0) {
+      setToastMessage("No active agents to scan.");
+      setRunAllLoading(false);
+      return;
+    }
     const busyMap = { ...channelBusy };
-    enabledCodes.forEach((code) => {
-      busyMap[code] = true;
+    enabledProfileIds.forEach((profileId) => {
+      busyMap[profileId] = true;
     });
     setChannelBusy(busyMap);
 
@@ -1551,12 +1839,12 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
       const now = new Date().toISOString();
       setChannelScan((prev) => {
         const next = { ...prev };
-        enabledCodes.forEach((code) => {
-          next[code] = now;
+        enabledProfileIds.forEach((profileId) => {
+          next[profileId] = now;
         });
         return next;
       });
-      await loadTasks();
+      await Promise.all([loadTasks(), loadAgentProfiles()]);
       const count = Number(response?.data?.new_tasks || 0);
       setToastMessage(`Scan complete: ${count} new task${count === 1 ? "" : "s"} found`);
     } catch (error) {
@@ -1565,8 +1853,8 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     } finally {
       setChannelBusy((prev) => {
         const next = { ...prev };
-        enabledCodes.forEach((code) => {
-          next[code] = false;
+        enabledProfileIds.forEach((profileId) => {
+          next[profileId] = false;
         });
         return next;
       });
@@ -1727,52 +2015,194 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     }
   };
 
-  const onAgentChannelToggle = (code, checked) => {
-    setChannelEnabled((previous) => ({
-      ...previous,
-      [code]: checked,
-    }));
+  const openCreateAgentDialog = () => {
+    setEditingAgent(null);
+    setAgentForm({
+      name: "",
+      channel: "collections",
+      icon_color: AGENT_COLOR_PRESETS[0],
+      description: "",
+      skills: [],
+    });
+    setAgentFormError("");
+    setAgentDialogOpen(true);
+  };
 
-    if (!checked) {
-      setChannelBusy((prev) => ({ ...prev, [code]: false }));
-      setJustActivatedChannel((current) => (current === code ? null : current));
+  const openEditAgentDialog = (profile) => {
+    if (!profile) {
       return;
     }
+    setEditingAgent(profile);
+    setAgentForm(buildAgentFormState(profile));
+    setAgentFormError("");
+    setAgentDialogOpen(true);
+  };
 
-    if (activateTimerRef.current) {
-      clearTimeout(activateTimerRef.current);
+  const closeAgentDialog = () => {
+    if (agentSaving || agentDeleting) {
+      return;
     }
-
-    setJustActivatedChannel(code);
-    runChannelScan(code, { showToast: false });
-
-    activateTimerRef.current = setTimeout(() => {
-      setJustActivatedChannel((current) => (current === code ? null : current));
-      activateTimerRef.current = null;
-    }, AGENT_ACTIVATE_MS);
+    setAgentDialogOpen(false);
+    setEditingAgent(null);
+    setAgentFormError("");
   };
 
-  const getChannelCounts = (code) => {
-    const parsed = tasks.reduce(
-      (acc, task) => {
-        if (task.agentType !== code) {
-          return acc;
+  const onToggleSkill = (skillKey, checked) => {
+    setAgentForm((previous) => {
+      const current = Array.isArray(previous.skills) ? previous.skills : [];
+      if (checked) {
+        if (current.includes(skillKey)) {
+          return previous;
         }
-        if (isPendingTaskStatus(task.status)) {
-          acc.pending += 1;
-        }
-        if (task.status === "failed") {
-          acc.failed += 1;
-        }
-        return acc;
-      },
-      { pending: 0, failed: 0 }
-    );
-    return {
-      pending: parsed.pending,
-      statusText: parsed.failed > 0 ? `Failed ${parsed.failed}` : `Active ${parsed.pending}`,
-    };
+        return { ...previous, skills: [...current, skillKey] };
+      }
+      return { ...previous, skills: current.filter((item) => item !== skillKey) };
+    });
   };
+
+  const onAgentChannelChange = (event) => {
+    const nextChannel = normalizeAgentChannelValue(event.target.value);
+    const allowedSkills = CHANNEL_SKILL_MAP[nextChannel];
+    const defaults = Array.isArray(CHANNEL_DEFAULT_SKILLS[nextChannel])
+      ? CHANNEL_DEFAULT_SKILLS[nextChannel]
+      : [];
+
+    setAgentForm((previous) => {
+      const current = Array.isArray(previous.skills) ? previous.skills : [];
+      const filteredCurrent = Array.isArray(allowedSkills)
+        ? current.filter((skill) => allowedSkills.includes(skill))
+        : current;
+      let nextSkills = filteredCurrent;
+      if (!editingAgent) {
+        nextSkills = Array.isArray(allowedSkills)
+          ? defaults.filter((skill) => allowedSkills.includes(skill))
+          : defaults;
+      }
+
+      return {
+        ...previous,
+        channel: nextChannel,
+        skills: normalizeProfileSkills(nextSkills),
+      };
+    });
+  };
+
+  const handleSaveAgent = async () => {
+    const isSystemAgent = Boolean(editingAgent?.is_default);
+    const name = `${agentForm.name || ""}`.trim();
+    if (!isSystemAgent && !name) {
+      setAgentFormError("Agent name is required.");
+      return;
+    }
+    setAgentSaving(true);
+    setAgentFormError("");
+    const payload = isSystemAgent
+      ? {
+          skills: Array.isArray(agentForm.skills) ? agentForm.skills : [],
+        }
+      : {
+          name,
+          channel: normalizeAgentChannelValue(agentForm.channel),
+          icon_color: agentForm.icon_color,
+          description: `${agentForm.description || ""}`.trim(),
+          skills: Array.isArray(agentForm.skills) ? agentForm.skills : [],
+        };
+
+    try {
+      if (editingAgent?.id) {
+        await updateAgentProfile(editingAgent.id, payload);
+      } else {
+        await createAgentProfile(payload);
+      }
+      await loadAgentProfiles();
+      setAgentDialogOpen(false);
+      setEditingAgent(null);
+      setToastMessage(editingAgent?.id ? "Agent updated." : "Agent created.");
+    } catch (error) {
+      console.error("Failed to save agent profile", error);
+      setToastMessage("Failed to save agent.");
+    } finally {
+      setAgentSaving(false);
+    }
+  };
+
+  const handleDeleteAgent = async () => {
+    if (!editingAgent?.id || editingAgent?.is_default) {
+      return;
+    }
+    const confirmed = window.confirm("Delete this agent profile?");
+    if (!confirmed) {
+      return;
+    }
+    setAgentDeleting(true);
+    try {
+      await deleteAgentProfile(editingAgent.id);
+      await loadAgentProfiles();
+      setAgentDialogOpen(false);
+      setEditingAgent(null);
+      setToastMessage("Agent deleted.");
+    } catch (error) {
+      console.error("Failed to delete agent profile", error);
+      setToastMessage("Failed to delete agent.");
+    } finally {
+      setAgentDeleting(false);
+    }
+  };
+
+  const onAgentChannelToggle = async (agentCard, checked) => {
+    if (!agentCard?.id) {
+      return;
+    }
+    setChannelBusy((prev) => ({ ...prev, [agentCard.id]: true }));
+    try {
+      await updateAgentProfile(agentCard.id, { is_active: checked });
+      setAgentProfiles((previous) =>
+        previous.map((profile) =>
+          profile?.id !== agentCard.id
+            ? profile
+            : {
+                ...profile,
+                is_active: checked,
+              }
+        )
+      );
+      if (!checked) {
+        setJustActivatedChannel((current) => (current === agentCard.id ? null : current));
+        return;
+      }
+      if (activateTimerRef.current) {
+        clearTimeout(activateTimerRef.current);
+      }
+      setJustActivatedChannel(agentCard.id);
+      activateTimerRef.current = setTimeout(() => {
+        setJustActivatedChannel((current) => (current === agentCard.id ? null : current));
+        activateTimerRef.current = null;
+      }, AGENT_ACTIVATE_MS);
+    } catch (error) {
+      console.error("Failed to toggle agent profile", error);
+      setToastMessage("Failed to update agent status.");
+    } finally {
+      setChannelBusy((prev) => ({ ...prev, [agentCard.id]: false }));
+    }
+  };
+
+  const getChannelTaskCount = useCallback(
+    (agentCard) => {
+      const channelValue = normalizeAgentChannelValue(agentCard?.channelValue);
+      const matchers = CHANNEL_MATCHERS[channelValue] || [channelValue];
+      const code = agentCard?.code;
+      return (Array.isArray(tasks) ? tasks : []).reduce((count, task) => {
+        if (!task || task.isChat) {
+          return count;
+        }
+        const taskChannel = `${task.channel || task.skill_type || ""}`.toLowerCase();
+        const matchesCode = Boolean(code) && task.agentType === code;
+        const matchesChannel = matchers.some((matcher) => taskChannel.includes(matcher));
+        return matchesCode || matchesChannel ? count + 1 : count;
+      }, 0);
+    },
+    [tasks]
+  );
 
   const pendingCount =
     Number(summary.pending || 0) + Number(summary.awaiting_input || 0);
@@ -1780,10 +2210,10 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   const onlineAgentChannels = useMemo(
     () =>
       activeAgentChannels.reduce(
-        (count, channel) => count + (channelEnabled[channel.code] ? 1 : 0),
+        (count, channel) => count + (channel.is_active ? 1 : 0),
         0
       ),
-    [activeAgentChannels, channelEnabled]
+    [activeAgentChannels]
   );
 
   const logRows = useMemo(
@@ -2152,12 +2582,11 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
         </Box>
         <Box className="dashboard-agent-grid">
           {activeAgentChannels.map((channel) => {
-              const counts = getChannelCounts(channel.code);
-              const isEnabled = channelEnabled[channel.code];
-              const scanValue = channelScan[channel.code];
-              const isActivated = justActivatedChannel === channel.code;
-              const isScanning = Boolean(channelBusy[channel.code]);
-              const isSelected = taskFilter === channel.code;
+              const count = getChannelTaskCount(channel);
+              const isEnabled = channel.is_active;
+              const scanValue = channelScan[channel.id] || channel.lastScanAt;
+              const isActivated = justActivatedChannel === channel.id;
+              const isScanning = Boolean(channelBusy[channel.id]);
               const statusLabel = isEnabled
                 ? isScanning
                   ? "Scanning now..."
@@ -2168,25 +2597,26 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
 
               return (
               <Box
-                key={channel.code}
-                className={`dashboard-agent-card ${isEnabled ? "" : "offline"} ${isActivated ? "agent-activate-flash" : ""} ${isScanning ? "scanning" : ""} ${isSelected ? "selected" : ""}`}
+                key={`${channel.id || channel.label}-${channel.channelValue}`}
+                className={`dashboard-agent-card ${isEnabled ? "" : "offline"} ${isActivated ? "agent-activate-flash" : ""} ${isScanning ? "scanning" : ""}`}
                 sx={{ transition: isActivated ? "border-color 220ms ease" : undefined }}
-                onClick={() => setTaskFilter((previous) => (previous === channel.code ? "all" : channel.code))}
+                onClick={() => openEditAgentDialog(channel.profile)}
               >
                 <Box className="dashboard-agent-card-top">
                   <span className="dashboard-agent-card-icon" style={{ color: channel.color || fsAccent }}>
                     <channel.icon size={13} />
                   </span>
                   <Typography>{channel.label}</Typography>
-                  {counts.pending > 0 ? <Box className="agent-pending-badge">{counts.pending}</Box> : null}
+                  <Box className="agent-pending-badge">{count}</Box>
                   <button
                     type="button"
                     className={`dashboard-agent-toggle ${isEnabled ? "on" : "off"}`}
                     onClick={(event) => {
                       event.stopPropagation();
-                      onAgentChannelToggle(channel.code, !isEnabled);
+                      onAgentChannelToggle(channel, !isEnabled);
                     }}
                     aria-label={`Toggle ${channel.label} channel`}
+                    disabled={isScanning}
                   >
                     <span className="dashboard-agent-toggle-knob" />
                   </button>
@@ -2202,8 +2632,168 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
               </Box>
             );
             })}
+          <Box
+            className="dashboard-agent-card dashboard-agent-card-new"
+            onClick={openCreateAgentDialog}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                openCreateAgentDialog();
+              }
+            }}
+          >
+            <span className="dashboard-agent-card-new-plus">+</span>
+            <Typography className="dashboard-agent-card-new-label">New Agent</Typography>
+          </Box>
         </Box>
+        {profilesLoading && activeAgentChannels.length === 0 ? (
+          <Typography className="dashboard-agent-loading">Loading agent profiles...</Typography>
+        ) : null}
       </Box>
+
+      <Dialog
+        open={agentDialogOpen}
+        onClose={closeAgentDialog}
+        fullWidth
+        maxWidth="sm"
+        PaperProps={{ className: "agent-builder-dialog" }}
+      >
+        <DialogTitle>{editingAgent ? "Edit Agent" : "Create Custom Agent"}</DialogTitle>
+        <DialogContent dividers className="agent-builder-dialog-content">
+          {editingAgent?.is_default ? (
+            <Alert severity="info" className="agent-builder-system-note">
+              This is a system agent. You can modify its skills but cannot delete it.
+            </Alert>
+          ) : null}
+
+          <TextField
+            label="Agent Name"
+            value={agentForm.name}
+            onChange={(event) => setAgentForm((prev) => ({ ...prev, name: event.target.value }))}
+            required
+            fullWidth
+            error={Boolean(agentFormError)}
+            helperText={agentFormError || " "}
+            disabled={Boolean(editingAgent?.is_default)}
+            margin="dense"
+          />
+
+          <FormControl fullWidth margin="dense">
+            <InputLabel id="agent-channel-select-label">Channel</InputLabel>
+            <Select
+              labelId="agent-channel-select-label"
+              label="Channel"
+              value={agentForm.channel}
+              onChange={onAgentChannelChange}
+              disabled={Boolean(editingAgent?.is_default)}
+            >
+              {AGENT_CHANNEL_OPTIONS.map((option) => (
+                <MenuItem key={option.value} value={option.value}>
+                  {option.label}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+
+          <Box className="agent-builder-color-section">
+            <Typography className="agent-builder-field-label">Icon Color</Typography>
+            <Box className="agent-color-presets">
+              {AGENT_COLOR_PRESETS.map((color) => {
+                const selected = agentForm.icon_color === color;
+                return (
+                  <button
+                    key={color}
+                    type="button"
+                    className={`agent-color-swatch ${selected ? "selected" : ""}`}
+                    style={{ backgroundColor: color }}
+                    onClick={() => setAgentForm((prev) => ({ ...prev, icon_color: color }))}
+                    aria-label={`Select ${color} color`}
+                    disabled={Boolean(editingAgent?.is_default)}
+                  >
+                    {selected ? <span className="agent-color-check">✓</span> : null}
+                  </button>
+                );
+              })}
+            </Box>
+          </Box>
+
+          <TextField
+            label="Description"
+            value={agentForm.description}
+            onChange={(event) => setAgentForm((prev) => ({ ...prev, description: event.target.value }))}
+            fullWidth
+            multiline
+            rows={2}
+            disabled={Boolean(editingAgent?.is_default)}
+            margin="dense"
+          />
+
+          <Box className="agent-builder-skills-section">
+            <Typography className="agent-builder-field-label">Skills</Typography>
+            {skillsLoading ? (
+              <Box className="agent-skills-loading">
+                <CircularProgress size={16} sx={{ color: "var(--dashboard-accent-foreground)" }} />
+              </Box>
+            ) : filteredSkillsLibrary.length === 0 ? (
+              <Typography className="agent-skills-empty">No skills available.</Typography>
+            ) : (
+              <FormGroup className="agent-skills-checklist">
+                {filteredSkillsLibrary.map((skill, index) => {
+                  const skillKey = getSkillKey(skill);
+                  if (!skillKey) {
+                    return null;
+                  }
+                  const checked = (agentForm.skills || []).includes(skillKey);
+                  return (
+                    <Box key={skillKey} className="agent-skill-item">
+                      <FormControlLabel
+                        control={(
+                          <Checkbox
+                            size="small"
+                            checked={checked}
+                            onChange={(event) => onToggleSkill(skillKey, event.target.checked)}
+                          />
+                        )}
+                        label={(
+                          <Box className="agent-skill-label-wrap">
+                            <Typography className="agent-skill-label">{getSkillName(skill)}</Typography>
+                            <Typography className="agent-skill-description">{getSkillDescription(skill)}</Typography>
+                          </Box>
+                        )}
+                      />
+                      {index < filteredSkillsLibrary.length - 1 ? <Divider className="agent-skill-divider" /> : null}
+                    </Box>
+                  );
+                })}
+              </FormGroup>
+            )}
+          </Box>
+        </DialogContent>
+        <DialogActions className="agent-builder-dialog-actions">
+          {editingAgent?.id && !editingAgent?.is_default ? (
+            <Button
+              className="agent-delete-btn"
+              color="error"
+              onClick={handleDeleteAgent}
+              disabled={agentDeleting || agentSaving}
+            >
+              {agentDeleting ? "Deleting..." : "Delete Agent"}
+            </Button>
+          ) : (
+            <Box />
+          )}
+          <Box sx={{ marginLeft: "auto", display: "inline-flex", gap: 1 }}>
+            <Button onClick={closeAgentDialog} disabled={agentSaving || agentDeleting}>
+              Cancel
+            </Button>
+            <Button variant="contained" onClick={handleSaveAgent} disabled={agentSaving || agentDeleting}>
+              {agentSaving ? "Saving..." : "Save"}
+            </Button>
+          </Box>
+        </DialogActions>
+      </Dialog>
 
       <Snackbar
         open={Boolean(toastMessage)}

@@ -49,6 +49,7 @@ from .models import (
     WorkOrder,
     WorkOrderNote,
     AgentSkill,
+    AgentProfile,
     AgentTask,
     AgentChatMessage,
     AutoPayEnrollment,
@@ -2104,6 +2105,24 @@ class AgentSkillSerializer(serializers.ModelSerializer):
     class Meta:
         model = AgentSkill
         fields = "__all__"
+
+
+class AgentProfileSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AgentProfile
+        fields = [
+            "id",
+            "name",
+            "channel",
+            "description",
+            "icon_color",
+            "skills",
+            "is_active",
+            "is_default",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = ["id", "is_default", "created_at", "updated_at"]
 
 
 class AgentTaskSerializer(serializers.ModelSerializer):

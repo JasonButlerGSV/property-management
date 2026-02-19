@@ -2682,6 +2682,46 @@ class Meta:
     ordering = ["created_at"]
 
 
+class AgentProfile(models.Model):
+    CHANNEL_CHOICES = [
+        ("collections", "Collections"),
+        ("leasing", "Leasing"),
+        ("maintenance", "Maintenance"),
+        ("bookkeeping", "Bookkeeping"),
+        ("compliance", "Compliance"),
+        ("marketing", "Marketing"),
+        ("custom", "Custom"),
+    ]
+
+    organization = models.ForeignKey(
+        Organization, on_delete=models.CASCADE, related_name="agent_profiles"
+    )
+    name = models.CharField(max_length=100)
+    channel = models.CharField(max_length=50, choices=CHANNEL_CHOICES, default="custom")
+    description = models.TextField(blank=True)
+    icon_color = models.CharField(max_length=20, default="#7c3aed")
+    skills = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="List of skill registry keys this agent can use, e.g. ['send_notice', 'apply_late_fee']",
+    )
+    is_active = models.BooleanField(default=True)
+    is_default = models.BooleanField(
+        default=False, help_text="True for the 6 system agents, prevents deletion"
+    )
+    created_by = models.ForeignKey(
+        "auth.User", on_delete=models.SET_NULL, null=True, blank=True
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return f"{self.name} ({self.channel})"
+
+
 class Customer(models.Model):
     organization = models.ForeignKey(
         Organization, on_delete=models.CASCADE, related_name="customers"

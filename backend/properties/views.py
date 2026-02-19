@@ -34,6 +34,8 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from . import agent_skills
+from .agent_skills import SKILL_REGISTRY
 from .mixins import OrganizationQuerySetMixin, resolve_request_organization
 from .models import (
     AccountingCategory,
@@ -71,6 +73,7 @@ from .models import (
     VendorInvitation,
     UserProfile,
     WorkOrder,
+    AgentProfile,
 )
 from .permissions import IsLandlord, IsOrgAdmin, IsTenant
 from .rent_charges import generate_rent_charges_for_organization
@@ -113,6 +116,7 @@ from .serializers import (
     ImportedTransactionSerializer,
     CSVColumnMappingSerializer,
     ClassificationRuleSerializer,
+    AgentProfileSerializer,
 )
 from .signals import recalculate_lease_balances
 from .utils import (
@@ -7858,6 +7862,53 @@ class ResendVerificationView(APIView):
         send_verification_email(user=user, token=profile.email_verification_token)
 
         return Response({"message": "Verification email sent"})
+
+
+class AgentProfileViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
+    queryset = AgentProfile.objects.all()
+    serializer_class = AgentProfileSerializer
+    permission_classes = [IsLandlord]
+
+    def perform_create(self, serializer):
+        organization = getattr(self.request, "organization", None) or resolve_request_organization(
+            self.request
+        )
+        if not organization:
+            raise PermissionDenied("Organization context is required.")
+        created_by = self.request.user if self.request.user.is_authenticated else None
+        serializer.save(organization=organization, created_by=created_by)
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if instance.is_default:
+            return Response(
+                {"detail": "Cannot delete default system agents"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return super().destroy(request, *args, **kwargs)
+
+
+class SkillsLibraryView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        skills = []
+        for key, definition in SKILL_REGISTRY.items():
+            handler_name = definition.get("handler")
+            handler = getattr(agent_skills, handler_name, None)
+            description = (getattr(handler, "__doc__", "") or "").strip()
+            if not description:
+                description = definition.get("description", "")
+
+            skills.append(
+                {
+                    "key": key,
+                    "name": key.replace("_", " ").title(),
+                    "description": description,
+                }
+            )
+
+        return Response(skills)
 
 
 

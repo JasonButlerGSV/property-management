@@ -128,6 +128,11 @@ export const getAgentChatHistory = (limit = 50) =>
   api.get(`agent/chat/history/?limit=${limit}`);
 export const clearAgentChatHistory = () => api.delete("agent/chat/history/");
 export const getAgentSkills = () => api.get("agent/skills/");
+export const getAgentProfiles = () => api.get("agent-profiles/");
+export const createAgentProfile = (data) => api.post("agent-profiles/", data);
+export const updateAgentProfile = (id, data) => api.patch(`agent-profiles/${id}/`, data);
+export const deleteAgentProfile = (id) => api.delete(`agent-profiles/${id}/`);
+export const getSkillsLibrary = () => api.get("agent/skills-library/");
 export const getAgentTasks = (params = {}) => api.get("agent/tasks/", { params });
 export const scanAgentTasks = (channel = "all") => api.post("agent-tasks/scan/", { channel });
 export const getAgentTaskDetail = (id) => api.get(`agent/tasks/${id}/`);

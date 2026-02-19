@@ -172,6 +172,85 @@ class Command(BaseCommand):
                 )
             )
 
+            from properties.models import AgentProfile
+
+            default_agents = [
+                {
+                    "name": "Marketing Agent",
+                    "channel": "marketing",
+                    "icon_color": "#7c3aed",
+                    "description": "Track outreach, campaign and promotion tasks.",
+                    "skills": ["get_vacancy_rate", "email_tenants"],
+                },
+                {
+                    "name": "Leasing Agent",
+                    "channel": "leasing",
+                    "icon_color": "#7c3aed",
+                    "description": "Review lease changes and tenant onboarding tasks.",
+                    "skills": [
+                        "approve_application",
+                        "send_renewal_offer",
+                        "send_message",
+                    ],
+                },
+                {
+                    "name": "Compliance Agent",
+                    "channel": "compliance",
+                    "icon_color": "#7c3aed",
+                    "description": "Monitor compliance checks and required updates.",
+                    "skills": ["get_property_summary"],
+                },
+                {
+                    "name": "Maintenance Agent",
+                    "channel": "maintenance",
+                    "icon_color": "#7c3aed",
+                    "description": "Prioritize maintenance requests and repairs.",
+                    "skills": ["assign_vendor", "send_message"],
+                },
+                {
+                    "name": "Bookkeeping Agent",
+                    "channel": "bookkeeping",
+                    "icon_color": "#7c3aed",
+                    "description": "Review bookkeeping and ledger completion tasks.",
+                    "skills": [
+                        "get_revenue_summary",
+                        "generate_rent_charges",
+                        "record_payment",
+                    ],
+                },
+                {
+                    "name": "Collections Agent",
+                    "channel": "collections",
+                    "icon_color": "#7c3aed",
+                    "description": "Review late payment follow ups and collection flow.",
+                    "skills": [
+                        "send_notice",
+                        "apply_late_fee",
+                        "get_overdue_tenants",
+                        "record_payment",
+                    ],
+                },
+            ]
+
+            agent_profile_count = 0
+            for agent_data in default_agents:
+                _, created = AgentProfile.objects.get_or_create(
+                    organization=organization,
+                    channel=agent_data["channel"],
+                    is_default=True,
+                    defaults={
+                        "name": agent_data["name"],
+                        "description": agent_data["description"],
+                        "icon_color": agent_data["icon_color"],
+                        "skills": agent_data["skills"],
+                    },
+                )
+                if created:
+                    agent_profile_count += 1
+            self.stdout.write(
+                f"Ensured 6 default agent profiles ({agent_profile_count} created)"
+            )
+
             deleted_tasks = AgentTask.objects.filter(organization=organization).delete()[0]
             self.stdout.write(
                 self.style.SUCCESS(

@@ -87,6 +87,8 @@ from .views import (
     BlogPostDetailView,
     BlogPostListView,
     sitemap_xml_view,
+    AgentProfileViewSet,
+    SkillsLibraryView,
 )
 from .auth_views import (
     PasswordResetConfirmView,
@@ -189,6 +191,7 @@ router.register("fs/pricebook/categories", PricebookCategoryViewSet, basename="f
 router.register("fs/pricebook/items", PricebookItemViewSet, basename="fs-pricebook-item")
 router.register("fs/estimates", EstimateViewSet, basename="fs-estimate")
 router.register("fs/service-agreements", ServiceAgreementViewSet, basename="service-agreement")
+router.register(r"agent-profiles", AgentProfileViewSet, basename="agent-profiles")
 
 urlpatterns = [
     path(
@@ -642,6 +645,7 @@ urlpatterns = [
     ),
     path("agent/skills/", AgentSkillListView.as_view(), name="agent-skill-list-compat"),
     path("agent/skills/<int:pk>/run/", AgentSkillRunView.as_view(), name="agent-skill-run-compat"),
+    path("agent/skills-library/", SkillsLibraryView.as_view(), name="skills-library"),
     path(
         "fs/estimates/public/<str:token>/",
         EstimatePublicView.as_view(),
