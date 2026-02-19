@@ -58,9 +58,9 @@ class Command(BaseCommand):
             defaults={"role": UserProfile.ROLE_ADMIN},
         )
 
-        organization = Organization.objects.filter(owner=user).first()
+        organization = Organization.objects.filter(name=org_name).first()
         if not organization:
-            organization = Organization.objects.filter(name=org_name).first()
+            organization = Organization.objects.filter(owner=user).first()
         if not organization:
             organization = Organization.objects.create(name=org_name, owner=user)
             created_org_msg = True
