@@ -877,8 +877,9 @@ function Applications() {
                       mt: 2,
                       p: 2,
                       borderRadius: 2,
-                      backgroundColor: (theme) =>
-                        theme.palette.mode === "dark" ? "rgba(255,255,255,0.02)" : "rgba(0,0,0,0.02)",
+                      backgroundColor: "background.paper",
+                      border: "1px solid",
+                      borderColor: "divider",
                       display: "grid",
                       gridTemplateColumns: "repeat(3, 1fr)",
                       gap: 1.5,

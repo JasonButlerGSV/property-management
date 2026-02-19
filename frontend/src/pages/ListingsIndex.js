@@ -108,7 +108,7 @@ function ListingCard({ listing }) {
             sx={{
               mt: 1.4,
               backgroundColor: "#059669",
-              color: "#fff",
+              color: "common.white",
               textTransform: "none",
               borderRadius: "10px",
               fontWeight: 600,

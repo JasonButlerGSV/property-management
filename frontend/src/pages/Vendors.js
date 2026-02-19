@@ -431,7 +431,7 @@ function Vendors() {
                             sx={{
                               p: 2.2,
                               backgroundColor: (theme) =>
-                                theme.palette.mode === "dark" ? "rgba(255,255,255,0.02)" : "rgba(0,0,0,0.02)",
+                                theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
                             }}
                           >
                             <Typography sx={{ fontWeight: 600, mb: 1 }}>Work Order History</Typography>

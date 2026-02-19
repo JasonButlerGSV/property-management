@@ -657,7 +657,7 @@ function Messages() {
                     sx={{
                       cursor: "pointer",
                       borderRadius: "999px",
-                      borderColor: active ? primaryActionColor : "rgba(255,255,255,0.2)",
+                      borderColor: active ? primaryActionColor : "divider",
                       color: active ? primaryActionColor : "text.secondary",
                       backgroundColor: active ? primaryActionAlpha(0.12) : "transparent",
                       textDecoration: active ? "underline" : "none",
@@ -666,7 +666,8 @@ function Messages() {
                       "&:hover": {
                         backgroundColor: active
                           ? primaryActionAlpha(0.16)
-                          : "rgba(255,255,255,0.04)",
+                          : (theme) =>
+                              theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
                       },
                     }}
                   />
@@ -706,7 +707,10 @@ function Messages() {
                         ? `3px solid ${primaryActionColor}`
                         : "3px solid transparent",
                       position: "relative",
-                      "&:hover": { backgroundColor: "rgba(255,255,255,0.03)" },
+                      "&:hover": {
+                        backgroundColor: (theme) =>
+                          theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
+                      },
                       "&:hover .thread-menu-trigger": {
                         opacity: 1,
                       },
@@ -721,7 +725,7 @@ function Messages() {
                         height: 36,
                         borderRadius: "50%",
                         backgroundColor: getAvatarColor(thread.counterpart.name, isFS),
-                        color: "#fff",
+                        color: "common.white",
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "center",
@@ -761,7 +765,7 @@ function Messages() {
                             <Box
                               sx={{
                                 backgroundColor: primaryActionColor,
-                                color: "#fff",
+                                color: "common.white",
                                 fontSize: "0.65rem",
                                 fontWeight: 700,
                                 width: 18,
@@ -873,7 +877,7 @@ function Messages() {
                           width: 8,
                           height: 8,
                           borderRadius: "50%",
-                          bgcolor: "rgba(148,163,184,0.75)",
+                          bgcolor: "divider",
                         }}
                       />
                       <Typography sx={{ fontSize: 11, color: "text.secondary" }}>Offline</Typography>
@@ -904,7 +908,7 @@ function Messages() {
                         <Divider
                           sx={{
                             flex: 1,
-                            backgroundColor: "rgba(255,255,255,0.06)",
+                            backgroundColor: "divider",
                             height: "1px",
                           }}
                         />
@@ -912,7 +916,7 @@ function Messages() {
                           variant="caption"
                           sx={{
                             px: 2,
-                            color: "rgba(255,255,255,0.3)",
+                            color: "text.secondary",
                             fontSize: "0.7rem",
                           }}
                         >
@@ -921,7 +925,7 @@ function Messages() {
                         <Divider
                           sx={{
                             flex: 1,
-                            backgroundColor: "rgba(255,255,255,0.06)",
+                            backgroundColor: "divider",
                             height: "1px",
                           }}
                         />
@@ -947,7 +951,7 @@ function Messages() {
                                   height: 28,
                                   borderRadius: "50%",
                                   backgroundColor: getAvatarColor(senderName, isFS),
-                                  color: "#fff",
+                                  color: "common.white",
                                   display: "flex",
                                   alignItems: "center",
                                   justifyContent: "center",
@@ -968,8 +972,11 @@ function Messages() {
                                 borderRadius: mine
                                   ? "16px 4px 16px 16px"
                                   : "4px 16px 16px 16px",
-                                backgroundColor: mine ? primaryActionColor : "#2a2a3e",
-                                color: mine ? "#fff" : "text.primary",
+                                backgroundColor: mine
+                                  ? primaryActionColor
+                                  : (theme) =>
+                                      theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
+                                color: mine ? "common.white" : "text.primary",
                               }}
                             >
                               {!mine ? (
@@ -984,7 +991,7 @@ function Messages() {
                                 </Typography>
                               ) : null}
                               <Typography
-                                sx={{ fontSize: 12, color: mine ? "#fff" : "text.primary" }}
+                                sx={{ fontSize: 12, color: mine ? "common.white" : "text.primary" }}
                               >
                                 {message.body}
                               </Typography>
@@ -1000,7 +1007,8 @@ function Messages() {
                                 <Typography
                                   sx={{
                                     fontSize: "0.65rem",
-                                    color: mine ? "rgba(255,255,255,0.65)" : "text.secondary",
+                                    color: mine ? "common.white" : "text.secondary",
+                                    opacity: mine ? 0.7 : 1,
                                   }}
                                 >
                                   {formatMessageTime(message.created_at)}
@@ -1009,7 +1017,8 @@ function Messages() {
                                   <Typography
                                     sx={{
                                       fontSize: "0.66rem",
-                                      color: "rgba(255,255,255,0.75)",
+                                      color: "common.white",
+                                      opacity: 0.8,
                                       letterSpacing: "0.02em",
                                     }}
                                   >
@@ -1029,7 +1038,7 @@ function Messages() {
                     p: 1.2,
                     borderTop: "1px solid",
                     borderColor: "divider",
-                    backgroundColor: "rgba(255,255,255,0.01)",
+                    backgroundColor: "background.paper",
                   }}
                 >
                   <Box
@@ -1046,7 +1055,7 @@ function Messages() {
                         width: 7,
                         height: 7,
                         borderRadius: "50%",
-                        bgcolor: "rgba(148,163,184,0.75)",
+                        bgcolor: "divider",
                       }}
                     />
                     <Typography sx={{ fontSize: "0.72rem", color: "text.secondary" }}>
@@ -1055,8 +1064,10 @@ function Messages() {
                   </Box>
                   <Box
                     sx={{
-                      backgroundColor: "rgba(255,255,255,0.03)",
-                      border: "1px solid rgba(255,255,255,0.08)",
+                      backgroundColor: (theme) =>
+                        theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
+                      border: "1px solid",
+                      borderColor: "divider",
                       borderRadius: "12px",
                       p: 1,
                       display: "flex",
@@ -1098,7 +1109,7 @@ function Messages() {
                         py: 0.8,
                         borderRadius: "10px",
                         bgcolor: primaryActionColor,
-                        color: "#fff",
+                        color: "common.white",
                         "&:hover": {
                           bgcolor: primaryActionHoverColor,
                         },
@@ -1120,14 +1131,14 @@ function Messages() {
                   alignItems: "center",
                   textAlign: "center",
                   gap: 0.6,
-                  color: "rgba(255,255,255,0.2)",
+                  color: "text.secondary",
                   p: 2,
                 }}
               >
                 <ChatBubbleOutlineIcon
-                  sx={{ fontSize: 64, color: "rgba(255,255,255,0.08)" }}
+                  sx={{ fontSize: 64, color: "text.disabled" }}
                 />
-                <Typography variant="body1" sx={{ color: "rgba(255,255,255,0.2)" }}>
+                <Typography variant="body1" sx={{ color: "text.secondary" }}>
                   Select a conversation to start messaging
                 </Typography>
                 <Button
@@ -1160,12 +1171,13 @@ function Messages() {
           sx: {
             backgroundColor:
               theme.palette.mode === "dark"
-                ? "rgba(14,14,14,0.95)"
-                : "#fff",
+                ? "background.paper"
+                : "background.paper",
             border:
               theme.palette.mode === "dark"
-                ? "1px solid rgba(255,255,255,0.1)"
-                : "1px solid rgba(0,0,0,0.08)",
+                ? "1px solid"
+                : "1px solid",
+            borderColor: "divider",
             borderRadius: 2,
           },
         }}

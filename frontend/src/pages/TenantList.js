@@ -118,6 +118,18 @@ const parsePlaceholders = (content) => {
   return names;
 };
 
+const tableHeaderCellSx = {
+  backgroundColor: (theme) =>
+    theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
+  color: "text.secondary",
+  fontWeight: 600,
+  textTransform: "uppercase",
+  fontSize: "0.75rem",
+  letterSpacing: "0.05em",
+  borderBottom: "1px solid",
+  borderColor: "divider",
+};
+
 export default function TenantList() {
   const theme = useTheme();
   const isDialogMobile = useMediaQuery(theme.breakpoints.down('sm'));
@@ -606,7 +618,7 @@ export default function TenantList() {
               size="small"
               variant="outlined"
               onClick={() => openBulkEmailDialog({ filter: 'all_active' })}
-              sx={{ textTransform: 'none', borderColor: 'rgba(124,92,252,0.35)', color: '#d6ccff' }}
+              sx={{ textTransform: 'none', borderColor: 'divider', color: 'text.secondary' }}
             >
               Email All Active Tenants
             </Button>
@@ -614,7 +626,7 @@ export default function TenantList() {
               size="small"
               variant="outlined"
               onClick={() => openBulkEmailDialog({ filter: 'overdue' })}
-              sx={{ textTransform: 'none', borderColor: 'rgba(124,92,252,0.35)', color: '#d6ccff' }}
+              sx={{ textTransform: 'none', borderColor: 'divider', color: 'text.secondary' }}
             >
               Email Overdue Tenants
             </Button>
@@ -662,7 +674,7 @@ export default function TenantList() {
         InputProps={{
           startAdornment: (
             <InputAdornment position="start">
-              <Search sx={{ color: 'rgba(255,255,255,0.5)' }} />
+              <Search sx={{ color: 'text.secondary' }} />
             </InputAdornment>
           ),
         }}
@@ -674,20 +686,20 @@ export default function TenantList() {
         </Box>
       ) : filteredTenants.length === 0 ? (
         <Box sx={{ textAlign: 'center', py: 8 }}>
-          <People sx={{ fontSize: 64, color: 'rgba(255,255,255,0.1)', mb: 2 }} />
-          <Typography variant="h6" sx={{ color: 'rgba(255,255,255,0.3)' }}>
+          <People sx={{ fontSize: 64, color: 'text.disabled', mb: 2 }} />
+          <Typography variant="h6" sx={{ color: 'text.secondary' }}>
             {searchTerm ? 'No tenants match your search' : 'No tenants yet'}
           </Typography>
-          <Typography variant="body2" sx={{ color: 'rgba(255,255,255,0.2)', mt: 1 }}>
+          <Typography variant="body2" sx={{ color: 'text.secondary', mt: 1 }}>
             {searchTerm ? 'Try a different search term' : 'Add your first tenant to get started'}
           </Typography>
         </Box>
       ) : (
-        <TableContainer sx={{ overflowX: 'auto' }}>
+        <TableContainer sx={{ overflowX: 'auto', bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider', borderRadius: 2 }}>
           <Table>
             <TableHead>
-              <TableRow sx={{ backgroundColor: 'rgba(255,255,255,0.03)' }}>
-                <TableCell padding="checkbox">
+              <TableRow>
+                <TableCell padding="checkbox" sx={tableHeaderCellSx}>
                   <Checkbox
                     checked={allFilteredSelected}
                     indeterminate={
@@ -695,28 +707,16 @@ export default function TenantList() {
                       selectedTenantIds.some((tenantId) => filteredTenantIds.includes(tenantId))
                     }
                     onChange={(event) => toggleSelectAllFiltered(event.target.checked)}
-                    sx={{ color: 'rgba(255,255,255,0.7)' }}
+                    sx={{ color: 'text.secondary' }}
                   />
                 </TableCell>
-                <TableCell
-                  sx={{
-                    color: 'rgba(255,255,255,0.5)',
-                    fontWeight: 600,
-                    textTransform: 'uppercase',
-                    fontSize: '0.75rem',
-                    letterSpacing: '0.05em',
-                  }}
-                >
+                <TableCell sx={tableHeaderCellSx}>
                   Name
                 </TableCell>
                 <TableCell
                   sx={{
                     display: { xs: 'none', md: 'table-cell' },
-                    color: 'rgba(255,255,255,0.5)',
-                    fontWeight: 600,
-                    textTransform: 'uppercase',
-                    fontSize: '0.75rem',
-                    letterSpacing: '0.05em',
+                    ...tableHeaderCellSx,
                   }}
                 >
                   Property · Unit
@@ -724,25 +724,12 @@ export default function TenantList() {
                 <TableCell
                   sx={{
                     display: { xs: "none", md: "table-cell" },
-                    color: 'rgba(255,255,255,0.5)',
-                    fontWeight: 600,
-                    textTransform: 'uppercase',
-                    fontSize: '0.75rem',
-                    letterSpacing: '0.05em',
+                    ...tableHeaderCellSx,
                   }}
                 >
                   Phone
                 </TableCell>
-                <TableCell
-                  align="right"
-                  sx={{
-                    color: 'rgba(255,255,255,0.5)',
-                    fontWeight: 600,
-                    textTransform: 'uppercase',
-                    fontSize: '0.75rem',
-                    letterSpacing: '0.05em',
-                  }}
-                >
+                <TableCell align="right" sx={tableHeaderCellSx}>
                   Actions
                 </TableCell>
               </TableRow>
@@ -754,15 +741,19 @@ export default function TenantList() {
                   <TableRow
                     key={tenant.id}
                     sx={{
-                      '&:hover': { backgroundColor: 'rgba(255,255,255,0.02)' },
-                      borderBottom: '1px solid rgba(255,255,255,0.04)',
+                      '&:hover': {
+                        backgroundColor: (theme) =>
+                          theme.palette.mode === 'dark' ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.04)',
+                      },
+                      borderBottom: '1px solid',
+                      borderColor: 'divider',
                     }}
                   >
                     <TableCell padding="checkbox" onClick={(event) => event.stopPropagation()}>
                       <Checkbox
                         checked={selectedTenantIds.includes(tenant.id)}
                         onChange={(event) => toggleSelectTenant(tenant.id, event.target.checked)}
-                        sx={{ color: 'rgba(255,255,255,0.7)' }}
+                        sx={{ color: 'text.secondary' }}
                       />
                     </TableCell>
                     <TableCell>
@@ -778,7 +769,7 @@ export default function TenantList() {
                             justifyContent: 'center',
                             fontSize: '0.75rem',
                             fontWeight: 700,
-                            color: '#fff',
+                            color: 'common.white',
                             flexShrink: 0,
                           }}
                         >
@@ -786,7 +777,7 @@ export default function TenantList() {
                         </Box>
                         <Box>
                           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                            <Typography variant="body2" sx={{ color: '#fff', fontWeight: 600 }}>
+                            <Typography variant="body2" sx={{ color: 'text.primary', fontWeight: 600 }}>
                               {getTenantFullName(tenant)}
                             </Typography>
                             {tenant.auto_pay_enabled ? (
@@ -800,7 +791,7 @@ export default function TenantList() {
                           </Box>
                           <Typography
                             variant="caption"
-                            sx={{ color: 'rgba(255,255,255,0.4)', display: { xs: 'none', md: 'block' } }}
+                            sx={{ color: 'text.secondary', display: { xs: 'none', md: 'block' } }}
                           >
                             {tenant.email}
                           </Typography>
@@ -810,20 +801,20 @@ export default function TenantList() {
                     <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>
                       {lease ? (
                         <Box>
-                          <Typography variant="body2" sx={{ color: '#fff' }}>
+                          <Typography variant="body2" sx={{ color: 'text.primary' }}>
                             {getLeasePropertyUnitLabel(lease) || '-'}
                           </Typography>
                         </Box>
                       ) : (
                         <Typography
                           variant="body2"
-                          sx={{ color: 'rgba(255,255,255,0.25)', fontStyle: 'italic' }}
+                          sx={{ color: 'text.secondary', fontStyle: 'italic' }}
                         >
                           No active lease
                         </Typography>
                       )}
                     </TableCell>
-                    <TableCell sx={{ color: 'rgba(255,255,255,0.6)', display: { xs: "none", md: "table-cell" } }}>
+                    <TableCell sx={{ color: 'text.primary', display: { xs: "none", md: "table-cell" } }}>
                       {getTenantPhone(tenant)}
                     </TableCell>
                     <TableCell align="right">
@@ -842,7 +833,7 @@ export default function TenantList() {
                             e.stopPropagation();
                             handleOpenMessage(tenant);
                           }}
-                          sx={{ color: 'rgba(255,255,255,0.5)', '&:hover': { color: '#7C5CFC' } }}
+                          sx={{ color: 'text.secondary', '&:hover': { color: '#7C5CFC' } }}
                         >
                           <Chat fontSize="small" />
                         </IconButton>
@@ -852,21 +843,21 @@ export default function TenantList() {
                             e.stopPropagation();
                             openSendNoticeDialog(tenant);
                           }}
-                          sx={{ color: 'rgba(255,255,255,0.5)', '&:hover': { color: '#7C5CFC' } }}
+                          sx={{ color: 'text.secondary', '&:hover': { color: '#7C5CFC' } }}
                         >
                           <Description fontSize="small" />
                         </IconButton>
                         <IconButton
                           size="small"
                           onClick={() => openEdit(tenant)}
-                          sx={{ color: 'rgba(255,255,255,0.5)' }}
+                          sx={{ color: 'text.secondary' }}
                         >
                           <Edit fontSize="small" />
                         </IconButton>
                         <IconButton
                           size="small"
                           onClick={() => handleDelete(tenant.id)}
-                          sx={{ color: 'rgba(255,255,255,0.5)' }}
+                          sx={{ color: 'text.secondary' }}
                         >
                           <Delete fontSize="small" />
                         </IconButton>
@@ -888,15 +879,16 @@ export default function TenantList() {
         maxWidth="sm"
         PaperProps={{
           sx: {
-            backgroundColor: '#0d0d14',
-            border: '1px solid rgba(255,255,255,0.08)',
+            backgroundColor: 'background.paper',
+            border: '1px solid',
+            borderColor: 'divider',
             borderRadius: '16px',
           },
         }}
       >
-        <DialogTitle sx={{ color: '#fff' }}>
+        <DialogTitle sx={{ color: 'text.primary' }}>
           Send Notice
-          <Typography variant="body2" sx={{ color: 'rgba(255,255,255,0.55)', mt: 0.5 }}>
+          <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.5 }}>
             {sendNoticeTenant ? `Tenant: ${getTenantFullName(sendNoticeTenant)}` : ''}
           </Typography>
         </DialogTitle>
@@ -936,7 +928,7 @@ export default function TenantList() {
           ))}
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={closeSendNoticeDialog} sx={{ color: 'rgba(255,255,255,0.5)', textTransform: 'none' }}>
+          <Button onClick={closeSendNoticeDialog} sx={{ color: 'text.secondary', textTransform: 'none' }}>
             Cancel
           </Button>
           <Button
@@ -962,13 +954,14 @@ export default function TenantList() {
         maxWidth="sm"
         PaperProps={{
           sx: {
-            backgroundColor: '#0d0d14',
-            border: '1px solid rgba(255,255,255,0.08)',
+            backgroundColor: 'background.paper',
+            border: '1px solid',
+            borderColor: 'divider',
             borderRadius: '16px',
           },
         }}
       >
-        <DialogTitle sx={{ color: '#fff' }}>Email Tenants</DialogTitle>
+        <DialogTitle sx={{ color: 'text.primary' }}>Email Tenants</DialogTitle>
         <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '16px !important' }}>
           <FormControl size="small">
             <InputLabel>Quick Template</InputLabel>
@@ -1003,7 +996,7 @@ export default function TenantList() {
             minRows={6}
             fullWidth
           />
-          <Typography variant="body2" sx={{ color: 'rgba(255,255,255,0.65)' }}>
+          <Typography variant="body2" sx={{ color: 'text.secondary' }}>
             {previewRecipientCount !== null
               ? `This will be sent to ${previewRecipientCount} tenants.`
               : bulkEmailTarget.filter === 'overdue'
@@ -1012,7 +1005,7 @@ export default function TenantList() {
           </Typography>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={closeBulkEmailDialog} sx={{ color: 'rgba(255,255,255,0.5)', textTransform: 'none' }}>
+          <Button onClick={closeBulkEmailDialog} sx={{ color: 'text.secondary', textTransform: 'none' }}>
             Cancel
           </Button>
           <Button
@@ -1036,14 +1029,15 @@ export default function TenantList() {
         onClose={() => setOpenDialog(false)}
         PaperProps={{
           sx: {
-            backgroundColor: '#0d0d14',
-            border: '1px solid rgba(255,255,255,0.08)',
+            backgroundColor: 'background.paper',
+            border: '1px solid',
+            borderColor: 'divider',
             borderRadius: '16px',
             p: 1,
           },
         }}
       >
-        <DialogTitle sx={{ color: '#fff' }}>{editTenant ? 'Edit Tenant' : 'Add Tenant'}</DialogTitle>
+        <DialogTitle sx={{ color: 'text.primary' }}>{editTenant ? 'Edit Tenant' : 'Add Tenant'}</DialogTitle>
         <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '16px !important' }}>
           <TextField
             label="First Name"
@@ -1075,7 +1069,7 @@ export default function TenantList() {
           />
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => setOpenDialog(false)} sx={{ color: 'rgba(255,255,255,0.5)', textTransform: 'none' }}>
+          <Button onClick={() => setOpenDialog(false)} sx={{ color: 'text.secondary', textTransform: 'none' }}>
             Cancel
           </Button>
           <Button

@@ -74,7 +74,7 @@ import KPIDashboard from "../components/KPIDashboard";
 import PageHeader from "../components/PageHeader";
 
 const ACCENT = "#7C5CFC";
-const MUTED = "rgba(255,255,255,0.55)";
+const MUTED = "text.secondary";
 const STEP_LABELS = [
   "Created",
   "Document Generated",
@@ -93,13 +93,15 @@ const SORT_OPTIONS = [
 ];
 
 const tableHeaderSx = {
-  backgroundColor: "rgba(255, 255, 255, 0.03)",
-  color: MUTED,
+  backgroundColor: (theme) =>
+    theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
+  color: "text.secondary",
   textTransform: "uppercase",
   letterSpacing: "0.05em",
   fontSize: 11,
   fontWeight: 600,
-  borderBottom: "1px solid rgba(255,255,255,0.08)",
+  borderBottom: "1px solid",
+  borderColor: "divider",
 };
 
 const formatDate = (value) => {
@@ -279,7 +281,7 @@ function expirationMeta(lease) {
   if (days <= 60) {
     return { label: `Expires in ${days} days`, color: "#f59e0b" };
   }
-  return { label: `Ends ${formatDate(endDate)}`, color: "rgba(255,255,255,0.55)" };
+  return { label: `Ends ${formatDate(endDate)}`, color: "text.secondary" };
 }
 
 function isExpiringSoon(lease, maxDays = 60) {
@@ -314,7 +316,7 @@ const StepIcon = ({ active, completed }) => {
   if (active) {
     return <CompareArrowsIcon sx={{ color: ACCENT, fontSize: 18, animation: "pulseDot 1.5s ease-in-out infinite" }} />;
   }
-  return <Box sx={{ width: 12, height: 12, borderRadius: "50%", backgroundColor: "rgba(255,255,255,0.35)" }} />;
+  return <Box sx={{ width: 12, height: 12, borderRadius: "50%", backgroundColor: "divider" }} />;
 };
 
 function TabPanel({ value, index, children }) {
@@ -1088,14 +1090,14 @@ function LeaseList() {
 
   if (loading) {
     return (
-      <Box sx={{ minHeight: "100vh", backgroundColor: "#0a0a0f", color: "#fff", display: "grid", placeItems: "center" }}>
+      <Box sx={{ minHeight: "100vh", backgroundColor: "background.default", color: "text.primary", display: "grid", placeItems: "center" }}>
         <CircularProgress sx={{ color: ACCENT }} />
       </Box>
     );
   }
 
   return (
-    <Box sx={{ minHeight: "100vh", backgroundColor: "#0a0a0f", color: "#fff" }}>
+    <Box sx={{ minHeight: "100vh", backgroundColor: "background.default", color: "text.primary" }}>
       <Box sx={{ maxWidth: 1320, mx: "auto", px: { xs: 2, md: 3 }, pt: 6 }}>
         <PageHeader
           title="Leases"
@@ -1123,9 +1125,10 @@ function LeaseList() {
             sx={{
               mt: 3,
               borderRadius: 2,
-              border: "1px solid rgba(251,191,36,0.2)",
+              border: "1px solid",
+              borderColor: "warning.main",
               backgroundColor: "rgba(251,191,36,0.08)",
-              color: "#fbbf24",
+              color: "warning.main",
               p: 2,
               display: "flex",
               alignItems: "center",
@@ -1135,15 +1138,15 @@ function LeaseList() {
             }}
           >
             <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-              <WarningAmberRoundedIcon sx={{ color: "#fbbf24" }} />
-              <Typography variant="body2" sx={{ color: "#fbbf24" }}>
+              <WarningAmberRoundedIcon sx={{ color: "warning.main" }} />
+              <Typography variant="body2" sx={{ color: "warning.main" }}>
                 {expiringCount} lease(s) expiring within 30 days. Review and renew to avoid vacancies.
               </Typography>
             </Box>
             <Button
               size="small"
               variant="outlined"
-              sx={{ borderColor: "#fbbf24", color: "#fbbf24" }}
+              sx={{ borderColor: "warning.main", color: "warning.main" }}
               onClick={() => {
                 setLeaseQuickFilter("all");
                 setShowExpiringOnly((value) => !value);
@@ -1155,7 +1158,7 @@ function LeaseList() {
         )}
 
         <Paper
-          sx={{ mt: 3, border: "1px solid rgba(255,255,255,0.08)", p: 2, backgroundColor: "rgba(255,255,255,0.03)" }}
+          sx={{ mt: 3, border: "1px solid", borderColor: "divider", p: 2, backgroundColor: "background.paper" }}
           elevation={0}
         >
           <Box
@@ -1200,10 +1203,10 @@ function LeaseList() {
                   px: 1.2,
                   py: 0.4,
                   whiteSpace: "nowrap",
-                  borderColor: "rgba(255,255,255,0.16)",
+                  borderColor: "divider",
                 },
                 "& .MuiToggleButton-root.Mui-selected": {
-                  color: "#fff",
+                  color: "text.primary",
                   backgroundColor: "rgba(124,58,237,0.2)",
                   borderColor: "rgba(124,58,237,0.45)",
                 },
@@ -1288,14 +1291,15 @@ function LeaseList() {
           <Paper
             sx={{
               py: 8,
-              border: "1px solid rgba(255,255,255,0.08)",
+              border: "1px solid",
+              borderColor: "divider",
               borderRadius: 2,
-              backgroundColor: "rgba(255,255,255,0.02)",
+              backgroundColor: "background.paper",
               textAlign: "center",
             }}
             elevation={0}
           >
-            <VerifiedUser sx={{ fontSize: 64, color: "rgba(255,255,255,0.3)" }} />
+            <VerifiedUser sx={{ fontSize: 64, color: "text.disabled" }} />
             <Typography variant="h6" sx={{ mt: 2 }}>
               No leases yet
             </Typography>
@@ -1313,7 +1317,7 @@ function LeaseList() {
         ) : (
           <TableContainer
             component={Paper}
-            sx={{ border: "1px solid rgba(255,255,255,0.08)", borderRadius: 2, backgroundColor: "rgba(255,255,255,0.02)", overflowX: "auto" }}
+            sx={{ border: "1px solid", borderColor: "divider", borderRadius: 2, backgroundColor: "background.paper", overflowX: "auto" }}
             elevation={0}
           >
             <Table size="small">
@@ -1327,8 +1331,8 @@ function LeaseList() {
                          selectedLeaseIds.some((id) => filteredLeaseIds.includes(id))
                        }
                        onChange={(event) => toggleSelectAllFiltered(event.target.checked)}
-                       sx={{ color: "rgba(255,255,255,0.7)" }}
-                     />
+                        sx={{ color: "text.secondary" }}
+                      />
                    </TableCell>
                    <TableCell sx={tableHeaderSx}>Property · Unit</TableCell>
                    <TableCell sx={tableHeaderSx}>Tenant</TableCell>
@@ -1348,9 +1352,13 @@ function LeaseList() {
                     <TableRow
                       key={lease.id}
                       sx={{
-                        borderBottom: "1px solid rgba(255,255,255,0.04)",
+                        borderBottom: "1px solid",
+                        borderColor: "divider",
                         cursor: "pointer",
-                        "&:hover": { backgroundColor: "rgba(255,255,255,0.02)" },
+                        "&:hover": {
+                          backgroundColor: (theme) =>
+                            theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
+                        },
                       }}
                       onClick={() => openDrawer(lease)}
                     >
@@ -1363,11 +1371,11 @@ function LeaseList() {
                           onChange={(event) =>
                             toggleSelectLease(lease.id, event.target.checked)
                           }
-                          sx={{ color: "rgba(255,255,255,0.7)" }}
+                          sx={{ color: "text.secondary" }}
                         />
                       </TableCell>
                       <TableCell>
-                        <Typography variant="body2" sx={{ fontWeight: 600, color: "#fff" }}>
+                        <Typography variant="body2" sx={{ fontWeight: 600, color: "text.primary" }}>
                           {lease._propertyName}
                         </Typography>
                         <Typography variant="caption" sx={{ color: MUTED }}>
@@ -1375,7 +1383,7 @@ function LeaseList() {
                         </Typography>
                       </TableCell>
                       <TableCell>
-                        <Typography variant="body2" sx={{ fontWeight: 600, color: "#fff" }}>
+                        <Typography variant="body2" sx={{ fontWeight: 600, color: "text.primary" }}>
                           {lease._tenantDisplayName || "Unassigned"}
                         </Typography>
                         <Typography
@@ -1386,7 +1394,7 @@ function LeaseList() {
                         </Typography>
                       </TableCell>
                       <TableCell sx={{ display: { xs: "none", md: "table-cell" } }}>
-                          <Typography variant="body2" sx={{ color: "#fff", fontWeight: 600 }}>
+                          <Typography variant="body2" sx={{ color: "text.primary", fontWeight: 600 }}>
                             {formatMonthYear(lease.start_date)}  —  {formatMonthYear(lease.end_date)}
                           </Typography>
                           <Typography variant="caption" sx={{ color: MUTED }}>
@@ -1394,7 +1402,7 @@ function LeaseList() {
                           </Typography>
                         </TableCell>
                       <TableCell>
-                        <Typography variant="body2" sx={{ color: "#fff", fontWeight: 600 }}>
+                        <Typography variant="body2" sx={{ color: "text.primary", fontWeight: 600 }}>
                           {formatCurrency(lease.monthly_rent)}
                         </Typography>
                         <Typography variant="caption" sx={{ color: MUTED, display: { xs: "none", md: "block" } }}>
@@ -1442,7 +1450,7 @@ function LeaseList() {
                                   event.stopPropagation();
                                   openDrawer(lease);
                                 }}
-                                sx={{ color: "#fff" }}
+                                sx={{ color: "text.secondary" }}
                                 aria-label={`View lease ${lease.id}`}
                               >
                                 <VisibilityRoundedIcon fontSize="small" />
@@ -1455,7 +1463,7 @@ function LeaseList() {
                                   event.stopPropagation();
                                   navigate(`/leases/${lease.id}/edit`);
                                 }}
-                                sx={{ color: "#fff" }}
+                                sx={{ color: "text.secondary" }}
                                 aria-label={`Edit lease ${lease.id}`}
                               >
                                 <EditRoundedIcon fontSize="small" />
@@ -1469,7 +1477,7 @@ function LeaseList() {
                                   setMenuAnchor(event.currentTarget);
                                   setMenuLease(lease);
                                 }}
-                                sx={{ color: "#fff" }}
+                                sx={{ color: "text.secondary" }}
                                 aria-label={`More actions for lease ${lease.id}`}
                               >
                                 <MoreVertIcon fontSize="small" />
@@ -1492,9 +1500,10 @@ function LeaseList() {
         onClose={closeMenu}
         PaperProps={{
           sx: {
-            backgroundColor: "#13131a",
-            border: "1px solid rgba(255,255,255,0.08)",
-            color: "#fff",
+            backgroundColor: "background.paper",
+            border: "1px solid",
+            borderColor: "divider",
+            color: "text.primary",
           },
         }}
       >
@@ -1502,7 +1511,7 @@ function LeaseList() {
           <MenuItem
             key={entry.action}
             onClick={() => runMenuAction(entry.action, menuLease)}
-            sx={{ color: "#fff" }}
+            sx={{ color: "text.primary" }}
           >
             {entry.label}
           </MenuItem>
@@ -1516,9 +1525,10 @@ function LeaseList() {
         PaperProps={{
           sx: {
             width: { xs: "100%", md: 640 },
-            backgroundColor: "#0f0f14",
-            color: "#fff",
-            borderLeft: "1px solid rgba(255,255,255,0.08)",
+            backgroundColor: "background.paper",
+            color: "text.primary",
+            borderLeft: "1px solid",
+            borderColor: "divider",
             display: "flex",
             flexDirection: "column",
           },
@@ -1526,7 +1536,7 @@ function LeaseList() {
       >
         {selectedLease ? (
           <>
-            <Box sx={{ px: 3, py: 2.5, borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
+            <Box sx={{ px: 3, py: 2.5, borderBottom: "1px solid", borderColor: "divider" }}>
               <Box sx={{ display: "flex", justifyContent: "space-between", gap: 2, alignItems: "flex-start" }}>
                 <Box>
                   <Typography variant="h5" sx={{ fontWeight: 700 }}>
@@ -1556,7 +1566,9 @@ function LeaseList() {
               sx={{
                 px: 3,
                 py: 2,
-                backgroundColor: "rgba(255,255,255,0.02)",
+                backgroundColor: "background.paper",
+                borderBottom: "1px solid",
+                borderColor: "divider",
               }}
             >
               {(() => {
@@ -1566,7 +1578,7 @@ function LeaseList() {
                     nonLinear
                     activeStep={Math.min(activeStep, STEP_LABELS.length - 1)}
                     alternativeLabel
-                    connector={<StepConnector sx={{ "& .MuiStepConnector-line": { borderColor: "rgba(255,255,255,0.15)" } }} />}
+                    connector={<StepConnector sx={{ "& .MuiStepConnector-line": { borderColor: "divider" } }} />}
                   >
                     {STEP_LABELS.map((label) => (
                       <Step key={label}>
@@ -1589,8 +1601,8 @@ function LeaseList() {
                 variant="fullWidth"
                 sx={{
                   minHeight: "auto",
-                  "& .MuiTab-root": { textTransform: "none", color: MUTED },
-                  "& .Mui-selected": { color: "#fff" },
+                  "& .MuiTab-root": { textTransform: "none", color: "text.secondary" },
+                  "& .Mui-selected": { color: "text.primary" },
                 }}
                 TabIndicatorProps={{ sx: { backgroundColor: ACCENT } }}
               >
@@ -1632,7 +1644,7 @@ function LeaseList() {
                       <Typography variant="caption" sx={{ color: MUTED }}>
                         {entry.label}
                       </Typography>
-                      <Typography variant="body2" sx={{ color: "#fff", mt: 0.3, fontWeight: 600 }}>
+                      <Typography variant="body2" sx={{ color: "text.primary", mt: 0.3, fontWeight: 600 }}>
                         {entry.value}
                       </Typography>
                       {entry.sub ? (
@@ -1650,12 +1662,13 @@ function LeaseList() {
                   <Box
                     sx={{
                       borderRadius: 2,
-                      border: "1px solid rgba(255,255,255,0.08)",
+                      border: "1px solid",
+                      borderColor: "divider",
                       p: 2,
-                      backgroundColor: "rgba(255,255,255,0.03)",
+                      backgroundColor: "background.paper",
                     }}
                   >
-                    <Typography variant="subtitle2" sx={{ color: "#fff", fontWeight: 700 }}>
+                    <Typography variant="subtitle2" sx={{ color: "text.primary", fontWeight: 700 }}>
                       Lease Document
                     </Typography>
                     {selectedLease.lease_document ? (
@@ -1694,12 +1707,13 @@ function LeaseList() {
                   <Box
                     sx={{
                       borderRadius: 2,
-                      border: "1px solid rgba(255,255,255,0.08)",
+                      border: "1px solid",
+                      borderColor: "divider",
                       p: 2,
-                      backgroundColor: "rgba(255,255,255,0.03)",
+                      backgroundColor: "background.paper",
                     }}
                   >
-                    <Typography variant="subtitle2" sx={{ color: "#fff", fontWeight: 700 }}>
+                    <Typography variant="subtitle2" sx={{ color: "text.primary", fontWeight: 700 }}>
                       Signing Status
                     </Typography>
                     <Box sx={{ display: "flex", justifyContent: "space-between", mt: 1.5 }}>
@@ -1740,12 +1754,13 @@ function LeaseList() {
                     <Box
                       sx={{
                         borderRadius: 2,
-                        border: "1px solid rgba(255,255,255,0.08)",
+                        border: "1px solid",
+                        borderColor: "divider",
                         p: 2,
-                        backgroundColor: "rgba(255,255,255,0.03)",
+                        backgroundColor: "background.paper",
                       }}
                     >
-                      <Typography variant="subtitle2" sx={{ color: "#fff", fontWeight: 700 }}>
+                      <Typography variant="subtitle2" sx={{ color: "text.primary", fontWeight: 700 }}>
                         Signing Link
                       </Typography>
                       <Typography variant="caption" sx={{ color: MUTED, display: "block", mt: 0.5 }}>
@@ -1776,31 +1791,33 @@ function LeaseList() {
                   >
                     <Box
                       sx={{
-                        border: "1px solid rgba(255,255,255,0.08)",
+                        border: "1px solid",
+                        borderColor: "divider",
                         borderRadius: 2,
                         p: 2,
-                        backgroundColor: "rgba(255,255,255,0.03)",
+                        backgroundColor: "background.paper",
                       }}
                     >
                       <Typography variant="caption" sx={{ color: MUTED }}>
                         Payments received
                       </Typography>
-                      <Typography variant="h6" sx={{ color: "#fff", mt: 1 }}>
+                      <Typography variant="h6" sx={{ color: "text.primary", mt: 1 }}>
                         {paymentSummary.paidCount} / {selectedLeasePayments.length}
                       </Typography>
                     </Box>
                     <Box
                       sx={{
-                        border: "1px solid rgba(255,255,255,0.08)",
+                        border: "1px solid",
+                        borderColor: "divider",
                         borderRadius: 2,
                         p: 2,
-                        backgroundColor: "rgba(255,255,255,0.03)",
+                        backgroundColor: "background.paper",
                       }}
                     >
                       <Typography variant="caption" sx={{ color: MUTED }}>
                         Outstanding
                       </Typography>
-                      <Typography variant="h6" sx={{ color: "#fff", mt: 1 }}>
+                      <Typography variant="h6" sx={{ color: "text.primary", mt: 1 }}>
                         {formatCurrency(paymentSummary.outstanding)}
                       </Typography>
                     </Box>
@@ -1808,13 +1825,14 @@ function LeaseList() {
 
                   <Box
                     sx={{
-                      border: "1px solid rgba(255,255,255,0.08)",
+                      border: "1px solid",
+                      borderColor: "divider",
                       borderRadius: 2,
                       p: 2,
-                      backgroundColor: "rgba(255,255,255,0.03)",
+                      backgroundColor: "background.paper",
                     }}
                   >
-                    <Typography variant="subtitle2" sx={{ color: "#fff", fontWeight: 700 }}>
+                    <Typography variant="subtitle2" sx={{ color: "text.primary", fontWeight: 700 }}>
                       Recent Payments
                     </Typography>
                     {selectedLeasePayments.length === 0 ? (
@@ -1826,7 +1844,7 @@ function LeaseList() {
                         {selectedLeasePayments.slice(0, 6).map((payment) => (
                           <Box key={payment.id} sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                             <Box>
-                              <Typography variant="body2" sx={{ color: "#fff" }}>
+                              <Typography variant="body2" sx={{ color: "text.primary" }}>
                                 {formatDate(payment.payment_date)}
                               </Typography>
                               <Typography variant="caption" sx={{ color: MUTED }}>
@@ -1834,7 +1852,7 @@ function LeaseList() {
                               </Typography>
                             </Box>
                             <Box sx={{ textAlign: "right" }}>
-                              <Typography variant="body2" sx={{ color: "#fff", fontWeight: 600 }}>
+                              <Typography variant="body2" sx={{ color: "text.primary", fontWeight: 600 }}>
                                 {formatCurrency(payment.amount)}
                               </Typography>
                               <Chip
@@ -1902,7 +1920,7 @@ function LeaseList() {
                         )}
                       </Box>
                       <Box>
-                        <Typography variant="body2" sx={{ color: "#fff" }}>
+                        <Typography variant="body2" sx={{ color: "text.primary" }}>
                           {event.text}
                         </Typography>
                         <Typography variant="caption" sx={{ color: MUTED }}>
@@ -1924,7 +1942,8 @@ function LeaseList() {
               sx={{
                 mt: "auto",
                 p: 2,
-                borderTop: "1px solid rgba(255,255,255,0.08)",
+                borderTop: "1px solid",
+                borderColor: "divider",
                 display: "flex",
                 flexWrap: "wrap",
                 gap: 1,
@@ -1988,10 +2007,10 @@ function LeaseList() {
         fullScreen={isDialogMobile}
         open={offerOpen}
         onClose={() => setOfferOpen(false)}
-        PaperProps={{ sx: { backgroundColor: "#0a0a0f", color: "#fff" } }}
+        PaperProps={{ sx: { backgroundColor: "background.paper", color: "text.primary", border: "1px solid", borderColor: "divider" } }}
       >
         <Box sx={{ p: 2.5 }}>
-          <Typography variant="h6" sx={{ color: "#fff", fontWeight: 700 }}>
+          <Typography variant="h6" sx={{ color: "text.primary", fontWeight: 700 }}>
             Send Renewal Offer
           </Typography>
           <Stack spacing={2} sx={{ mt: 1.5 }}>

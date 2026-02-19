@@ -192,6 +192,9 @@ const headerCellStyle = {
   color: "text.secondary",
   letterSpacing: "0.06em",
   fontSize: 11,
+  fontWeight: 600,
+  backgroundColor: (theme) =>
+    theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
   borderBottom: "1px solid",
   borderColor: "divider",
 };
@@ -347,8 +350,8 @@ const reportEmptyState = () => (
 
 const reportPrintButtonSx = {
   textTransform: "none",
-  borderColor: "rgba(255,255,255,0.15)",
-  color: "rgba(255,255,255,0.75)",
+  borderColor: "divider",
+  color: "text.secondary",
 };
 
 const monthAbbrev = (date) => new Intl.DateTimeFormat("en-US", { month: "short" }).format(date);
@@ -2211,7 +2214,9 @@ const [periods, setPeriods] = useState([]);
             "& td": { fontSize: 12, fontFamily: "monospace" },
             "& .coa-row-menu": { opacity: 0, visibility: "hidden" },
             "&:hover .coa-row-menu": { opacity: 1, visibility: "visible" },
-            bgcolor: isHeader ? "rgba(255,255,255,0.02)" : "transparent",
+            bgcolor: isHeader
+              ? (theme) => (theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)")
+              : "transparent",
             cursor: isHeader && hasChildren ? "pointer" : "pointer",
             fontStyle: isInactive ? "italic" : "normal",
             opacity: isInactive && !showInactiveAccounts ? 0.5 : 1,
@@ -2327,8 +2332,15 @@ const [periods, setPeriods] = useState([]);
 
       {error ? <Alert severity="error" sx={{ mb: 1 }}>{error}</Alert> : null}
 
-      <Paper sx={{ mb: 1 }}>
-        <Tabs value={tab} onChange={(_, v) => setTab(v)}>
+      <Paper sx={{ mb: 1, backgroundColor: "background.paper", border: "1px solid", borderColor: "divider" }}>
+        <Tabs
+          value={tab}
+          onChange={(_, v) => setTab(v)}
+          sx={{
+            "& .MuiTab-root": { textTransform: "none", color: "text.secondary" },
+            "& .Mui-selected": { color: "text.primary" },
+          }}
+        >
           <Tab label="Dashboard" />
           <Tab label="Transactions" />
           <Tab label="Chart of Accounts" />
@@ -2338,14 +2350,14 @@ const [periods, setPeriods] = useState([]);
       </Paper>
 
       {loading ? (
-        <Paper sx={{ p: 1.5, bgcolor: "rgba(255,255,255,0.03)" }}>
+        <Paper sx={{ p: 1.5, bgcolor: "background.paper", border: "1px solid", borderColor: "divider" }}>
           <Typography>Loading...</Typography>
         </Paper>
       ) : null}
 
       {!loading && tab === 0 ? (
         <Box sx={{ display: "grid", gap: 1.5 }}>
-          <Paper sx={{ border: "1px solid rgba(255,255,255,0.08)", p: 1.5, borderRadius: "16px", bgcolor: "rgba(255,255,255,0.03)" }}>
+          <Paper sx={{ border: "1px solid", borderColor: "divider", p: 1.5, borderRadius: "16px", bgcolor: "background.paper" }}>
             <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1, flexWrap: "wrap" }}>
               <Box>
                 <Typography sx={{ fontWeight: 700 }}>Rent Charges</Typography>
@@ -2369,7 +2381,7 @@ const [periods, setPeriods] = useState([]);
                 sx={{
                   textTransform: "none",
                   borderColor: "rgba(124,92,252,0.5)",
-                  color: "rgba(255,255,255,0.8)",
+                  color: "text.secondary",
                 }}
               >
                 Apply Late Fees
@@ -2377,7 +2389,7 @@ const [periods, setPeriods] = useState([]);
             </Box>
           </Paper>
           {!dashboardHasTransactions ? (
-            <Paper sx={{ border: "1px solid rgba(255,255,255,0.08)", p: 6, textAlign: "center", borderRadius: "16px", bgcolor: "rgba(255,255,255,0.03)" }}>
+            <Paper sx={{ border: "1px solid", borderColor: "divider", p: 6, textAlign: "center", borderRadius: "16px", bgcolor: "background.paper" }}>
               <Typography sx={{ fontSize: 24, fontWeight: 700, mb: 1 }}>Set up your books</Typography>
               <Typography sx={{ color: "text.secondary", mb: 2 }}>
                 Record your first transaction to start tracking your finances
@@ -2388,7 +2400,7 @@ const [periods, setPeriods] = useState([]);
                 </Button>
                 <Button
                   variant="outlined"
-                  sx={{ borderColor: "rgba(255,255,255,0.25)", color: "rgba(255,255,255,0.8)", "&:hover": { borderColor: "rgba(255,255,255,0.45)" } }}
+                  sx={{ borderColor: "divider", color: "text.secondary", "&:hover": { borderColor: "text.secondary" } }}
                   onClick={() => setShowExpense(true)}
                 >
                   Record Expense
@@ -2404,16 +2416,16 @@ const [periods, setPeriods] = useState([]);
           ) : (
             <>
               <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: { xs: "1fr", md: "repeat(4, 1fr)" } }}>
-                <Card sx={{ border: "1px solid rgba(255,255,255,0.08)", p: 3, borderRadius: "16px", bgcolor: "rgba(255,255,255,0.03)" }}>
+                <Card sx={{ border: "1px solid", borderColor: "divider", p: 3, borderRadius: "16px", bgcolor: "background.paper" }}>
                   <CardContent sx={{ p: 0 }}>
                     <Typography sx={{ fontSize: 12, color: "text.secondary", mb: 1 }}>Cash Position</Typography>
                     <Box sx={{ alignItems: "center", display: "flex", gap: 1 }}>
                       {dashboardCashMovement === "up" ? (
-                        <TrendingUp sx={{ color: "rgba(255,255,255,0.45)" }} />
+                        <TrendingUp sx={{ color: "text.secondary" }} />
                       ) : (
                         <TrendingDown sx={{ color: "rgba(248,113,113,0.7)" }} />
                       )}
-                      <Typography sx={{ fontSize: 28, color: summaryCash < 0 ? "#fca5a5" : "#fff", fontWeight: 700 }}>
+                      <Typography sx={{ fontSize: 28, color: summaryCash < 0 ? "error.main" : "text.primary", fontWeight: 700 }}>
                         {money(summaryCash)}
                       </Typography>
                     </Box>
@@ -2422,31 +2434,31 @@ const [periods, setPeriods] = useState([]);
                     </Typography>
                   </CardContent>
                 </Card>
-                <Card sx={{ border: "1px solid rgba(255,255,255,0.08)", p: 3, borderRadius: "16px", bgcolor: "rgba(255,255,255,0.03)" }}>
+                <Card sx={{ border: "1px solid", borderColor: "divider", p: 3, borderRadius: "16px", bgcolor: "background.paper" }}>
                   <CardContent sx={{ p: 0 }}>
                     <Typography sx={{ fontSize: 12, color: "text.secondary", mb: 1 }}>Receivable</Typography>
                     <Typography sx={{ fontSize: 11, color: "text.secondary", mb: 1 }}>Outstanding rent & charges</Typography>
-                    <Typography sx={{ fontSize: 28, color: "#fff", fontWeight: 700 }}>{money(summaryReceivable)}</Typography>
+                    <Typography sx={{ fontSize: 28, color: "text.primary", fontWeight: 700 }}>{money(summaryReceivable)}</Typography>
                   </CardContent>
                 </Card>
-                <Card sx={{ border: "1px solid rgba(255,255,255,0.08)", p: 3, borderRadius: "16px", bgcolor: "rgba(255,255,255,0.03)" }}>
+                <Card sx={{ border: "1px solid", borderColor: "divider", p: 3, borderRadius: "16px", bgcolor: "background.paper" }}>
                   <CardContent sx={{ p: 0 }}>
                     <Typography sx={{ fontSize: 12, color: "text.secondary", mb: 1 }}>Payable</Typography>
                     <Typography sx={{ fontSize: 11, color: "text.secondary", mb: 1 }}>Unpaid bills & expenses</Typography>
-                    <Typography sx={{ fontSize: 28, color: "#fff", fontWeight: 700 }}>{money(summaryPayable)}</Typography>
+                    <Typography sx={{ fontSize: 28, color: "text.primary", fontWeight: 700 }}>{money(summaryPayable)}</Typography>
                   </CardContent>
                 </Card>
-                <Card sx={{ border: "1px solid rgba(255,255,255,0.08)", p: 3, borderRadius: "16px", bgcolor: "rgba(255,255,255,0.03)" }}>
+                <Card sx={{ border: "1px solid", borderColor: "divider", p: 3, borderRadius: "16px", bgcolor: "background.paper" }}>
                   <CardContent sx={{ p: 0 }}>
                     <Typography sx={{ fontSize: 12, color: "text.secondary", mb: 1 }}>Net Income</Typography>
                     <Typography sx={{ fontSize: 11, color: "text.secondary", mb: 1 }}>{summaryMonth}</Typography>
-                    <Typography sx={{ fontSize: 28, color: summaryNet < 0 ? "#fca5a5" : "#fff", fontWeight: 700 }}>{money(summaryNet)}</Typography>
+                    <Typography sx={{ fontSize: 28, color: summaryNet < 0 ? "error.main" : "text.primary", fontWeight: 700 }}>{money(summaryNet)}</Typography>
                   </CardContent>
                 </Card>
               </Box>
 
               <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: { xs: "1fr", md: "3fr 2fr" } }}>
-                <Paper sx={{ border: "1px solid rgba(255,255,255,0.08)", p: 1.5, borderRadius: "16px", bgcolor: "rgba(255,255,255,0.03)" }}>
+                <Paper sx={{ border: "1px solid", borderColor: "divider", p: 1.5, borderRadius: "16px", bgcolor: "background.paper" }}>
                   <Typography sx={{ mb: 1, fontWeight: 700, color: "text.secondary" }}>Income vs Expenses - Last 6 Months</Typography>
                   {dashboardCashflowSeries.hasData ? (
                     <Box sx={{ height: 280 }}>
@@ -2466,21 +2478,22 @@ const [periods, setPeriods] = useState([]);
                     <Box
                       sx={{
                         minHeight: 140,
-                        border: "1px dashed rgba(255,255,255,0.14)",
+                        border: "1px dashed",
+                        borderColor: "divider",
                         borderRadius: "10px",
                         display: "grid",
                         placeItems: "center",
                         px: 2,
                       }}
                     >
-                      <Typography sx={{ color: "rgba(255,255,255,0.62)" }}>
+                      <Typography sx={{ color: "text.secondary" }}>
                         No income or expense activity in the last 6 months
                       </Typography>
                     </Box>
                   )}
                 </Paper>
 
-                <Paper sx={{ border: "1px solid rgba(255,255,255,0.08)", p: 1.5, borderRadius: "16px", bgcolor: "rgba(255,255,255,0.03)" }}>
+                <Paper sx={{ border: "1px solid", borderColor: "divider", p: 1.5, borderRadius: "16px", bgcolor: "background.paper" }}>
                   <Typography sx={{ mb: 1, fontWeight: 700, color: "text.secondary" }}>Accounts Receivable Aging</Typography>
                   {summaryReceivable === 0 ? (
                     <Typography sx={{ color: "text.secondary" }}>No outstanding receivables</Typography>
@@ -2494,7 +2507,7 @@ const [periods, setPeriods] = useState([]);
                               <Typography sx={{ fontSize: 12 }}>{row.label}</Typography>
                               <Typography sx={{ fontSize: 12, color: "text.secondary" }}>{money(row.value)}</Typography>
                             </Box>
-                            <Box sx={{ bgcolor: "rgba(255,255,255,0.08)", borderRadius: "999px", height: 8, overflow: "hidden" }}>
+                            <Box sx={{ bgcolor: "action.hover", borderRadius: "999px", height: 8, overflow: "hidden" }}>
                               <Box sx={{ bgcolor: row.color, height: "100%", width: `${pct}%` }} />
                             </Box>
                           </Box>
@@ -2506,12 +2519,12 @@ const [periods, setPeriods] = useState([]);
               </Box>
 
               <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" } }}>
-                <Paper sx={{ border: "1px solid rgba(255,255,255,0.08)", p: 1.5, borderRadius: "16px", bgcolor: "rgba(255,255,255,0.03)" }}>
+                <Paper sx={{ border: "1px solid", borderColor: "divider", p: 1.5, borderRadius: "16px", bgcolor: "background.paper" }}>
                   <Typography sx={{ mb: 1, fontWeight: 700 }}>Recent Transactions</Typography>
                   {recentDashboardTransactions.length === 0 ? (
                     <Typography sx={{ color: "text.secondary" }}>No transactions found</Typography>
                   ) : (
-                    <TableContainer sx={{ overflowX: "auto" }}>
+                    <TableContainer sx={{ overflowX: "auto", "& .MuiTableBody-root .MuiTableCell-root": { color: "text.primary" } }}>
                       <Table size="small">
                         <TableHead>
                           <TableRow>
@@ -2546,12 +2559,12 @@ const [periods, setPeriods] = useState([]);
                     </Link>
                   </Box>
                 </Paper>
-                <Paper sx={{ border: "1px solid rgba(255,255,255,0.08)", p: 1.5, borderRadius: "16px", bgcolor: "rgba(255,255,255,0.03)" }}>
+                <Paper sx={{ border: "1px solid", borderColor: "divider", p: 1.5, borderRadius: "16px", bgcolor: "background.paper" }}>
                   <Typography sx={{ mb: 1, fontWeight: 700 }}>Account Balances</Typography>
                   {topAccountBalances.length === 0 ? (
                     <Typography sx={{ color: "text.secondary" }}>No account activity yet</Typography>
                   ) : (
-                    <TableContainer sx={{ overflowX: "auto" }}>
+                    <TableContainer sx={{ overflowX: "auto", "& .MuiTableBody-root .MuiTableCell-root": { color: "text.primary" } }}>
                       <Table size="small">
                         <TableHead>
                           <TableRow>
@@ -2629,7 +2642,7 @@ const [periods, setPeriods] = useState([]);
                 variant="outlined"
                 size="small"
                 startIcon={<Upload />}
-                sx={{ textTransform: "none", borderRadius: "8px", borderColor: "rgba(255,255,255,0.15)", color: "rgba(255,255,255,0.7)" }}
+                sx={{ textTransform: "none", borderRadius: "8px", borderColor: "divider", color: "text.secondary" }}
                 onClick={startImportDialog}
               >
                 Import
@@ -2638,7 +2651,7 @@ const [periods, setPeriods] = useState([]);
                 variant="outlined"
                 size="small"
                 startIcon={<Rule />}
-                sx={{ textTransform: "none", borderRadius: "8px", borderColor: "rgba(255,255,255,0.15)", color: "rgba(255,255,255,0.7)" }}
+                sx={{ textTransform: "none", borderRadius: "8px", borderColor: "divider", color: "text.secondary" }}
                 onClick={handleManageRules}
               >
                 Rules
@@ -2648,7 +2661,7 @@ const [periods, setPeriods] = useState([]);
                 size="small"
                 onClick={() => setShowTransfer(true)}
                 startIcon={<SwapHoriz />}
-                sx={{ textTransform: "none", borderRadius: "8px", borderColor: "rgba(255,255,255,0.15)", color: "rgba(255,255,255,0.7)" }}
+                sx={{ textTransform: "none", borderRadius: "8px", borderColor: "divider", color: "text.secondary" }}
               >
                 Transfer
               </Button>
@@ -2658,7 +2671,7 @@ const [periods, setPeriods] = useState([]);
                 variant="outlined"
                 size="small"
                 startIcon={<PostAdd />}
-                sx={{ textTransform: "none", borderRadius: "8px", borderColor: "rgba(255,255,255,0.1)", color: "rgba(255,255,255,0.5)" }}
+                sx={{ textTransform: "none", borderRadius: "8px", borderColor: "divider", color: "text.secondary" }}
                 onClick={() => setShowJournal(true)}
               >
                 Journal Entry
@@ -2667,12 +2680,12 @@ const [periods, setPeriods] = useState([]);
                 variant="outlined"
                 size="small"
                 startIcon={<Refresh />}
-                sx={{ textTransform: "none", borderRadius: "8px", borderColor: "rgba(255,255,255,0.1)", color: "rgba(255,255,255,0.5)", fontSize: "0.8rem" }}
+                sx={{ textTransform: "none", borderRadius: "8px", borderColor: "divider", color: "text.secondary", fontSize: "0.8rem" }}
                 onClick={handleRefreshTransactions}
               >
                 Refresh
               </Button>
-              <IconButton size="small" onClick={handleMoreMenu} sx={{ color: "rgba(255,255,255,0.5)" }}>
+              <IconButton size="small" onClick={handleMoreMenu} sx={{ color: "text.secondary" }}>
                 <MoreVert />
               </IconButton>
             </Box>
@@ -3066,13 +3079,15 @@ const [periods, setPeriods] = useState([]);
                         <TableCell
                           colSpan={4}
                           sx={{
-                            borderBottom: "2px solid rgba(255,255,255,0.12)",
+                            borderBottom: "2px solid",
+                            borderColor: "divider",
                             py: 0.5,
                             px: 0.8,
                             fontWeight: 700,
                             color: "text.secondary",
                             fontSize: 12,
-                            backgroundColor: "rgba(255,255,255,0.02)",
+                            backgroundColor: (theme) =>
+                              theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
                           }}
                         >
                           {accountTypeLabel[section.type]}

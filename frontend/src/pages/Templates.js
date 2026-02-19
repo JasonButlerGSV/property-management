@@ -498,7 +498,7 @@ function Templates() {
   };
 
   return (
-    <Box sx={{ minHeight: "100vh", backgroundColor: "#0a0a0f", color: "#fff", p: { xs: 2, md: 3 } }}>
+    <Box sx={{ minHeight: "100vh", backgroundColor: "background.default", color: "text.primary", p: { xs: 2, md: 3 } }}>
       <PageHeader
         title="Templates"
         subtitle="Generate standardized notices, checklists, and addendums."
@@ -509,7 +509,7 @@ function Templates() {
         )}
       />
 
-      <Paper sx={{ mb: 2, bgcolor: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)" }}>
+      <Paper sx={{ mb: 2, bgcolor: "background.paper", border: "1px solid", borderColor: "divider" }}>
         <Tabs value={activeTab} onChange={(_, value) => setActiveTab(value)}>
           <Tab label="Template Library" />
           <Tab label="Template Marketplace" />
@@ -520,15 +520,16 @@ function Templates() {
       {activeTab === 1 ? (
         <Paper
           sx={{
-            border: "1px dashed rgba(255,255,255,0.2)",
+            border: "1px dashed",
+            borderColor: "divider",
             borderRadius: "14px",
             p: 4,
             textAlign: "center",
-            bgcolor: "rgba(255,255,255,0.02)",
+            bgcolor: "background.paper",
           }}
         >
-          <Typography sx={{ color: "#fff", fontWeight: 700, mb: 0.8 }}>Template Marketplace</Typography>
-          <Typography sx={{ color: "rgba(255,255,255,0.6)" }}>Coming Soon</Typography>
+          <Typography sx={{ color: "text.primary", fontWeight: 700, mb: 0.8 }}>Template Marketplace</Typography>
+          <Typography sx={{ color: "text.secondary" }}>Coming Soon</Typography>
         </Paper>
       ) : (
         <>
@@ -541,17 +542,17 @@ function Templates() {
             InputProps={{
               startAdornment: (
                 <InputAdornment position="start">
-                  <SearchIcon sx={{ color: "rgba(255,255,255,0.5)" }} />
+                  <SearchIcon sx={{ color: "text.secondary" }} />
                 </InputAdornment>
               ),
             }}
           />
 
           {loading ? (
-            <Typography sx={{ color: "rgba(255,255,255,0.7)" }}>Loading templates...</Typography>
+            <Typography sx={{ color: "text.secondary" }}>Loading templates...</Typography>
           ) : groupedTemplateCards.length === 0 ? (
-            <Paper sx={{ p: 3, bgcolor: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.08)" }}>
-              <Typography sx={{ color: "rgba(255,255,255,0.7)" }}>
+            <Paper sx={{ p: 3, bgcolor: "background.paper", border: "1px solid", borderColor: "divider" }}>
+              <Typography sx={{ color: "text.secondary" }}>
                 No templates match your search.
               </Typography>
             </Paper>
@@ -560,10 +561,10 @@ function Templates() {
               {groupedTemplateCards.map((section) => (
                 <Box key={section.category}>
                   <Box sx={{ display: "flex", alignItems: "center", gap: 1.2, mb: 1.2 }}>
-                    <Typography sx={{ color: "rgba(255,255,255,0.8)", fontSize: 13, fontWeight: 700 }}>
+                    <Typography sx={{ color: "text.secondary", fontSize: 13, fontWeight: 700 }}>
                       {section.category}
                     </Typography>
-                    <Divider sx={{ flex: 1, borderColor: "rgba(255,255,255,0.12)" }} />
+                    <Divider sx={{ flex: 1, borderColor: "divider" }} />
                   </Box>
                   <Box
                     sx={{
@@ -577,8 +578,9 @@ function Templates() {
                         key={template.id}
                         sx={{
                           height: 248,
-                          backgroundColor: "rgba(255,255,255,0.03)",
-                          border: "1px solid rgba(255,255,255,0.08)",
+                          backgroundColor: "background.paper",
+                          border: "1px solid",
+                          borderColor: "divider",
                         }}
                       >
                         <CardContent sx={{ p: 2, display: "flex", flexDirection: "column", height: "100%" }}>
@@ -601,7 +603,7 @@ function Templates() {
                               <Box>
                                 <Typography
                                   noWrap
-                                  sx={{ fontWeight: 700, color: "#fff", lineHeight: 1.2, maxWidth: "100%" }}
+                                  sx={{ fontWeight: 700, color: "text.primary", lineHeight: 1.2, maxWidth: "100%" }}
                                 >
                                   {template.name}
                                 </Typography>
@@ -610,11 +612,13 @@ function Templates() {
                                   label={typeLabel}
                                   sx={{
                                     mt: 0.4,
-                                    bgcolor: "rgba(255,255,255,0.06)",
-                                    color: "rgba(255,255,255,0.72)",
+                                    bgcolor: (theme) =>
+                                      theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
+                                    color: "text.secondary",
                                     fontSize: 10,
                                     height: 18,
-                                    border: "1px solid rgba(255,255,255,0.12)",
+                                    border: "1px solid",
+                                    borderColor: "divider",
                                   }}
                                 />
                               </Box>
@@ -626,7 +630,7 @@ function Templates() {
                           <Typography
                             sx={{
                               mt: 1.2,
-                              color: "rgba(255,255,255,0.62)",
+                              color: "text.secondary",
                               fontSize: 12,
                               lineHeight: 1.35,
                               overflow: "hidden",
@@ -649,7 +653,7 @@ function Templates() {
                             </Button>
                             <Stack direction="row" spacing={0.5}>
                               <Tooltip title="Edit template">
-                                <IconButton size="small" onClick={() => openEditEditor(template)} sx={{ color: "rgba(255,255,255,0.72)" }}>
+                                <IconButton size="small" onClick={() => openEditEditor(template)} sx={{ color: "text.secondary" }}>
                                   <EditIcon fontSize="small" />
                                 </IconButton>
                               </Tooltip>
@@ -673,17 +677,17 @@ function Templates() {
         </>
       )}
 
-      <Dialog open={generateOpen} onClose={() => setGenerateOpen(false)} fullWidth maxWidth="md" PaperProps={{ sx: { backgroundColor: "#0d0d14", border: "1px solid rgba(255,255,255,0.08)" } }}>
-        <DialogTitle sx={{ color: "#fff" }}>
+      <Dialog open={generateOpen} onClose={() => setGenerateOpen(false)} fullWidth maxWidth="md" PaperProps={{ sx: { backgroundColor: "background.paper", border: "1px solid", borderColor: "divider" } }}>
+        <DialogTitle sx={{ color: "text.primary" }}>
           Generate from Template
-          <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.55)", mt: 0.5 }}>
+          <Typography variant="body2" sx={{ color: "text.secondary", mt: 0.5 }}>
             {selectedTemplate?.name || ""}
           </Typography>
         </DialogTitle>
         <DialogContent sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
           <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
             <FormControl fullWidth size="small">
-              <InputLabel sx={{ color: "rgba(255,255,255,0.6)" }}>Lease (optional)</InputLabel>
+              <InputLabel sx={{ color: "text.secondary" }}>Lease (optional)</InputLabel>
               <Select
                 value={selectedLeaseId}
                 label="Lease (optional)"
@@ -694,7 +698,7 @@ function Templates() {
                   const leaseTenant = lease?.tenant || lease?.tenant_detail?.id || "";
                   if (leaseTenant) setSelectedTenantId(String(leaseTenant));
                 }}
-                sx={{ color: "#fff" }}
+                sx={{ color: "text.primary" }}
               >
                 <MenuItem value="">
                   <em>None</em>
@@ -713,12 +717,12 @@ function Templates() {
               </Select>
             </FormControl>
             <FormControl fullWidth size="small">
-              <InputLabel sx={{ color: "rgba(255,255,255,0.6)" }}>Tenant (optional)</InputLabel>
+              <InputLabel sx={{ color: "text.secondary" }}>Tenant (optional)</InputLabel>
               <Select
                 value={selectedTenantId}
                 label="Tenant (optional)"
                 onChange={(event) => setSelectedTenantId(event.target.value)}
-                sx={{ color: "#fff" }}
+                sx={{ color: "text.primary" }}
               >
                 <MenuItem value="">
                   <em>None</em>
@@ -734,7 +738,7 @@ function Templates() {
 
           {customPlaceholderFields.length > 0 ? (
             <Box>
-              <Typography sx={{ color: "#fff", fontWeight: 600, mb: 1 }}>Custom Fields</Typography>
+              <Typography sx={{ color: "text.primary", fontWeight: 600, mb: 1 }}>Custom Fields</Typography>
               <Grid container spacing={1.2}>
                 {customPlaceholderFields.map((fieldName) => (
                   <Grid item xs={12} md={6} key={fieldName}>
@@ -756,23 +760,24 @@ function Templates() {
             </Box>
           ) : null}
 
-          <Divider sx={{ borderColor: "rgba(255,255,255,0.08)" }} />
-          <Typography sx={{ color: "#fff", fontWeight: 600 }}>Preview</Typography>
+          <Divider sx={{ borderColor: "divider" }} />
+          <Typography sx={{ color: "text.primary", fontWeight: 600 }}>Preview</Typography>
           <Box
             sx={{
               maxHeight: 320,
               overflowY: "auto",
-              backgroundColor: "rgba(255,255,255,0.02)",
-              border: "1px solid rgba(255,255,255,0.08)",
+              backgroundColor: "background.paper",
+              border: "1px solid",
+              borderColor: "divider",
               borderRadius: 1,
               p: 2,
-              color: "rgba(255,255,255,0.82)",
+              color: "text.primary",
             }}
             dangerouslySetInnerHTML={{ __html: previewHtml }}
           />
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => setGenerateOpen(false)} sx={{ color: "rgba(255,255,255,0.55)", textTransform: "none" }}>
+          <Button onClick={() => setGenerateOpen(false)} sx={{ color: "text.secondary", textTransform: "none" }}>
             Cancel
           </Button>
           <Button
@@ -787,15 +792,15 @@ function Templates() {
             onClick={() => handleGenerate("pdf", true)}
             disabled={generateBusy || !selectedTemplate}
             variant="outlined"
-            sx={{ borderColor: ACCENT, color: "#d8ccff", textTransform: "none" }}
+            sx={{ borderColor: ACCENT, color: ACCENT, textTransform: "none" }}
           >
             Generate &amp; Send to Tenant
           </Button>
         </DialogActions>
       </Dialog>
 
-      <Dialog open={editorOpen} onClose={() => setEditorOpen(false)} fullWidth maxWidth="lg" PaperProps={{ sx: { backgroundColor: "#0d0d14", border: "1px solid rgba(255,255,255,0.08)" } }}>
-        <DialogTitle sx={{ color: "#fff" }}>
+      <Dialog open={editorOpen} onClose={() => setEditorOpen(false)} fullWidth maxWidth="lg" PaperProps={{ sx: { backgroundColor: "background.paper", border: "1px solid", borderColor: "divider" } }}>
+        <DialogTitle sx={{ color: "text.primary" }}>
           {editingTemplate ? "Edit Template" : "Create Custom Template"}
         </DialogTitle>
         <DialogContent sx={{ pt: "16px !important" }}>
@@ -841,11 +846,11 @@ function Templates() {
               </Stack>
             </Grid>
             <Grid item xs={12} md={4}>
-              <Box sx={{ p: 2, backgroundColor: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 1 }}>
-                <Typography sx={{ color: "#fff", fontWeight: 700, mb: 1 }}>
+              <Box sx={{ p: 2, backgroundColor: "background.paper", border: "1px solid", borderColor: "divider", borderRadius: 1 }}>
+                <Typography sx={{ color: "text.primary", fontWeight: 700, mb: 1 }}>
                   Available Placeholders
                 </Typography>
-                <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.55)", mb: 1.5 }}>
+                <Typography variant="body2" sx={{ color: "text.secondary", mb: 1.5 }}>
                   Insert placeholders exactly as <code>{"{{placeholder_name}}"}</code>.
                 </Typography>
                 <Stack direction="row" spacing={0.8} useFlexGap flexWrap="wrap">
@@ -874,7 +879,7 @@ function Templates() {
           </Grid>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => setEditorOpen(false)} sx={{ color: "rgba(255,255,255,0.55)", textTransform: "none" }}>
+          <Button onClick={() => setEditorOpen(false)} sx={{ color: "text.secondary", textTransform: "none" }}>
             Cancel
           </Button>
           <Button onClick={handleSaveTemplate} disabled={editorBusy} variant="contained" sx={{ backgroundColor: ACCENT, textTransform: "none" }}>

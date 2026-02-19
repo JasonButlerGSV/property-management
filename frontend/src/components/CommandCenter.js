@@ -436,6 +436,18 @@ export default function CommandCenter({
     return () => clearTimeout(timer);
   }, [open, queuedCommand, isProcessing, handleSend, onConsumeQueuedCommand]);
 
+  useEffect(() => {
+    if (!open) {
+      // MUI Modal sometimes fails to restore body scroll
+      document.body.style.overflow = "";
+      document.body.style.paddingRight = "";
+    }
+    return () => {
+      document.body.style.overflow = "";
+      document.body.style.paddingRight = "";
+    };
+  }, [open]);
+
   const quickActions = useMemo(() => buildQuickActions(taskRows), [taskRows]);
   const pendingCount = taskRows.length;
   const hasConversation = Array.isArray(commandHistory) && commandHistory.length > 0;
@@ -447,6 +459,7 @@ export default function CommandCenter({
       onClose={onClose}
       closeAfterTransition
       disableAutoFocus
+      disableScrollLock
       sx={{
         zIndex: OVERLAY_Z_INDEX,
         "@keyframes commandAmbientDrift": {

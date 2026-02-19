@@ -158,7 +158,7 @@ const getBackgroundMeta = (value) => {
   if (normalized === "clear") return { label: "Clear", color: "#27ca40", status: "clear" };
   if (normalized === "review_needed") return { label: "Review Needed", color: "#f59e0b", status: "review" };
   if (normalized === "flagged") return { label: "Flagged", color: "#ef4444", status: "flagged" };
-  return { label: "-", color: "rgba(255,255,255,0.45)", status: "pending" };
+  return { label: "-", color: "text.secondary", status: "pending" };
 };
 
 const normalizeRecommendationFilter = (value) => `${value || "all"}`.toLowerCase();
@@ -488,7 +488,7 @@ function ScreeningList() {
   }
 
   return (
-    <Box sx={{ p: 1, color: "#fff" }}>
+    <Box sx={{ p: 1, color: "text.primary" }}>
       <PageHeader
         title="Screenings"
         subtitle="Review tenant background checks and manage screening workflow."
@@ -504,7 +504,7 @@ function ScreeningList() {
           InputProps={{
             startAdornment: (
               <InputAdornment position="start">
-                <SearchIcon sx={{ color: MUTED, fontSize: 18 }} />
+                <SearchIcon sx={{ color: "text.secondary", fontSize: 18 }} />
               </InputAdornment>
             ),
           }}
@@ -545,8 +545,9 @@ function ScreeningList() {
         component={Paper}
         sx={{
           borderRadius: 2,
-          border: "1px solid rgba(255,255,255,0.06)",
-          bgcolor: "transparent",
+          border: "1px solid",
+          borderColor: "divider",
+          bgcolor: "background.paper",
           overflowX: "auto",
         }}
       >
@@ -580,7 +581,7 @@ function ScreeningList() {
                     {search || consentFilter !== "all" || reportFilter !== "all" || recommendationFilter !== "all" ? (
                       <>
                         <Typography sx={{ color: MUTED, fontWeight: 600 }}>No screenings match your filters.</Typography>
-                        <Typography sx={{ color: "rgba(255,255,255,0.5)", mt: 0.5 }}>Try adjusting the search or filters.</Typography>
+                        <Typography sx={{ color: "text.secondary", mt: 0.5 }}>Try adjusting the search or filters.</Typography>
                       </>
                     ) : (
                       <EmptyState
@@ -635,14 +636,16 @@ function ScreeningList() {
                     onClick={() => handleOpenDrawer(screening)}
                     sx={{
                       cursor: "pointer",
-                      borderBottom: "1px solid rgba(255,255,255,0.04)",
+                      borderBottom: "1px solid",
+                      borderColor: "divider",
                       "&:hover": {
-                        backgroundColor: "rgba(255,255,255,0.02)",
+                        backgroundColor: (theme) =>
+                          theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
                       },
                     }}
                   >
                     <TableCell>
-                      <Typography sx={{ fontWeight: 700, color: "#fff" }}>{tenantName}</Typography>
+                      <Typography sx={{ fontWeight: 700, color: "text.primary" }}>{tenantName}</Typography>
                       <Typography sx={{ color: MUTED, fontSize: "0.75rem" }}>{tenantEmail}</Typography>
                     </TableCell>
                     <TableCell>
@@ -686,7 +689,7 @@ function ScreeningList() {
                           </Typography>
                         </Box>
                       ) : (
-                        <Typography sx={{ color: "rgba(255,255,255,0.45)" }}>-</Typography>
+                          <Typography sx={{ color: "text.secondary" }}>-</Typography>
                       )}
                     </TableCell>
                     <TableCell>
@@ -715,7 +718,7 @@ function ScreeningList() {
                             variant="outlined"
                             onClick={() => handleResendConsent(screening)}
                             disabled={actionLoading === `resend-${screening.id}`}
-                            sx={{ borderColor: "rgba(255,255,255,0.35)", color: MUTED, minWidth: 0, px: 1 }}
+                            sx={{ borderColor: "divider", color: "text.secondary", minWidth: 0, px: 1 }}
                           >
                             Resend Consent
                           </Button>
@@ -730,7 +733,7 @@ function ScreeningList() {
                               minWidth: 0,
                               px: 1.2,
                               backgroundColor: ACCENT,
-                              color: "#fff",
+                              color: "common.white",
                             }}
                           >
                             Run Screening
@@ -747,7 +750,7 @@ function ScreeningList() {
                           </Button>
                         ) : null}
                         <Tooltip title="More actions">
-                          <IconButton size="small" onClick={(event) => showMenu(event, screening)} sx={{ color: "rgba(255,255,255,0.7)" }}>
+                          <IconButton size="small" onClick={(event) => showMenu(event, screening)} sx={{ color: "text.secondary" }}>
                             <MoreVertIcon sx={{ fontSize: 18 }} />
                           </IconButton>
                         </Tooltip>
@@ -767,17 +770,18 @@ function ScreeningList() {
         PaperProps={{
           sx: {
             width: { xs: "100%", md: 550 },
-            backgroundColor: "#0d0d14",
-            borderLeft: "1px solid rgba(255,255,255,0.12)",
+            backgroundColor: "background.paper",
+            borderLeft: "1px solid",
+            borderColor: "divider",
           },
         }}
       >
         {selected ? (
           <Box sx={{ display: "flex", flexDirection: "column", height: "100%" }}>
-            <Box sx={{ p: 3, borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
+            <Box sx={{ p: 3, borderBottom: "1px solid", borderColor: "divider" }}>
               <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 1.3 }}>
                 <Box>
-                  <Typography variant="h5" sx={{ fontWeight: 700, color: "#fff" }}>
+                  <Typography variant="h5" sx={{ fontWeight: 700, color: "text.primary" }}>
                     {getTenantName(selected)}
                   </Typography>
                   <Typography sx={{ color: MUTED, mt: 0.5 }}>
@@ -794,7 +798,7 @@ function ScreeningList() {
                       fontWeight: 600,
                     }}
                   />
-                  <IconButton onClick={handleCloseDrawer} sx={{ color: "rgba(255,255,255,0.65)" }}>
+                  <IconButton onClick={handleCloseDrawer} sx={{ color: "text.secondary" }}>
                     <CloseIcon />
                   </IconButton>
                 </Box>
@@ -803,7 +807,7 @@ function ScreeningList() {
               <Box sx={{ mt: 2, display: "flex", gap: 1.5 }}>
                 {(() => {
                   const scoreValue = Number(selected?.credit_score || 0);
-                  const scoreMeta = scoreValue ? scoreStyle(scoreValue) : { color: MUTED, label: "-", bg: "rgba(255,255,255,0.06)" };
+                  const scoreMeta = scoreValue ? scoreStyle(scoreValue) : { color: MUTED, label: "-", bg: "action.hover" };
                   const backgroundMeta = getBackgroundMeta(selected.background_check);
                   const recommendationMeta = getRecommendationMeta(selected.recommendation);
 
@@ -814,8 +818,9 @@ function ScreeningList() {
                           flex: 1,
                           p: 2,
                           borderRadius: 2,
-                          backgroundColor: "rgba(255,255,255,0.03)",
-                          border: "1px solid rgba(255,255,255,0.06)",
+                          backgroundColor: "background.paper",
+                          border: "1px solid",
+                          borderColor: "divider",
                         }}
                       >
                         <Typography sx={{ color: MUTED, fontSize: 11, mb: 0.5 }}>Credit Score</Typography>
@@ -829,8 +834,9 @@ function ScreeningList() {
                           flex: 1,
                           p: 2,
                           borderRadius: 2,
-                          backgroundColor: "rgba(255,255,255,0.03)",
-                          border: "1px solid rgba(255,255,255,0.06)",
+                          backgroundColor: "background.paper",
+                          border: "1px solid",
+                          borderColor: "divider",
                         }}
                       >
                         <Typography sx={{ color: MUTED, fontSize: 11, mb: 0.5 }}>Background</Typography>
@@ -841,8 +847,9 @@ function ScreeningList() {
                           flex: 1,
                           p: 2,
                           borderRadius: 2,
-                          backgroundColor: "rgba(255,255,255,0.03)",
-                          border: "1px solid rgba(255,255,255,0.06)",
+                          backgroundColor: "background.paper",
+                          border: "1px solid",
+                          borderColor: "divider",
                         }}
                       >
                         <Typography sx={{ color: MUTED, fontSize: 11, mb: 0.5 }}>Recommendation</Typography>
@@ -862,14 +869,14 @@ function ScreeningList() {
               </Box>
             </Box>
 
-            <Box sx={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
+            <Box sx={{ borderBottom: "1px solid", borderColor: "divider" }}>
               <Tabs
                 value={activeTab}
                 onChange={(event, next) => setActiveTab(next)}
                 sx={{
                   px: 1,
-                  "& .MuiTab-root": { textTransform: "none", color: "rgba(255,255,255,0.6)", minHeight: 40 },
-                  "& .Mui-selected": { color: "#fff" },
+                  "& .MuiTab-root": { textTransform: "none", color: "text.secondary", minHeight: 40 },
+                  "& .Mui-selected": { color: "text.primary" },
                 }}
               >
                 <Tab label="Credit Report" />
@@ -881,7 +888,7 @@ function ScreeningList() {
 
             <Box sx={{ flex: 1, overflowY: "auto", p: 2 }}>
               <TabPanel value={activeTab} index={0}>
-                <Paper sx={{ p: 2, borderRadius: 2, border: "1px solid rgba(255,255,255,0.06)" }}>
+                <Paper sx={{ p: 2, borderRadius: 2, border: "1px solid", borderColor: "divider", backgroundColor: "background.paper" }}>
                   <Typography sx={{ color: MUTED, mb: 1 }}>Credit Report</Typography>
                   <Box
                     sx={{
@@ -889,14 +896,17 @@ function ScreeningList() {
                       placeItems: "center",
                       height: 130,
                       borderRadius: 2,
-                      border: "1px solid rgba(255,255,255,0.08)",
-                      background:
+                      border: "1px solid",
+                      borderColor: "divider",
+                      background: (theme) =>
                         selected?.credit_score
-                          ? `conic-gradient(from 0deg, ${scoreStyle(selected.credit_score).color} 0deg, ${scoreStyle(selected.credit_score).color} ${(Number(selected.credit_score || 0) / 850) * 100}%, rgba(255,255,255,0.08) ${(Number(selected.credit_score || 0) / 850) * 100}%, rgba(255,255,255,0.08) 360deg)`
-                          : "rgba(255,255,255,0.02)",
+                          ? `conic-gradient(from 0deg, ${scoreStyle(selected.credit_score).color} 0deg, ${scoreStyle(selected.credit_score).color} ${(Number(selected.credit_score || 0) / 850) * 100}%, ${theme.palette.divider} ${(Number(selected.credit_score || 0) / 850) * 100}%, ${theme.palette.divider} 360deg)`
+                          : theme.palette.mode === "dark"
+                            ? "rgba(255,255,255,0.02)"
+                            : "rgba(0,0,0,0.02)",
                     }}
                   >
-                    <Typography sx={{ fontWeight: 700, fontSize: 28, color: "#fff" }}>
+                    <Typography sx={{ fontWeight: 700, fontSize: 28, color: "text.primary" }}>
                       {selected.credit_score || "-"}
                     </Typography>
                   </Box>
@@ -912,8 +922,8 @@ function ScreeningList() {
                         : null;
                       return (
                         <Box key={factor.key} sx={{ flex: 1 }}>
-                          <Typography sx={{ color: "rgba(255,255,255,0.55)", fontSize: 11 }}>{factor.key}</Typography>
-                          <Typography sx={{ color: "#fff", fontWeight: 600 }}>{detail || "No details"}</Typography>
+                          <Typography sx={{ color: "text.secondary", fontSize: 11 }}>{factor.key}</Typography>
+                          <Typography sx={{ color: "text.primary", fontWeight: 600 }}>{detail || "No details"}</Typography>
                         </Box>
                       );
                     })}
@@ -926,7 +936,7 @@ function ScreeningList() {
                 </Paper>
               </TabPanel>
               <TabPanel value={activeTab} index={1}>
-                <Paper sx={{ p: 2, borderRadius: 2, border: "1px solid rgba(255,255,255,0.06)" }}>
+                <Paper sx={{ p: 2, borderRadius: 2, border: "1px solid", borderColor: "divider", backgroundColor: "background.paper" }}>
                   <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 2 }}>
                     <Typography sx={{ color: MUTED }}>Status</Typography>
                     <Typography sx={{ color: getBackgroundMeta(selected.background_check).color, fontWeight: 700 }}>
@@ -952,7 +962,7 @@ function ScreeningList() {
               </TabPanel>
 
               <TabPanel value={activeTab} index={2}>
-                <Paper sx={{ p: 2, borderRadius: 2, border: "1px solid rgba(255,255,255,0.06)" }}>
+                <Paper sx={{ p: 2, borderRadius: 2, border: "1px solid", borderColor: "divider", backgroundColor: "background.paper" }}>
                   {[
                     { label: "Screening requested", value: selected.created_at },
                     { label: "Consent link sent", value: selected.updated_at },
@@ -965,10 +975,10 @@ function ScreeningList() {
                       <Box key={event.label} sx={{ display: "flex", alignItems: "flex-start", gap: 1.2, mb: isLast ? 0 : 1.2 }}>
                         <Box sx={{ position: "relative", display: "flex", justifyContent: "center", width: 12, mt: 0.4 }}>
                           <Box sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: ACCENT }} />
-                          {!isLast ? <Box sx={{ width: 1.2, backgroundColor: "rgba(255,255,255,0.3)", mt: 0.4, flex: 1 }} /> : null}
+                          {!isLast ? <Box sx={{ width: 1.2, backgroundColor: "divider", mt: 0.4, flex: 1 }} /> : null}
                         </Box>
                         <Box>
-                          <Typography sx={{ color: "#fff", fontWeight: 600 }}>{event.label}</Typography>
+                          <Typography sx={{ color: "text.primary", fontWeight: 600 }}>{event.label}</Typography>
                           <Typography sx={{ color: MUTED, fontSize: "0.75rem" }}>
                             {event.value ? formatDate(event.value) : "Awaiting"}
                           </Typography>
@@ -985,16 +995,16 @@ function ScreeningList() {
                           sx={{
                             width: 30,
                             height: 30,
-                            bgcolor: "rgba(255,255,255,0.08)",
+                            bgcolor: "action.hover",
                             fontSize: 12,
-                            color: "rgba(255,255,255,0.55)",
+                            color: "text.secondary",
                           }}
                         >
                           <TimelineIcon sx={{ fontSize: 14 }} />
                         </Avatar>
                         <Typography
                           sx={{
-                            color: "rgba(255,255,255,0.5)",
+                            color: "text.secondary",
                             whiteSpace: "nowrap",
                             overflow: "hidden",
                             textOverflow: "ellipsis",
@@ -1008,7 +1018,7 @@ function ScreeningList() {
                           variant="outlined"
                           endIcon={<ContentCopyIcon />}
                           onClick={copyConsentLink}
-                          sx={{ borderColor: "rgba(255,255,255,0.25)", color: MUTED }}
+                          sx={{ borderColor: "divider", color: "text.secondary" }}
                         >
                           Copy
                         </Button>
@@ -1020,12 +1030,12 @@ function ScreeningList() {
 
               <TabPanel value={activeTab} index={3}>
                 {getApplication(selected) ? (
-                  <Paper sx={{ p: 2, borderRadius: 2, border: "1px solid rgba(255,255,255,0.06)" }}>
+                  <Paper sx={{ p: 2, borderRadius: 2, border: "1px solid", borderColor: "divider", backgroundColor: "background.paper" }}>
                     {(() => {
                       const app = getApplication(selected);
                       return (
                         <>
-                          <Typography sx={{ fontWeight: 700, color: "#fff" }}>{app.applicant_name || getTenantName(selected)}</Typography>
+                          <Typography sx={{ fontWeight: 700, color: "text.primary" }}>{app.applicant_name || getTenantName(selected)}</Typography>
                           <Typography sx={{ color: MUTED, mt: 0.6 }}>Unit: {app.unit || "-"}</Typography>
                           <Typography sx={{ color: MUTED, mt: 0.4 }}>Income: {app.income || "-"}</Typography>
                           <Typography sx={{ color: MUTED, mt: 0.4 }}>Status: {app.status || "-"}</Typography>
@@ -1044,7 +1054,7 @@ function ScreeningList() {
                     })()}
                   </Paper>
                 ) : (
-                  <Paper sx={{ p: 2, borderRadius: 2, border: "1px solid rgba(255,255,255,0.06)" }}>
+                  <Paper sx={{ p: 2, borderRadius: 2, border: "1px solid", borderColor: "divider", backgroundColor: "background.paper" }}>
                     <Typography sx={{ color: MUTED }}>This screening is not linked to an application.</Typography>
                   </Paper>
                 )}
@@ -1057,11 +1067,12 @@ function ScreeningList() {
                 bottom: 0,
                 px: 2,
                 py: 2,
-                borderTop: "1px solid rgba(255,255,255,0.06)",
+                borderTop: "1px solid",
+                borderColor: "divider",
                 display: "flex",
                 gap: 1,
                 flexWrap: "wrap",
-                backgroundColor: "#0d0d14",
+                backgroundColor: "background.paper",
               }}
             >
               {selected?.status === "completed" && !["approved", "denied"].includes((selected?.recommendation || "").toLowerCase()) ? (
@@ -1095,7 +1106,7 @@ function ScreeningList() {
                   variant="outlined"
                   onClick={() => handleResendConsent(selected)}
                   disabled={actionLoading === `resend-${selected.id}`}
-                  sx={{ borderColor: "rgba(255,255,255,0.35)", color: MUTED, textTransform: "none" }}
+                  sx={{ borderColor: "divider", color: "text.secondary", textTransform: "none" }}
                 >
                   Resend Consent
                 </Button>

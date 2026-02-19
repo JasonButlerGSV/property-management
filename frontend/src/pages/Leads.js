@@ -235,9 +235,11 @@ const getPriorityColor = (priority = "cold") => {
 
 const getStageColor = () => {
   return {
-    backgroundColor: "rgba(255,255,255,0.04)",
-    color: "rgba(255,255,255,0.82)",
-    border: "1px solid rgba(255,255,255,0.12)",
+    backgroundColor: (theme) =>
+      theme.palette.mode === "dark" ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.04)",
+    color: "text.secondary",
+    border: "1px solid",
+    borderColor: "divider",
     textTransform: "capitalize",
     fontWeight: 500,
     fontSize: "0.67rem",
@@ -345,22 +347,23 @@ function LeadCard({ lead, onClick }) {
     <Box
       onClick={() => onClick(lead)}
       sx={{
-        backgroundColor: "rgba(255,255,255,0.03)",
-        border: "1px solid rgba(255,255,255,0.06)",
+        backgroundColor: "background.paper",
+        border: "1px solid",
+        borderColor: "divider",
         borderRadius: 1.5,
         p: 1.2,
         cursor: "pointer",
-        "&:hover": { borderColor: "rgba(124,92,252,0.3)" },
+        "&:hover": { borderColor: "primary.main" },
         transition: "all 0.15s",
       }}
     >
-      <Typography variant="body2" sx={{ fontWeight: 600, color: "#fff", fontSize: 13, lineHeight: 1.2 }}>
+      <Typography variant="body2" sx={{ fontWeight: 600, color: "text.primary", fontSize: 13, lineHeight: 1.2 }}>
         {getLeadName(lead)}
       </Typography>
       <Typography
         variant="caption"
         sx={{
-          color: "rgba(255,255,255,0.6)",
+          color: "text.secondary",
           fontSize: 11,
           display: "block",
           mt: 0.35,
@@ -374,7 +377,7 @@ function LeadCard({ lead, onClick }) {
       </Typography>
       <Box sx={{ display: "flex", alignItems: "center", gap: 0.8, mt: 0.8 }}>
         <Box sx={{ width: 8, height: 8, borderRadius: "50%", backgroundColor: priorityDot }} />
-        <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.65)", fontSize: 11 }}>
+        <Typography variant="caption" sx={{ color: "text.secondary", fontSize: 11 }}>
           {priorityLabel}
         </Typography>
       </Box>
@@ -963,7 +966,7 @@ function Leads() {
   }, [progressIndex, selectedLead]);
 
   return (
-    <Box sx={{ color: "#fff" }}>
+    <Box sx={{ color: "text.primary" }}>
       {error ? (
         <Alert severity="error" sx={{ mb: 2 }}>
           {error}
@@ -1083,14 +1086,15 @@ function Leads() {
                 p: 5,
                 borderRadius: 2,
                 textAlign: "center",
-                backgroundColor: "rgba(255,255,255,0.03)",
-                border: "1px solid rgba(255,255,255,0.06)",
+                backgroundColor: "background.paper",
+                border: "1px solid",
+                borderColor: "divider",
               }}
             >
-              <Typography variant="h6" sx={{ color: "#fff", mb: 1 }}>
+              <Typography variant="h6" sx={{ color: "text.primary", mb: 1 }}>
                 No leads yet
               </Typography>
-              <Typography sx={{ color: "rgba(255,255,255,0.6)", mb: 2 }}>
+              <Typography sx={{ color: "text.secondary", mb: 2 }}>
                 Leads will appear here as prospects inquire about your listings
               </Typography>
               <Button variant="contained" onClick={openAddLead} startIcon={<Add />} sx={{ backgroundColor: ACCENT }}>
@@ -1116,8 +1120,9 @@ function Leads() {
                       sx={{
                         display: "flex",
                         flexDirection: "column",
-                        backgroundColor: (theme) =>
-                          theme.palette.mode === "dark" ? "rgba(255,255,255,0.02)" : "rgba(0,0,0,0.02)",
+                        backgroundColor: "background.paper",
+                        border: "1px solid",
+                        borderColor: "divider",
                         borderRadius: 1.5,
                         minHeight: 300,
                         maxHeight: "calc(100vh - 280px)",
@@ -1149,7 +1154,8 @@ function Leads() {
                               display: "flex",
                               flexDirection: "column",
                               gap: 1,
-                              borderTop: "1px solid rgba(255,255,255,0.06)",
+                              borderTop: "1px solid",
+                              borderColor: "divider",
                               backgroundColor: snapshot.isDraggingOver ? "rgba(124,92,252,0.08)" : "transparent",
                             }}
                           >
@@ -1181,7 +1187,7 @@ function Leads() {
                                 sx={{
                                   py: 2,
                                   textAlign: "center",
-                                  color: "rgba(255,255,255,0.35)",
+                                  color: "text.secondary",
                                   fontSize: 11,
                                 }}
                               >
@@ -1200,20 +1206,29 @@ function Leads() {
           ) : (
             <TableContainer
               component={Paper}
-              sx={{ backgroundColor: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.08)" }}
+              sx={{
+                backgroundColor: "background.paper",
+                border: "1px solid",
+                borderColor: "divider",
+                "& .MuiTableBody-root .MuiTableRow-root:hover": {
+                  backgroundColor: (theme) =>
+                    theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
+                },
+                "& .MuiTableBody-root .MuiTableCell-root": { color: "text.primary" },
+              }}
             >
               <Table size="small">
                 <TableHead>
-                  <TableRow>
-                    <TableCell sx={{ color: "rgba(255,255,255,0.7)" }}>Lead</TableCell>
-                    <TableCell sx={{ color: "rgba(255,255,255,0.7)" }}>Source</TableCell>
-                    <TableCell sx={{ color: "rgba(255,255,255,0.7)" }}>Interested In</TableCell>
-                    <TableCell sx={{ color: "rgba(255,255,255,0.7)" }}>Stage</TableCell>
-                    <TableCell sx={{ color: "rgba(255,255,255,0.7)" }}>Priority</TableCell>
-                    <TableCell sx={{ color: "rgba(255,255,255,0.7)" }}>Tour Date</TableCell>
-                    <TableCell sx={{ color: "rgba(255,255,255,0.7)" }}>Follow-up</TableCell>
-                    <TableCell sx={{ color: "rgba(255,255,255,0.7)" }}>Days</TableCell>
-                    <TableCell sx={{ color: "rgba(255,255,255,0.7)" }}>Actions</TableCell>
+                  <TableRow sx={{ backgroundColor: (theme) => theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)" }}>
+                    <TableCell sx={{ color: "text.secondary", fontWeight: 600 }}>Lead</TableCell>
+                    <TableCell sx={{ color: "text.secondary", fontWeight: 600 }}>Source</TableCell>
+                    <TableCell sx={{ color: "text.secondary", fontWeight: 600 }}>Interested In</TableCell>
+                    <TableCell sx={{ color: "text.secondary", fontWeight: 600 }}>Stage</TableCell>
+                    <TableCell sx={{ color: "text.secondary", fontWeight: 600 }}>Priority</TableCell>
+                    <TableCell sx={{ color: "text.secondary", fontWeight: 600 }}>Tour Date</TableCell>
+                    <TableCell sx={{ color: "text.secondary", fontWeight: 600 }}>Follow-up</TableCell>
+                    <TableCell sx={{ color: "text.secondary", fontWeight: 600 }}>Days</TableCell>
+                    <TableCell sx={{ color: "text.secondary", fontWeight: 600 }}>Actions</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -1242,10 +1257,10 @@ function Leads() {
                               {initials}
                             </Avatar>
                             <Box>
-                              <Typography variant="body2" sx={{ fontWeight: 600, color: "#fff" }}>
+                              <Typography variant="body2" sx={{ fontWeight: 600, color: "text.primary" }}>
                                 {getLeadName(lead)}
                               </Typography>
-                              <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.4)" }}>
+                              <Typography variant="caption" sx={{ color: "text.secondary" }}>
                                 {lead.email}
                               </Typography>
                             </Box>
@@ -1256,14 +1271,15 @@ function Leads() {
                             label={sourceLabel(lead.source || "other")}
                             size="small"
                             sx={{
-                              backgroundColor: "rgba(255,255,255,0.06)",
-                              color: "rgba(255,255,255,0.75)",
-                              border: "1px solid rgba(255,255,255,0.14)",
+                              backgroundColor: (theme) =>
+                                theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
+                              color: "text.secondary",
+                              border: "1px solid", borderColor: "divider",
                             }}
                           />
                         </TableCell>
                         <TableCell>
-                          <Typography variant="body2" sx={{ color: "#fff" }}>
+                          <Typography variant="body2" sx={{ color: "text.primary" }}>
                             {propertyLabel}
                             {unitLabel ? ` · ${unitLabel}` : ""}
                           </Typography>
@@ -1285,13 +1301,13 @@ function Leads() {
                                 backgroundColor: getPriorityDotColor(lead.priority || "cold"),
                               }}
                             />
-                            <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.82)" }}>
+                            <Typography variant="body2" sx={{ color: "text.primary" }}>
                               {titleCase(lead.priority || "cold")}
                             </Typography>
                           </Box>
                         </TableCell>
                         <TableCell>
-                          <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.8)" }}>
+                          <Typography variant="body2" sx={{ color: "text.primary" }}>
                             {lead.tour_date ? formatDateTime(lead.tour_date) : "—"}
                           </Typography>
                         </TableCell>
@@ -1299,7 +1315,7 @@ function Leads() {
                           <Typography
                             variant="body2"
                             sx={{
-                              color: isFollowUpOverdue ? "#f87171" : "rgba(255,255,255,0.8)",
+                              color: isFollowUpOverdue ? "#f87171" : "text.primary",
                               fontWeight: isFollowUpOverdue ? 600 : 400,
                             }}
                           >
@@ -1307,12 +1323,12 @@ function Leads() {
                           </Typography>
                         </TableCell>
                         <TableCell>
-                          <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.8)" }}>
+                          <Typography variant="body2" sx={{ color: "text.primary" }}>
                             {lead.days_in_pipeline || 0}
                           </Typography>
                         </TableCell>
                         <TableCell onClick={(event) => event.stopPropagation()}>
-                          <IconButton size="small" onClick={() => openLead(lead)} sx={{ color: "#fff" }}>
+                          <IconButton size="small" onClick={() => openLead(lead)} sx={{ color: "text.primary" }}>
                             <Visibility />
                           </IconButton>
                           <IconButton
@@ -1325,7 +1341,7 @@ function Leads() {
                           <IconButton
                             size="small"
                             onClick={(event) => openMenu(event, lead)}
-                            sx={{ color: "rgba(255,255,255,0.7)" }}
+                            sx={{ color: "text.secondary" }}
                           >
                             <MoreVert />
                           </IconButton>
@@ -1374,9 +1390,10 @@ function Leads() {
         PaperProps={{
           sx: {
             width: { xs: "100%", md: "600px" },
-            backgroundColor: "rgba(18,24,33,0.97)",
-            color: "#fff",
-            borderLeft: "1px solid rgba(255,255,255,0.1)",
+            backgroundColor: "background.paper",
+            color: "text.primary",
+            borderLeft: "1px solid",
+            borderColor: "divider",
           },
         }}
       >
@@ -1387,7 +1404,7 @@ function Leads() {
             </Box>
           ) : selectedLead ? (
             <>
-              <Box sx={{ p: 3, borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
+              <Box sx={{ p: 3, borderBottom: "1px solid", borderColor: "divider" }}>
                 <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
                   <Box sx={{ display: "flex", gap: 1.5 }}>
                     <Avatar
@@ -1406,7 +1423,7 @@ function Leads() {
                         .toUpperCase()}
                     </Avatar>
                     <Box>
-                      <Typography variant="h5" sx={{ fontWeight: 700, lineHeight: 1.1, color: "#fff" }}>
+                      <Typography variant="h5" sx={{ fontWeight: 700, lineHeight: 1.1, color: "text.primary" }}>
                         {getLeadName(selectedLead)}
                       </Typography>
                       <Box sx={{ display: "flex", gap: 1, mt: 1, alignItems: "center" }}>
@@ -1428,22 +1445,22 @@ function Leads() {
                       </Box>
                     </Box>
                   </Box>
-                  <IconButton size="small" onClick={closeLead} sx={{ color: "#fff" }}>
+                  <IconButton size="small" onClick={closeLead} sx={{ color: "text.primary" }}>
                     <Close />
                   </IconButton>
                 </Box>
-                <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.75)", mt: 1.5 }}>
+                <Typography variant="body2" sx={{ color: "text.secondary", mt: 1.5 }}>
                   {selectedLead?.email || ""}
                 </Typography>
                 {selectedLead?.phone ? (
-                  <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.75)" }}>
+                  <Typography variant="body2" sx={{ color: "text.secondary" }}>
                     {selectedLead?.phone || ""}
                   </Typography>
                 ) : null}
                 <Chip
                   label={sourceLabel(selectedLead?.source || "other")}
                   size="small"
-                  sx={{ mt: 1.5, backgroundColor: "rgba(255,255,255,0.08)", color: "rgba(255,255,255,0.9)" }}
+                  sx={{ mt: 1.5, backgroundColor: "action.hover", color: "text.primary" }}
                 />
 
                 <Box sx={{ mt: 2 }}>
@@ -1460,14 +1477,14 @@ function Leads() {
                                   width: 10,
                                   height: 10,
                                   borderRadius: "50%",
-                                  backgroundColor: reached ? "#22c55e" : "rgba(255,255,255,0.22)",
+                                  backgroundColor: reached ? "#22c55e" : "divider",
                                 }}
                               />
                               <Typography
                                 variant="caption"
                                 sx={{
                                   ml: 0.8,
-                                  color: reached ? "#fff" : "rgba(255,255,255,0.5)",
+                                  color: reached ? "text.primary" : "text.secondary",
                                   fontSize: "0.68rem",
                                   fontWeight: 700,
                                   whiteSpace: "nowrap",
@@ -1480,7 +1497,7 @@ function Leads() {
                                   sx={{
                                     flex: 1,
                                     ml: 0.7,
-                                    borderColor: index < stepIndex ? "#22c55e" : "rgba(255,255,255,0.18)",
+                                    borderColor: index < stepIndex ? "#22c55e" : "divider",
                                   }}
                                 />
                               ) : null}
@@ -1493,38 +1510,38 @@ function Leads() {
                 </Box>
 
                 <Box sx={{ display: "flex", mt: 2, gap: 1, flexWrap: "wrap" }}>
-                  <Paper sx={{ flex: 1, backgroundColor: "rgba(255,255,255,0.02)", p: 1.2 }}>
-                    <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.4)" }}>
+                  <Paper sx={{ flex: 1, backgroundColor: "background.paper", border: "1px solid", borderColor: "divider", p: 1.2 }}>
+                    <Typography variant="caption" sx={{ color: "text.secondary" }}>
                       Days in Pipeline
                     </Typography>
-                    <Typography variant="h6" sx={{ color: "#fff" }}>
+                    <Typography variant="h6" sx={{ color: "text.primary" }}>
                       {selectedLead?.days_in_pipeline || 0}
                     </Typography>
                   </Paper>
-                  <Paper sx={{ flex: 1, backgroundColor: "rgba(255,255,255,0.02)", p: 1.2 }}>
-                    <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.4)" }}>
+                  <Paper sx={{ flex: 1, backgroundColor: "background.paper", border: "1px solid", borderColor: "divider", p: 1.2 }}>
+                    <Typography variant="caption" sx={{ color: "text.secondary" }}>
                       Interested In
                     </Typography>
-                    <Typography variant="body2" sx={{ color: "#fff", mt: 0.5 }}>
+                    <Typography variant="body2" sx={{ color: "text.primary", mt: 0.5 }}>
                       {getLeadPropertyName(selectedLead) || "General"}
                       {getLeadUnitName(selectedLead) ? ` · ${getLeadUnitName(selectedLead)}` : ""}
                     </Typography>
                   </Paper>
-                  <Paper sx={{ flex: 1, backgroundColor: "rgba(255,255,255,0.02)", p: 1.2 }}>
-                    <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.4)" }}>
+                  <Paper sx={{ flex: 1, backgroundColor: "background.paper", border: "1px solid", borderColor: "divider", p: 1.2 }}>
+                    <Typography variant="caption" sx={{ color: "text.secondary" }}>
                       Budget
                     </Typography>
-                    <Typography variant="body2" sx={{ color: "#fff", mt: 0.5 }}>
+                    <Typography variant="body2" sx={{ color: "text.primary", mt: 0.5 }}>
                       {selectedLead?.budget_min || selectedLead?.budget_max
                         ? `${currency(selectedLead?.budget_min || 0)} - ${currency(selectedLead?.budget_max || 0)}`
                         : "—"}
                     </Typography>
                   </Paper>
-                  <Paper sx={{ flex: 1, backgroundColor: "rgba(255,255,255,0.02)", p: 1.2 }}>
-                    <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.4)" }}>
+                  <Paper sx={{ flex: 1, backgroundColor: "background.paper", border: "1px solid", borderColor: "divider", p: 1.2 }}>
+                    <Typography variant="caption" sx={{ color: "text.secondary" }}>
                       Move-in
                     </Typography>
-                    <Typography variant="body2" sx={{ color: "#fff", mt: 0.5 }}>
+                    <Typography variant="body2" sx={{ color: "text.primary", mt: 0.5 }}>
                       {formatDate(selectedLead?.desired_move_in_date || selectedLead?.move_in_date || "")}
                     </Typography>
                   </Paper>
@@ -1538,9 +1555,9 @@ function Leads() {
                   textColor="inherit"
                   TabIndicatorProps={{ style: { backgroundColor: ACCENT } }}
                 >
-                  <Tab label="Activity" sx={{ textTransform: "none", color: "rgba(255,255,255,0.7)" }} />
-                  <Tab label="Details" sx={{ textTransform: "none", color: "rgba(255,255,255,0.7)" }} />
-                  <Tab label="Conversion" sx={{ textTransform: "none", color: "rgba(255,255,255,0.7)" }} />
+                  <Tab label="Activity" sx={{ textTransform: "none", color: "text.secondary" }} />
+                  <Tab label="Details" sx={{ textTransform: "none", color: "text.secondary" }} />
+                  <Tab label="Conversion" sx={{ textTransform: "none", color: "text.secondary" }} />
                 </Tabs>
               </Box>
               <Box sx={{ flex: 1, overflowY: "auto", px: 3, py: 1.5 }}>
@@ -1549,7 +1566,7 @@ function Leads() {
                     <Button
                       size="small"
                       onClick={() => setActivityMode("note")}
-                      sx={{ textTransform: "none", color: "#fff", borderColor: "rgba(255,255,255,0.2)" }}
+                      sx={{ textTransform: "none", color: "text.primary", borderColor: "divider" }}
                       variant={activityMode === "note" ? "contained" : "outlined"}
                     >
                       Add Note
@@ -1557,7 +1574,7 @@ function Leads() {
                     <Button
                       size="small"
                       onClick={() => setActivityMode("call")}
-                      sx={{ textTransform: "none", color: "#fff", borderColor: "rgba(255,255,255,0.2)" }}
+                      sx={{ textTransform: "none", color: "text.primary", borderColor: "divider" }}
                       variant={activityMode === "call" ? "contained" : "outlined"}
                     >
                       Log Call
@@ -1565,7 +1582,7 @@ function Leads() {
                     <Button
                       size="small"
                       onClick={() => setActivityMode("email")}
-                      sx={{ textTransform: "none", color: "#fff", borderColor: "rgba(255,255,255,0.2)" }}
+                      sx={{ textTransform: "none", color: "text.primary", borderColor: "divider" }}
                       variant={activityMode === "email" ? "contained" : "outlined"}
                     >
                       Log Email
@@ -1573,8 +1590,8 @@ function Leads() {
                   </Box>
 
                   {activityMode ? (
-                    <Paper sx={{ p: 2, mb: 2, backgroundColor: "rgba(255,255,255,0.03)" }}>
-                      <Typography variant="body2" sx={{ color: "#fff", mb: 1 }}>
+                    <Paper sx={{ p: 2, mb: 2, backgroundColor: "background.paper" }}>
+                      <Typography variant="body2" sx={{ color: "text.primary", mb: 1 }}>
                         {activityMode === "note"
                           ? "Add Note"
                           : activityMode === "call"
@@ -1604,7 +1621,7 @@ function Leads() {
                         <Button
                           size="small"
                           onClick={() => setActivityMode("")}
-                          sx={{ color: "rgba(255,255,255,0.7)", textTransform: "none" }}
+                          sx={{ color: "text.secondary", textTransform: "none" }}
                         >
                           Cancel
                         </Button>
@@ -1650,7 +1667,7 @@ function Leads() {
                                   top: 14,
                                   bottom: -20,
                                   width: 1.5,
-                                  backgroundColor: "rgba(255,255,255,0.12)",
+                                  backgroundColor: "divider",
                                   zIndex: 1,
                                 }}
                               />
@@ -1660,20 +1677,20 @@ function Leads() {
                             sx={{
                               flex: 1,
                               p: 1.5,
-                              backgroundColor: "rgba(255,255,255,0.03)",
-                              border: "1px solid rgba(255,255,255,0.06)",
+                              backgroundColor: "background.paper",
+                              border: "1px solid", borderColor: "divider",
                               borderRadius: 2,
                             }}
                           >
                             <Box sx={{ display: "flex", justifyContent: "space-between", gap: 1 }}>
-                              <Typography variant="body2" sx={{ fontWeight: 600, color: "#fff" }}>
+                              <Typography variant="body2" sx={{ fontWeight: 600, color: "text.primary" }}>
                                 {activity.label}
                               </Typography>
-                              <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.4)" }}>
+                              <Typography variant="caption" sx={{ color: "text.secondary" }}>
                                 {formatRelative(activity.timestamp)}
                               </Typography>
                             </Box>
-                            <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.84)", mt: 0.5 }}>
+                            <Typography variant="body2" sx={{ color: "text.secondary", mt: 0.5 }}>
                               {activity.description}
                             </Typography>
                             {isEmail ? (
@@ -1681,7 +1698,7 @@ function Leads() {
                                 {activity.subject ? (
                                   <Typography
                                     variant="caption"
-                                    sx={{ color: "rgba(255,255,255,0.6)", display: "block", mt: 0.5 }}
+                                    sx={{ color: "text.secondary", display: "block", mt: 0.5 }}
                                   >
                                     Subject: {activity.subject}
                                   </Typography>
@@ -1696,12 +1713,12 @@ function Leads() {
                                           [activity.id]: !current[activity.id],
                                         }))
                                       }
-                                      sx={{ mt: 0.7, textTransform: "none", color: "#fff" }}
+                                      sx={{ mt: 0.7, textTransform: "none", color: "text.primary" }}
                                     >
                                       {expanded ? "Hide email body" : "Show email body"}
                                     </Button>
                                     {expanded ? (
-                                      <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.8)", mt: 0.6 }}>
+                                      <Typography variant="body2" sx={{ color: "text.secondary", mt: 0.6 }}>
                                         {activity.body}
                                       </Typography>
                                     ) : null}
@@ -1714,7 +1731,7 @@ function Leads() {
                       );
                     })}
                     {timelineEntries.length === 0 ? (
-                      <Typography sx={{ color: "rgba(255,255,255,0.5)", textAlign: "center" }}>
+                      <Typography sx={{ color: "text.secondary", textAlign: "center" }}>
                         No activity yet.
                       </Typography>
                     ) : null}
@@ -1724,7 +1741,7 @@ function Leads() {
                 <TabPanel value={activeTab} index={1}>
                   <Stack spacing={1.5}>
                     <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                      <Typography variant="h6" sx={{ color: "#fff" }}>
+                      <Typography variant="h6" sx={{ color: "text.primary" }}>
                         Contact
                       </Typography>
                       {!isEditingLead ? (
@@ -1741,7 +1758,7 @@ function Leads() {
                           <Button
                             size="small"
                             onClick={() => setIsEditingLead(false)}
-                            sx={{ color: "rgba(255,255,255,0.7)", textTransform: "none" }}
+                            sx={{ color: "text.secondary", textTransform: "none" }}
                           >
                             Cancel
                           </Button>
@@ -1786,7 +1803,7 @@ function Leads() {
                           value={leadForm.phone || ""}
                           onChange={(event) => setLeadForm((current) => ({ ...current, phone: event.target.value }))}
                         />
-                        <Typography variant="h6" sx={{ color: "#fff", mt: 1.5 }}>
+                        <Typography variant="h6" sx={{ color: "text.primary", mt: 1.5 }}>
                           Interest
                         </Typography>
                         <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 1.5 }}>
@@ -1863,7 +1880,7 @@ function Leads() {
                             InputLabelProps={{ shrink: true }}
                           />
                         </Box>
-                        <Typography variant="h6" sx={{ color: "#fff", mt: 1.5 }}>
+                        <Typography variant="h6" sx={{ color: "text.primary", mt: 1.5 }}>
                           Pipeline
                         </Typography>
                         <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 1.5 }}>
@@ -1930,38 +1947,38 @@ function Leads() {
                       </>
                     ) : (
                       <>
-                        <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.75)" }}>
+                        <Typography variant="body2" sx={{ color: "text.secondary" }}>
                           {selectedLead?.email || ""}
                         </Typography>
-                        <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.75)" }}>
+                        <Typography variant="body2" sx={{ color: "text.secondary" }}>
                           {selectedLead?.phone || "No phone"}
                         </Typography>
-                        <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.75)", mt: 1 }}>
+                        <Typography variant="body2" sx={{ color: "text.secondary", mt: 1 }}>
                           Source: {sourceLabel(selectedLead?.source || "other")}
                         </Typography>
-                        <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.75)" }}>
+                        <Typography variant="body2" sx={{ color: "text.secondary" }}>
                           Property: {getLeadPropertyName(selectedLead) || "General"}{" "}
                           {getLeadUnitName(selectedLead) ? `· ${getLeadUnitName(selectedLead)}` : ""}
                         </Typography>
-                        <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.75)" }}>
+                        <Typography variant="body2" sx={{ color: "text.secondary" }}>
                           Bedrooms needed: {selectedLead?.bedrooms_needed || "—"}
                         </Typography>
-                        <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.75)" }}>
+                        <Typography variant="body2" sx={{ color: "text.secondary" }}>
                           Budget: {selectedLead?.budget_min || selectedLead?.budget_max
                             ? `${currency(selectedLead?.budget_min || 0)} - ${currency(selectedLead?.budget_max || 0)}`
                             : "Not set"}
                         </Typography>
-                        <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.75)" }}>
+                        <Typography variant="body2" sx={{ color: "text.secondary" }}>
                           Move-in: {formatDate(selectedLead?.desired_move_in_date || selectedLead?.move_in_date || "")}
                         </Typography>
-                        <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.75)" }}>
+                        <Typography variant="body2" sx={{ color: "text.secondary" }}>
                           Stage: {toTitle(normalizeStage(selectedLead?.stage || "new"))}
                         </Typography>
-                        <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.75)" }}>
+                        <Typography variant="body2" sx={{ color: "text.secondary" }}>
                           Notes: {selectedLead?.notes || "—"}
                         </Typography>
                         {selectedLead?.lost_reason ? (
-                          <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.75)" }}>
+                          <Typography variant="body2" sx={{ color: "text.secondary" }}>
                             Lost reason: {selectedLead?.lost_reason || ""}
                           </Typography>
                         ) : null}
@@ -1987,7 +2004,7 @@ function Leads() {
                         Convert to Applicant
                       </Button>
                     ) : null}
-                    <Alert severity="info" sx={{ backgroundColor: "rgba(255,255,255,0.02)", color: "#fff" }}>
+                    <Alert severity="info" sx={{ backgroundColor: (theme) => theme.palette.mode === "dark" ? "rgba(255,255,255,0.02)" : "rgba(0,0,0,0.02)", color: "text.primary" }}>
                       This will mark the lead as &apos;Applied&apos;. Create the full application from the Applications page.
                     </Alert>
                     {getApplicationRef(selectedLead)?.id ? (
@@ -2007,8 +2024,8 @@ function Leads() {
                         to={`/tenants/${getTenantRef(selectedLead).id}`}
                         sx={{
                           alignSelf: "flex-start",
-                          borderColor: "rgba(255,255,255,0.45)",
-                          color: "#fff",
+                          borderColor: "divider",
+                          color: "text.primary",
                           textTransform: "none",
                         }}
                       >
@@ -2016,17 +2033,17 @@ function Leads() {
                       </Button>
                     ) : null}
 
-                    <Typography variant="subtitle2" sx={{ color: "rgba(255,255,255,0.8)", mt: 1 }}>
+                    <Typography variant="subtitle2" sx={{ color: "text.secondary", mt: 1 }}>
                       Conversion timeline
                     </Typography>
                     <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
                       {conversionHistory.map((entry) => (
                         <Box key={`${entry.label}-${entry.date}`} sx={{ display: "flex", alignItems: "center", gap: 1 }}>
                           <CheckCircle sx={{ fontSize: 14, color: "#22c55e" }} />
-                          <Typography variant="body2" sx={{ color: "#fff" }}>
+                          <Typography variant="body2" sx={{ color: "text.primary" }}>
                             {entry.label}
                           </Typography>
-                          <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.45)" }}>
+                          <Typography variant="caption" sx={{ color: "text.secondary" }}>
                             {formatDateTime(entry.date)}
                           </Typography>
                         </Box>
@@ -2041,7 +2058,8 @@ function Leads() {
                   mt: "auto",
                   px: 2.5,
                   py: 2,
-                  borderTop: "1px solid rgba(255,255,255,0.08)",
+                  borderTop: "1px solid",
+                  borderColor: "divider",
                   display: "flex",
                   gap: 1,
                   alignItems: "center",
@@ -2069,8 +2087,8 @@ function Leads() {
         </Box>
       </Drawer>
       <Dialog open={openAdd} onClose={closeAddLead} fullWidth maxWidth="sm">
-        <DialogTitle sx={{ color: "#fff" }}>Add Lead</DialogTitle>
-        <DialogContent sx={{ bgcolor: "rgba(10,16,23,1)", color: "#fff" }}>
+        <DialogTitle sx={{ color: "text.primary" }}>Add Lead</DialogTitle>
+        <DialogContent sx={{ bgcolor: "background.paper", color: "text.primary" }}>
           <Stack spacing={1.5} sx={{ pt: 1 }}>
             <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 1.5 }}>
               <TextField
@@ -2200,8 +2218,8 @@ function Leads() {
             />
           </Stack>
         </DialogContent>
-        <DialogActions sx={{ backgroundColor: "rgba(10,16,23,1)" }}>
-          <Button onClick={closeAddLead} sx={{ textTransform: "none", color: "rgba(255,255,255,0.8)" }}>
+        <DialogActions sx={{ backgroundColor: "background.paper" }}>
+          <Button onClick={closeAddLead} sx={{ textTransform: "none", color: "text.secondary" }}>
             Cancel
           </Button>
           <Button
@@ -2216,8 +2234,8 @@ function Leads() {
       </Dialog>
 
       <Dialog open={openSchedule} onClose={closeScheduleDialog} fullWidth maxWidth="sm">
-        <DialogTitle sx={{ color: "#fff" }}>Schedule Tour</DialogTitle>
-        <DialogContent sx={{ bgcolor: "rgba(10,16,23,1)", color: "#fff" }}>
+        <DialogTitle sx={{ color: "text.primary" }}>Schedule Tour</DialogTitle>
+        <DialogContent sx={{ bgcolor: "background.paper", color: "text.primary" }}>
           <Stack spacing={1.5} sx={{ pt: 1 }}>
             <TextField
               type="datetime-local"
@@ -2270,8 +2288,8 @@ function Leads() {
             </Box>
           </Stack>
         </DialogContent>
-        <DialogActions sx={{ backgroundColor: "rgba(10,16,23,1)" }}>
-          <Button onClick={closeScheduleDialog} sx={{ textTransform: "none", color: "rgba(255,255,255,0.8)" }}>
+        <DialogActions sx={{ backgroundColor: "background.paper" }}>
+          <Button onClick={closeScheduleDialog} sx={{ textTransform: "none", color: "text.secondary" }}>
             Cancel
           </Button>
           <Button
@@ -2286,8 +2304,8 @@ function Leads() {
       </Dialog>
 
       <Dialog open={openLost} onClose={closeLostDialog} fullWidth maxWidth="sm">
-        <DialogTitle sx={{ color: "#fff" }}>Mark Lead Lost</DialogTitle>
-        <DialogContent sx={{ bgcolor: "rgba(10,16,23,1)", color: "#fff" }}>
+        <DialogTitle sx={{ color: "text.primary" }}>Mark Lead Lost</DialogTitle>
+        <DialogContent sx={{ bgcolor: "background.paper", color: "text.primary" }}>
           <Stack spacing={1.5} sx={{ pt: 1 }}>
             <FormControl size="small" fullWidth>
               <Select
@@ -2312,8 +2330,8 @@ function Leads() {
             />
           </Stack>
         </DialogContent>
-        <DialogActions sx={{ backgroundColor: "rgba(10,16,23,1)" }}>
-          <Button onClick={closeLostDialog} sx={{ textTransform: "none", color: "rgba(255,255,255,0.8)" }}>
+        <DialogActions sx={{ backgroundColor: "background.paper" }}>
+          <Button onClick={closeLostDialog} sx={{ textTransform: "none", color: "text.secondary" }}>
             Cancel
           </Button>
           <Button
@@ -2344,3 +2362,6 @@ function Leads() {
 }
 
 export default Leads;
+
+
+

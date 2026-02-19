@@ -227,9 +227,11 @@ const tableHeaderCellSx = {
   textTransform: "uppercase",
   fontSize: "11px",
   letterSpacing: "0.06em",
-  backgroundColor: "rgba(255,255,255,0.03)",
+  backgroundColor: (theme) =>
+    theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
+  fontWeight: 600,
   borderBottom: "1px solid",
-  borderColor: "rgba(255,255,255,0.08)",
+  borderColor: "divider",
 };
 
 function MaintenanceList() {
@@ -723,31 +725,31 @@ function MaintenanceList() {
           {
             label: "Total Requests",
             value: stats.total,
-            icon: <BuildIcon sx={{ fontSize: 18, color: "rgba(255,255,255,0.35)" }} />,
+            icon: <BuildIcon sx={{ fontSize: 18, color: "text.secondary" }} />,
             onClick: () => handleMaintenanceKPIClick("all"),
           },
           {
             label: "Open",
             value: stats.open,
-            icon: <BuildIcon sx={{ fontSize: 18, color: "rgba(125,211,252,0.35)" }} />,
+            icon: <BuildIcon sx={{ fontSize: 18, color: "text.secondary" }} />,
             onClick: () => handleMaintenanceKPIClick("open"),
           },
           {
             label: "In Progress",
             value: stats.inProgress,
-            icon: <BuildIcon sx={{ fontSize: 18, color: "rgba(196,181,253,0.35)" }} />,
+            icon: <BuildIcon sx={{ fontSize: 18, color: "text.secondary" }} />,
             onClick: () => handleMaintenanceKPIClick("in_progress"),
           },
           {
             label: "Completed",
             value: stats.completed,
-            icon: <BuildIcon sx={{ fontSize: 18, color: "rgba(148,163,184,0.35)" }} />,
+            icon: <BuildIcon sx={{ fontSize: 18, color: "text.secondary" }} />,
             onClick: () => handleMaintenanceKPIClick("completed"),
           },
           {
             label: "Emergency",
             value: stats.emergency,
-            icon: <BuildIcon sx={{ fontSize: 18, color: "rgba(248,113,113,0.38)" }} />,
+            icon: <BuildIcon sx={{ fontSize: 18, color: "text.secondary" }} />,
             onClick: () => handleMaintenanceKPIClick("emergency"),
           },
         ]}
@@ -789,14 +791,14 @@ function MaintenanceList() {
                 borderRadius: "999px",
                 border: "1px solid",
                 borderColor:
-                  statusFilter === status ? "rgba(124,58,237,0.5)" : "rgba(255,255,255,0.16)",
-                color: statusFilter === status ? "#ddd6fe" : "text.secondary",
+                  statusFilter === status ? "rgba(124,58,237,0.5)" : "divider",
+                color: statusFilter === status ? "primary.main" : "text.secondary",
                 backgroundColor: statusFilter === status ? "rgba(124,58,237,0.22)" : "transparent",
                 "&:hover": {
                   backgroundColor:
                     statusFilter === status
                       ? "rgba(124,58,237,0.25)"
-                      : "rgba(255,255,255,0.06)",
+                      : (theme) => theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
                 },
               }}
             />
@@ -874,8 +876,9 @@ function MaintenanceList() {
         <Paper
           sx={{
             borderRadius: "12px",
-            border: "1px dashed rgba(255,255,255,0.18)",
-            bgcolor: "rgba(255,255,255,0.01)",
+            border: "1px dashed",
+            borderColor: "divider",
+            bgcolor: "background.paper",
           }}
         >
           {requests.length === 0 ? (
@@ -900,7 +903,7 @@ function MaintenanceList() {
       ) : null}
 
       {!loading && !error && filteredRequests.length > 0 ? (
-        <TableContainer component={Paper} sx={{ borderRadius: "12px", overflowX: "auto" }}>
+        <TableContainer component={Paper} sx={{ borderRadius: "12px", overflowX: "auto", border: "1px solid", borderColor: "divider", bgcolor: "background.paper" }}>
           <Table>
             <TableHead>
               <TableRow>
@@ -913,7 +916,7 @@ function MaintenanceList() {
                         selectedRequestIds.some((id) => filteredRequestIds.includes(id))
                       }
                       onChange={(event) => toggleSelectAllFiltered(event.target.checked)}
-                      sx={{ color: "rgba(255,255,255,0.7)" }}
+                      sx={{ color: "text.secondary" }}
                     />
                   </TableCell>
                 ) : null}
@@ -952,9 +955,13 @@ function MaintenanceList() {
                     key={request.id}
                     sx={{
                       cursor: "pointer",
-                      "&:hover": { backgroundColor: "rgba(255,255,255,0.02)" },
+                      "&:hover": {
+                        backgroundColor: (theme) =>
+                          theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
+                      },
                       "& td": {
-                        borderBottom: "1px solid rgba(255,255,255,0.05)",
+                        borderBottom: "1px solid",
+                        borderColor: "divider",
                         color: "text.primary",
                         verticalAlign: "top",
                       },
@@ -971,12 +978,12 @@ function MaintenanceList() {
                           onChange={(event) =>
                             toggleSelectRequest(request.id, event.target.checked)
                           }
-                          sx={{ color: "rgba(255,255,255,0.7)" }}
+                          sx={{ color: "text.secondary" }}
                         />
                       </TableCell>
                     ) : null}
                     <TableCell>
-                      <Typography sx={{ color: "white", fontWeight: 700 }}>
+                      <Typography sx={{ color: "text.primary", fontWeight: 700 }}>
                         {request.title || "Untitled"}
                       </Typography>
                       <Typography
@@ -1174,7 +1181,8 @@ function MaintenanceList() {
           sx: {
             width: { xs: "100%", md: "500px" },
             bgcolor: "background.default",
-            borderLeft: "1px solid rgba(255,255,255,0.06)",
+            borderLeft: "1px solid",
+            borderColor: "divider",
           },
         }}
       >
@@ -1183,7 +1191,8 @@ function MaintenanceList() {
             <Box
               sx={{
                 p: 3,
-                borderBottom: "1px solid rgba(255,255,255,0.06)",
+                borderBottom: "1px solid",
+                borderColor: "divider",
                 position: "relative",
               }}
             >
@@ -1198,7 +1207,7 @@ function MaintenanceList() {
               >
                 <CloseIcon fontSize="small" />
               </IconButton>
-              <Typography variant="h6" sx={{ pr: 4, fontWeight: 700, color: "white" }}>
+              <Typography variant="h6" sx={{ pr: 4, fontWeight: 700, color: "text.primary" }}>
                 {selectedRequest.title || "Maintenance Request"}
               </Typography>
               <Stack direction="row" spacing={1} sx={{ mt: 1, flexWrap: "wrap" }}>
@@ -1232,7 +1241,7 @@ function MaintenanceList() {
               <Typography variant="caption" sx={{ color: "text.secondary", display: "block", mb: 0.8 }}>
                 Description
               </Typography>
-              <Typography sx={{ mb: 2.2, color: "rgba(255,255,255,0.7)", lineHeight: 1.7 }}>
+              <Typography sx={{ mb: 2.2, color: "text.primary", lineHeight: 1.7 }}>
                 {selectedRequest.description || "No description provided."}
               </Typography>
               <Typography variant="caption" sx={{ color: "text.secondary", display: "block", mb: 0.8 }}>
@@ -1268,7 +1277,7 @@ function MaintenanceList() {
           </Box>
 
           <Divider />
-          <Box sx={{ p: 3, borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+          <Box sx={{ p: 3, borderTop: "1px solid", borderColor: "divider" }}>
             <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1.6 }}>
               <Typography sx={{ color: "text.primary", fontWeight: 600 }}>Work Orders</Typography>
               {role === "tenant" ? null : (
@@ -1309,12 +1318,12 @@ function MaintenanceList() {
                     p: 2,
                     mb: 1.6,
                     borderRadius: "12px",
-                    backgroundColor: "rgba(255,255,255,0.02)",
-                    borderColor: "rgba(255,255,255,0.08)",
+                    backgroundColor: "background.paper",
+                    borderColor: "divider",
                   }}
                 >
                   <Stack direction="row" spacing={1} sx={{ mb: 0.8, alignItems: "center", flexWrap: "wrap" }}>
-                    <Typography sx={{ color: "white", fontWeight: 700 }}>{order.title || "Work Order"}</Typography>
+                    <Typography sx={{ color: "text.primary", fontWeight: 700 }}>{order.title || "Work Order"}</Typography>
                     <Chip
                       size="small"
                       label={(order.priority || "low").toUpperCase()}
@@ -1338,7 +1347,7 @@ function MaintenanceList() {
                       }}
                     />
                   </Stack>
-                  <Typography sx={{ color: "rgba(255,255,255,0.72)", fontSize: 13 }}>
+                  <Typography sx={{ color: "text.primary", fontSize: 13 }}>
                     {order.description || "No description provided."}
                   </Typography>
                   <Typography sx={{ color: "text.secondary", mt: 1, fontSize: 12 }}>
@@ -1355,7 +1364,7 @@ function MaintenanceList() {
             })}
           </Box>
 
-          <Box sx={{ p: 3, borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+          <Box sx={{ p: 3, borderTop: "1px solid", borderColor: "divider" }}>
             <Typography sx={{ color: "text.primary", fontWeight: 600, mb: 2 }}>
               Status Timeline
               </Typography>
@@ -1368,7 +1377,7 @@ function MaintenanceList() {
                     bottom: 0,
                     width: 2,
                     borderRadius: 2,
-                    backgroundColor: "rgba(255,255,255,0.2)",
+                    backgroundColor: "divider",
                   }}
                 />
                 {[
@@ -1393,9 +1402,9 @@ function MaintenanceList() {
                           width: 12,
                           height: 12,
                           borderRadius: "50%",
-                          backgroundColor: completed ? "#8b5cf6" : "rgba(255,255,255,0.2)",
+                          backgroundColor: completed ? "#8b5cf6" : "divider",
                           border: "2px solid",
-                          borderColor: "rgba(255,255,255,0.35)",
+                          borderColor: "divider",
                           boxShadow: completed ? "0 0 0 2px rgba(139,92,246,0.2)" : "none",
                         }}
                       />
@@ -1426,7 +1435,8 @@ function MaintenanceList() {
                 position: "sticky",
                 bottom: 0,
                 p: 3,
-                borderTop: "1px solid rgba(255,255,255,0.06)",
+                borderTop: "1px solid",
+                borderColor: "divider",
                 bgcolor: "background.default",
                 display: "flex",
                 flexWrap: "wrap",
@@ -1467,7 +1477,7 @@ function MaintenanceList() {
                         }
                         disabled={isUpdating}
                         sx={{
-                          borderColor: "rgba(255,255,255,0.3)",
+                          borderColor: "divider",
                           color: "text.secondary",
                         }}
                       >
@@ -1501,7 +1511,7 @@ function MaintenanceList() {
                         }
                         disabled={isUpdating}
                         sx={{
-                          borderColor: "rgba(255,255,255,0.3)",
+                          borderColor: "divider",
                           color: "text.secondary",
                         }}
                       >
