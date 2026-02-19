@@ -243,6 +243,7 @@ class Command(BaseCommand):
                         "description": agent_data["description"],
                         "icon_color": agent_data["icon_color"],
                         "skills": agent_data["skills"],
+                        "scan_interval": "1hour",
                     },
                 )
                 if created:

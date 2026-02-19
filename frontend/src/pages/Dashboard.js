@@ -480,6 +480,15 @@ const AGENT_CHANNEL_OPTIONS = [
   { value: "marketing", label: "Marketing", code: "MKT" },
   { value: "custom", label: "Custom", code: null },
 ];
+const AGENT_SCAN_INTERVAL_OPTIONS = [
+  { value: "manual", label: "Manual only" },
+  { value: "5min", label: "Every 5 minutes" },
+  { value: "15min", label: "Every 15 minutes" },
+  { value: "1hour", label: "Every hour" },
+  { value: "6hour", label: "Every 6 hours" },
+  { value: "daily", label: "Daily" },
+  { value: "weekly", label: "Weekly" },
+];
 
 const CHANNEL_VALUE_TO_CODE = AGENT_CHANNEL_OPTIONS.reduce((acc, option) => {
   if (option.code) {
@@ -640,12 +649,7 @@ const normalizeProfileSkills = (skills) => {
     });
 };
 
-const getProfileLastScan = (profile) =>
-  profile?.last_scan_at ||
-  profile?.last_scanned_at ||
-  profile?.last_scan ||
-  profile?.last_scan_time ||
-  null;
+const getProfileLastScan = (profile) => profile?.last_scanned_at || null;
 
 const normalizeAgentConfig = (agentFeedConfig = PM_AGENT_FEED_CONFIG) => {
   const base = PM_AGENT_FEED_CONFIG;
@@ -1500,6 +1504,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     channel: "collections",
     icon_color: AGENT_COLOR_PRESETS[0],
     description: "",
+    scan_interval: "1hour",
     skills: [],
   });
   const [agentFormError, setAgentFormError] = useState("");
@@ -1526,11 +1531,20 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   }, [skillsLibrary, selectedChannelSkillMap]);
   const formatRelativeTime = (ts, now) => {
     if (!ts) return "--";
-    const diff = Math.floor((now - new Date(ts).getTime()) / 1000);
+    const parsed = new Date(ts).getTime();
+    if (Number.isNaN(parsed)) return "--";
+    const diff = Math.max(0, Math.floor((now - parsed) / 1000));
     if (diff < 60) return "just now";
-    if (diff < 3600) return `${Math.floor(diff / 60)} min ago`;
-    if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
-    return `${Math.floor(diff / 86400)}d ago`;
+    if (diff < 3600) {
+      const minutes = Math.floor(diff / 60);
+      return `${minutes} min${minutes === 1 ? "" : "s"} ago`;
+    }
+    if (diff < 86400) {
+      const hours = Math.floor(diff / 3600);
+      return `${hours} hour${hours === 1 ? "" : "s"} ago`;
+    }
+    const days = Math.floor(diff / 86400);
+    return `${days} day${days === 1 ? "" : "s"} ago`;
   };
   const CHAT_ERROR_MESSAGE = "Sorry, I couldn't process that command. Please try again.";
   const [relativeNow, setRelativeNow] = useState(Date.now());
@@ -1545,6 +1559,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
         channel: normalizedChannel,
         icon_color: profile?.icon_color || fallbackColor,
         description: `${profile?.description || ""}`,
+        scan_interval: profile?.scan_interval || "1hour",
         skills: normalizeProfileSkills(profile?.skills),
       };
     },
@@ -2022,6 +2037,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
       channel: "collections",
       icon_color: AGENT_COLOR_PRESETS[0],
       description: "",
+      scan_interval: "1hour",
       skills: [],
     });
     setAgentFormError("");
@@ -2105,6 +2121,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
           channel: normalizeAgentChannelValue(agentForm.channel),
           icon_color: agentForm.icon_color,
           description: `${agentForm.description || ""}`.trim(),
+          scan_interval: `${agentForm.scan_interval || "1hour"}`.trim() || "1hour",
           skills: Array.isArray(agentForm.skills) ? agentForm.skills : [],
         };
 
@@ -2587,13 +2604,11 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
               const scanValue = channelScan[channel.id] || channel.lastScanAt;
               const isActivated = justActivatedChannel === channel.id;
               const isScanning = Boolean(channelBusy[channel.id]);
-              const statusLabel = isEnabled
-                ? isScanning
-                  ? "Scanning now..."
-                  : scanValue
-                    ? `Last scan: ${formatRelativeTime(scanValue, relativeNow)}`
-                    : "Last scan: --"
-                : "Offline";
+              const statusLabel = isScanning
+                ? "Scanning now..."
+                : scanValue
+                  ? `Last scan: ${formatRelativeTime(scanValue, relativeNow)}`
+                  : "Last scan: --";
 
               return (
               <Box
@@ -2729,6 +2744,23 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
             disabled={Boolean(editingAgent?.is_default)}
             margin="dense"
           />
+
+          <FormControl fullWidth margin="dense">
+            <InputLabel id="agent-scan-interval-label">Scan Frequency</InputLabel>
+            <Select
+              labelId="agent-scan-interval-label"
+              label="Scan Frequency"
+              value={agentForm.scan_interval || "1hour"}
+              onChange={(event) => setAgentForm((prev) => ({ ...prev, scan_interval: event.target.value }))}
+              disabled={Boolean(editingAgent?.is_default)}
+            >
+              {AGENT_SCAN_INTERVAL_OPTIONS.map((option) => (
+                <MenuItem key={option.value} value={option.value}>
+                  {option.label}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
 
           <Box className="agent-builder-skills-section">
             <Typography className="agent-builder-field-label">Skills</Typography>

@@ -2118,11 +2118,13 @@ class AgentProfileSerializer(serializers.ModelSerializer):
             "icon_color",
             "skills",
             "is_active",
+            "last_scanned_at",
+            "scan_interval",
             "is_default",
             "created_at",
             "updated_at",
         ]
-        read_only_fields = ["id", "is_default", "created_at", "updated_at"]
+        read_only_fields = ["id", "last_scanned_at", "is_default", "created_at", "updated_at"]
 
 
 class AgentTaskSerializer(serializers.ModelSerializer):

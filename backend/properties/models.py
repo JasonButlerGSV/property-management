@@ -2692,6 +2692,15 @@ class AgentProfile(models.Model):
         ("marketing", "Marketing"),
         ("custom", "Custom"),
     ]
+    SCAN_INTERVAL_CHOICES = [
+        ("manual", "Manual only"),
+        ("5min", "Every 5 minutes"),
+        ("15min", "Every 15 minutes"),
+        ("1hour", "Every hour"),
+        ("6hour", "Every 6 hours"),
+        ("daily", "Daily"),
+        ("weekly", "Weekly"),
+    ]
 
     organization = models.ForeignKey(
         Organization, on_delete=models.CASCADE, related_name="agent_profiles"
@@ -2706,6 +2715,12 @@ class AgentProfile(models.Model):
         help_text="List of skill registry keys this agent can use, e.g. ['send_notice', 'apply_late_fee']",
     )
     is_active = models.BooleanField(default=True)
+    last_scanned_at = models.DateTimeField(null=True, blank=True)
+    scan_interval = models.CharField(
+        max_length=20,
+        choices=SCAN_INTERVAL_CHOICES,
+        default="1hour",
+    )
     is_default = models.BooleanField(
         default=False, help_text="True for the 6 system agents, prevents deletion"
     )

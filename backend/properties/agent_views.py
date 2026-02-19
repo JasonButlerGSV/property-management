@@ -17,6 +17,7 @@ from .agent_utils import ensure_agent_skills
 from .mixins import resolve_request_organization
 from .models import (
     AgentChatMessage,
+    AgentProfile,
     AgentSkill,
     AgentTask,
     Lease,
@@ -55,6 +56,14 @@ Portfolio: {property_count} properties, {unit_count} units, {tenant_count} tenan
 
 
 ACTIVE_TASK_STATUSES = ["pending", "awaiting_input", "approved", "executing"]
+SCAN_INTERVAL_SECONDS = {
+    "5min": 300,
+    "15min": 900,
+    "1hour": 3600,
+    "6hour": 21600,
+    "daily": 86400,
+    "weekly": 604800,
+}
 
 
 def _parse_limit(request, default=50, max_limit=200):
@@ -293,6 +302,49 @@ def _persist_scanned_tasks(organization, user, task_data_list, source="scan"):
         )
 
     return created_tasks
+
+
+def _run_due_profile_scans(organization, user):
+    profiles = AgentProfile.objects.filter(organization=organization, is_active=True).exclude(
+        scan_interval="manual"
+    )
+    if not profiles.exists():
+        return
+
+    now = timezone.now()
+    scanner = AgentScanner(organization)
+    scanned_channels = {}
+
+    for profile in profiles:
+        interval_seconds = SCAN_INTERVAL_SECONDS.get(profile.scan_interval)
+        if not interval_seconds:
+            continue
+
+        if profile.last_scanned_at:
+            elapsed_seconds = (now - profile.last_scanned_at).total_seconds()
+            if elapsed_seconds < interval_seconds:
+                continue
+
+        channel = (profile.channel or "").strip().lower()
+        scan_method = getattr(scanner, f"scan_{channel}", None)
+        if not callable(scan_method):
+            logger.debug("No scanner method found for channel '%s'.", channel)
+            continue
+
+        channel_scanned = scanned_channels.get(channel)
+        if channel_scanned is None:
+            try:
+                scanned_tasks = scan_method()
+                _persist_scanned_tasks(organization, user, scanned_tasks, source="scan")
+                scanned_channels[channel] = True
+                channel_scanned = True
+            except Exception:
+                logger.exception("Auto-scan failed for channel '%s'.", channel)
+                scanned_channels[channel] = False
+                channel_scanned = False
+
+        if channel_scanned:
+            AgentProfile.objects.filter(pk=profile.pk).update(last_scanned_at=now)
 
 
 class AgentChatView(APIView):
@@ -624,6 +676,8 @@ class AgentTaskListView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
+        _run_due_profile_scans(organization, request.user)
+
         queryset = AgentTask.objects.select_related("skill").filter(organization=organization)
         status_filter = request.query_params.get("status")
         skill_type = request.query_params.get("skill_type")
@@ -665,6 +719,10 @@ class AgentTaskScanView(APIView):
             tasks = scan_method()
 
         created_tasks = _persist_scanned_tasks(organization, request.user, tasks, source="scan")
+        if channel == "all":
+            AgentProfile.objects.filter(organization=organization, is_active=True).update(
+                last_scanned_at=timezone.now()
+            )
         return Response(
             {
                 "scanned": channel,
