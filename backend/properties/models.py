@@ -2721,6 +2721,10 @@ class AgentProfile(models.Model):
         choices=SCAN_INTERVAL_CHOICES,
         default="1hour",
     )
+    ai_enhanced = models.BooleanField(
+        default=False,
+        help_text="When enabled, scan results are processed by AI for smarter descriptions and contextual suggestions",
+    )
     is_default = models.BooleanField(
         default=False, help_text="True for the 6 system agents, prevents deletion"
     )

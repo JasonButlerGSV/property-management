@@ -54,16 +54,18 @@ import PageHeader from "../components/PageHeader";
 import EmptyState from "../components/EmptyState";
 
 const ACCENT = "#7C5CFC";
-const MUTED = "rgba(255,255,255,0.55)";
+const MUTED = "text.secondary";
 
 const tableHeaderSx = {
-  backgroundColor: "rgba(255, 255, 255, 0.03)",
-  color: MUTED,
+  backgroundColor: (theme) =>
+    theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
+  color: "text.secondary",
   textTransform: "uppercase",
   letterSpacing: "0.05em",
   fontSize: 11,
   fontWeight: 600,
-  borderBottom: "1px solid rgba(255,255,255,0.08)",
+  borderBottom: "1px solid",
+  borderColor: "divider",
 };
 
 const formatDate = (value) =>

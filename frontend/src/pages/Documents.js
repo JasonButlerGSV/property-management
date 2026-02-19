@@ -55,10 +55,13 @@ const documentTypes = [
 ];
 
 const headerCellSx = {
+  backgroundColor: (theme) =>
+    theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
   color: "text.secondary",
   textTransform: "uppercase",
   letterSpacing: "0.06em",
   fontSize: "11px",
+  fontWeight: 600,
   borderBottom: "1px solid",
   borderColor: "divider",
 };
@@ -318,7 +321,13 @@ function Documents({ templateOnly = false }) {
         ) : null}
       </Paper>
 
-      <TableContainer component={Paper} sx={{ bgcolor: "background.paper" }}>
+      <TableContainer
+        component={Paper}
+        sx={{
+          bgcolor: "background.paper",
+          "& .MuiTableBody-root .MuiTableCell-root": { color: "text.primary" },
+        }}
+      >
         <Table>
           <TableHead>
             <TableRow>

@@ -304,6 +304,191 @@ def _persist_scanned_tasks(organization, user, task_data_list, source="scan"):
     return created_tasks
 
 
+def _extract_json_array(raw_text):
+    text = str(raw_text or "").strip()
+    if not text:
+        raise ValueError("Empty AI response")
+
+    try:
+        parsed = json.loads(text)
+    except Exception:
+        start = text.find("[")
+        end = text.rfind("]")
+        if start == -1 or end == -1 or end <= start:
+            raise ValueError("AI response did not contain a JSON array")
+        parsed = json.loads(text[start : end + 1])
+
+    if not isinstance(parsed, list):
+        raise ValueError("AI response must be a JSON array")
+    return parsed
+
+
+def _merge_enhanced_tasks(raw_tasks, enhanced_tasks):
+    merged_tasks = []
+
+    for index, raw_task in enumerate(raw_tasks):
+        if not isinstance(raw_task, dict):
+            merged_tasks.append(raw_task)
+            continue
+
+        enhanced_task = enhanced_tasks[index] if index < len(enhanced_tasks) else {}
+        if not isinstance(enhanced_task, dict):
+            enhanced_task = {}
+
+        title = str(enhanced_task.get("title") or raw_task.get("title") or "").strip()
+        description = str(enhanced_task.get("description") or raw_task.get("description") or "").strip()
+        priority = str(enhanced_task.get("priority") or raw_task.get("priority") or "medium").strip().lower()
+        if priority not in {"low", "medium", "high", "urgent"}:
+            priority = str(raw_task.get("priority") or "medium").strip().lower()
+        if priority not in {"low", "medium", "high", "urgent"}:
+            priority = "medium"
+
+        suggested_actions = enhanced_task.get("suggested_actions")
+        if not isinstance(suggested_actions, list):
+            suggested_actions = (
+                raw_task.get("suggested_actions")
+                if isinstance(raw_task.get("suggested_actions"), list)
+                else []
+            )
+
+        merged_tasks.append(
+            {
+                **raw_task,
+                "title": title or str(raw_task.get("title") or "Untitled task").strip(),
+                "description": description,
+                "priority": priority,
+                "suggested_actions": suggested_actions,
+            }
+        )
+
+    return merged_tasks
+
+
+def _openai_message_text(content):
+    if isinstance(content, str):
+        return content.strip()
+    if isinstance(content, list):
+        parts = []
+        for item in content:
+            if isinstance(item, dict):
+                if item.get("type") == "text" and item.get("text"):
+                    parts.append(str(item.get("text")))
+                elif item.get("text"):
+                    parts.append(str(item.get("text")))
+            elif getattr(item, "type", "") == "text":
+                parts.append(str(getattr(item, "text", "")))
+        return "\n".join([part for part in parts if part]).strip()
+    return ""
+
+
+def _ai_enhance_scan_results(organization, channel, raw_tasks):
+    if not isinstance(raw_tasks, list) or not raw_tasks:
+        return raw_tasks
+
+    channel_name = str(channel or "").strip().lower() or "unknown"
+    prompt = (
+        f"Channel: {channel_name}\n\n"
+        f"Raw tasks JSON:\n{json.dumps(raw_tasks, default=str)}\n\n"
+        "You are an AI property management assistant. For each task below, enhance it by:\n"
+        "(1) Rewriting the title to be more specific and actionable,\n"
+        "(2) Rewriting the description to include contextual analysis - explain WHY this matters, "
+        "reference tenant history or patterns if apparent, and suggest what the landlord should consider,\n"
+        "(3) Adjusting priority if your analysis suggests a different level (e.g., a first-time late payer vs a repeat offender),\n"
+        "(4) Keeping the suggested_actions list intact but you may reorder them by what you'd recommend doing first.\n"
+        "Return a JSON array of enhanced tasks with the same structure: [{title, description, priority, suggested_actions}]. "
+        "Return ONLY valid JSON, no markdown backticks."
+    )
+
+    if settings.ANTHROPIC_API_KEY:
+        try:
+            import anthropic
+
+            client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
+            response = client.messages.create(
+                model="claude-sonnet-4-20250514",
+                max_tokens=2000,
+                temperature=0.2,
+                system="You are an AI property management assistant.",
+                messages=[{"role": "user", "content": prompt}],
+            )
+            enhanced_tasks = _extract_json_array(_anthropic_text(response.content))
+            return _merge_enhanced_tasks(raw_tasks, enhanced_tasks)
+        except Exception:
+            logger.exception("Anthropic scan enhancement failed for channel '%s'.", channel_name)
+
+    if settings.OPENAI_API_KEY:
+        try:
+            from openai import OpenAI
+
+            client = OpenAI(api_key=settings.OPENAI_API_KEY)
+            response = client.chat.completions.create(
+                model="gpt-4.1-mini",
+                temperature=0.2,
+                max_tokens=2000,
+                messages=[
+                    {"role": "system", "content": "You are an AI property management assistant."},
+                    {"role": "user", "content": prompt},
+                ],
+            )
+            text = _openai_message_text(getattr(response.choices[0].message, "content", None))
+            enhanced_tasks = _extract_json_array(text)
+            return _merge_enhanced_tasks(raw_tasks, enhanced_tasks)
+        except Exception:
+            logger.exception("OpenAI scan enhancement failed for channel '%s'.", channel_name)
+
+    return raw_tasks
+
+
+def _resolve_channel_ai_map(organization):
+    channel_ai_map = {}
+    profiles = AgentProfile.objects.filter(organization=organization)
+    for profile in profiles:
+        channel_name = (profile.channel or "").strip().lower()
+        if not channel_name:
+            continue
+        channel_ai_map[channel_name] = channel_ai_map.get(channel_name, False) or bool(profile.ai_enhanced)
+    return channel_ai_map
+
+
+def _apply_ai_enhancement_by_channel(organization, channel, raw_tasks):
+    if not isinstance(raw_tasks, list) or not raw_tasks:
+        return raw_tasks
+
+    ai_map = _resolve_channel_ai_map(organization)
+    if not ai_map.get((channel or "").strip().lower(), False):
+        return raw_tasks
+    return _ai_enhance_scan_results(organization, channel, raw_tasks)
+
+
+def _apply_ai_enhancement_to_all_channels(organization, raw_tasks):
+    if not isinstance(raw_tasks, list) or not raw_tasks:
+        return raw_tasks
+
+    ai_map = _resolve_channel_ai_map(organization)
+    enhanced_tasks = list(raw_tasks)
+    grouped_indexes = {}
+    for index, task in enumerate(raw_tasks):
+        if not isinstance(task, dict):
+            continue
+        channel_name = (task.get("channel") or "").strip().lower()
+        if not channel_name:
+            continue
+        grouped_indexes.setdefault(channel_name, []).append(index)
+
+    for channel_name, indexes in grouped_indexes.items():
+        if not ai_map.get(channel_name, False):
+            continue
+        channel_raw_tasks = [raw_tasks[idx] for idx in indexes]
+        channel_enhanced_tasks = _ai_enhance_scan_results(organization, channel_name, channel_raw_tasks)
+        if not isinstance(channel_enhanced_tasks, list):
+            continue
+        for local_index, original_index in enumerate(indexes):
+            if local_index < len(channel_enhanced_tasks):
+                enhanced_tasks[original_index] = channel_enhanced_tasks[local_index]
+
+    return enhanced_tasks
+
+
 def _run_due_profile_scans(organization, user):
     profiles = AgentProfile.objects.filter(organization=organization, is_active=True).exclude(
         scan_interval="manual"
@@ -335,6 +520,7 @@ def _run_due_profile_scans(organization, user):
         if channel_scanned is None:
             try:
                 scanned_tasks = scan_method()
+                scanned_tasks = _apply_ai_enhancement_by_channel(organization, channel, scanned_tasks)
                 _persist_scanned_tasks(organization, user, scanned_tasks, source="scan")
                 scanned_channels[channel] = True
                 channel_scanned = True
@@ -712,11 +898,13 @@ class AgentTaskScanView(APIView):
 
         if channel == "all":
             tasks = scanner.scan_all()
+            tasks = _apply_ai_enhancement_to_all_channels(organization, tasks)
         else:
             scan_method = getattr(scanner, f"scan_{channel}", None)
             if not callable(scan_method):
                 return Response({"error": "Unknown channel"}, status=status.HTTP_400_BAD_REQUEST)
             tasks = scan_method()
+            tasks = _apply_ai_enhancement_by_channel(organization, channel, tasks)
 
         created_tasks = _persist_scanned_tasks(organization, request.user, tasks, source="scan")
         if channel == "all":
@@ -953,6 +1141,7 @@ class AgentSkillRunView(APIView):
             )
 
         scanned_tasks = scan_method()
+        scanned_tasks = _apply_ai_enhancement_by_channel(organization, skill.skill_type, scanned_tasks)
         created_tasks = _persist_scanned_tasks(organization, request.user, scanned_tasks, source="scan")
         reply = f"Scan complete for {skill.get_skill_type_display()}: {len(created_tasks)} new task(s) found."
         return Response(

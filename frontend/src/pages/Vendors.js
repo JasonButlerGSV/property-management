@@ -123,6 +123,18 @@ const workOrderStatusChipSx = (status) => {
   return { backgroundColor: "rgba(158,158,158,0.16)", color: "#9e9e9e" };
 };
 
+const tableHeaderCellSx = {
+  backgroundColor: (theme) =>
+    theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
+  color: "text.secondary",
+  textTransform: "uppercase",
+  letterSpacing: "0.06em",
+  fontSize: "11px",
+  fontWeight: 600,
+  borderBottom: "1px solid",
+  borderColor: "divider",
+};
+
 function Vendors() {
   const [vendors, setVendors] = useState([]);
   const [workOrders, setWorkOrders] = useState([]);
@@ -350,19 +362,29 @@ function Vendors() {
           />
         </Paper>
       ) : (
-        <TableContainer component={Paper}>
+        <TableContainer
+          component={Paper}
+          sx={{
+            bgcolor: "background.paper",
+            "& .MuiTableBody-root .MuiTableCell-root": { color: "text.primary" },
+            "& .MuiTableBody-root .MuiTableRow-root:hover": {
+              backgroundColor: (theme) =>
+                theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
+            },
+          }}
+        >
           <Table>
             <TableHead>
               <TableRow>
-                <TableCell />
-                <TableCell>Name</TableCell>
-                <TableCell>Company</TableCell>
-                <TableCell>Specialty</TableCell>
-                <TableCell>Phone</TableCell>
-                <TableCell>Email</TableCell>
-                <TableCell>Hourly Rate</TableCell>
-                <TableCell>Status</TableCell>
-                <TableCell align="right">Actions</TableCell>
+                <TableCell sx={tableHeaderCellSx} />
+                <TableCell sx={tableHeaderCellSx}>Name</TableCell>
+                <TableCell sx={tableHeaderCellSx}>Company</TableCell>
+                <TableCell sx={tableHeaderCellSx}>Specialty</TableCell>
+                <TableCell sx={tableHeaderCellSx}>Phone</TableCell>
+                <TableCell sx={tableHeaderCellSx}>Email</TableCell>
+                <TableCell sx={tableHeaderCellSx}>Hourly Rate</TableCell>
+                <TableCell sx={tableHeaderCellSx}>Status</TableCell>
+                <TableCell align="right" sx={tableHeaderCellSx}>Actions</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -405,7 +427,13 @@ function Vendors() {
                     <TableRow>
                       <TableCell colSpan={9} sx={{ py: 0 }}>
                         <Collapse in={expanded} timeout="auto" unmountOnExit>
-                          <Box sx={{ p: 2.2, backgroundColor: "rgba(255,255,255,0.02)" }}>
+                          <Box
+                            sx={{
+                              p: 2.2,
+                              backgroundColor: (theme) =>
+                                theme.palette.mode === "dark" ? "rgba(255,255,255,0.02)" : "rgba(0,0,0,0.02)",
+                            }}
+                          >
                             <Typography sx={{ fontWeight: 600, mb: 1 }}>Work Order History</Typography>
                             {history.length === 0 ? (
                               <Typography sx={{ color: "text.secondary", fontSize: 14 }}>
@@ -419,8 +447,8 @@ function Vendors() {
                                     variant="outlined"
                                     sx={{
                                       p: 1.5,
-                                      borderColor: "rgba(255,255,255,0.08)",
-                                      backgroundColor: "rgba(255,255,255,0.02)",
+                                      borderColor: "divider",
+                                      backgroundColor: "background.paper",
                                     }}
                                   >
                                     <Stack

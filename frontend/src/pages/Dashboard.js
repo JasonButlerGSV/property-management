@@ -22,6 +22,7 @@ import {
   Select,
   Skeleton,
   Snackbar,
+  Switch,
   TextField,
   Typography,
 } from "@mui/material";
@@ -1505,6 +1506,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     icon_color: AGENT_COLOR_PRESETS[0],
     description: "",
     scan_interval: "1hour",
+    ai_enhanced: false,
     skills: [],
   });
   const [agentFormError, setAgentFormError] = useState("");
@@ -1560,6 +1562,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
         icon_color: profile?.icon_color || fallbackColor,
         description: `${profile?.description || ""}`,
         scan_interval: profile?.scan_interval || "1hour",
+        ai_enhanced: Boolean(profile?.ai_enhanced),
         skills: normalizeProfileSkills(profile?.skills),
       };
     },
@@ -1599,6 +1602,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
           color: profile?.icon_color || base.color || fsAccent,
           summary: profile?.description || base.summary || "Operational agent channel.",
           is_active: Boolean(profile?.is_active),
+          ai_enhanced: Boolean(profile?.ai_enhanced),
           is_default: Boolean(profile?.is_default),
           lastScanAt: getProfileLastScan(profile),
           profile,
@@ -2038,6 +2042,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
       icon_color: AGENT_COLOR_PRESETS[0],
       description: "",
       scan_interval: "1hour",
+      ai_enhanced: false,
       skills: [],
     });
     setAgentFormError("");
@@ -2114,6 +2119,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     setAgentFormError("");
     const payload = isSystemAgent
       ? {
+          ai_enhanced: Boolean(agentForm.ai_enhanced),
           skills: Array.isArray(agentForm.skills) ? agentForm.skills : [],
         }
       : {
@@ -2122,6 +2128,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
           icon_color: agentForm.icon_color,
           description: `${agentForm.description || ""}`.trim(),
           scan_interval: `${agentForm.scan_interval || "1hour"}`.trim() || "1hour",
+          ai_enhanced: Boolean(agentForm.ai_enhanced),
           skills: Array.isArray(agentForm.skills) ? agentForm.skills : [],
         };
 
@@ -2621,7 +2628,25 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                   <span className="dashboard-agent-card-icon" style={{ color: channel.color || fsAccent }}>
                     <channel.icon size={13} />
                   </span>
-                  <Typography>{channel.label}</Typography>
+                  <Box sx={{ display: "inline-flex", alignItems: "center", gap: 0.75 }}>
+                    <Typography>{channel.label}</Typography>
+                    {channel.ai_enhanced ? (
+                      <Box
+                        sx={{
+                          background: "rgba(124, 58, 237, 0.2)",
+                          color: "#a78bfa",
+                          fontSize: "10px",
+                          lineHeight: 1.4,
+                          padding: "1px 6px",
+                          borderRadius: "8px",
+                          fontWeight: 700,
+                          letterSpacing: "0.02em",
+                        }}
+                      >
+                        AI
+                      </Box>
+                    ) : null}
+                  </Box>
                   <Box className="agent-pending-badge">{count}</Box>
                   <button
                     type="button"
@@ -2761,6 +2786,23 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
               ))}
             </Select>
           </FormControl>
+
+          <Box sx={{ marginTop: 1, marginBottom: 1 }}>
+            <FormControlLabel
+              control={(
+                <Switch
+                  checked={Boolean(agentForm.ai_enhanced)}
+                  onChange={(event) =>
+                    setAgentForm((prev) => ({ ...prev, ai_enhanced: event.target.checked }))
+                  }
+                />
+              )}
+              label="AI Enhanced Scanning"
+            />
+            <Typography variant="caption" sx={{ display: "block", color: "var(--dashboard-text-quiet)" }}>
+              Uses AI to analyze scan results and provide smarter, contextual recommendations. Consumes API tokens.
+            </Typography>
+          </Box>
 
           <Box className="agent-builder-skills-section">
             <Typography className="agent-builder-field-label">Skills</Typography>

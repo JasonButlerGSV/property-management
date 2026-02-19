@@ -54,7 +54,7 @@ import PageHeader from "../components/PageHeader";
 import EmptyState from "../components/EmptyState";
 
 const ACCENT = "#7C5CFC";
-const MUTED = "rgba(255, 255, 255, 0.55)";
+const MUTED = "text.secondary";
 
 function formatDate(value) {
   return value
@@ -161,7 +161,7 @@ function statusChipStyle(status) {
 function ratioMeta(monthlyIncome, rentAmount) {
   const income = Number(monthlyIncome || 0);
   const rent = Number(rentAmount || 0);
-  if (!income || !rent) return { value: null, color: "rgba(255,255,255,0.45)", text: "0x rent" };
+  if (!income || !rent) return { value: null, color: "text.secondary", text: "0x rent" };
   const ratio = income / rent;
   if (ratio >= 3) return { value: ratio, color: "#27ca40", text: `${ratio.toFixed(1)}x rent ✓` };
   if (ratio >= 2) return { value: ratio, color: "#fbbf24", text: `${ratio.toFixed(1)}x rent` };
@@ -169,13 +169,15 @@ function ratioMeta(monthlyIncome, rentAmount) {
 }
 
 const tableHeaderSx = {
-  backgroundColor: "rgba(255, 255, 255, 0.03)",
-  color: MUTED,
+  backgroundColor: (theme) =>
+    theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
+  color: "text.secondary",
   textTransform: "uppercase",
   letterSpacing: "0.05em",
   fontSize: 11,
   fontWeight: 600,
-  borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
+  borderBottom: "1px solid",
+  borderColor: "divider",
 };
 
 function DetailField({ label, value }) {
@@ -194,9 +196,9 @@ function DetailField({ label, value }) {
         {label}
       </Typography>
       {hasValue ? (
-        <Typography sx={{ color: "#fff" }}>{displayValue}</Typography>
+        <Typography sx={{ color: "text.primary" }}>{displayValue}</Typography>
       ) : (
-        <Typography sx={{ color: "rgba(255,255,255,0.5)", fontStyle: "italic" }}>Not provided</Typography>
+        <Typography sx={{ color: "text.secondary", fontStyle: "italic" }}>Not provided</Typography>
       )}
     </Box>
   );
@@ -204,7 +206,7 @@ function DetailField({ label, value }) {
 
 function DetailGrid({ rows }) {
   return (
-    <Card variant="outlined" sx={{ border: "1px solid rgba(255,255,255,0.12)", borderRadius: 2 }}>
+    <Card variant="outlined" sx={{ border: "1px solid", borderColor: "divider", borderRadius: 2, backgroundColor: "background.paper" }}>
       <CardContent sx={{ p: 2 }}>
         <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" }, gap: 2 }}>
           {rows.map((row) => (
@@ -228,8 +230,8 @@ function SubtleCardList({ items, title }) {
         const descriptionText =
           item?.description === null || item?.description === undefined ? "" : String(item.description);
         return (
-          <Card key={`${titleText || index}`} variant="outlined" sx={{ p: 1.4, border: "1px solid rgba(255,255,255,0.08)" }}>
-            <Typography sx={{ color: "rgba(255,255,255,0.9)", fontWeight: 600 }}>{titleText}</Typography>
+          <Card key={`${titleText || index}`} variant="outlined" sx={{ p: 1.4, border: "1px solid", borderColor: "divider", backgroundColor: "background.paper" }}>
+            <Typography sx={{ color: "text.primary", fontWeight: 600 }}>{titleText}</Typography>
             <Typography sx={{ color: MUTED, fontSize: "0.8rem" }}>{descriptionText}</Typography>
           </Card>
         );
@@ -565,7 +567,7 @@ function Applications() {
   ];
 
   return (
-    <Box sx={{ color: "#fff", p: 1 }}>
+    <Box sx={{ color: "text.primary", p: 1 }}>
       <PageHeader
         title="Applications"
         subtitle="Review rental applications, track status, and start approvals."
@@ -591,7 +593,7 @@ function Applications() {
             InputProps={{
               startAdornment: (
                 <InputAdornment position="start">
-                  <SearchIcon sx={{ color: MUTED, fontSize: 18 }} />
+                  <SearchIcon sx={{ color: "text.secondary", fontSize: 18 }} />
                 </InputAdornment>
               ),
             }}
@@ -639,10 +641,10 @@ function Applications() {
           variant="outlined"
           size="small"
           sx={{
-            borderColor: "rgba(255, 255, 255, 0.35)",
-            color: MUTED,
+            borderColor: "divider",
+            color: "text.secondary",
             textTransform: "none",
-            "&:hover": { borderColor: ACCENT, color: "#fff" },
+            "&:hover": { borderColor: ACCENT, color: "text.primary" },
           }}
         >
           Open Listings
@@ -651,7 +653,15 @@ function Applications() {
 
       {error ? <Alert severity="error" sx={{ mb: 1.5 }}>{error}</Alert> : null}
 
-      <TableContainer component={Paper} sx={{ borderRadius: 2, border: "1px solid rgba(255,255,255,0.06)", bgcolor: "transparent" }}>
+      <TableContainer
+        component={Paper}
+        sx={{
+          borderRadius: 2,
+          border: "1px solid",
+          borderColor: "divider",
+          bgcolor: "background.paper",
+        }}
+      >
         <Table>
           <TableHead>
             <TableRow>
@@ -697,11 +707,15 @@ function Applications() {
                     sx={{
                       cursor: "pointer",
                       "& td": {
-                        borderBottom: "1px solid rgba(255,255,255,0.04)",
+                        borderBottom: "1px solid",
+                        borderColor: "divider",
                         fontSize: 13,
-                        color: "#fff",
+                        color: "text.primary",
                       },
-                      "&:hover": { backgroundColor: "rgba(255,255,255,0.02)" },
+                      "&:hover": {
+                        backgroundColor: (theme) =>
+                          theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
+                      },
                     }}
                   >
                     <TableCell>
@@ -714,7 +728,7 @@ function Applications() {
                       <Typography sx={{ color: MUTED, fontSize: "0.75rem" }}>{formatRelative(application.created_at)}</Typography>
                     </TableCell>
                     <TableCell>
-                      <Typography sx={{ color: "#fff" }}>{formatCurrency(application.monthly_income)}</Typography>
+                      <Typography sx={{ color: "text.primary" }}>{formatCurrency(application.monthly_income)}</Typography>
                       {ratio.value ? (
                         <Typography variant="caption" sx={{ color: ratio.color }}>{ratio.text}</Typography>
                       ) : null}
@@ -728,7 +742,7 @@ function Applications() {
                           <IconButton
                             size="small"
                             onClick={() => openDrawer(application)}
-                            sx={{ color: "rgba(255,255,255,0.75)" }}
+                            sx={{ color: "text.secondary" }}
                           >
                             <VisibilityIcon sx={{ fontSize: 16 }} />
                           </IconButton>
@@ -761,7 +775,7 @@ function Applications() {
                           <IconButton
                             size="small"
                             onClick={(event) => openMenu(event, application)}
-                            sx={{ color: "rgba(255,255,255,0.75)" }}
+                            sx={{ color: "text.secondary" }}
                           >
                             <MoreVertIcon sx={{ fontSize: 16 }} />
                           </IconButton>
@@ -781,9 +795,10 @@ function Applications() {
         onClose={closeMenu}
         PaperProps={{
           sx: {
-            backgroundColor: "#0d0d14",
-            border: "1px solid rgba(255,255,255,0.12)",
-            color: "#fff",
+            backgroundColor: "background.paper",
+            border: "1px solid",
+            borderColor: "divider",
+            color: "text.primary",
           },
         }}
       >
@@ -830,26 +845,26 @@ function Applications() {
         PaperProps={{
           sx: {
             width: { xs: "100%", md: "550px" },
-            backgroundColor: "#0d0d14",
+            backgroundColor: "background.paper",
             p: 0,
           },
         }}
       >
         {selectedApp ? (
           <Box sx={{ display: "flex", flexDirection: "column", height: "100%" }}>
-            <Box sx={{ p: 3, borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
+            <Box sx={{ p: 3, borderBottom: "1px solid", borderColor: "divider" }}>
               <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 1 }}>
                 <Box>
                   <Typography variant="h5" sx={{ fontWeight: 700 }}>{getApplicantName(selectedApp)}</Typography>
                   <Typography sx={{ mt: 0.5, color: MUTED }}>Applied for: {unitLabel(selectedApp)}</Typography>
-                  <Typography sx={{ mt: 0.5, color: "rgba(255,255,255,0.45)" }}>Submitted {formatDate(selectedApp.created_at)}</Typography>
+                  <Typography sx={{ mt: 0.5, color: "text.secondary" }}>Submitted {formatDate(selectedApp.created_at)}</Typography>
                   <Chip
                     size="small"
                     label={titleCase(selectedApp.status)}
                     sx={{ mt: 1.2, ...statusChipStyle(selectedApp.status) }}
                   />
                 </Box>
-                <IconButton onClick={closeDrawer} sx={{ color: "rgba(255,255,255,0.65)" }}>
+                <IconButton onClick={closeDrawer} sx={{ color: "text.secondary" }}>
                   <CloseIcon />
                 </IconButton>
               </Box>
@@ -862,7 +877,8 @@ function Applications() {
                       mt: 2,
                       p: 2,
                       borderRadius: 2,
-                      backgroundColor: "rgba(255,255,255,0.02)",
+                      backgroundColor: (theme) =>
+                        theme.palette.mode === "dark" ? "rgba(255,255,255,0.02)" : "rgba(0,0,0,0.02)",
                       display: "grid",
                       gridTemplateColumns: "repeat(3, 1fr)",
                       gap: 1.5,
@@ -885,14 +901,14 @@ function Applications() {
               })()}
             </Box>
 
-            <Box sx={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
+            <Box sx={{ borderBottom: "1px solid", borderColor: "divider" }}>
               <Tabs
                 value={activeTab}
                 onChange={(event, next) => setActiveTab(next)}
                 sx={{
                   px: 1,
-                  "& .MuiTab-root": { textTransform: "none", color: "rgba(255,255,255,0.6)" },
-                  "& .Mui-selected": { color: "#fff" },
+                  "& .MuiTab-root": { textTransform: "none", color: "text.secondary" },
+                  "& .Mui-selected": { color: "text.primary" },
                 }}
               >
                 <Tab label="Personal Info" />
@@ -930,11 +946,12 @@ function Applications() {
                 position: "sticky",
                 bottom: 0,
                 p: 2.2,
-                borderTop: "1px solid rgba(255,255,255,0.06)",
+                borderTop: "1px solid",
+                borderColor: "divider",
                 display: "flex",
                 gap: 1,
                 flexWrap: "wrap",
-                backgroundColor: "#0d0d14",
+                backgroundColor: "background.paper",
               }}
             >
               {canTakeAction(selectedApp.status) ? (

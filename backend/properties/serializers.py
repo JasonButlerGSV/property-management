@@ -2120,6 +2120,7 @@ class AgentProfileSerializer(serializers.ModelSerializer):
             "is_active",
             "last_scanned_at",
             "scan_interval",
+            "ai_enhanced",
             "is_default",
             "created_at",
             "updated_at",

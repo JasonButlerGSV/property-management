@@ -181,6 +181,7 @@ class Command(BaseCommand):
                     "icon_color": "#7c3aed",
                     "description": "Track outreach, campaign and promotion tasks.",
                     "skills": ["get_vacancy_rate", "email_tenants"],
+                    "ai_enhanced": False,
                 },
                 {
                     "name": "Leasing Agent",
@@ -192,6 +193,7 @@ class Command(BaseCommand):
                         "send_renewal_offer",
                         "send_message",
                     ],
+                    "ai_enhanced": True,
                 },
                 {
                     "name": "Compliance Agent",
@@ -199,6 +201,7 @@ class Command(BaseCommand):
                     "icon_color": "#7c3aed",
                     "description": "Monitor compliance checks and required updates.",
                     "skills": ["get_property_summary"],
+                    "ai_enhanced": False,
                 },
                 {
                     "name": "Maintenance Agent",
@@ -206,6 +209,7 @@ class Command(BaseCommand):
                     "icon_color": "#7c3aed",
                     "description": "Prioritize maintenance requests and repairs.",
                     "skills": ["assign_vendor", "send_message"],
+                    "ai_enhanced": False,
                 },
                 {
                     "name": "Bookkeeping Agent",
@@ -217,6 +221,7 @@ class Command(BaseCommand):
                         "generate_rent_charges",
                         "record_payment",
                     ],
+                    "ai_enhanced": False,
                 },
                 {
                     "name": "Collections Agent",
@@ -229,6 +234,7 @@ class Command(BaseCommand):
                         "get_overdue_tenants",
                         "record_payment",
                     ],
+                    "ai_enhanced": True,
                 },
             ]
 
@@ -244,6 +250,7 @@ class Command(BaseCommand):
                         "icon_color": agent_data["icon_color"],
                         "skills": agent_data["skills"],
                         "scan_interval": "1hour",
+                        "ai_enhanced": bool(agent_data.get("ai_enhanced", False)),
                     },
                 )
                 if created:

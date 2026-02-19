@@ -14,9 +14,9 @@ import HomeWorkIcon from "@mui/icons-material/HomeWork";
 import SEO from "../components/SEO";
 import { extractList, getListings } from "../services/api";
 
-const PRIMARY_TEXT = "#1a1a2e";
-const SECONDARY_TEXT = "#6b7280";
-const BORDER_COLOR = "#e5e7eb";
+const PRIMARY_TEXT = "text.primary";
+const SECONDARY_TEXT = "text.secondary";
+const BORDER_COLOR = "divider";
 
 function formatCurrency(value) {
   const amount = Number.parseFloat(value);
@@ -43,8 +43,9 @@ function ListingCard({ listing }) {
       href={listingUrl}
       sx={{
         height: "100%",
-        border: `1px solid ${BORDER_COLOR}`,
-        bgcolor: "#ffffff",
+        border: "1px solid",
+        borderColor: BORDER_COLOR,
+        bgcolor: "background.paper",
         color: PRIMARY_TEXT,
         borderRadius: 2,
         overflow: "hidden",
@@ -65,10 +66,11 @@ function ListingCard({ listing }) {
           sx={{
             width: "100%",
             height: 165,
-            bgcolor: "#f8f9fa",
+            bgcolor: "background.default",
             display: "grid",
             placeItems: "center",
-            borderBottom: `1px solid ${BORDER_COLOR}`,
+            borderBottom: "1px solid",
+            borderColor: BORDER_COLOR,
             overflow: "hidden",
             position: "relative",
           }}
@@ -86,7 +88,7 @@ function ListingCard({ listing }) {
               }}
             />
           ) : (
-            <HomeWorkIcon sx={{ fontSize: 56, color: "#c7d2fe" }} />
+            <HomeWorkIcon sx={{ fontSize: 56, color: "text.disabled" }} />
           )}
         </Box>
 
@@ -161,7 +163,7 @@ function ListingsIndex() {
   }, [listings, page]);
 
   return (
-    <Box sx={{ px: 0, backgroundColor: "#f8f9fa", minHeight: "100vh", color: PRIMARY_TEXT }}>
+    <Box sx={{ px: 0, backgroundColor: "background.default", minHeight: "100vh", color: PRIMARY_TEXT }}>
       <Box sx={{ pt: "64px", px: { xs: 2, md: 3 } }}>
         <SEO
           title="Browse Listings"
@@ -186,7 +188,7 @@ function ListingsIndex() {
             Home
           </Box>
           <span aria-hidden="true">→</span>
-          <span style={{ color: PRIMARY_TEXT }}>Browse Listings</span>
+          <Box component="span" sx={{ color: PRIMARY_TEXT }}>Browse Listings</Box>
         </Box>
 
         <Typography variant="h4" sx={{ fontWeight: 700, color: PRIMARY_TEXT }}>
@@ -205,7 +207,7 @@ function ListingsIndex() {
               sx={{
                 "& .MuiInputLabel-root": { color: SECONDARY_TEXT },
                 "& .MuiOutlinedInput-root": {
-                  backgroundColor: "#fff",
+                  backgroundColor: "background.paper",
                   borderRadius: "10px",
                   "& fieldset": { borderColor: BORDER_COLOR },
                   "&:hover fieldset": { borderColor: "#d1d5db" },
@@ -224,7 +226,7 @@ function ListingsIndex() {
               sx={{
                 "& .MuiInputLabel-root": { color: SECONDARY_TEXT },
                 "& .MuiOutlinedInput-root": {
-                  backgroundColor: "#fff",
+                  backgroundColor: "background.paper",
                   borderRadius: "10px",
                   "& fieldset": { borderColor: BORDER_COLOR },
                   "&:hover fieldset": { borderColor: "#d1d5db" },
@@ -243,7 +245,7 @@ function ListingsIndex() {
               sx={{
                 "& .MuiInputLabel-root": { color: SECONDARY_TEXT },
                 "& .MuiOutlinedInput-root": {
-                  backgroundColor: "#fff",
+                  backgroundColor: "background.paper",
                   borderRadius: "10px",
                   "& fieldset": { borderColor: BORDER_COLOR },
                   "&:hover fieldset": { borderColor: "#d1d5db" },
@@ -261,9 +263,10 @@ function ListingsIndex() {
         ) : listings.length === 0 ? (
           <Card
             sx={{
-              border: `1px dashed ${BORDER_COLOR}`,
+              border: "1px dashed",
+              borderColor: BORDER_COLOR,
               borderRadius: 2,
-              bgcolor: "#fff",
+              bgcolor: "background.paper",
               py: 4,
               textAlign: "center",
             }}
