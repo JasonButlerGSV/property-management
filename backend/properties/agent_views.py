@@ -298,107 +298,245 @@ def _persist_scanned_tasks(organization, user, task_data_list, source="scan"):
 class AgentChatView(APIView):
     permission_classes = [IsAuthenticated]
 
-    def _call_claude_with_tools(self, organization, user, user_message):
-        if not settings.ANTHROPIC_API_KEY:
-            return AI_NOT_CONFIGURED_MESSAGE, []
+    def _call_llm_with_tools(self, organization, user, user_message):
+        context = _build_context(organization)
+        system_prompt = ONYX_SYSTEM_PROMPT.format(
+            today=context["today"],
+            org_name=context["org_name"],
+            property_count=context["property_count"],
+            unit_count=context["unit_count"],
+            tenant_count=context["tenant_count"],
+        )
+        user_content = (
+            f"Context JSON:\n{json.dumps(context, default=str)}\n\n"
+            f"User message:\n{user_message}"
+        )
+        tools = get_tool_definitions()
 
-        try:
-            import anthropic
-        except Exception:
-            return AI_NOT_CONFIGURED_MESSAGE, []
+        if settings.ANTHROPIC_API_KEY:
+            try:
+                import anthropic
+            except Exception:
+                return AI_NOT_CONFIGURED_MESSAGE, []
 
-        try:
-            client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
-            context = _build_context(organization)
-            system_prompt = ONYX_SYSTEM_PROMPT.format(
-                today=context["today"],
-                org_name=context["org_name"],
-                property_count=context["property_count"],
-                unit_count=context["unit_count"],
-                tenant_count=context["tenant_count"],
-            )
-            tools = get_tool_definitions()
-            first_response = client.messages.create(
-                model="claude-sonnet-4-20250514",
-                max_tokens=1200,
-                temperature=0.2,
-                system=system_prompt,
-                tools=tools,
-                messages=[
-                    {
-                        "role": "user",
-                        "content": (
-                            f"Context JSON:\n{json.dumps(context, default=str)}\n\n"
-                            f"User message:\n{user_message}"
-                        ),
-                    }
-                ],
-            )
-
-            first_content = list(first_response.content or [])
-            tool_calls = []
-            for block in first_content:
-                if getattr(block, "type", "") == "tool_use":
-                    tool_calls.append(
+            try:
+                client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
+                first_response = client.messages.create(
+                    model="claude-sonnet-4-20250514",
+                    max_tokens=1200,
+                    temperature=0.2,
+                    system=system_prompt,
+                    tools=tools,
+                    messages=[
                         {
-                            "id": getattr(block, "id", ""),
-                            "name": getattr(block, "name", ""),
-                            "input": getattr(block, "input", {}) or {},
+                            "role": "user",
+                            "content": user_content,
+                        }
+                    ],
+                )
+
+                first_content = list(first_response.content or [])
+                tool_calls = []
+                for block in first_content:
+                    if getattr(block, "type", "") == "tool_use":
+                        tool_calls.append(
+                            {
+                                "id": getattr(block, "id", ""),
+                                "name": getattr(block, "name", ""),
+                                "input": getattr(block, "input", {}) or {},
+                            }
+                        )
+
+                if not tool_calls:
+                    reply_text = _anthropic_text(first_content)
+                    return reply_text or AI_FAILURE_MESSAGE, []
+
+                tool_results = []
+                tool_result_blocks = []
+                for tool_call in tool_calls:
+                    result = execute_skill(
+                        tool_call["name"],
+                        tool_call.get("input", {}),
+                        organization,
+                        user,
+                    )
+                    tool_results.append(result)
+                    tool_result_blocks.append(
+                        {
+                            "type": "tool_result",
+                            "tool_use_id": tool_call["id"],
+                            "content": json.dumps(result, default=str),
                         }
                     )
 
-            if not tool_calls:
-                reply_text = _anthropic_text(first_content)
+                second_response = client.messages.create(
+                    model="claude-sonnet-4-20250514",
+                    max_tokens=1200,
+                    temperature=0.2,
+                    system=system_prompt,
+                    tools=tools,
+                    messages=[
+                        {
+                            "role": "user",
+                            "content": user_content,
+                        },
+                        {
+                            "role": "assistant",
+                            "content": _serialize_anthropic_blocks(first_content),
+                        },
+                        {
+                            "role": "user",
+                            "content": tool_result_blocks,
+                        },
+                    ],
+                )
+                final_text = _anthropic_text(second_response.content)
+                if not final_text:
+                    final_text = _summarize_tool_results(tool_results)
+                return final_text or AI_FAILURE_MESSAGE, tool_results
+            except Exception:
+                logger.exception("Anthropic tool call failed")
+                return AI_FAILURE_MESSAGE, []
+
+        if not settings.OPENAI_API_KEY:
+            return AI_NOT_CONFIGURED_MESSAGE, []
+
+        try:
+            from openai import OpenAI
+        except Exception:
+            return AI_NOT_CONFIGURED_MESSAGE, []
+
+        def _openai_tools(anthropic_tools):
+            openai_tools = []
+            for tool in anthropic_tools:
+                openai_tools.append(
+                    {
+                        "type": "function",
+                        "function": {
+                            "name": tool.get("name", ""),
+                            "description": tool.get("description", ""),
+                            "parameters": tool.get("input_schema", {"type": "object", "properties": {}}),
+                        },
+                    }
+                )
+            return openai_tools
+
+        def _openai_text(content):
+            if isinstance(content, str):
+                return content.strip()
+            if isinstance(content, list):
+                parts = []
+                for item in content:
+                    if isinstance(item, dict):
+                        if item.get("type") == "text" and item.get("text"):
+                            parts.append(str(item.get("text")))
+                        elif item.get("text"):
+                            parts.append(str(item.get("text")))
+                    elif getattr(item, "type", "") == "text":
+                        parts.append(str(getattr(item, "text", "")))
+                return "\n".join([part for part in parts if part]).strip()
+            return ""
+
+        try:
+            client = OpenAI(api_key=settings.OPENAI_API_KEY)
+            openai_tools = _openai_tools(tools)
+            first_response = client.chat.completions.create(
+                model="gpt-4.1-mini",
+                temperature=0.2,
+                max_tokens=1200,
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_content},
+                ],
+                tools=openai_tools,
+                tool_choice="auto",
+            )
+
+            first_message = first_response.choices[0].message
+            first_content = getattr(first_message, "content", None)
+            raw_tool_calls = list(getattr(first_message, "tool_calls", None) or [])
+            if not raw_tool_calls:
+                reply_text = _openai_text(first_content)
                 return reply_text or AI_FAILURE_MESSAGE, []
 
+            tool_calls = []
+            for index, tool_call in enumerate(raw_tool_calls):
+                function_obj = getattr(tool_call, "function", None)
+                function_name = getattr(function_obj, "name", "") or ""
+                raw_arguments = getattr(function_obj, "arguments", "") or "{}"
+                try:
+                    parsed_arguments = json.loads(raw_arguments) if raw_arguments else {}
+                except Exception:
+                    parsed_arguments = {}
+                if not isinstance(parsed_arguments, dict):
+                    parsed_arguments = {}
+                tool_call_id = getattr(tool_call, "id", "") or f"tool_call_{index + 1}"
+                if not isinstance(raw_arguments, str):
+                    raw_arguments = json.dumps(parsed_arguments, default=str)
+                tool_calls.append(
+                    {
+                        "id": tool_call_id,
+                        "name": function_name,
+                        "arguments": parsed_arguments,
+                        "raw_arguments": raw_arguments,
+                    }
+                )
+
             tool_results = []
-            tool_result_blocks = []
             for tool_call in tool_calls:
                 result = execute_skill(
                     tool_call["name"],
-                    tool_call.get("input", {}),
+                    tool_call["arguments"],
                     organization,
                     user,
                 )
                 tool_results.append(result)
-                tool_result_blocks.append(
+
+            assistant_tool_calls = []
+            for tool_call in tool_calls:
+                assistant_tool_calls.append(
                     {
-                        "type": "tool_result",
-                        "tool_use_id": tool_call["id"],
-                        "content": json.dumps(result, default=str),
+                        "id": tool_call["id"],
+                        "type": "function",
+                        "function": {
+                            "name": tool_call["name"],
+                            "arguments": tool_call["raw_arguments"],
+                        },
                     }
                 )
 
-            second_response = client.messages.create(
-                model="claude-sonnet-4-20250514",
-                max_tokens=1200,
+            second_messages = [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_content},
+                {
+                    "role": "assistant",
+                    "content": _openai_text(first_content),
+                    "tool_calls": assistant_tool_calls,
+                },
+            ]
+            for index, tool_call in enumerate(tool_calls):
+                second_messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": tool_call["id"],
+                        "content": json.dumps(tool_results[index], default=str),
+                    }
+                )
+
+            second_response = client.chat.completions.create(
+                model="gpt-4.1-mini",
                 temperature=0.2,
-                system=system_prompt,
-                tools=tools,
-                messages=[
-                    {
-                        "role": "user",
-                        "content": (
-                            f"Context JSON:\n{json.dumps(context, default=str)}\n\n"
-                            f"User message:\n{user_message}"
-                        ),
-                    },
-                    {
-                        "role": "assistant",
-                        "content": _serialize_anthropic_blocks(first_content),
-                    },
-                    {
-                        "role": "user",
-                        "content": tool_result_blocks,
-                    },
-                ],
+                max_tokens=1200,
+                messages=second_messages,
+                tools=openai_tools,
+                tool_choice="auto",
             )
-            final_text = _anthropic_text(second_response.content)
+            final_text = _openai_text(getattr(second_response.choices[0].message, "content", None))
             if not final_text:
                 final_text = _summarize_tool_results(tool_results)
             return final_text or AI_FAILURE_MESSAGE, tool_results
         except Exception:
-            logger.exception("Anthropic tool call failed")
+            logger.exception("OpenAI tool call failed")
             return AI_FAILURE_MESSAGE, []
 
     def post(self, request):
@@ -413,7 +551,7 @@ class AgentChatView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        final_response, tool_results = self._call_claude_with_tools(organization, request.user, message)
+        final_response, tool_results = self._call_llm_with_tools(organization, request.user, message)
 
         AgentChatMessage.objects.create(
             organization=organization,

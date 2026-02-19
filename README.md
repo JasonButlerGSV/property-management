@@ -5,7 +5,7 @@
 `onyx` is a full-stack property-management application with a Django REST Framework backend and a React SPA frontend.  
 The code base is already organized around tenant-facing flows, landlord operations, accounting, and document/signature workflows.
   
-**Last Context Refresh:** February 18, 2026
+**Last Context Refresh:** February 19, 2026
 
 Primary references for onboarding and planning:
 
@@ -80,6 +80,8 @@ Protected/admin endpoints are under `/api/` (JWT required unless noted), served 
 - **Auth & profile**
   - `/api/token/`, `/api/token/refresh/`
   - `/api/register/`, `/api/me/`
+  - `/api/verify-email/<token>/`, `/api/resend-verification/`
+  - `/api/password-reset/`, `/api/password-reset/confirm/`, `/api/password-reset/validate/`
 - **Organization**
   - `/api/organization/`, `/api/organization/invite/`, `/api/organization/members/`
   - `/api/organization/users/`, `/api/organization/invitations/`
@@ -92,6 +94,10 @@ Protected/admin endpoints are under `/api/` (JWT required unless noted), served 
   - `/api/payments/create-intent/`, `/api/payments/confirm/`
   - `/api/rent-ledger/`
   - `/api/accounting/*` dashboards and reports
+- **Tenant portal**
+  - `/api/my-lease/`, `/api/my-payments/`, `/api/my-payments/<id>/receipt/`
+  - `/api/my-maintenance/`, `/api/my-maintenance/<id>/`, `/api/my-maintenance/<id>/comment/`
+  - `/api/autopay/status/`, `/api/autopay/setup-intent/`, `/api/autopay/enroll/`, `/api/autopay/update/`, `/api/autopay/cancel/`, `/api/autopay/enrollments/`
 - **AutoPay & recurring billing**
   - `/api/autopay/status/`, `/api/autopay/setup-intent/`
   - `/api/autopay/enroll/`, `/api/autopay/update/`, `/api/autopay/cancel/`, `/api/autopay/enrollments/`
@@ -125,17 +131,21 @@ Protected/admin endpoints are under `/api/` (JWT required unless noted), served 
   - `/api/messages/` with `sent/`, `users/`, `mark-read/`, `reply/`
   - `/api/notifications/`, `/api/notifications/mark-all-read/`, `/api/notifications/unread-count/`
   - `/api/documents/` with `/download/`
+- **Syndication**
+  - `/api/syndication/`, `/api/syndication/<id>/`, `/api/syndication/<id>/activate/`, `/api/syndication/<id>/pause/`
+  - `/api/syndication/bulk-publish/`, `/api/syndication/feed/`, `/api/syndication/analytics/`
 
 ## Compact endpoint matrix (agent map)
 
 | Family | Endpoint | Methods | Auth | Notes |
 |---|---|---|---|---|
-| Identity | `/api/token/`, `/api/token/refresh/`, `/api/register/`, `/api/me/` | GET / POST / PATCH | Public / JWT | Token and profile bootstrap |
+| Identity | `/api/token/`, `/api/token/refresh/`, `/api/register/`, `/api/me/`, `/api/verify-email/{token}/`, `/api/resend-verification/`, `/api/password-reset/*` | GET / POST / PATCH | Public / JWT | Token bootstrap, registration verification, and password reset |
 | Org mgmt | `/api/organization/`, `/api/organization/invite/`, `/api/organization/members/`, `/api/organization/users/`, `/api/organization/invitations/` | GET / PATCH / POST | JWT (admin for invites/members actions) | Org context controls tenancy |
 | Catalog | `/api/properties/`, `/api/units/`, `/api/tenants/`, `/api/leases/` | CRUD | JWT | Tenant read, landlord write |
 | Applications + signatures | `/api/applications/`, `/api/screenings/`, `/api/leases/{id}/generate-document/`, `/api/leases/{id}/send-for-signing/`, `/api/leases/{id}/landlord-sign/`, `/api/lease/sign/{token}/` | GET / POST / PATCH | JWT (public signing route) | Application, screening, and lease signature flows |
 | Public funnels | `/api/listings/`, `/api/listings/{slug}/`, `/api/listings/{slug}/apply/`, `/api/screening/consent/{token}/` | GET / POST | Public | Candidate intake + consent capture |
 | Billing + rent payment | `/api/payments/`, `/api/payments/create-intent/`, `/api/payments/confirm/`, `/api/payments/history/` | GET / POST | JWT | Payment confirmation creates `Transaction` and posts a JournalEntry (`rent_payment`) |
+| Tenant portal | `/api/my-lease/`, `/api/my-payments/`, `/api/my-payments/{id}/receipt/`, `/api/my-maintenance/`, `/api/my-maintenance/{id}/comment/` | GET / POST | Tenant | Self-serve lease, receipts, maintenance timeline, and renewal actions |
 | Chart of accounts | `/api/accounting/categories/`, `/api/accounting/categories/{id}/ledger/` | GET / POST / PATCH / DELETE | Landlord | COA hierarchy + account ledger |
 | Journal entries | `/api/accounting/journal-entries/`, `/api/accounting/journal-entries/{id}/post/`, `/api/accounting/journal-entries/{id}/reverse/`, `/api/accounting/journal-entries/{id}/void/` | GET / POST | Landlord | Double-entry write surface |
 | Legacy accounting bridge | `/api/accounting/transactions/` | CRUD | Landlord | Kept for compatibility with older consumers |
@@ -150,6 +160,7 @@ Protected/admin endpoints are under `/api/` (JWT required unless noted), served 
 | Vendor ops | `/api/vendors/`, `/api/work-orders/`, `/api/vendor-invoices/`, `/api/vendor-portal/work-orders/`, `/api/vendor-portal/invoices/`, `/api/vendor-portal/dashboard/` | CRUD + action routes | Landlord, vendor | Vendor onboarding, assignment, invoicing, and portal execution |
 | Leads & tasks | `/api/leads/`, `/api/leads/{id}/schedule_tour/`, `/api/agent/tasks/{id}/approve/`, `/api/agent/tasks/{id}/execute/` | CRUD / action routes | Landlord | Lead conversion and AI task orchestration |
 | Operations | `/api/expenses/`, `/api/accounting/late-fee-rules/`, `/api/maintenance-requests/`, `/api/messages/`, `/api/notifications/`, `/api/documents/` | CRUD / action routes | JWT | Operational/supporting modules |
+| Syndication | `/api/syndication/`, `/api/syndication/{id}/activate/`, `/api/syndication/{id}/pause/`, `/api/syndication/bulk-publish/`, `/api/syndication/feed/`, `/api/syndication/analytics/` | GET / POST / PATCH | JWT | Internal listing syndication management, feed publishing, and analytics |
 | SP customers | `/api/fs/customers/`, `/api/fs/customers/{id}/`, `/api/fs/customers/{id}/summary/` | CRUD + action routes | JWT | SP customer registry with source and type attributes |
 | SP work orders | `/api/fs/work-orders/`, `/api/fs/work-orders/{id}/`, `/api/fs/work-orders/{id}/status/`, `/api/fs/work-orders/{id}/schedule/`, `/api/fs/work-orders/{id}/summary/` | CRUD + action routes | JWT | Work order lifecycle and dispatch operations for SP field teams |
 | SP pricebook | `/api/fs/pricebook-categories/`, `/api/fs/pricebook-items/`, `/api/fs/pricebook-categories/{id}/`, `/api/fs/pricebook-items/{id}/` | CRUD | JWT | Service catalog and pricing/margin management |
@@ -165,6 +176,9 @@ Protected/admin endpoints are under `/api/` (JWT required unless noted), served 
 - `OrganizationQuerySetMixin` scopes ORM lookups to `request.organization`.
 - `resolve_request_organization()` is called before most accounting writes.
 - `IsLandlord` protects accounting-heavy write operations.
+- Token obtain/refresh and password reset request endpoints are IP rate-limited through `throttled_views.py` + `RatelimitMiddleware`.
+- Registration supports email verification, but `/api/register/` is still routed to the non-throttled `RegisterView` class.
+- CSRF middleware and secure response headers are enabled in Django settings.
 - Public intake routes intentionally bypass auth.
 
 ### Accounting rollout status (agent handoff)
@@ -178,8 +192,9 @@ Protected/admin endpoints are under `/api/` (JWT required unless noted), served 
 - Stripe payment path now creates posted JE and links `Transaction.journal_entry`.
 - Frontend COA display now handles both nested and flat chart payloads, sorts by account code, indents hierarchy, and exposes account code + header/balance rendering behavior.
 - Rent roll API and UI now include/read explicit `property_name` and `unit_number` fields.
-- `seed_accounts` and `run_recurring_transactions` commands are still pending; duplicate cleanup command is now available.
 - New management commands now include `run_recurring_transactions.py`, `process_autopay.py`, `run_agents.py`, `seed_data.py`, `seed_fs_data.py`, `seed_agent_tasks.py`, `seed_vendors.py`, `seed_leads.py`, `seed_work_orders.py`.
+- Recurring accounting automation is live via `/api/accounting/recurring/*`, `run_recurring_transactions.py`, and rent charge/late-fee generators.
+- PDF payment receipts and template-based PDF document generation are live; dedicated financial PDF report views exist in `report_pdf_views.py` but are not yet wired into `urls.py`.
 - Bank import and reconciliation endpoints are now live (`/api/accounting/imports/*`, `/api/accounting/imported-transactions/*`, `/api/accounting/reconciliations/*`) plus `ClassificationRule`.
 - Some accounting report paths still read legacy `Transaction` totals in selected legacy views while journal-line-backed endpoints are now primary for new reporting flows.
 
@@ -198,7 +213,7 @@ Protected/admin endpoints are under `/api/` (JWT required unless noted), served 
   - Protected routes under shared layout:
   - `/dashboard`, `/properties`, `/tenants`, `/screenings`, `/applications`, `/leases`
   - `/payments`, `/accounting*`, `/maintenance`, `/messages`, `/documents`, `/templates`
-  - `/my-lease`, `/pay-rent`, `/listings`, `/settings`, `/leads`, `/vendors`, `/work-orders` etc.
+  - `/my-lease`, `/pay-rent`, `/my-maintenance`, `/listings`, `/settings`, `/leads`, `/vendors`, `/work-orders`, `/syndication` etc.
   - `/vendor-portal`, `/vendor-portal/work-orders`, `/vendor-portal/invoices`
   - `/fs/dashboard`, `/fs/jobs`, `/fs/customers`, `/fs/technicians`, `/fs/estimates`, `/fs/reviews`, `/fs/campaigns`, `/fs/pricebook`, `/fs/schedule`, `/fs/dispatch`, `/fs/bills`, `/fs/service-agreements`
 - `frontend/src/services/domainContext.js`
@@ -422,14 +437,20 @@ Request
 - **Autopay**
   - Tenant-driven recurring payment enrollment lifecycle (setup, update, cancel)
   - Landlord/tenant visibility into active schedules through enrollment APIs
+- **Tenant portal self-service**
+  - Tenant lease detail/document access, payment history with downloadable PDF receipts, and maintenance tracking/commenting
+  - Tenant lease renewal request/offer/accept/decline lifecycle is implemented
 - **Vendor and contractor workflows**
   - Vendor onboarding/invitations and work-order lifecycle management
   - Vendor portal for accepting/starting/completing work and submitting invoices
 - **Lead to tenant pipeline**
   - Leads move from capture through tour scheduling and application conversion
   - Agent-backed tasks surface reminders and actions
+- **Syndication workflow**
+  - Listing syndication records can be created/updated, activated/paused, bulk-published, and exposed through feed endpoints with analytics
 - **Notifications**
   - recurring in-app notifications and optional email side effects through command jobs and action triggers
+  - registration verification emails and password reset emails are wired with Resend-compatible SMTP defaults
 
 ## Automation / jobs
 
@@ -439,6 +460,10 @@ Configured as Django management commands (callable manually, suitable for schedu
   - emits rent due/overdue and lease-expiry notifications
 - `backend/properties/management/commands/apply_late_fees.py`
   - computes late fees for delinquent active leases
+- `backend/properties/management/commands/generate_rent_charges.py`
+  - generates monthly rent receivable entries and can optionally preview charge/late-fee results
+- `backend/properties/management/commands/run_recurring_transactions.py`
+  - executes all due recurring accounting templates across organizations
 - `backend/properties/management/commands/cleanup_accounts.py`
   - removes duplicate COA categories per organization for name-based collisions
 - `backend/properties/management/commands/seed_data.py`
@@ -448,6 +473,10 @@ Configured as Django management commands (callable manually, suitable for schedu
   - supports `--only=<scope>` for targeted seeding
 - `backend/properties/management/commands/process_autopay.py`
   - enqueues and processes automated autopay charges from active enrollments
+- `backend/properties/management/commands/process_auto_pay.py`
+  - legacy-compatible autopay processor command retained in repo
+- `backend/properties/management/commands/send_rent_reminders.py`
+  - sends 3-day, due-day, and overdue rent reminder emails
 - `backend/properties/management/commands/run_agents.py`
   - runs active skill scanners and generates AgentTask entries for collections, leasing, maintenance, bookkeeping, and compliance
   - optional `--with-ai` flag enriches task recommendations via executor previews
@@ -462,12 +491,15 @@ Configured as Django management commands (callable manually, suitable for schedu
 - `backend/properties/management/commands/create_admin.py`
   - creates default admin + org (used by backend startup config)
 
-### Current work snapshot (as of 2026-02-18)
+### Current work snapshot (as of 2026-02-19)
 
 - `Organization.vertical` is active and influences UI shell rendering through `frontend/src/services/verticalConfig.js`; `isFS`/`isPOS`/`isNP` are derived from org context in `userContext`.
 - `backend/properties/agent_executors.py` and `backend/properties/management/commands/run_agents.py` now provide agent action execution and preview generation for command center tasks.
 - Service Pro is fully represented across backend and frontend: `backend/properties/fs_views.py`, `backend/properties/models.py`, and `frontend/src/pages/fs/*` now drive SP workflows, not placeholders.
 - `backend/properties/migrations/0033_add_organization_vertical.py` and `0034_rename_user_profile_roles.py` are the active role/vertical migrations; role aliases `landlord`/`vendor` map to `admin`/`staff`.
+- Tenant portal routes (`/my-lease`, `/my-payments`, `/my-maintenance`, and tenant autopay flows) are implemented end-to-end with backend API support.
+- Internal syndication dashboard/feed/analytics are implemented (`frontend/src/pages/syndication/*` + `/api/syndication/*`).
+- Mobile responsiveness has been materially improved across shared layout and core PM/SP pages; full cross-device QA is still pending.
 
 ## Environment and run notes
 
@@ -477,6 +509,7 @@ Backend expects env vars in `backend/.env`:
 - `DATABASE_URL` (defaults to sqlite if unset)
 - `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`
 - email settings: `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`
+- default SMTP host is `smtp.resend.com` when `EMAIL_HOST` is unset
 - optional `EMAIL_BACKEND` override
 
 Frontend expects:

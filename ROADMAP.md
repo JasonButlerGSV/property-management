@@ -1,6 +1,6 @@
 # Onyx PM — Product Roadmap
 
-**Last Updated:** February 18, 2026
+**Last Updated:** February 19, 2026
 
 ---
 
@@ -189,9 +189,9 @@
 ## Phase 3: Advanced Accounting Features
 
 ### Recurring & Automation
-- [ ] Recurring transaction scheduler (auto-create monthly expenses like mortgage, insurance)
-- [ ] Late fee automation (auto-apply from LateFeeRule, create journal entries)
-- [ ] Rent charge automation (auto-create monthly rent receivables)
+- [x] Recurring transaction scheduler (auto-create monthly expenses like mortgage, insurance)
+- [x] Late fee automation (auto-apply from LateFeeRule, create journal entries)
+- [x] Rent charge automation (auto-create monthly rent receivables)
 
 ### Loans & Fixed Assets
 - [ ] Loan model (lender, principal, interest rate, payment schedule)
@@ -200,11 +200,12 @@
 - [ ] Mid-month straight-line depreciation calculation
 
 ### Reports & Exports
-- [ ] Export reports to PDF
+- [x] Export payment receipts and generated lease/template documents to PDF
+- [ ] Export accounting reports to PDF (P&L, balance sheet, trial balance, general ledger, rent roll, tax, owner statements) via API + UI wiring
 - [ ] Export reports to XLSX
 - [ ] Schedule E tax report (IRS-ready format)
 - [ ] 1099 generation for vendors
-- [ ] Owner/investor statement PDF generation
+- [ ] Owner/investor statement PDF generation in owner-facing workflows
 - [ ] Comparative reports (month-over-month, year-over-year)
 
 ### Audit & Compliance
@@ -217,36 +218,40 @@
 ## Phase 4: Tenant Experience
 
 ### Tenant Portal Improvements
-- [ ] View active lease details and documents
-- [ ] Full payment history with receipts
-- [ ] Maintenance request tracking with status updates
-- [ ] Lease renewal requests
-- [ ] Auto-pay enrollment (recurring Stripe charges)
+- [x] View active lease details and documents
+- [x] Full payment history with receipts
+- [x] Maintenance request tracking with status updates
+- [x] Lease renewal requests
+- [x] Auto-pay enrollment (recurring Stripe charges)
 
 ### Communication
-- [ ] Configure Resend email integration (account + API key + domain verification)
+- [x] Configure Resend SMTP integration defaults and verification/reset mail flows
+- [ ] Complete Resend production sender hardening (domain verification + DNS monitoring)
 - [ ] SMS notifications (Twilio)
 - [ ] Tenant onboarding email sequence
-- [ ] Rent reminder emails (3 days before, day of, overdue)
+- [x] Rent reminder email automation command (3 days before, day of, overdue)
+- [ ] Scheduler wiring/monitoring for rent reminder command in all environments
 
 ---
 
 ## Phase 5: Platform Polish
 
 ### Mobile Responsiveness
-- [ ] Responsive pass on all pages (sidebar, forms, tables, charts)
-- [ ] Mobile-optimized tenant portal
-- [ ] Touch-friendly interactions
+- [x] Responsive pass across core app shell/pages (sidebar, forms, dialogs, tables)
+- [x] Mobile-optimized tenant portal routes and layouts
+- [ ] Device QA pass (iOS/Android/tablet) and touch-gesture regression testing
 
 ### Security Hardening
-- [ ] Rate limiting on auth endpoints
-- [ ] Password reset flow with email verification
-- [ ] Email verification on registration
+- [x] Rate limiting on token + password reset endpoints
+- [ ] Rate limit registration endpoint route
+- [x] Password reset flow with email verification
+- [x] Email verification on registration
 - [ ] Two-factor authentication (optional)
-- [ ] CSRF hardening for public forms
+- [x] CSRF/security-header baseline hardening in Django settings
 
 ### Performance
-- [ ] Pagination on all list views
+- [x] Global DRF pagination baseline configured (PageNumberPagination, page size 25)
+- [ ] Pagination audit and explicit controls on all list views
 - [ ] Database query optimization (select_related, prefetch_related)
 - [ ] Frontend code splitting / lazy loading
 - [ ] CDN for static assets
@@ -256,6 +261,7 @@
 ## Phase 6: Growth & Integrations
 
 ### Listing Syndication
+- [x] Internal syndication module (publish records, activate/pause, feed endpoint, analytics dashboard)
 - [ ] Push listings to Zillow (requires partner API approval)
 - [ ] Push listings to Apartments.com
 - [ ] Push listings to Realtor.com

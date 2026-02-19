@@ -232,7 +232,15 @@ const FS_QUICK_ACTIONS = [
   { label: "Pricebook", icon: IconBookkeeping, to: "/pricebook" },
 ];
 
-const PM_SUGGESTIONS = ["Scan all agents", "What's my vacancy rate?", "Approve all", "Show overdue tenants"];
+const PM_SUGGESTIONS = [
+  "Scan all agents",
+  "What's my vacancy rate?",
+  "Show overdue tenants",
+  "Record a payment",
+  "Send lease renewals",
+  "Show revenue summary",
+  "Run maintenance report",
+];
 const FS_SUGGESTIONS = [
   "What jobs are scheduled today?",
   "Show unassigned jobs",
@@ -554,6 +562,96 @@ const formatToolResultLine = (toolResult) => {
   return `? Executed ${toolResult.skill || "tool"}`;
 };
 
+const normalizeChatFeedAction = (action) => {
+  if (!action || typeof action !== "object") {
+    return null;
+  }
+
+  const labelSource = action.label || action.title || action.name || action.action || action.skill;
+  const label = `${labelSource || "Run action"}`.trim() || "Run action";
+
+  const taskId = action.task_id ?? action.taskId;
+  const actionIndexRaw = action.action_index ?? action.actionIndex;
+  const parsedActionIndex = Number(actionIndexRaw);
+  if (
+    taskId !== undefined &&
+    taskId !== null &&
+    Number.isInteger(parsedActionIndex) &&
+    parsedActionIndex >= 0
+  ) {
+    return {
+      type: "task-action",
+      label,
+      taskId: String(taskId),
+      actionIndex: parsedActionIndex,
+    };
+  }
+
+  const prompt =
+    (typeof action.prompt === "string" && action.prompt.trim()) ||
+    (typeof action.follow_up_prompt === "string" && action.follow_up_prompt.trim()) ||
+    (typeof action.chat_prompt === "string" && action.chat_prompt.trim()) ||
+    (typeof action.command === "string" && action.command.trim()) ||
+    "";
+  if (prompt) {
+    return {
+      type: "chat-prompt",
+      label,
+      prompt,
+    };
+  }
+
+  return null;
+};
+
+const extractChatFeedActions = (toolResults) => {
+  const normalizedResults = Array.isArray(toolResults) ? toolResults : [];
+  const actionCandidates = [];
+
+  normalizedResults.forEach((result) => {
+    if (!result || typeof result !== "object") {
+      return;
+    }
+
+    const candidateArrays = [
+      result.executable_actions,
+      result.actions,
+      result.suggested_actions,
+      result?.result?.executable_actions,
+      result?.result?.actions,
+      result?.result?.suggested_actions,
+    ];
+
+    candidateArrays.forEach((candidate) => {
+      if (Array.isArray(candidate)) {
+        actionCandidates.push(...candidate);
+      }
+    });
+
+    if (result.executable_action && typeof result.executable_action === "object") {
+      actionCandidates.push(result.executable_action);
+    }
+    if (result?.result?.executable_action && typeof result.result.executable_action === "object") {
+      actionCandidates.push(result.result.executable_action);
+    }
+  });
+
+  const dedupe = new Set();
+  return actionCandidates
+    .map((action) => normalizeChatFeedAction(action))
+    .filter((action) => {
+      if (!action) {
+        return false;
+      }
+      const key = JSON.stringify(action);
+      if (dedupe.has(key)) {
+        return false;
+      }
+      dedupe.add(key);
+      return true;
+    });
+};
+
 const parseInlineBold = (text) => {
   const source = `${text || ""}`;
   const segments = [];
@@ -623,12 +721,27 @@ export function normalizeTasksToLogEntries(tasks, messages, filterKey) {
   const normalizedMessages = Array.isArray(messages) ? messages : [];
 
   const filteredTasks = normalizedTasks.filter((task) => {
+    if (task?.isChat) return true;
     if (filterKey === "all" || !filterKey) return true;
     if (filterKey === "active") return isPendingTaskStatus(task.status);
     return task.agentType === filterKey;
   });
 
-  const rows = [...filteredTasks.map((entry) => ({ ...entry, entryType: "agent-task" })), ...normalizedMessages];
+  const chatRows = filteredTasks
+    .filter((entry) => entry?.isChat)
+    .map((entry) => ({ ...entry, entryType: "agent-task" }))
+    .sort((a, b) => {
+      const timeA = new Date(a.createdAt || a.created_at || 0).getTime();
+      const timeB = new Date(b.createdAt || b.created_at || 0).getTime();
+      return timeB - timeA;
+    });
+
+  const rows = [
+    ...filteredTasks
+      .filter((entry) => !entry?.isChat)
+      .map((entry) => ({ ...entry, entryType: "agent-task" })),
+    ...normalizedMessages,
+  ];
 
   const getSortGroup = (entry) => {
     if (entry.entryType === "system-message") return 0;
@@ -648,15 +761,17 @@ export function normalizeTasksToLogEntries(tasks, messages, filterKey) {
     return 4;
   };
 
-  return rows.sort((a, b) => {
+  const sortedRows = rows.sort((a, b) => {
     const priorityA = getSortGroup(a);
     const priorityB = getSortGroup(b);
     if (priorityA !== priorityB) return priorityA - priorityB;
 
-    const timeA = new Date(a.createdAt || Date.now()).getTime();
-    const timeB = new Date(b.createdAt || Date.now()).getTime();
+    const timeA = new Date(a.createdAt || a.created_at || Date.now()).getTime();
+    const timeB = new Date(b.createdAt || b.created_at || Date.now()).getTime();
     return timeA - timeB;
   });
+
+  return [...chatRows, ...sortedRows];
 }
 
 export function resolveDemoResponse(query) {
@@ -1124,7 +1239,6 @@ function TenantDashboard({ isFS = false }) {
 }
 
 function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
-  const navigate = useNavigate();
   const { mode } = useThemeMode();
   const { isFS, isLandlord, isTenant, role, loading: userLoading } = useUser();
   const isLight = mode === "light";
@@ -1201,7 +1315,6 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   const [channelBusy, setChannelBusy] = useState({});
   const [chatInput, setChatInput] = useState("");
   const [chatThinking, setChatThinking] = useState(false);
-  const [chatMessages, setChatMessages] = useState([]);
   const formatRelativeTime = (ts, now) => {
     if (!ts) return "--";
     const diff = Math.floor((now - new Date(ts).getTime()) / 1000);
@@ -1287,7 +1400,10 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
       ]);
 
       const loaded = parseList(taskResponse.data).map(normalizeTask);
-      setTasks(loaded);
+      setTasks((previous) => {
+        const chatEntries = (Array.isArray(previous) ? previous : []).filter((task) => task?.isChat);
+        return [...chatEntries, ...loaded];
+      });
 
       const nextSummary = summaryResponse?.data || {};
       setSummary({
@@ -1464,25 +1580,42 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
       return;
     }
 
-    const userMessageId = `user-${Date.now()}`;
-    const thinkingId = `thinking-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const chatEntryId = `chat-${Date.now()}`;
     const createdAt = new Date().toISOString();
 
-    setChatMessages((prev) => [
-      ...prev,
+    setTasks((previous) => [
       {
-        id: userMessageId,
-        entryType: "user-message",
+        id: chatEntryId,
+        title: messageText,
+        summary: messageText,
+        channel: "chat",
+        priority: "medium",
+        status: "thinking",
+        created_at: createdAt,
         createdAt,
-        text: messageText,
+        updated_at: createdAt,
+        updatedAt: createdAt,
+        isChat: true,
+        content: "",
+        details: "",
+        chatActions: [],
+        toolResults: [],
       },
-      {
-        id: thinkingId,
-        entryType: "thinking",
-        createdAt: new Date().toISOString(),
-        text: "Onyx is thinking...",
-      },
+      ...previous,
     ]);
+    setExpandedTasks((previous) => {
+      const next = { ...previous };
+      const chatEntryIds = new Set(
+        (Array.isArray(tasks) ? tasks : [])
+          .filter((task) => task?.isChat && task?.id)
+          .map((task) => task.id)
+      );
+      chatEntryIds.forEach((taskId) => {
+        delete next[taskId];
+      });
+      next[chatEntryId] = true;
+      return next;
+    });
     setChatInput("");
     setChatThinking(true);
 
@@ -1493,39 +1626,51 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
         response?.data?.response ||
         CHAT_ERROR_MESSAGE;
       const toolResults = Array.isArray(response?.data?.tool_results) ? response.data.tool_results : [];
-      const toolLines = toolResults
-        .map((result) => formatToolResultLine(result))
-        .filter(Boolean);
+      const toolLines = toolResults.map((result) => formatToolResultLine(result)).filter(Boolean);
+      const responseText = toSafeTaskText(assistantText, toolLines.join("\n") || CHAT_ERROR_MESSAGE);
+      const chatActions = extractChatFeedActions(toolResults);
+      const updatedAt = new Date().toISOString();
 
-      const fullAssistantText = toolLines.length > 0
-        ? `${assistantText}\n${toolLines.join("\n")}`
-        : assistantText;
+      setTasks((previous) =>
+        previous.map((task) =>
+          task.id !== chatEntryId
+            ? task
+            : {
+                ...task,
+                status: "completed",
+                content: responseText,
+                details: responseText,
+                chatActions,
+                toolResults,
+                updated_at: updatedAt,
+                updatedAt,
+              }
+        )
+      );
 
-      setChatMessages((prev) => [
-        ...prev.filter((entry) => entry.id !== thinkingId),
-        {
-          id: `assistant-${Date.now()}`,
-          entryType: "agent-response",
-          createdAt: new Date().toISOString(),
-          text: fullAssistantText,
-        },
-      ]);
-
-      if (toolResults.length > 0) {
+      if (toolResults.length > 0 || chatActions.length > 0) {
         await loadTasks();
       }
     } catch (error) {
       console.error("Failed to send agent chat", error);
       const failureText = error?.response?.data?.detail || CHAT_ERROR_MESSAGE;
-      setChatMessages((prev) => [
-        ...prev.filter((entry) => entry.id !== thinkingId),
-        {
-          id: `assistant-error-${Date.now()}`,
-          entryType: "agent-response",
-          createdAt: new Date().toISOString(),
-          text: failureText,
-        },
-      ]);
+      const updatedAt = new Date().toISOString();
+      setTasks((previous) =>
+        previous.map((task) =>
+          task.id !== chatEntryId
+            ? task
+            : {
+                ...task,
+                status: "completed",
+                content: failureText,
+                details: failureText,
+                chatActions: [],
+                toolResults: [],
+                updated_at: updatedAt,
+                updatedAt,
+              }
+        )
+      );
     } finally {
       setChatThinking(false);
     }
@@ -1542,6 +1687,44 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     }
     setChatInput(normalized);
     submitChatMessage(normalized);
+  };
+
+  const executeChatFeedAction = async (entry, action, actionIndex) => {
+    if (!entry?.id || !action) {
+      return;
+    }
+
+    const busyKey = `${entry.id}-chat-action-${actionIndex}`;
+    setBusy(busyKey, true);
+    try {
+      if (action.type === "task-action") {
+        const response = await executeTaskAction(action.taskId, action.actionIndex);
+        const actionMessage =
+          response?.data?.result?.result?.message ||
+          response?.data?.result?.message ||
+          "Action executed.";
+        setToastMessage(`? ${actionMessage}`);
+        await loadTasks();
+        return;
+      }
+
+      if (action.type === "chat-prompt") {
+        await submitChatMessage(action.prompt);
+        return;
+      }
+
+      setToastMessage("Action is not supported.");
+    } catch (error) {
+      console.error("Failed to execute chat action", error);
+      const detail =
+        error?.response?.data?.result?.error ||
+        error?.response?.data?.error ||
+        error?.response?.data?.detail ||
+        "Action failed. Please try again.";
+      setToastMessage(detail);
+    } finally {
+      setBusy(busyKey, false);
+    }
   };
 
   const onAgentChannelToggle = (code, checked) => {
@@ -1621,7 +1804,10 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   }
 
   return (
-    <Box className={`dashboard-page${isFS ? " dashboard-page-fs" : ""}${isLight ? " dashboard-page-light" : ""}`}>
+    <Box
+      className={`dashboard-page${isFS ? " dashboard-page-fs" : ""}${isLight ? " dashboard-page-light" : ""}`}
+      data-quick-action-count={quickActions.length}
+    >
        <style>{agentCardAnimationStyle}</style>
       <Box className="dashboard-top-row">
         <Typography className="dashboard-page-title">Command Center</Typography>
@@ -1741,13 +1927,23 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                   );
                 }
 
-              const isPending = isPendingTaskStatus(entry.status);
+              const isChatEntry = Boolean(entry.isChat);
+              const isChatThinking = isChatEntry && entry.status === "thinking";
+              const isChatCompleted = isChatEntry && entry.status === "completed";
+              const isPending = isPendingTaskStatus(entry.status) || isChatThinking;
               const isDone = isCompletedTask(entry.status);
-              const IconComponent = entry.icon || IconBookkeeping;
+              const canToggle = isChatEntry || isPending;
+              const IconComponent = isChatEntry ? IconSparkle : entry.icon || IconBookkeeping;
               const config = displayConfig.find((item) => item.code === entry.agentType);
+              const channelLabel = isChatEntry ? "Chat" : config?.label || entry.agentType;
               const priorityMeta = getPriorityMeta(entry.priority);
               const suggestedActions = Array.isArray(entry.suggestedActions) ? entry.suggestedActions : [];
+              const chatActions = Array.isArray(entry.chatActions) ? entry.chatActions : [];
+              const toolResults = Array.isArray(entry.toolResults) ? entry.toolResults : [];
+              const hasToolExecution = toolResults.length > 0 || chatActions.length > 0;
               const taskBusy = Boolean(rowBusy[entry.id]);
+              const summaryText = entry.summary || entry.title || "Untitled task";
+              const chatResponseText = toSafeTaskText(entry.content || entry.details, CHAT_ERROR_MESSAGE);
 
                 return (
                   <Box
@@ -1757,11 +1953,11 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                   >
                     <Box
                       className={`log-entry log-entry-task ${isDone ? "done" : "pending"}`}
-                      onClick={() => isPending && toggleTaskExpansion(entry.id)}
-                      sx={{ cursor: isPending ? "pointer" : "default" }}
+                      onClick={() => canToggle && toggleTaskExpansion(entry.id)}
+                      sx={{ cursor: canToggle ? "pointer" : "default" }}
                     >
                     <Typography className="task-time" style={CHAT_FEED_TIMESTAMP_STYLE}>
-                      {formatTime(entry.createdAt)}
+                      {formatTime(entry.createdAt || entry.created_at)}
                     </Typography>
                     <span
                       className={`task-dot ${isPending ? "pulse" : ""}`}
@@ -1778,22 +1974,41 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                           : dashboardMutedTextColor,
                       }}
                     />
-                    <span className="task-icon" style={{ color: config?.color || dashboardTextColor }}>
+                    <span className="task-icon" style={{ color: isChatEntry ? fsAccent : config?.color || dashboardTextColor }}>
                       <IconComponent size={13} />
                     </span>
-                    <Typography className="task-agent-name">{config?.label || entry.agentType}</Typography>
+                    <Typography className="task-agent-name">{channelLabel}</Typography>
                     <Typography
                       className="task-summary"
                       sx={{
-                        color: isDone ? dashboardMutedTextColor : isLight ? "#555566" : "#B8B8CC",
-                        opacity: isDone ? 0.6 : 1,
+                        color: isDone && !isChatEntry ? dashboardMutedTextColor : isLight ? "#555566" : "#B8B8CC",
+                        opacity: isDone && !isChatEntry ? 0.6 : 1,
                       }}
-                      title={entry.summary}
+                      title={summaryText}
                     >
-                      {entry.summary}
+                      {summaryText}
                     </Typography>
 
-                    {isDone ? (
+                    {isChatEntry ? (
+                      <Box
+                        className={`task-status-badge${isChatThinking ? " badge-thinking" : ""}${isChatCompleted ? " badge-completed-chat" : ""}`}
+                        style={
+                          isChatThinking
+                            ? {
+                                background: priorityMeta.background,
+                                color: priorityMeta.color,
+                              }
+                            : !isChatCompleted
+                              ? {
+                                  background: "var(--dashboard-border-faint)",
+                                  color: dashboardMutedTextColor,
+                                }
+                              : undefined
+                        }
+                      >
+                        {isChatThinking ? "Thinking..." : "Completed"}
+                      </Box>
+                    ) : isDone ? (
                       <Typography className="task-action" title={entry.actionTaken}>
                         {entry.actionTaken}
                       </Typography>
@@ -1810,35 +2025,79 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                     )}
                   </Box>
 
-                  {expandedTasks[entry.id] && isPending ? (
-                    <Box className="task-context" style={{ borderLeft: `3px solid ${priorityMeta.color}` }}>
-                      <Typography className="task-context-block">{entry.details || entry.content || entry.summary}</Typography>
-                      <Box className="task-context-suggestion">
-                        <IconSparkle size={11} />
-                        <Typography className="task-context-text" sx={{ fontStyle: "italic" }}>
-                          {entry.suggestion}
-                        </Typography>
+                  {expandedTasks[entry.id] && canToggle ? (
+                    isChatEntry ? (
+                      <Box className="task-context" style={{ borderLeft: `3px solid ${priorityMeta.color}` }}>
+                        {isChatThinking ? (
+                          <Box
+                            className="task-context-block"
+                            sx={{ display: "inline-flex", alignItems: "center", gap: 0.9 }}
+                          >
+                            <CircularProgress size={13} sx={{ color: "var(--dashboard-text-quiet)" }} />
+                            <span>Onyx is thinking...</span>
+                          </Box>
+                        ) : (
+                          <>
+                            <Box className="task-context-block task-context-response" sx={{ whiteSpace: "pre-wrap" }}>
+                              {isChatCompleted && hasToolExecution ? (
+                                <CheckCircleRoundedIcon className="task-context-success-icon" />
+                              ) : null}
+                              <span>{chatResponseText}</span>
+                            </Box>
+                            {chatActions.length > 0 ? (
+                              <Box className="task-context-actions">
+                                {chatActions.map((action, actionIndex) => {
+                                  const actionBusyKey = `${entry.id}-chat-action-${actionIndex}`;
+                                  const chatActionBusy = Boolean(rowBusy[actionBusyKey]) || chatThinking;
+                                  return (
+                                    <Button
+                                      key={`${entry.id}-chat-feed-action-${actionIndex}`}
+                                      className={actionIndex === 0 ? "context-action-primary" : "context-action-outline"}
+                                      disabled={chatActionBusy}
+                                      onClick={(event) => {
+                                        event.stopPropagation();
+                                        executeChatFeedAction(entry, action, actionIndex);
+                                      }}
+                                    >
+                                      {chatActionBusy ? "Running..." : action?.label || `Action ${actionIndex + 1}`}
+                                    </Button>
+                                  );
+                                })}
+                              </Box>
+                            ) : null}
+                          </>
+                        )}
                       </Box>
-                      {suggestedActions.length > 0 ? (
-                        <Box className="task-context-actions">
-                          {suggestedActions.map((action, actionIndex) => (
-                            <Button
-                              key={`${entry.id}-action-${actionIndex}`}
-                              className={actionIndex === 0 ? "context-action-primary" : "context-action-outline"}
-                              disabled={taskBusy}
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                executeSuggestedAction(entry, actionIndex);
-                              }}
-                            >
-                              {taskBusy ? "Running..." : action?.label || `Action ${actionIndex + 1}`}
-                            </Button>
-                          ))}
+                    ) : (
+                      <Box className="task-context" style={{ borderLeft: `3px solid ${priorityMeta.color}` }}>
+                        <Typography className="task-context-block">{entry.details || entry.content || entry.summary}</Typography>
+                        <Box className="task-context-suggestion">
+                          <IconSparkle size={11} />
+                          <Typography className="task-context-text" sx={{ fontStyle: "italic" }}>
+                            {entry.suggestion}
+                          </Typography>
                         </Box>
-                      ) : (
-                        <Typography className="task-context-text">No suggested actions available.</Typography>
-                      )}
-                    </Box>
+                        {suggestedActions.length > 0 ? (
+                          <Box className="task-context-actions">
+                            {suggestedActions.map((action, actionIndex) => (
+                              <Button
+                                key={`${entry.id}-action-${actionIndex}`}
+                                className={actionIndex === 0 ? "context-action-primary" : "context-action-outline"}
+                                disabled={taskBusy}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  executeSuggestedAction(entry, actionIndex);
+                                }}
+                              >
+                                {taskBusy ? "Running..." : action?.label || `Action ${actionIndex + 1}`}
+                              </Button>
+                            ))}
+                          </Box>
+                        ) : (
+                          <Typography className="task-context-text">No suggested actions available.</Typography>
+                        )}
+                      </Box>
+                    )
                   ) : null}
                 </Box>
               );
@@ -1884,44 +2143,6 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
             ))}
           </Box>
         </Box>
-      </Box>
-
-      <Box className="dashboard-quick-grid">
-        {quickActions.map((action) => (
-          <Button
-            key={action.label}
-            className="dashboard-quick-btn"
-            onClick={() => navigate(action.to)}
-            variant="text"
-            disableRipple
-            sx={{
-              color: dashboardTextColor,
-              border: "none",
-              backgroundColor: "transparent",
-              boxShadow: "none",
-              minWidth: 0,
-              borderRadius: 0,
-              textTransform: "none",
-              justifyContent: "flex-start",
-              "&:hover": {
-                backgroundColor: "transparent",
-                borderColor: "transparent",
-                boxShadow: "none",
-              },
-              "&:focus-visible": {
-                outline: "none",
-              },
-              "& .MuiTouchRipple-root": {
-                display: "none",
-              },
-            }}
-          >
-            <span className="dashboard-quick-icon">
-              <action.icon size={14} />
-            </span>
-            <span>{action.label}</span>
-          </Button>
-        ))}
       </Box>
 
       <Box className="dashboard-agent-channels">

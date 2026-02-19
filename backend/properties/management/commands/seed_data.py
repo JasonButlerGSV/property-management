@@ -8,10 +8,12 @@ from django.db import transaction
 from django.utils import timezone
 
 from properties.models import (
+    AgentTask,
     Document,
     Expense,
     LateFeeRule,
     Lease,
+    Lead,
     MaintenanceRequest,
     Message,
     Notification,
@@ -19,6 +21,7 @@ from properties.models import (
     Payment,
     Property,
     RentLedgerEntry,
+    RentalApplication,
     ScreeningRequest,
     Tenant,
     Unit,
@@ -146,6 +149,52 @@ class Command(BaseCommand):
             messages = self._create_messages(actor, tenant_users, organization, today)
             self.stdout.write(self.style.SUCCESS(f"Created {len(messages)} messages"))
 
+            rental_applications = self._create_rental_applications(
+                units, organization, actor
+            )
+            self.stdout.write(
+                self.style.SUCCESS(
+                    f"Created {len(rental_applications)} rental applications"
+                )
+            )
+
+            leads = self._create_leads(properties, units, organization, today)
+            self.stdout.write(self.style.SUCCESS(f"Created {len(leads)} leads"))
+
+            from properties.agent_scanner import AgentScanner
+            from properties.agent_utils import ensure_agent_skills
+            from properties.agent_views import _persist_scanned_tasks
+
+            created_skills = ensure_agent_skills(organization)
+            self.stdout.write(
+                self.style.SUCCESS(
+                    f"Ensured 6 agent skills ({len(created_skills)} created)"
+                )
+            )
+
+            deleted_tasks = AgentTask.objects.filter(organization=organization).delete()[0]
+            self.stdout.write(
+                self.style.SUCCESS(
+                    f"Cleared {deleted_tasks} existing agent tasks for clean reseed"
+                )
+            )
+
+            curated_tasks = self._create_curated_agent_tasks(organization, actor)
+            self.stdout.write(
+                self.style.SUCCESS(
+                    f"Created {len(curated_tasks)} curated command center tasks"
+                )
+            )
+
+            scanned_tasks = AgentScanner(organization).scan_all()
+            persisted_tasks = _persist_scanned_tasks(organization, actor, scanned_tasks)
+            self.stdout.write(
+                self.style.SUCCESS(
+                    f"Scanned {len(scanned_tasks)} tasks and persisted "
+                    f"{len(persisted_tasks)} new tasks"
+                )
+            )
+
         self.stdout.write(self.style.SUCCESS("Seed complete. Run with: python manage.py seed_data"))
 
     def _clear_existing_data(self, organization):
@@ -154,6 +203,7 @@ class Command(BaseCommand):
 
         Message.objects.filter(organization=organization).delete()
         Notification.objects.filter(organization=organization).delete()
+        Lead.objects.filter(organization=organization).delete()
         RentLedgerEntry.objects.filter(organization=organization).delete()
         Expense.objects.filter(organization=organization).delete()
         LateFeeRule.objects.filter(organization=organization).delete()
@@ -229,6 +279,184 @@ class Command(BaseCommand):
         profile.organization = organization
         profile.save(update_fields=["organization"])
         return admin, organization
+
+    def _create_curated_agent_tasks(self, organization, actor):
+        skill_by_name = {skill.name: skill for skill in organization.agent_skills.all()}
+        base_created_at = timezone.now()
+        AgentTask.objects.filter(
+            organization=organization,
+            proposed_action__action="curated_demo_task",
+        ).delete()
+
+        curated_task_seed = [
+            {
+                "skill_name": "Collections Agent",
+                "priority": "high",
+                "title": "Overdue rent — Sarah Chen, Maple Ridge Unit 102 ($2,400 past due 15 days)",
+                "description": (
+                    "Tenant has missed February rent payment. Last payment received Jan 3. No "
+                    "communication from tenant. Lease is active through September 2026."
+                ),
+                "channel": "collections",
+                "suggested_actions": [
+                    {"label": "Send Late Notice", "action": "send_notice"},
+                    {"label": "Apply Late Fee", "action": "apply_late_fee"},
+                ],
+            },
+            {
+                "skill_name": "Maintenance Agent",
+                "priority": "high",
+                "title": "Urgent: Water heater failure — Sunset Villas Unit 203",
+                "description": (
+                    "Tenant reported no hot water since yesterday evening. Emergency maintenance "
+                    "required. Unit has 2 occupants including a child under 5."
+                ),
+                "channel": "maintenance",
+                "suggested_actions": [
+                    {"label": "Assign Vendor", "action": "assign_vendor"},
+                    {"label": "Message Tenant", "action": "send_message"},
+                ],
+            },
+            {
+                "skill_name": "Leasing Agent",
+                "priority": "high",
+                "title": "Lease expiring in 12 days — Harbor View Unit 101 (James Wilson)",
+                "description": (
+                    "Current lease expires March 3, 2026. Tenant has been in unit 14 months with "
+                    "perfect payment history. Market rent for comparable units is $50 higher."
+                ),
+                "channel": "leasing",
+                "suggested_actions": [
+                    {"label": "Send Renewal Offer", "action": "send_renewal_offer"},
+                    {"label": "Send Message", "action": "send_message"},
+                ],
+            },
+            {
+                "skill_name": "Leasing Agent",
+                "priority": "medium",
+                "title": "Application ready for review — Emily Torres for Oak Park Unit 202",
+                "description": (
+                    "Applicant submitted full application. Credit score 740, income $6,200/mo "
+                    "(3.1x rent), clean background. Employment verified at TechCorp for 3 years. "
+                    "Previous landlord reference positive."
+                ),
+                "channel": "leasing",
+                "suggested_actions": [
+                    {"label": "Approve Application", "action": "approve_application"},
+                    {"label": "Send Message", "action": "send_message"},
+                ],
+            },
+            {
+                "skill_name": "Marketing Agent",
+                "priority": "medium",
+                "title": "Listing draft ready — Riverside Apartments Unit 105 (2BR/1BA)",
+                "description": (
+                    "Unit has been vacant 8 days. AI-generated listing description ready for "
+                    "review. Suggested rent $1,450/mo based on comparable units. Professional "
+                    "photos uploaded. Ready to publish to listing page."
+                ),
+                "channel": "marketing",
+                "suggested_actions": [
+                    {"label": "Get Vacancy Rate", "action": "get_vacancy_rate"},
+                    {"label": "Email Prospects", "action": "email_tenants"},
+                ],
+            },
+            {
+                "skill_name": "Collections Agent",
+                "priority": "medium",
+                "title": "Payment retry needed — Mike Johnson, Maple Ridge Unit 102 (card declined)",
+                "description": (
+                    "Automatic payment of $1,850 failed on Feb 15. Card on file ending 4242 "
+                    "declined — insufficient funds. First failed payment for this tenant."
+                ),
+                "channel": "collections",
+                "suggested_actions": [
+                    {"label": "Send Payment Reminder", "action": "send_notice"},
+                    {"label": "Record Manual Payment", "action": "record_payment"},
+                ],
+            },
+            {
+                "skill_name": "Bookkeeping Agent",
+                "priority": "medium",
+                "title": "February revenue summary — $47,850 collected across 8 properties",
+                "description": (
+                    "22 of 22 active leases billed. 19 payments received on time, 3 outstanding. "
+                    "Total receivable: $5,250. Net operating income up 4% vs January."
+                ),
+                "channel": "bookkeeping",
+                "suggested_actions": [
+                    {"label": "View Revenue Report", "action": "get_revenue_summary"},
+                    {"label": "Generate March Charges", "action": "generate_rent_charges"},
+                ],
+            },
+            {
+                "skill_name": "Marketing Agent",
+                "priority": "medium",
+                "title": "Lead follow-up overdue — Madison Diaz (toured Oak Park 6 days ago)",
+                "description": (
+                    "Prospect toured Oak Park Townhomes Unit 103 on Feb 13. Expressed strong "
+                    "interest in 2BR units. No follow-up sent yet. Lead source: Zillow."
+                ),
+                "channel": "marketing",
+                "suggested_actions": [
+                    {"label": "Send Follow-up Email", "action": "email_tenants"},
+                    {"label": "Send Message", "action": "send_message"},
+                ],
+            },
+            {
+                "skill_name": "Compliance Agent",
+                "priority": "medium",
+                "title": "4 active leases missing signed documents",
+                "description": (
+                    "Units at Riverside Apartments (101, 102) and Oak Park Townhomes (101, 104) "
+                    "have active leases but no uploaded signed lease document. Required for "
+                    "compliance records."
+                ),
+                "channel": "compliance",
+                "suggested_actions": [
+                    {"label": "View Property Summary", "action": "get_property_summary"},
+                ],
+            },
+            {
+                "skill_name": "Maintenance Agent",
+                "priority": "low",
+                "title": "Scheduled inspection due — Harbor View Residences (annual)",
+                "description": (
+                    "Annual property inspection for Harbor View Residences is due by end of "
+                    "February. Last inspection completed February 2025. 4 units to inspect."
+                ),
+                "channel": "maintenance",
+                "suggested_actions": [
+                    {"label": "Send Message to Tenants", "action": "send_message"},
+                ],
+            },
+        ]
+
+        created_tasks = []
+        for idx, payload in enumerate(curated_task_seed):
+            task = AgentTask.objects.create(
+                organization=organization,
+                skill=skill_by_name.get(payload["skill_name"]),
+                title=payload["title"],
+                description=payload["description"],
+                status="pending",
+                priority=payload["priority"],
+                proposed_action={
+                    "channel": payload["channel"],
+                    "action": "curated_demo_task",
+                },
+                suggested_actions=payload["suggested_actions"],
+                created_by=actor,
+                source="manual",
+            )
+            created_at = base_created_at + timedelta(
+                seconds=(len(curated_task_seed) - idx)
+            )
+            AgentTask.objects.filter(id=task.id).update(created_at=created_at)
+            task.created_at = created_at
+            created_tasks.append(task)
+
+        return created_tasks
 
     def _create_properties(self, organization):
         property_seed = [
@@ -924,6 +1152,422 @@ class Command(BaseCommand):
                 )
                 messages.append(reply)
         return messages
+
+    def _create_rental_applications(self, units, organization, actor):
+        available_units = [unit for unit in units if unit.is_available]
+        unit_pool = available_units if len(available_units) >= 6 else units
+        selected_units = unit_pool[:6]
+
+        if len(selected_units) < 6:
+            used_ids = {unit.id for unit in selected_units}
+            for unit in units:
+                if unit.id in used_ids:
+                    continue
+                selected_units.append(unit)
+                used_ids.add(unit.id)
+                if len(selected_units) == 6:
+                    break
+
+        application_seed = [
+            {
+                "first_name": "Jordan",
+                "last_name": "Palmer",
+                "email": "jordan.palmer@example.com",
+                "phone": "(865) 312-4410",
+                "date_of_birth": date(1996, 4, 18),
+                "ssn_last4": "2184",
+                "current_address": "2450 Gleason Drive",
+                "current_city": "Knoxville",
+                "current_state": "TN",
+                "current_zip": "37919",
+                "current_landlord_name": "Elm Ridge Apartments",
+                "current_landlord_phone": "(865) 555-7811",
+                "current_rent": 1325,
+                "reason_for_moving": "Relocating closer to work in West Knoxville.",
+                "employer_name": "Tennessee Health Group",
+                "employer_phone": "(865) 555-1100",
+                "job_title": "Medical Billing Specialist",
+                "monthly_income": 4650,
+                "employment_length": "2 years 4 months",
+                "num_occupants": 2,
+                "has_pets": True,
+                "pet_description": "One indoor tabby cat",
+                "additional_notes": "Can move in within 30 days.",
+                "references": [
+                    {"name": "Megan Holt", "relationship": "Supervisor", "phone": "(865) 555-4421"},
+                    {"name": "Caleb Dunn", "relationship": "Former landlord", "phone": "(865) 555-9084"},
+                ],
+            },
+            {
+                "first_name": "Natalie",
+                "last_name": "Vasquez",
+                "email": "natalie.vasquez@example.com",
+                "phone": "(865) 403-2277",
+                "date_of_birth": date(1993, 9, 2),
+                "ssn_last4": "7730",
+                "current_address": "811 Northshore Town Center",
+                "current_city": "Knoxville",
+                "current_state": "TN",
+                "current_zip": "37919",
+                "current_landlord_name": "Northshore Flats",
+                "current_landlord_phone": "(865) 555-3021",
+                "current_rent": 1490,
+                "reason_for_moving": "Needs a second bedroom for remote work setup.",
+                "employer_name": "Pilot Company",
+                "employer_phone": "(865) 555-7113",
+                "job_title": "Accounting Analyst",
+                "monthly_income": 5900,
+                "employment_length": "3 years",
+                "num_occupants": 1,
+                "has_pets": False,
+                "pet_description": "",
+                "additional_notes": "Prefers top-floor unit.",
+                "references": [
+                    {"name": "Luke Morgan", "relationship": "Manager", "phone": "(865) 555-2174"},
+                    {"name": "Alyssa Fox", "relationship": "Colleague", "phone": "(865) 555-3302"},
+                ],
+            },
+            {
+                "first_name": "Trevor",
+                "last_name": "Nguyen",
+                "email": "trevor.nguyen@example.com",
+                "phone": "(865) 277-1198",
+                "date_of_birth": date(1989, 12, 14),
+                "ssn_last4": "9031",
+                "current_address": "607 Lonas Drive",
+                "current_city": "Knoxville",
+                "current_state": "TN",
+                "current_zip": "37909",
+                "current_landlord_name": "Lonas Place",
+                "current_landlord_phone": "(865) 555-9805",
+                "current_rent": 1185,
+                "reason_for_moving": "Current lease is ending and wants a longer term.",
+                "employer_name": "Siemens Mobility",
+                "employer_phone": "(865) 555-4482",
+                "job_title": "Project Coordinator",
+                "monthly_income": 5200,
+                "employment_length": "18 months",
+                "num_occupants": 2,
+                "has_pets": False,
+                "pet_description": "",
+                "additional_notes": "",
+                "references": [
+                    {"name": "Karen Fields", "relationship": "Former landlord", "phone": "(865) 555-2012"},
+                ],
+            },
+            {
+                "first_name": "Sydney",
+                "last_name": "Brock",
+                "email": "sydney.brock@example.com",
+                "phone": "(865) 345-6710",
+                "date_of_birth": date(1998, 6, 29),
+                "ssn_last4": "6618",
+                "current_address": "1020 Forest Heights Road",
+                "current_city": "Knoxville",
+                "current_state": "TN",
+                "current_zip": "37923",
+                "current_landlord_name": "Forest Heights Apartments",
+                "current_landlord_phone": "(865) 555-7618",
+                "current_rent": 1250,
+                "reason_for_moving": "Seeking shorter commute to downtown.",
+                "employer_name": "Knox County Schools",
+                "employer_phone": "(865) 555-6630",
+                "job_title": "Elementary Teacher",
+                "monthly_income": 4800,
+                "employment_length": "4 years",
+                "num_occupants": 1,
+                "has_pets": True,
+                "pet_description": "Small 12 lb mixed-breed dog",
+                "additional_notes": "Would like pet-friendly green space.",
+                "references": [
+                    {"name": "Donna Taylor", "relationship": "Supervisor", "phone": "(865) 555-9214"},
+                ],
+            },
+            {
+                "first_name": "Marcus",
+                "last_name": "Ellison",
+                "email": "marcus.ellison@example.com",
+                "phone": "(865) 291-0885",
+                "date_of_birth": date(1991, 1, 7),
+                "ssn_last4": "4475",
+                "current_address": "458 Greenway Drive",
+                "current_city": "Maryville",
+                "current_state": "TN",
+                "current_zip": "37803",
+                "current_landlord_name": "Greenway Townhomes",
+                "current_landlord_phone": "(865) 555-4982",
+                "current_rent": 1395,
+                "reason_for_moving": "Moving back to Knoxville for promotion.",
+                "employer_name": "Clayton Homes",
+                "employer_phone": "(865) 555-3078",
+                "job_title": "Regional Sales Manager",
+                "monthly_income": 7350,
+                "employment_length": "5 years",
+                "num_occupants": 3,
+                "has_pets": False,
+                "pet_description": "",
+                "additional_notes": "Needs parking for two vehicles.",
+                "references": [
+                    {"name": "Rita Goff", "relationship": "Landlord", "phone": "(865) 555-7741"},
+                    {"name": "Andre Bell", "relationship": "Coworker", "phone": "(865) 555-1190"},
+                ],
+            },
+            {
+                "first_name": "Brianna",
+                "last_name": "Cole",
+                "email": "brianna.cole@example.com",
+                "phone": "(865) 433-0051",
+                "date_of_birth": date(1995, 11, 23),
+                "ssn_last4": "3259",
+                "current_address": "1902 Montvale Station Road",
+                "current_city": "Knoxville",
+                "current_state": "TN",
+                "current_zip": "37922",
+                "current_landlord_name": "Montvale Station",
+                "current_landlord_phone": "(865) 555-6689",
+                "current_rent": 1440,
+                "reason_for_moving": "Looking for a quieter neighborhood and more storage.",
+                "employer_name": "Regal Cinemas HQ",
+                "employer_phone": "(865) 555-2250",
+                "job_title": "HR Generalist",
+                "monthly_income": 5600,
+                "employment_length": "2 years 9 months",
+                "num_occupants": 2,
+                "has_pets": False,
+                "pet_description": "",
+                "additional_notes": "",
+                "references": [
+                    {"name": "Jenna Ross", "relationship": "Supervisor", "phone": "(865) 555-0455"},
+                    {"name": "Paulina Mays", "relationship": "Neighbor", "phone": "(865) 555-7008"},
+                ],
+            },
+        ]
+
+        status_cycle = [
+            RentalApplication.STATUS_SUBMITTED,
+            RentalApplication.STATUS_SUBMITTED,
+            RentalApplication.STATUS_UNDER_REVIEW,
+            RentalApplication.STATUS_UNDER_REVIEW,
+            RentalApplication.STATUS_APPROVED,
+            RentalApplication.STATUS_APPROVED,
+        ]
+
+        applications = []
+        for idx, seed in enumerate(application_seed):
+            status = status_cycle[idx]
+            has_review = status in {
+                RentalApplication.STATUS_UNDER_REVIEW,
+                RentalApplication.STATUS_APPROVED,
+            }
+            unit = selected_units[idx]
+            applications.append(
+                RentalApplication.objects.create(
+                    unit=unit,
+                    organization=organization,
+                    status=status,
+                    first_name=seed["first_name"],
+                    last_name=seed["last_name"],
+                    email=seed["email"],
+                    phone=seed["phone"],
+                    date_of_birth=seed["date_of_birth"],
+                    ssn_last4=seed["ssn_last4"],
+                    current_address=seed["current_address"],
+                    current_city=seed["current_city"],
+                    current_state=seed["current_state"],
+                    current_zip=seed["current_zip"],
+                    current_landlord_name=seed["current_landlord_name"],
+                    current_landlord_phone=seed["current_landlord_phone"],
+                    current_rent=self._money(seed["current_rent"]),
+                    reason_for_moving=seed["reason_for_moving"],
+                    employer_name=seed["employer_name"],
+                    employer_phone=seed["employer_phone"],
+                    job_title=seed["job_title"],
+                    monthly_income=self._money(seed["monthly_income"]),
+                    employment_length=seed["employment_length"],
+                    num_occupants=seed["num_occupants"],
+                    has_pets=seed["has_pets"],
+                    pet_description=seed["pet_description"],
+                    has_been_evicted=False,
+                    has_criminal_history=False,
+                    additional_notes=seed["additional_notes"],
+                    references=seed["references"],
+                    consent_background_check=True,
+                    consent_credit_check=True,
+                    electronic_signature=f"{seed['first_name']} {seed['last_name']}",
+                    signature_date=timezone.now() - timedelta(days=idx + 1),
+                    reviewed_by=actor if has_review else None,
+                    review_notes=(
+                        "Income and rental history verified. Ready for final decision."
+                        if status == RentalApplication.STATUS_UNDER_REVIEW
+                        else "Approved after successful background and income review."
+                        if status == RentalApplication.STATUS_APPROVED
+                        else ""
+                    ),
+                )
+            )
+        return applications
+
+    def _create_leads(self, properties, units, organization, today):
+        now = timezone.now()
+        available_units = [unit for unit in units if unit.is_available]
+        unit_pool = available_units if available_units else units
+
+        lead_seed = [
+            {
+                "first_name": "Ethan",
+                "last_name": "Riley",
+                "email": "ethan.riley@example.com",
+                "phone": "(865) 555-1180",
+                "source": Lead.SOURCE_LISTING,
+                "stage": Lead.STAGE_NEW,
+                "priority": Lead.PRIORITY_WARM,
+                "last_activity_days": 6,
+                "bedrooms_needed": 1,
+                "budget_min": 1100,
+                "budget_max": 1450,
+            },
+            {
+                "first_name": "Chloe",
+                "last_name": "Sanders",
+                "email": "chloe.sanders@example.com",
+                "phone": "(865) 555-2209",
+                "source": Lead.SOURCE_ZILLOW,
+                "stage": Lead.STAGE_CONTACTED,
+                "priority": Lead.PRIORITY_HOT,
+                "last_activity_days": 9,
+                "bedrooms_needed": 2,
+                "budget_min": 1400,
+                "budget_max": 1850,
+            },
+            {
+                "first_name": "Aaron",
+                "last_name": "Norris",
+                "email": "aaron.norris@example.com",
+                "phone": "(865) 555-9902",
+                "source": Lead.SOURCE_REFERRAL,
+                "stage": Lead.STAGE_TOUR_SCHEDULED,
+                "priority": Lead.PRIORITY_HOT,
+                "last_activity_days": 2,
+                "bedrooms_needed": 2,
+                "budget_min": 1300,
+                "budget_max": 1750,
+            },
+            {
+                "first_name": "Madison",
+                "last_name": "Diaz",
+                "email": "madison.diaz@example.com",
+                "phone": "(865) 555-4099",
+                "source": Lead.SOURCE_WALK_IN,
+                "stage": Lead.STAGE_TOUR_COMPLETED,
+                "priority": Lead.PRIORITY_WARM,
+                "last_activity_days": 11,
+                "bedrooms_needed": 1,
+                "budget_min": 1000,
+                "budget_max": 1400,
+            },
+            {
+                "first_name": "Logan",
+                "last_name": "Pierce",
+                "email": "logan.pierce@example.com",
+                "phone": "(865) 555-7361",
+                "source": Lead.SOURCE_PHONE,
+                "stage": Lead.STAGE_NEW,
+                "priority": Lead.PRIORITY_COLD,
+                "last_activity_days": 1,
+                "bedrooms_needed": 3,
+                "budget_min": 1650,
+                "budget_max": 2200,
+            },
+            {
+                "first_name": "Jasmine",
+                "last_name": "Patel",
+                "email": "jasmine.patel@example.com",
+                "phone": "(865) 555-5122",
+                "source": Lead.SOURCE_LISTING,
+                "stage": Lead.STAGE_CONTACTED,
+                "priority": Lead.PRIORITY_WARM,
+                "last_activity_days": 7,
+                "bedrooms_needed": 2,
+                "budget_min": 1250,
+                "budget_max": 1700,
+            },
+            {
+                "first_name": "Connor",
+                "last_name": "Shepherd",
+                "email": "connor.shepherd@example.com",
+                "phone": "(865) 555-6420",
+                "source": Lead.SOURCE_ZILLOW,
+                "stage": Lead.STAGE_TOUR_SCHEDULED,
+                "priority": Lead.PRIORITY_HOT,
+                "last_activity_days": 3,
+                "bedrooms_needed": 1,
+                "budget_min": 1200,
+                "budget_max": 1550,
+            },
+            {
+                "first_name": "Hailey",
+                "last_name": "Fleming",
+                "email": "hailey.fleming@example.com",
+                "phone": "(865) 555-8804",
+                "source": Lead.SOURCE_REFERRAL,
+                "stage": Lead.STAGE_TOUR_COMPLETED,
+                "priority": Lead.PRIORITY_WARM,
+                "last_activity_days": 14,
+                "bedrooms_needed": 2,
+                "budget_min": 1500,
+                "budget_max": 1950,
+            },
+        ]
+
+        leads = []
+        for idx, seed in enumerate(lead_seed):
+            assigned_unit = unit_pool[idx] if idx % 2 == 0 and idx < len(unit_pool) else None
+            assigned_property = (
+                assigned_unit.property
+                if assigned_unit
+                else properties[idx % len(properties)]
+                if idx % 3 == 0
+                else None
+            )
+            stage = seed["stage"]
+            last_activity_at = now - timedelta(days=seed["last_activity_days"])
+
+            tour_date = None
+            if stage == Lead.STAGE_TOUR_SCHEDULED:
+                tour_date = now + timedelta(days=2 + (idx % 3))
+            elif stage == Lead.STAGE_TOUR_COMPLETED:
+                tour_date = now - timedelta(days=1 + (idx % 2))
+
+            last_contacted_at = (
+                last_activity_at - timedelta(days=1)
+                if stage in {Lead.STAGE_CONTACTED, Lead.STAGE_TOUR_SCHEDULED, Lead.STAGE_TOUR_COMPLETED}
+                else None
+            )
+
+            leads.append(
+                Lead.objects.create(
+                    organization=organization,
+                    first_name=seed["first_name"],
+                    last_name=seed["last_name"],
+                    email=seed["email"],
+                    phone=seed["phone"],
+                    source=seed["source"],
+                    stage=stage,
+                    priority=seed["priority"],
+                    property=assigned_property,
+                    unit=assigned_unit,
+                    desired_move_in=today + timedelta(days=15 + idx * 3),
+                    budget_min=self._money(seed["budget_min"]),
+                    budget_max=self._money(seed["budget_max"]),
+                    bedrooms_needed=seed["bedrooms_needed"],
+                    tour_date=tour_date,
+                    notes="Seeded marketing lead for leasing pipeline demo.",
+                    next_follow_up=now + timedelta(days=1 + (idx % 4)),
+                    last_activity_at=last_activity_at,
+                    last_contacted_at=last_contacted_at,
+                )
+            )
+        return leads
 
     def _next_month(self, month_start):
         if month_start.month == 12:

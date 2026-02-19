@@ -42,8 +42,8 @@ function FloatingStone({ onClick }) {
           }}
         />
         <text
-          x="20"
-          y="20"
+          x="17"
+          y="17"
           fill="#ffffff"
           fontFamily="Inter, sans-serif"
           fontWeight="600"

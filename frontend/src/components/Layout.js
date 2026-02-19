@@ -995,7 +995,17 @@ function Layout({ children }) {
                 </Typography>
               </Box>
             </Box>
-            <Typography sx={{ fontSize: 10, color: sidebarColors.sectionLabel, mt: 0.5, pl: 2.6 }}>{userRoleText}</Typography>
+            <Typography
+              sx={{
+                fontSize: 10,
+                color: sidebarColors.sectionLabel,
+                mt: 0.5,
+                pl: "calc(28px + 9.6px)",
+                textAlign: "left",
+              }}
+            >
+              {userRoleText}
+            </Typography>
           </Box>
           <Menu
             anchorEl={userMenuAnchorEl}
