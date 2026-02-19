@@ -21,20 +21,20 @@ function PageHeader({ title, subtitle, actions = null }) {
     <Box
       sx={{
         mt: 0,
-        mb: 3,
+        mb: 2,
         display: "flex",
         alignItems: { xs: "flex-start", sm: "center" },
         justifyContent: "space-between",
-        gap: 2,
+        gap: 1.5,
         flexWrap: "wrap",
       }}
     >
       <Box>
-        <Typography variant="h4" sx={{ fontWeight: 700 }}>
+        <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: "1.15rem", sm: "1.25rem" }, lineHeight: 1.2 }}>
           {safeTitle}
         </Typography>
         {safeSubtitle ? (
-          <Typography variant="body2" color="text.secondary">
+          <Typography variant="body2" color="text.secondary" sx={{ fontSize: "0.75rem", mt: 0.2 }}>
             {safeSubtitle}
           </Typography>
         ) : null}

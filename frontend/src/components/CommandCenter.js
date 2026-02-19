@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
 import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
 import ErrorOutlineRoundedIcon from "@mui/icons-material/ErrorOutlineRounded";
 import KeyboardRoundedIcon from "@mui/icons-material/KeyboardRounded";
@@ -21,6 +20,7 @@ import {
   getAgentTasks,
   provideAgentTaskInput,
 } from "../services/api";
+import OnyxLogo from "./OnyxLogo";
 
 const OVERLAY_Z_INDEX = 1400;
 const PENDING_STATUSES = new Set(["pending", "awaiting_input", "running"]);
@@ -513,20 +513,19 @@ export default function CommandCenter({
               gap: 1.25,
             }}
           >
-            <Typography
-              sx={{
-                color: "#f3f4f6",
-                fontSize: { xs: 15, md: 18 },
-                fontWeight: 700,
-                letterSpacing: "0.02em",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 0.75,
-              }}
-            >
-              <AutoAwesomeRoundedIcon sx={{ color: "#a78bfa", fontSize: 18 }} />
-              Onyx Command Center
-            </Typography>
+            <Box sx={{ display: "inline-flex", alignItems: "center", gap: 1 }}>
+              <OnyxLogo variant="baseline" size="small" showLabel={false} title="Onyx" />
+              <Typography
+                sx={{
+                  color: "#f3f4f6",
+                  fontSize: { xs: 14, md: 16 },
+                  fontWeight: 600,
+                  letterSpacing: "0.01em",
+                }}
+              >
+                Command Center
+              </Typography>
+            </Box>
 
             <Box sx={{ borderRadius: 1.4, border: "1px solid rgba(255,255,255,0.09)", backgroundColor: "rgba(10,10,20,0.45)" }}>
               <TextField
@@ -781,7 +780,7 @@ export default function CommandCenter({
             </Box>
 
             <Typography sx={{ color: "rgba(255,255,255,0.5)", fontSize: 11.5, textAlign: "center" }}>
-              Press ESC to close | \ to toggle
+              Press ESC to close | / to toggle
             </Typography>
           </Box>
         </Box>

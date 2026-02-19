@@ -17,61 +17,7 @@ import { resendVerification } from "../services/api";
 import { register } from "../services/auth";
 import SEO from "../components/SEO";
 import { isSPDomain } from "../services/domainContext";
-
-function BrandLogo({ textColor, isSP, accent }) {
-  const iconGlow = isSP ? "rgba(20,184,166" : "rgba(124,92,252";
-  const badgeText = isSP ? "SP" : "PM";
-  const onyxSize = 28;
-  const pmFontSize = Math.round(onyxSize * 0.7);
-  const textColorValue = isSP ? "#14B8A6" : accent;
-  return (
-    <Box sx={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 1 }}>
-      <img
-        src="/logo-icon.png"
-        alt="Onyx PM"
-        style={{
-          height: 40,
-          width: "auto",
-          display: "block",
-          background: "transparent",
-          filter: `brightness(1.1) drop-shadow(0 0 12px ${iconGlow},0.3))`,
-          mixBlendMode: "screen",
-        }}
-      />
-      <Typography
-        sx={{
-          fontSize: onyxSize,
-          fontFamily: "'Syne', sans-serif",
-          fontWeight: 700,
-          letterSpacing: "0.08em",
-          textTransform: "uppercase",
-          color: textColor,
-          lineHeight: 1,
-        }}
-      >
-        ONYX
-      </Typography>
-      <Box
-        component="span"
-        sx={{
-          backgroundColor: isSP ? "rgba(20,184,166,0.15)" : "rgba(124,92,252,0.15)",
-          color: textColorValue,
-          px: "10px",
-          py: "3px",
-          borderRadius: "6px",
-          fontFamily: "'Syne', sans-serif",
-          fontWeight: 600,
-          letterSpacing: "0.05em",
-          fontSize: `${pmFontSize}px`,
-          textTransform: "uppercase",
-          lineHeight: 1.4,
-        }}
-      >
-        {badgeText}
-      </Box>
-    </Box>
-  );
-}
+import OnyxLogo from "../components/OnyxLogo";
 
 function Register() {
   const { mode } = useThemeMode();
@@ -253,7 +199,14 @@ function Register() {
           </Link>
         </Box>
         <Box sx={{ mb: 2 }}>
-          <BrandLogo textColor={mode === "dark" ? "#fff" : "#111827"} isSP={isSP} accent={accent} />
+          <OnyxLogo
+            variant="baseline"
+            size="large"
+            showLabel={false}
+            textColor={mode === "dark" ? "#e8e8ec" : "#111827"}
+            stoneColor={mode === "dark" ? "#e8e8ec" : "#111827"}
+            title="Onyx"
+          />
         </Box>
         {error ? (
           <Alert severity="error" sx={{ mb: 2 }}>

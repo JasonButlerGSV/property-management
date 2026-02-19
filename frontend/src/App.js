@@ -105,7 +105,7 @@ const createAppTheme = (mode) => {
   return createTheme({
     palette: {
       mode,
-      primary: { main: isLight ? "#6347f5" : "#7c5cfc" },
+      primary: { main: isLight ? "#7c3aed" : "#7c5cfc" },
       secondary: { main: "#878C9E" },
       success: { main: "#22c55e" },
       warning: { main: "#f59e0b" },
@@ -115,29 +115,37 @@ const createAppTheme = (mode) => {
         paper: isLight ? "#ffffff" : "#141414",
       },
       text: {
-        primary: isLight ? "#1a1a1a" : "#e0e0e0",
-        secondary: "#6b7280",
+        primary: isLight ? "#111118" : "#e0e0e0",
+        secondary: isLight ? "#555566" : "#6b7280",
       },
-      divider: isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.06)",
+      divider: isLight ? "#e0e0e4" : "rgba(255,255,255,0.06)",
     },
     typography: {
       fontFamily: "Inter, Roboto, sans-serif",
-      fontSize: 13,
+      htmlFontSize: 16,
+      fontSize: 12,
       fontWeightRegular: 400,
       fontWeightMedium: 500,
       fontWeightBold: 600,
       h4: {
-        fontSize: 20,
+        fontSize: "1.35rem",
         fontWeight: 600,
         letterSpacing: "-0.01em",
       },
       h5: {
-        fontSize: 15,
+        fontSize: "1.15rem",
         fontWeight: 600,
         letterSpacing: "-0.01em",
       },
-      body1: { fontSize: 13 },
-      body2: { fontSize: 12 },
+      h6: {
+        fontSize: "1rem",
+        fontWeight: 600,
+      },
+      body1: { fontSize: "0.8125rem" },
+      body2: { fontSize: "0.75rem" },
+      subtitle1: { fontSize: "0.8125rem" },
+      subtitle2: { fontSize: "0.75rem" },
+      button: { fontSize: "0.8125rem" },
     },
     shape: { borderRadius: 8 },
     components: {
@@ -163,9 +171,11 @@ const createAppTheme = (mode) => {
       MuiPaper: {
         styleOverrides: {
           root: {
+            borderRadius: 8,
             backgroundImage: "none",
             boxShadow: isLight ? "0 0 0 rgba(0,0,0,0)" : "none",
-            border: isLight ? "1px solid rgba(0,0,0,0.06)" : "1px solid rgba(255,255,255,0.06)",
+            border: "1px solid",
+            borderColor: isLight ? "#e0e0e4" : "rgba(255,255,255,0.06)",
             transition:
               "color 0.3s ease, background 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease",
           },
@@ -174,13 +184,31 @@ const createAppTheme = (mode) => {
       MuiCard: {
         styleOverrides: {
           root: {
+            borderRadius: 8,
             backgroundImage: "none",
             boxShadow: isLight ? "0 0 0 rgba(0,0,0,0)" : "none",
-            border: isLight ? "1px solid rgba(0,0,0,0.06)" : "1px solid rgba(255,255,255,0.06)",
+            border: "1px solid",
+            borderColor: isLight ? "#e0e0e4" : "rgba(255,255,255,0.06)",
             transition:
-              "color 0.3s ease, background 0.3s ease, border-color 0.3s ease",
+              "color 0.3s ease, background 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease",
           },
         },
+      },
+      MuiButton: {
+        defaultProps: { size: "small" },
+        styleOverrides: {
+          root: {
+            fontSize: "0.8125rem",
+            textTransform: "none",
+            transition: "color 0.3s ease, background 0.3s ease, border-color 0.3s ease",
+          },
+        },
+      },
+      MuiTextField: {
+        defaultProps: { size: "small" },
+      },
+      MuiSelect: {
+        defaultProps: { size: "small" },
       },
       MuiTableHead: {
         styleOverrides: { root: { backgroundColor: isLight ? "#f9fafb" : "transparent" } },
@@ -189,9 +217,8 @@ const createAppTheme = (mode) => {
         styleOverrides: {
           root: {
             borderColor: isLight ? "rgba(0,0,0,0.06)" : "rgba(148,163,184,0.12)",
-            fontSize: 12,
-            paddingTop: 10,
-            paddingBottom: 10,
+            fontSize: "0.8125rem",
+            padding: "6px 12px",
           },
         },
       },
@@ -204,13 +231,13 @@ const createAppTheme = (mode) => {
       },
       MuiFormLabel: {
         styleOverrides: {
-          root: { fontSize: 12, color: isLight ? "#6b7280" : "#6b7280" },
+          root: { fontSize: "0.75rem", color: isLight ? "#555566" : "#6b7280" },
         },
       },
       MuiOutlinedInput: {
         styleOverrides: {
           root: {
-            fontSize: 13,
+            fontSize: "0.8125rem",
             transition:
               "color 0.3s ease, background 0.3s ease, border-color 0.3s ease",
             "& .MuiOutlinedInput-notchedOutline": {
@@ -219,20 +246,47 @@ const createAppTheme = (mode) => {
           },
         },
       },
-      MuiButton: {
+      MuiChip: {
+        defaultProps: { size: "small" },
         styleOverrides: {
           root: {
-            fontSize: 12,
-            textTransform: "none",
-            transition: "color 0.3s ease, background 0.3s ease, border-color 0.3s ease",
+            fontWeight: 500,
+            fontSize: "0.75rem",
+            height: 22,
           },
+        },
+      },
+      MuiTabs: {
+        styleOverrides: {
+          root: { minHeight: 36 },
+        },
+      },
+      MuiTab: {
+        styleOverrides: {
+          root: {
+            minHeight: 36,
+            fontSize: "0.8125rem",
+            textTransform: "none",
+          },
+        },
+      },
+      MuiToolbar: {
+        styleOverrides: {
+          root: { minHeight: "48px !important" },
+        },
+      },
+      MuiDialogTitle: {
+        styleOverrides: {
+          root: { fontSize: "1rem", padding: "12px 16px" },
+        },
+      },
+      MuiDialogContent: {
+        styleOverrides: {
+          root: { padding: "8px 16px" },
         },
       },
       MuiIconButton: {
         styleOverrides: { root: { transition: "color 0.3s ease, background-color 0.3s ease" } },
-      },
-      MuiChip: {
-        styleOverrides: { root: { fontWeight: 500, fontSize: "11px", height: 22 } },
       },
       MuiPopover: {
         styleOverrides: {

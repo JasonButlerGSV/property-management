@@ -1,33 +1,38 @@
-import AccountBalanceIcon from "@mui/icons-material/AccountBalance";
-import BuildIcon from "@mui/icons-material/Build";
+import AccountBalanceOutlinedIcon from "@mui/icons-material/AccountBalanceOutlined";
+import AccountBalanceWalletOutlinedIcon from "@mui/icons-material/AccountBalanceWalletOutlined";
+import AssignmentIcon from "@mui/icons-material/Assignment";
+import AssignmentIndOutlinedIcon from "@mui/icons-material/AssignmentIndOutlined";
 import CampaignRoundedIcon from "@mui/icons-material/CampaignRounded";
 import DescriptionRoundedIcon from "@mui/icons-material/DescriptionRounded";
-import ChatBubbleOutlineIcon from "@mui/icons-material/ChatBubbleOutline";
-import DashboardIcon from "@mui/icons-material/Dashboard";
+import ChatBubbleOutlineOutlinedIcon from "@mui/icons-material/ChatBubbleOutlineOutlined";
+import DashboardOutlinedIcon from "@mui/icons-material/DashboardOutlined";
 import CampaignIcon from "@mui/icons-material/Campaign";
 import DarkModeIcon from "@mui/icons-material/DarkMode";
 import DescriptionIcon from "@mui/icons-material/Description";
+import BuildOutlinedIcon from "@mui/icons-material/BuildOutlined";
 import BuildRoundedIcon from "@mui/icons-material/BuildRounded";
-import AccountBalanceRoundedIcon from "@mui/icons-material/AccountBalanceRounded";
 import ExpandLessIcon from "@mui/icons-material/ExpandLess";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import CalendarMonthIcon from "@mui/icons-material/CalendarMonth";
-import GavelIcon from "@mui/icons-material/Gavel";
 import LocalShippingIcon from "@mui/icons-material/LocalShipping";
-import MenuBookIcon from "@mui/icons-material/MenuBook";
+import MenuBookOutlinedIcon from "@mui/icons-material/MenuBookOutlined";
 import PeopleOutlineIcon from "@mui/icons-material/PeopleOutline";
 import Person from "@mui/icons-material/Person";
+import PersonSearchOutlinedIcon from "@mui/icons-material/PersonSearchOutlined";
 import RateReviewIcon from "@mui/icons-material/RateReview";
-import ShareIcon from "@mui/icons-material/Share";
-import FolderIcon from "@mui/icons-material/Folder";
-import HomeWorkIcon from "@mui/icons-material/HomeWork";
+import ShareOutlinedIcon from "@mui/icons-material/ShareOutlined";
+import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
+import HomeWorkOutlinedIcon from "@mui/icons-material/HomeWorkOutlined";
 import LightModeIcon from "@mui/icons-material/LightMode";
 import LogoutIcon from "@mui/icons-material/Logout";
-import PaymentIcon from "@mui/icons-material/Payment";
-import PeopleIcon from "@mui/icons-material/People";
+import PaymentsOutlinedIcon from "@mui/icons-material/PaymentsOutlined";
+import GroupOutlinedIcon from "@mui/icons-material/GroupOutlined";
 import AssignmentTurnedInIcon from "@mui/icons-material/AssignmentTurnedIn";
-import Receipt from "@mui/icons-material/Receipt";
-import VerifiedUserIcon from "@mui/icons-material/VerifiedUser";
+import ReceiptOutlinedIcon from "@mui/icons-material/ReceiptOutlined";
+import StorefrontOutlinedIcon from "@mui/icons-material/StorefrontOutlined";
+import SwapHorizOutlinedIcon from "@mui/icons-material/SwapHorizOutlined";
+import VerifiedUserOutlinedIcon from "@mui/icons-material/VerifiedUserOutlined";
+import ContentCopyOutlinedIcon from "@mui/icons-material/ContentCopyOutlined";
 import {
   Avatar,
   Chip,
@@ -35,7 +40,6 @@ import {
   Collapse,
   Divider,
   Drawer,
-  Fab,
   IconButton,
   List,
   ListItem,
@@ -61,101 +65,40 @@ import SEO from "./SEO";
 import NotificationBell from "./NotificationBell";
 import CommandCenter from "./CommandCenter";
 import verticalConfig from "../services/verticalConfig";
+import OnyxLogo from "./OnyxLogo";
+import FloatingStone from "./FloatingStone";
 
-const drawerWidth = 240;
+const drawerWidth = 220;
 const FS_NAV_ACTIVE_BG = "rgba(20,184,166,0.12)";
 const FS_NAV_ACTIVE_BORDER = "#14B8A6";
 
-function BrandLogo({ accentColor = "#7C3AED", badgeLabel = "PM", isDark }) {
-  return (
-    <Box sx={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 1 }}>
-      <Box
-        sx={{
-          width: 32,
-          height: 32,
-          borderRadius: "50%",
-          overflow: "hidden",
-          display: "grid",
-          placeItems: "center",
-        }}
-      >
-        <img
-          src="/logo-icon.png"
-          alt="Onyx PM"
-          style={{
-            width: 32,
-            height: 32,
-            display: "block",
-            background: "transparent",
-            filter: "brightness(1.1)",
-            mixBlendMode: "screen",
-          }}
-        />
-      </Box>
-      <Typography
-        variant="body1"
-        sx={{
-          fontSize: 15,
-          fontFamily: "'Syne', sans-serif",
-          fontWeight: 700,
-          letterSpacing: "0.08em",
-          textTransform: "uppercase",
-          lineHeight: 1.1,
-          color: isDark ? "#fff" : "text.primary",
-        }}
-      >
-        ONYX
-      </Typography>
-      <Box
-        component="span"
-        sx={{
-          fontFamily: "'Syne', sans-serif",
-          fontWeight: 600,
-          letterSpacing: "0.05em",
-          backgroundColor: `${accentColor}26`,
-          color: accentColor,
-          px: "10px",
-          py: "3px",
-          borderRadius: "6px",
-          fontSize: "70%",
-          lineHeight: 1.4,
-          marginTop: 0.1,
-          textTransform: "uppercase",
-        }}
-      >
-        {badgeLabel}
-      </Box>
-    </Box>
-  );
-}
-
-const topNavItems = [{ label: "Dashboard", path: "/dashboard", icon: <DashboardIcon /> }];
+const topNavItems = [{ label: "Dashboard", path: "/dashboard", icon: <DashboardOutlinedIcon /> }];
 
 const tenantNavItems = [
   { label: "My Lease", path: "/my-lease", icon: <AssignmentTurnedInIcon /> },
-  { label: "Pay Rent", path: "/pay-rent", icon: <PaymentIcon /> },
-  { label: "Maintenance", path: "/my-maintenance", icon: <BuildIcon /> },
-  { label: "Messages", path: "/messages", icon: <ChatBubbleOutlineIcon /> },
+  { label: "Pay Rent", path: "/pay-rent", icon: <PaymentsOutlinedIcon /> },
+  { label: "Maintenance", path: "/my-maintenance", icon: <BuildOutlinedIcon /> },
+  { label: "Messages", path: "/messages", icon: <ChatBubbleOutlineOutlinedIcon /> },
 ];
 
 const ownerNavItems = [
-  { label: "Dashboard", path: "/owner/dashboard", icon: <DashboardIcon /> },
-  { label: "Properties", path: "/owner/properties", icon: <HomeWorkIcon /> },
-  { label: "Financials", path: "/owner/financials", icon: <AccountBalanceIcon /> },
+  { label: "Dashboard", path: "/owner/dashboard", icon: <DashboardOutlinedIcon /> },
+  { label: "Properties", path: "/owner/properties", icon: <HomeWorkOutlinedIcon /> },
+  { label: "Financials", path: "/owner/financials", icon: <AccountBalanceOutlinedIcon /> },
   { label: "Statements", path: "/owner/statements", icon: <DescriptionIcon /> },
-  { label: "Documents", path: "/owner/documents", icon: <FolderIcon /> },
+  { label: "Documents", path: "/owner/documents", icon: <FolderOutlinedIcon /> },
 ];
 
 const FINANCE_MODULE_GROUP = {
   key: "finance",
   label: "Finance",
-  headerIcon: <AccountBalanceRoundedIcon />,
+  headerIcon: <AccountBalanceWalletOutlinedIcon />,
   items: [
-    { label: "Payments", path: "/payments", icon: <PaymentIcon /> },
-    { label: "Bills & Vendors", path: "/bills", icon: <Receipt /> },
-    { label: "Accounting", path: "/accounting", icon: <AccountBalanceIcon /> },
-    { label: "Bank Accounts", path: "/banking", icon: <AccountBalanceIcon /> },
-    { label: "Transactions", path: "/banking/transactions", icon: <Receipt /> },
+    { label: "Payments", path: "/payments", icon: <PaymentsOutlinedIcon /> },
+    { label: "Bills & Vendors", path: "/bills", icon: <ReceiptOutlinedIcon /> },
+    { label: "Accounting", path: "/accounting", icon: <MenuBookOutlinedIcon /> },
+    { label: "Bank Accounts", path: "/banking", icon: <AccountBalanceOutlinedIcon /> },
+    { label: "Transactions", path: "/banking/transactions", icon: <SwapHorizOutlinedIcon /> },
   ],
 };
 
@@ -164,9 +107,9 @@ const MARKETING_GROUP = {
   label: "Marketing",
   headerIcon: <CampaignRoundedIcon />,
   items: [
-    { label: "Listings", path: "/listings", icon: <HomeWorkIcon /> },
-    { label: "Listing Syndication", path: "/syndication", icon: <ShareIcon /> },
-    { label: "Leads", path: "/leads", icon: <PeopleOutlineIcon /> },
+    { label: "Listings", path: "/listings", icon: <HomeWorkOutlinedIcon /> },
+    { label: "Listing Syndication", path: "/syndication", icon: <ShareOutlinedIcon /> },
+    { label: "Leads", path: "/leads", icon: <PersonSearchOutlinedIcon /> },
   ],
 };
 
@@ -175,9 +118,9 @@ const LEASING_GROUP = {
   label: "Leasing",
   headerIcon: <DescriptionRoundedIcon />,
   items: [
-    { label: "Applications", path: "/applications", icon: <DescriptionIcon /> },
-    { label: "Screening", path: "/screening", icon: <VerifiedUserIcon /> },
-    { label: "Leases", path: "/leases", icon: <GavelIcon /> },
+    { label: "Applications", path: "/applications", icon: <AssignmentIndOutlinedIcon /> },
+    { label: "Screening", path: "/screening", icon: <VerifiedUserOutlinedIcon /> },
+    { label: "Leases", path: "/leases", icon: <AssignmentIcon /> },
   ],
 };
 
@@ -186,12 +129,12 @@ const PM_OPERATIONS_GROUP = {
   label: "Operations",
   headerIcon: <BuildRoundedIcon />,
   items: [
-    { label: "Tenants", path: "/tenants", icon: <PeopleIcon /> },
-    { label: "Maintenance", path: "/maintenance", icon: <BuildIcon /> },
-    { label: "Vendors", path: "/vendors", icon: <BuildIcon /> },
-    { label: "Documents", path: "/documents", icon: <FolderIcon /> },
-    { label: "Templates", path: "/templates", icon: <DescriptionIcon /> },
-    { label: "Messages", path: "/messages", icon: <ChatBubbleOutlineIcon /> },
+    { label: "Tenants", path: "/tenants", icon: <GroupOutlinedIcon /> },
+    { label: "Maintenance", path: "/maintenance", icon: <BuildOutlinedIcon /> },
+    { label: "Vendors", path: "/vendors", icon: <StorefrontOutlinedIcon /> },
+    { label: "Documents", path: "/documents", icon: <FolderOutlinedIcon /> },
+    { label: "Templates", path: "/templates", icon: <ContentCopyOutlinedIcon /> },
+    { label: "Messages", path: "/messages", icon: <ChatBubbleOutlineOutlinedIcon /> },
   ],
 };
 
@@ -202,11 +145,11 @@ const FS_OPERATIONS_GROUP = {
   items: [
     { label: "Schedule", path: "/fs/schedule", icon: <CalendarMonthIcon />, enabled: true },
     { label: "Dispatch", path: "/fs/dispatch", icon: <LocalShippingIcon />, enabled: true },
-    { label: "Jobs", path: "/fs/jobs", icon: <BuildIcon />, enabled: true },
-    { label: "Customers", path: "/fs/customers", icon: <PeopleIcon />, enabled: true },
+    { label: "Jobs", path: "/fs/jobs", icon: <BuildOutlinedIcon />, enabled: true },
+    { label: "Customers", path: "/fs/customers", icon: <GroupOutlinedIcon />, enabled: true },
     { label: "Technicians", path: "/fs/technicians", icon: <PeopleOutlineIcon />, enabled: true },
-    { label: "Messages", path: "/messages", icon: <ChatBubbleOutlineIcon />, enabled: true },
-    { label: "Documents", path: "/documents", icon: <FolderIcon />, enabled: true },
+    { label: "Messages", path: "/messages", icon: <ChatBubbleOutlineOutlinedIcon />, enabled: true },
+    { label: "Documents", path: "/documents", icon: <FolderOutlinedIcon />, enabled: true },
   ],
 };
 
@@ -223,27 +166,27 @@ const FS_MARKETING_GROUP = {
 const FS_SALES_GROUP = {
   key: "sales",
   label: "Sales",
-  headerIcon: <Receipt />,
+  headerIcon: <ReceiptOutlinedIcon />,
   items: [
-    { label: "Leads", path: "/leads", icon: <PeopleOutlineIcon />, enabled: true },
-    { label: "Estimates / Quotes", path: "/fs/estimates", icon: <Receipt />, enabled: true },
-    { label: "Pricebook", path: "/fs/pricebook", icon: <MenuBookIcon />, enabled: true },
-    { label: "Service Agreements", path: "/fs/service-agreements", icon: <GavelIcon />, enabled: true },
+    { label: "Leads", path: "/leads", icon: <PersonSearchOutlinedIcon />, enabled: true },
+    { label: "Estimates / Quotes", path: "/fs/estimates", icon: <ReceiptOutlinedIcon />, enabled: true },
+    { label: "Pricebook", path: "/fs/pricebook", icon: <MenuBookOutlinedIcon />, enabled: true },
+    { label: "Service Agreements", path: "/fs/service-agreements", icon: <AssignmentIcon />, enabled: true },
   ],
 };
 
 const FS_FINANCE_GROUP = {
   key: "finance",
   label: "Finance",
-  headerIcon: <AccountBalanceRoundedIcon />,
+  headerIcon: <AccountBalanceWalletOutlinedIcon />,
   items: [
-    { label: "Payments", path: "/payments", icon: <PaymentIcon />, enabled: true },
-    { label: "Bills & Vendors", path: "/fs/bills", icon: <Receipt />, enabled: true },
-    { label: "Accounting", path: "/accounting", icon: <AccountBalanceIcon />, enabled: true },
+    { label: "Payments", path: "/payments", icon: <PaymentsOutlinedIcon />, enabled: true },
+    { label: "Bills & Vendors", path: "/fs/bills", icon: <ReceiptOutlinedIcon />, enabled: true },
+    { label: "Accounting", path: "/accounting", icon: <MenuBookOutlinedIcon />, enabled: true },
   ],
 };
 
-const FS_TOP_NAV_ITEMS = [{ label: "Dashboard", path: "/fs/dashboard", icon: <DashboardIcon /> }];
+const FS_TOP_NAV_ITEMS = [{ label: "Dashboard", path: "/fs/dashboard", icon: <DashboardOutlinedIcon /> }];
 
 const propertyManagementGroups = [MARKETING_GROUP, LEASING_GROUP, PM_OPERATIONS_GROUP, FINANCE_MODULE_GROUP];
 const fieldServiceGroups = [FS_MARKETING_GROUP, FS_SALES_GROUP, FS_OPERATIONS_GROUP, FS_FINANCE_GROUP];
@@ -325,6 +268,20 @@ function Layout({ children }) {
   const isDark = mode === "dark";
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("md"));
+  const sidebarColors = useMemo(
+    () => ({
+      background: isDark ? "#0d0d14" : "#ffffff",
+      textPrimary: isDark ? "#e5e7eb" : "#111118",
+      textSecondary: isDark ? "#878C9E" : "#555566",
+      sectionLabel: isDark ? "#6b7280" : "#9999a8",
+      border: isDark ? "rgba(255,255,255,0.06)" : "#e8e8ec",
+      hover: isDark ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.03)",
+      activeBackground: isDark ? "rgba(124,58,237,0.12)" : "rgba(124,58,237,0.08)",
+      activeText: isDark ? "#c4b5fd" : "#7c3aed",
+      muted: isDark ? "rgba(255,255,255,0.25)" : "rgba(17,17,24,0.45)",
+    }),
+    [isDark]
+  );
   const vertical = String(organization?.vertical || "property_management").toLowerCase();
   const verticalSettings = verticalConfig[vertical] || verticalConfig.property_management;
   const isTenant = role === "tenant";
@@ -406,22 +363,24 @@ function Layout({ children }) {
 
   const navItemSx = (active, accentColor = theme.palette.primary.main, useFSAccent = false) => ({
     borderRadius: "8px",
-    minHeight: 44,
-    pl: "16px",
-    pr: "12px",
-    py: "8px",
-    mx: "8px",
-    gap: "12px",
+    minHeight: 38,
+    pl: "12px",
+    pr: "10px",
+    py: "6px",
+    mx: "6px",
+    gap: "10px",
     alignItems: "center",
     backgroundColor: active
       ? useFSAccent
         ? FS_NAV_ACTIVE_BG
+        : accentColor === theme.palette.primary.main
+        ? sidebarColors.activeBackground
         : alpha(accentColor, isDark ? 0.1 : 0.08)
       : "transparent",
     borderLeft: active ? "2px solid" : "2px solid transparent",
     borderColor: active ? (useFSAccent ? FS_NAV_ACTIVE_BORDER : accentColor) : "transparent",
     "&:hover": {
-      backgroundColor: alpha(theme.palette.text.secondary, isDark ? 0.06 : 0.04),
+      backgroundColor: sidebarColors.hover,
       "& .MuiListItemIcon-root": { color: "text.primary" },
       "& .MuiTypography-root": { color: "text.primary" },
     },
@@ -429,19 +388,19 @@ function Layout({ children }) {
   });
 
   const groupHeaderSx = {
-    minHeight: 44,
+    minHeight: 38,
     borderRadius: "6px",
-    pl: "16px",
-    pr: "12px",
-    py: "8px",
-    mx: "8px",
-    gap: "12px",
+    pl: "12px",
+    pr: "10px",
+    py: "6px",
+    mx: "6px",
+    gap: "10px",
     alignItems: "center",
-    "&:hover": { backgroundColor: alpha(theme.palette.text.secondary, isDark ? 0.06 : 0.04) },
+    "&:hover": { backgroundColor: sidebarColors.hover },
   };
 
   const navTextTypographyProps = {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: 400,
     lineHeight: 1.2,
   };
@@ -453,15 +412,15 @@ function Layout({ children }) {
   const [queuedCommand, setQueuedCommand] = useState("");
 
   const groupHeaderTextSx = {
-    fontSize: 14,
+    fontSize: 12,
     fontWeight: 600,
-    color: "#9ca3af",
+    color: sidebarColors.sectionLabel,
   };
 
   const subItemTextTypographyProps = {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: 400,
-    color: "#878C9E",
+    color: sidebarColors.textSecondary,
     lineHeight: 1.2,
   };
 
@@ -470,7 +429,7 @@ function Layout({ children }) {
     const disableComingSoonNav = isComingSoon && item.disableNavigation !== false;
     const active = isComingSoon && disableComingSoonNav ? false : isActive(item.path);
     const activeColor = options.accentColor || theme.palette.primary.main;
-    const mutedColor = options.mutedColor || "rgba(255,255,255,0.25)";
+    const mutedColor = options.mutedColor || sidebarColors.muted;
     const chipColor = options.accentColor || "#7C5CFC";
 
     return (
@@ -505,7 +464,7 @@ function Layout({ children }) {
                 ? chipColor
                 : "text.secondary",
               minWidth: 24,
-              "& svg": { fontSize: 24 },
+              "& svg": { fontSize: 20 },
             }}
           >
             {item.icon}
@@ -522,7 +481,7 @@ function Layout({ children }) {
                     ? chipColor
                     : active
                     ? activeColor
-                    : "#878C9E",
+                    : sidebarColors.textSecondary,
                     fontWeight: active ? 500 : 400,
                   }}
                 >
@@ -567,7 +526,7 @@ function Layout({ children }) {
             sx={{
               color: active ? activeColor : "text.secondary",
               minWidth: 24,
-              "& svg": { fontSize: 24 },
+              "& svg": { fontSize: 20 },
             }}
           >
             {item.icon}
@@ -598,7 +557,7 @@ function Layout({ children }) {
             sx={{
               color: active ? "text.primary" : "text.secondary",
               minWidth: 24,
-              "& svg": { fontSize: 24 },
+              "& svg": { fontSize: 20 },
             }}
           >
             {Icon}
@@ -616,15 +575,36 @@ function Layout({ children }) {
   };
 
   const vendorName = user?.vendor_profile?.name || user?.vendor_profile?.vendor_name || "";
+  const planRaw = user?.organization?.plan_name || user?.organization?.plan?.name || user?.organization?.plan;
+  const normalizedPlan = `${planRaw || ""}`.trim();
+  const lowerPlan = normalizedPlan.toLowerCase();
+  const planLabels = {
+    free: "Free",
+    starter: "Starter",
+    pro: "Pro",
+    enterprise: "Enterprise",
+  };
+  const planLabel = normalizedPlan
+    ? planLabels[lowerPlan] || normalizedPlan.charAt(0).toUpperCase() + normalizedPlan.slice(1)
+    : "";
+  const isOrgAdmin = Boolean(user?.is_org_admin);
+  const isLandlordRole = Boolean(user?.is_landlord) || Boolean(user?.isLandlord) || role === "admin";
+  const isTenantRole = Boolean(user?.is_tenant) || Boolean(user?.isTenant) || role === "tenant";
   const userRoleText = isVendor
     ? "Vendor"
     : isFS
     ? "Service Pro"
     : role === "owner"
     ? "Owner"
-    : role === "tenant"
+    : planLabel
+    ? planLabel
+    : isOrgAdmin
+    ? "Admin"
+    : isLandlordRole
+    ? "Manager"
+    : isTenantRole
     ? "Tenant"
-    : "Landlord";
+    : "Member";
   const firstName = (user?.first_name || "").trim();
   const fullName = firstName ? `${firstName} ${user?.last_name || ""}`.trim() : user?.username || "User";
   const orgName = isVendor && !isFS
@@ -733,10 +713,11 @@ function Layout({ children }) {
       const isTypingTarget =
         tagName === "INPUT" ||
         tagName === "TEXTAREA" ||
+        tagName === "SELECT" ||
         activeElement?.isContentEditable ||
         activeElement?.getAttribute?.("contenteditable") === "true";
 
-      if (event.key === "\\" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (event.key === "/" && !event.ctrlKey && !event.metaKey && !event.altKey) {
         if (isTypingTarget) return;
         event.preventDefault();
         setCommandCenterOpen((previous) => !previous);
@@ -804,9 +785,9 @@ function Layout({ children }) {
             width: drawerWidth,
             boxSizing: "border-box",
             borderRight: "1px solid",
-            borderColor: "divider",
-            backgroundColor: "background.default",
-            color: "text.primary",
+            borderColor: sidebarColors.border,
+            backgroundColor: sidebarColors.background,
+            color: sidebarColors.textPrimary,
             transition: "background-color 0.3s ease, color 0.3s ease",
           },
         }}
@@ -814,16 +795,16 @@ function Layout({ children }) {
         <Box sx={{ display: "flex", flexDirection: "column", height: "100%" }}>
           <Toolbar
             sx={{
-              minHeight: 60,
-              px: 2.2,
-              pt: "16px",
-              pb: 1.2,
+              minHeight: 52,
+              px: 1.8,
+              pt: "10px",
+              pb: 0.8,
               flexDirection: "column",
               alignItems: "center",
               justifyContent: "center",
             }}
           >
-            <Tooltip title="Command Center (\\)" placement="right" disableInteractive>
+            <Tooltip title="Command Center (/)" placement="right" disableInteractive>
               <Box
                 onClick={showCommandCenter ? toggleCommandCenter : undefined}
                 role={showCommandCenter ? "button" : undefined}
@@ -840,32 +821,29 @@ function Layout({ children }) {
                   borderRadius: 1.5,
                   px: 0.5,
                   py: 0.3,
-                  transition: "all 0.3s ease",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  border: "1px solid",
+                  borderColor: showCommandCenter && commandCenterOpen ? "rgba(124,58,237,0.5)" : "transparent",
+                  transition: "border-color 0.2s ease, background-color 0.2s ease",
                   "&:hover": {
-                    filter: showCommandCenter ? "brightness(1.3)" : "none",
+                    backgroundColor: showCommandCenter ? sidebarColors.hover : "transparent",
                   },
-                  ...(showCommandCenter && hasPendingTasks
-                    ? {
-                        "@keyframes logoPulse": {
-                          "0%": { boxShadow: "0 0 0 rgba(124, 58, 237, 0)" },
-                          "50%": { boxShadow: "0 0 0 8px rgba(124, 58, 237, 0.16)" },
-                          "100%": { boxShadow: "0 0 0 rgba(124, 58, 237, 0)" },
-                        },
-                        animation: "logoPulse 2s infinite",
-                      }
-                    : {}),
-                  ...(showCommandCenter && commandCenterOpen
-                    ? {
-                        boxShadow: "0 0 20px rgba(124, 58, 237, 0.5)",
-                      }
-                    : {}),
                 }}
               >
-                <BrandLogo isDark={isDark} badgeLabel={verticalSettings.label} accentColor={verticalSettings.badgeColor} />
+                <OnyxLogo
+                  variant={isFS ? "sp" : "pm"}
+                  size="default"
+                  showLabel
+                  textColor={isDark ? "#e8e8ec" : "#0a0a0f"}
+                  labelColor={isDark ? "#888888" : "#6b7280"}
+                  separatorColor={isDark ? "#3a3a48" : "#d4d4dc"}
+                />
               </Box>
             </Tooltip>
             {orgName ? (
-              <Typography variant="caption" sx={{ color: "text.secondary", fontSize: 11, mt: 0.3, textAlign: "center", mb: 1.5 }}>
+              <Typography variant="caption" sx={{ color: "text.secondary", fontSize: 10, mt: 0.2, textAlign: "center", mb: 1.2 }}>
                 {orgName}
               </Typography>
             ) : null}
@@ -875,19 +853,19 @@ function Layout({ children }) {
               <List sx={{ py: 0, minHeight: 0 }}>
                 {renderVendorNavItem(
                   "/vendor-portal",
-                  <DashboardIcon />,
+                  <DashboardOutlinedIcon />,
                   "Dashboard",
                   handleDrawerItemClick
                 )}
                 {renderVendorNavItem(
                   "/vendor-portal/work-orders",
-                  <BuildIcon />,
+                  <BuildOutlinedIcon />,
                   "Work Orders",
                   handleDrawerItemClick
                 )}
                 {renderVendorNavItem(
                   "/vendor-portal/invoices",
-                  <Receipt />,
+                  <ReceiptOutlinedIcon />,
                   "Invoices",
                   handleDrawerItemClick
                 )}
@@ -917,7 +895,7 @@ function Layout({ children }) {
                 const isExpanded = expandedGroups[group.key];
                 return (
                   <Box key={group.key}>
-                    <Divider sx={{ borderColor: "rgba(255,255,255,0.06)", mx: "8px", my: 0.5 }} />
+                    <Divider sx={{ borderColor: sidebarColors.border, mx: "6px", my: 0.4 }} />
                     <List sx={{ py: 0, mt: 0 }}>
                       <ListItem disablePadding sx={{ px: 0, py: 0 }}>
                         <ListItemButton
@@ -927,9 +905,9 @@ function Layout({ children }) {
                         >
                           <ListItemIcon
                             sx={{
-                              color: "#6b7280",
+                              color: sidebarColors.sectionLabel,
                               minWidth: 24,
-                              "& svg": { fontSize: 24 },
+                              "& svg": { fontSize: 20 },
                             }}
                           >
                             {group.headerIcon}
@@ -940,9 +918,9 @@ function Layout({ children }) {
                             sx={{ mr: 0.7 }}
                           />
                           {isExpanded ? (
-                            <ExpandLessIcon sx={{ fontSize: 20, color: "#6b7280" }} />
+                            <ExpandLessIcon sx={{ fontSize: 19, color: sidebarColors.sectionLabel }} />
                           ) : (
-                            <ExpandMoreIcon sx={{ fontSize: 20, color: "#6b7280" }} />
+                            <ExpandMoreIcon sx={{ fontSize: 19, color: sidebarColors.sectionLabel }} />
                           )}
                         </ListItemButton>
                       </ListItem>
@@ -966,8 +944,8 @@ function Layout({ children }) {
             ) : null}
           </Box>
 
-          <Box sx={{ px: 1.8, py: 1.2, mt: "auto" }}>
-            <Divider sx={{ borderColor: "rgba(255,255,255,0.06)", mx: "8px" }} />
+          <Box sx={{ px: 1.4, py: 1, mt: "auto" }}>
+            <Divider sx={{ borderColor: sidebarColors.border, mx: "6px" }} />
             <Box
               sx={{
                 mt: 1.2,
@@ -981,7 +959,7 @@ function Layout({ children }) {
                 {(user?.first_name || user?.username || "U").slice(0, 1).toUpperCase()}
               </Avatar>
               <Box sx={{ flex: 1 }}>
-                <Typography variant="body2" sx={{ fontSize: 13, fontWeight: 500, color: "#fff", lineHeight: 1.1 }}>
+                <Typography variant="body2" sx={{ fontSize: 12, fontWeight: 500, color: sidebarColors.textPrimary, lineHeight: 1.1 }}>
                   {fullName}
                 </Typography>
               </Box>
@@ -994,9 +972,9 @@ function Layout({ children }) {
                 }}
                 size="small"
                 sx={{
-                  color: "#6b7280",
+                  color: sidebarColors.sectionLabel,
                   "&:hover": {
-                    color: "#fff",
+                    color: sidebarColors.textPrimary,
                     backgroundColor: "transparent",
                   },
                 }}
@@ -1004,7 +982,7 @@ function Layout({ children }) {
                 <LogoutIcon fontSize="small" />
               </IconButton>
             </Box>
-            <Typography sx={{ fontSize: 11, color: "#6b7280", mt: 0.6, pl: 2.6 }}>{userRoleText}</Typography>
+            <Typography sx={{ fontSize: 10, color: sidebarColors.sectionLabel, mt: 0.5, pl: 2.6 }}>{userRoleText}</Typography>
           </Box>
         </Box>
       </Drawer>
@@ -1021,10 +999,12 @@ function Layout({ children }) {
         >
         <Box
           sx={{
-            px: { xs: 2, md: 2.5 },
-            py: 1.2,
+            px: { xs: 2, md: 2 },
+            py: 1,
             borderBottom: "1px solid",
             borderColor: "divider",
+            bgcolor: isDark ? "rgba(13,13,20,0.7)" : "rgba(255,255,255,0.9)",
+            backdropFilter: "blur(6px)",
             display: "flex",
             alignItems: { xs: "flex-start", md: "center" },
             justifyContent: "space-between",
@@ -1085,34 +1065,10 @@ function Layout({ children }) {
             </Avatar>
           </Box>
           </Box>
-          <Box sx={{ p: { xs: 2, md: 2.5 }, minWidth: 0 }}>{children}</Box>
+          <Box sx={{ p: { xs: 2, md: 2 }, minWidth: 0 }}>{children}</Box>
         </Box>
 
-        {showCommandCenter ? (
-          <Fab
-            onClick={openCommandCenter}
-            aria-label="Open command center"
-            sx={{
-              position: "fixed",
-              bottom: 24,
-              right: 24,
-              bgcolor: "#7c3aed",
-              display: { xs: "flex", md: "none" },
-              zIndex: 1100,
-              border: commandCenterOpen ? "1px solid rgba(196, 181, 253, 0.9)" : "1px solid rgba(255,255,255,0.22)",
-              boxShadow: commandCenterOpen
-                ? "0 0 20px rgba(124,58,237,0.6)"
-                : hasPendingTasks
-                ? "0 0 16px rgba(124,58,237,0.45)"
-                : undefined,
-              "&:hover": {
-                bgcolor: "#6d28d9",
-              },
-            }}
-          >
-            <img src="/logo-icon.png" width={28} height={28} alt="Onyx Command Center" />
-          </Fab>
-        ) : null}
+        {showCommandCenter ? <FloatingStone onClick={openCommandCenter} hasPendingTasks={hasPendingTasks} /> : null}
 
         {showCommandCenter ? (
           <CommandCenter

@@ -26,6 +26,7 @@ import {
   sendAgentChat,
 } from "../services/api";
 import { useUser } from "../services/userContext";
+import { useThemeMode } from "../services/themeContext";
 import "./Dashboard.css";
 
 const C = {
@@ -721,21 +722,21 @@ const initialMessages = [
 const TENANT_CARD_SX = {
   height: "100%",
   borderRadius: 2,
-  bgcolor: C.surface,
+  bgcolor: "background.paper",
   border: "1px solid",
-  borderColor: C.border,
+  borderColor: "divider",
   boxShadow: "none",
 };
 
 const TENANT_LABEL_SX = {
-  color: C.textSub,
+  color: "text.secondary",
   fontSize: 11,
   letterSpacing: "0.06em",
   textTransform: "uppercase",
 };
 
 const TENANT_VALUE_SX = {
-  color: C.text,
+  color: "text.primary",
   fontSize: 15,
   fontWeight: 600,
 };
@@ -748,7 +749,7 @@ const TENANT_CLOSED_REQUEST_STATUSES = new Set([
 ]);
 
 const TENANT_SKELETON_SX = {
-  bgcolor: "rgba(255,255,255,0.08)",
+  bgcolor: "action.hover",
 };
 
 const parseTenantDate = (value) => {
@@ -980,8 +981,8 @@ function TenantDashboard({ isFS = false }) {
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
-      <Typography sx={{ fontSize: 24, fontWeight: 700, color: C.text }}>Dashboard</Typography>
-      <Typography sx={{ color: C.textSub, fontSize: 13 }}>
+      <Typography sx={{ fontSize: 24, fontWeight: 700, color: "text.primary" }}>Dashboard</Typography>
+      <Typography sx={{ color: "text.secondary", fontSize: 13 }}>
         Quick overview of your lease, payments, maintenance, and messages.
       </Typography>
 
@@ -989,17 +990,17 @@ function TenantDashboard({ isFS = false }) {
         <Grid size={{ xs: 12, md: 6 }}>
           <Card sx={TENANT_CARD_SX}>
             <CardContent sx={{ p: 2.2 }}>
-              <Typography sx={{ color: C.text, fontWeight: 700, mb: 1.6 }}>Lease Summary</Typography>
+              <Typography sx={{ color: "text.primary", fontWeight: 700, mb: 1.6 }}>Lease Summary</Typography>
               {loading ? (
                 <TenantCardSkeleton />
               ) : leaseState.error ? (
-                <Typography sx={{ color: C.textSub, fontSize: 14 }}>Unable to load.</Typography>
+                <Typography sx={{ color: "text.secondary", fontSize: 14 }}>Unable to load.</Typography>
               ) : !hasLease ? (
                 <Box sx={{ display: "flex", flexDirection: "column", gap: 0.8 }}>
-                  <Typography sx={{ color: C.text, fontWeight: 600, fontSize: 15 }}>
+                  <Typography sx={{ color: "text.primary", fontWeight: 600, fontSize: 15 }}>
                     No active lease found.
                   </Typography>
-                  <Typography sx={{ color: C.textSub, fontSize: 13 }}>
+                  <Typography sx={{ color: "text.secondary", fontSize: 13 }}>
                     Contact your property manager if this appears incorrect.
                   </Typography>
                 </Box>
@@ -1025,11 +1026,11 @@ function TenantDashboard({ isFS = false }) {
         <Grid size={{ xs: 12, md: 6 }}>
           <Card sx={TENANT_CARD_SX}>
             <CardContent sx={{ p: 2.2 }}>
-              <Typography sx={{ color: C.text, fontWeight: 700, mb: 1.6 }}>Payment Status</Typography>
+              <Typography sx={{ color: "text.primary", fontWeight: 700, mb: 1.6 }}>Payment Status</Typography>
               {loading ? (
                 <TenantCardSkeleton />
               ) : paymentState.error ? (
-                <Typography sx={{ color: C.textSub, fontSize: 14 }}>Unable to load.</Typography>
+                <Typography sx={{ color: "text.secondary", fontSize: 14 }}>Unable to load.</Typography>
               ) : (
                 <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
                   <Box sx={{ display: "flex", alignItems: "center", gap: 0.7 }}>
@@ -1038,7 +1039,7 @@ function TenantDashboard({ isFS = false }) {
                     ) : (
                       <WarningAmberRoundedIcon sx={{ color: C.amber, fontSize: 18 }} />
                     )}
-                    <Typography sx={{ color: C.text, fontSize: 13 }}>
+                    <Typography sx={{ color: "text.primary", fontSize: 13 }}>
                       {paymentMetrics.currentMonthPaid ? "Current month paid" : "Current month not paid"}
                     </Typography>
                   </Box>
@@ -1066,13 +1067,13 @@ function TenantDashboard({ isFS = false }) {
         <Grid size={{ xs: 12, md: 6 }}>
           <Card sx={TENANT_CARD_SX}>
             <CardContent sx={{ p: 2.2 }}>
-              <Typography sx={{ color: C.text, fontWeight: 700, mb: 1.6 }}>
+              <Typography sx={{ color: "text.primary", fontWeight: 700, mb: 1.6 }}>
                 Maintenance Requests
               </Typography>
               {loading ? (
                 <TenantCardSkeleton />
               ) : maintenanceState.error ? (
-                <Typography sx={{ color: C.textSub, fontSize: 14 }}>Unable to load.</Typography>
+                <Typography sx={{ color: "text.secondary", fontSize: 14 }}>Unable to load.</Typography>
               ) : (
                 <Box sx={{ display: "flex", flexDirection: "column", gap: 0.95 }}>
                   <TenantSummaryRow label="Open Requests" value={`${maintenanceMetrics.openCount}`} />
@@ -1096,15 +1097,15 @@ function TenantDashboard({ isFS = false }) {
         <Grid size={{ xs: 12, md: 6 }}>
           <Card sx={TENANT_CARD_SX}>
             <CardContent sx={{ p: 2.2 }}>
-              <Typography sx={{ color: C.text, fontWeight: 700, mb: 1.6 }}>Messages</Typography>
+              <Typography sx={{ color: "text.primary", fontWeight: 700, mb: 1.6 }}>Messages</Typography>
               {loading ? (
                 <TenantCardSkeleton />
               ) : messageState.error ? (
-                <Typography sx={{ color: C.textSub, fontSize: 14 }}>Unable to load.</Typography>
+                <Typography sx={{ color: "text.secondary", fontSize: 14 }}>Unable to load.</Typography>
               ) : (
                 <Box sx={{ display: "flex", flexDirection: "column", gap: 0.95 }}>
                   <TenantSummaryRow label="Unread Messages" value={`${unreadMessageCount}`} />
-                  <Typography sx={{ color: unreadMessageCount > 0 ? C.text : C.textSub, fontSize: 13 }}>
+                  <Typography sx={{ color: unreadMessageCount > 0 ? "text.primary" : "text.secondary", fontSize: 13 }}>
                     {unreadMessageCount > 0
                       ? "You have unread messages."
                       : "You are all caught up."}
@@ -1124,7 +1125,11 @@ function TenantDashboard({ isFS = false }) {
 
 function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   const navigate = useNavigate();
+  const { mode } = useThemeMode();
   const { isFS, isLandlord, isTenant, role, loading: userLoading } = useUser();
+  const isLight = mode === "light";
+  const dashboardTextColor = isLight ? "#111118" : C.text;
+  const dashboardMutedTextColor = isLight ? "#6b7280" : C.textSub;
   const fsAccent = isFS ? FS_PRIMARY : C.purple;
   const agentCardAnimationStyle = isFS ? AGENT_CARD_ANIMATION_STYLE_FS : AGENT_CARD_ANIMATION_STYLE_PM;
   const dashboardConfig = useMemo(() => {
@@ -1616,7 +1621,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   }
 
   return (
-    <Box className={`dashboard-page${isFS ? " dashboard-page-fs" : ""}`}>
+    <Box className={`dashboard-page${isFS ? " dashboard-page-fs" : ""}${isLight ? " dashboard-page-light" : ""}`}>
        <style>{agentCardAnimationStyle}</style>
       <Box className="dashboard-top-row">
         <Typography className="dashboard-page-title">Command Center</Typography>
@@ -1773,7 +1778,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                           : "#6B6B80",
                       }}
                     />
-                    <span className="task-icon" style={{ color: config?.color || C.text }}>
+                    <span className="task-icon" style={{ color: config?.color || dashboardTextColor }}>
                       <IconComponent size={13} />
                     </span>
                     <Typography className="task-agent-name">{config?.label || entry.agentType}</Typography>
@@ -1890,7 +1895,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
             variant="text"
             disableRipple
             sx={{
-              color: C.text,
+              color: dashboardTextColor,
               border: "none",
               backgroundColor: "transparent",
               boxShadow: "none",
@@ -1969,7 +1974,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                 <Box className="agent-card-status">
                   <span
                     className={`agent-status-dot ${isEnabled ? "pulse" : ""}`}
-                    style={{ backgroundColor: isEnabled ? C.green : C.textSub }}
+                    style={{ backgroundColor: isEnabled ? C.green : dashboardMutedTextColor }}
                   />
                   <Typography>{statusLabel}</Typography>
                 </Box>

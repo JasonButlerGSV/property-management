@@ -16,7 +16,6 @@ import {
   Box,
   Button,
   Card,
-  CardActions,
   CardContent,
   Chip,
   Dialog,
@@ -566,62 +565,80 @@ function Templates() {
                     </Typography>
                     <Divider sx={{ flex: 1, borderColor: "rgba(255,255,255,0.12)" }} />
                   </Box>
-                  <Grid container spacing={2}>
+                  <Box
+                    sx={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))",
+                      gap: 2,
+                    }}
+                  >
                     {section.items.map(({ template, typeLabel, description, Icon }) => (
-                      <Grid item xs={12} md={6} lg={4} key={template.id}>
-                        <Card sx={{ height: "100%", backgroundColor: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)" }}>
-                          <CardContent sx={{ pb: 1.3 }}>
-                            <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1}>
-                              <Stack direction="row" spacing={1.1} alignItems="center">
-                                <Box
-                                  sx={{
-                                    width: 32,
-                                    height: 32,
-                                    borderRadius: 1,
-                                    backgroundColor: "rgba(124,92,252,0.18)",
-                                    display: "grid",
-                                    placeItems: "center",
-                                    color: ACCENT,
-                                  }}
+                      <Card
+                        key={template.id}
+                        sx={{
+                          height: 248,
+                          backgroundColor: "rgba(255,255,255,0.03)",
+                          border: "1px solid rgba(255,255,255,0.08)",
+                        }}
+                      >
+                        <CardContent sx={{ p: 2, display: "flex", flexDirection: "column", height: "100%" }}>
+                          <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1}>
+                            <Box
+                              sx={{
+                                width: 32,
+                                height: 32,
+                                borderRadius: 1,
+                                backgroundColor: "rgba(124,92,252,0.18)",
+                                display: "grid",
+                                placeItems: "center",
+                                color: ACCENT,
+                                flexShrink: 0,
+                              }}
+                            >
+                              <Icon sx={{ fontSize: 17 }} />
+                            </Box>
+                            <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1} sx={{ flex: 1, minWidth: 0 }}>
+                              <Box>
+                                <Typography
+                                  noWrap
+                                  sx={{ fontWeight: 700, color: "#fff", lineHeight: 1.2, maxWidth: "100%" }}
                                 >
-                                  <Icon sx={{ fontSize: 17 }} />
-                                </Box>
-                                <Box>
-                                  <Typography sx={{ fontWeight: 700, color: "#fff", lineHeight: 1.2 }}>
-                                    {template.name}
-                                  </Typography>
-                                  <Chip
-                                    size="small"
-                                    label={typeLabel}
-                                    sx={{
-                                      mt: 0.4,
-                                      bgcolor: "rgba(255,255,255,0.06)",
-                                      color: "rgba(255,255,255,0.72)",
-                                      fontSize: 10,
-                                      height: 18,
-                                      border: "1px solid rgba(255,255,255,0.12)",
-                                    }}
-                                  />
-                                </Box>
-                              </Stack>
+                                  {template.name}
+                                </Typography>
+                                <Chip
+                                  size="small"
+                                  label={typeLabel}
+                                  sx={{
+                                    mt: 0.4,
+                                    bgcolor: "rgba(255,255,255,0.06)",
+                                    color: "rgba(255,255,255,0.72)",
+                                    fontSize: 10,
+                                    height: 18,
+                                    border: "1px solid rgba(255,255,255,0.12)",
+                                  }}
+                                />
+                              </Box>
                               {template.is_default ? (
                                 <Chip label="Default" size="small" sx={{ bgcolor: "rgba(124,92,252,0.22)", color: "#ded5ff", height: 18, fontSize: 10 }} />
                               ) : null}
                             </Stack>
-                            <Typography
-                              sx={{
-                                mt: 1.2,
-                                color: "rgba(255,255,255,0.62)",
-                                fontSize: 12,
-                                overflow: "hidden",
-                                whiteSpace: "nowrap",
-                                textOverflow: "ellipsis",
-                              }}
-                            >
-                              {description}
-                            </Typography>
-                          </CardContent>
-                          <CardActions sx={{ px: 2, pb: 1.6, pt: 0.2, justifyContent: "space-between" }}>
+                          </Stack>
+                          <Typography
+                            sx={{
+                              mt: 1.2,
+                              color: "rgba(255,255,255,0.62)",
+                              fontSize: 12,
+                              lineHeight: 1.35,
+                              overflow: "hidden",
+                              display: "-webkit-box",
+                              WebkitLineClamp: 3,
+                              WebkitBoxOrient: "vertical",
+                              minHeight: "3.9em",
+                            }}
+                          >
+                            {description}
+                          </Typography>
+                          <Box sx={{ mt: "auto", pt: 1.2, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                             <Button
                               size="small"
                               variant="contained"
@@ -644,11 +661,11 @@ function Templates() {
                                 </Tooltip>
                               ) : null}
                             </Stack>
-                          </CardActions>
-                        </Card>
-                      </Grid>
+                          </Box>
+                        </CardContent>
+                      </Card>
                     ))}
-                  </Grid>
+                  </Box>
                 </Box>
               ))}
             </Box>

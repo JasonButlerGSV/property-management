@@ -15,7 +15,7 @@ function EmptyState({
   secondaryActionVariant = "outlined",
   secondaryActionColor = "primary",
   secondaryActionSx = null,
-  minHeight = 260,
+  minHeight = 220,
 }) {
   return (
     <Box
@@ -26,16 +26,16 @@ function EmptyState({
         justifyContent: "center",
         textAlign: "center",
         px: 2,
-        py: 3,
+        py: 2.5,
       }}
     >
-      <Stack spacing={1.2} alignItems="center" sx={{ maxWidth: 560 }}>
+      <Stack spacing={1} alignItems="center" sx={{ maxWidth: 560 }}>
         {icon ? (
           <Box
             sx={{
               color: "text.disabled",
               "& .MuiSvgIcon-root": {
-                fontSize: 56,
+                fontSize: 48,
               },
             }}
           >

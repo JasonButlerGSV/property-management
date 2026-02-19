@@ -45,7 +45,7 @@ function KPIDashboard({ items = [] }) {
       sx={{
         mb: 3,
         display: "grid",
-        gap: 1.5,
+        gap: 1.25,
         gridTemplateColumns: {
           xs: "1fr",
           sm: "repeat(2, minmax(0, 1fr))",
@@ -59,11 +59,12 @@ function KPIDashboard({ items = [] }) {
             onClick={item.onClick}
             sx={{
               height: "100%",
-              minHeight: 112,
+              minHeight: 84,
               borderRadius: 2,
-              p: 2,
+              p: 1.5,
               bgcolor: "background.paper",
-              border: "1px solid rgba(255,255,255,0.05)",
+              border: "1px solid",
+              borderColor: "divider",
               display: "flex",
               flexDirection: "column",
               justifyContent: "space-between",
@@ -72,14 +73,14 @@ function KPIDashboard({ items = [] }) {
               transition: "border-color 0.15s ease, transform 0.15s ease",
               "&:hover": item.onClick
                 ? {
-                    borderColor: "rgba(124,58,237,0.35)",
+                    borderColor: item.color || "primary.main",
                     transform: "translateY(-1px)",
                   }
                 : {},
             }}
             >
               <Box>{renderIcon(item.icon)}</Box>
-              <Typography variant="h4" sx={{ fontWeight: 700, color: item.color || "text.primary", lineHeight: 1.1 }}>
+              <Typography sx={{ fontWeight: 700, color: item.color || "text.primary", lineHeight: 1.1, fontSize: "1.15rem" }}>
                 {toKpiDisplayValue(item.value)}
               </Typography>
               <Typography variant="body2" color="text.secondary">

@@ -24,60 +24,7 @@ import {
 import { useTheme as useMuiTheme } from "@mui/material/styles";
 import featureMenuConfig from "../pages/features/featureMenuConfig";
 import { isSPDomain } from "../services/domainContext";
-
-function BrandLogo({ textColor, onyxSize = 18, iconSize = 28, pillSize }) {
-  const pmFontSize = pillSize || `${Math.round(onyxSize * 0.7)}px`;
-  const logoSrc = `${process.env.PUBLIC_URL || ""}/logo-icon.png`;
-  const isSP = isSPDomain();
-
-  return (
-    <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-      <img
-        src={logoSrc}
-        alt="Onyx PM"
-        style={{
-          height: iconSize,
-          width: "auto",
-          display: "block",
-          background: "transparent",
-          filter: "brightness(1.1)",
-          mixBlendMode: "screen",
-        }}
-      />
-      <Typography
-        sx={{
-          fontSize: onyxSize,
-          fontFamily: "'Syne', sans-serif",
-          fontWeight: 700,
-          letterSpacing: "0.08em",
-          textTransform: "uppercase",
-          color: textColor,
-          lineHeight: 1,
-        }}
-      >
-        ONYX
-      </Typography>
-      <Box
-        component="span"
-        sx={{
-          backgroundColor: isSP ? "rgba(20,184,166,0.15)" : "rgba(124,92,252,0.15)",
-          color: isSP ? "#14B8A6" : "#7c5cfc",
-          px: "10px",
-          py: "3px",
-          borderRadius: "6px",
-          fontFamily: "'Syne', sans-serif",
-          fontWeight: 600,
-          letterSpacing: "0.05em",
-          fontSize: pmFontSize,
-          textTransform: "uppercase",
-          lineHeight: 1.4,
-        }}
-      >
-          {isSP ? "SP" : "PM"}
-        </Box>
-      </Box>
-  );
-}
+import OnyxLogo from "./OnyxLogo";
 
 export default function PublicNavBar() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -155,7 +102,7 @@ export default function PublicNavBar() {
               onClick={(event) => handleNavClick("/", event)}
               sx={{ textDecoration: "none", display: "flex", alignItems: "center", cursor: "pointer", color: "inherit" }}
             >
-              <BrandLogo textColor="#fff" onyxSize={isMobile ? 16 : 18} iconSize={isMobile ? 24 : 26} />
+              <OnyxLogo variant={isSP ? "sp" : "pm"} size={isMobile ? "small" : "default"} showLabel title="Onyx" />
             </MuiLink>
             {isMobile ? (
               <IconButton onClick={() => setMobileMenuOpen(true)} sx={{ color: "#fff" }} aria-label="Open menu">

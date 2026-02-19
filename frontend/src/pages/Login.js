@@ -9,73 +9,7 @@ import { useUser } from "../services/userContext";
 import SEO from "../components/SEO";
 import { isSPDomain } from "../services/domainContext";
 import { getProperties } from "../services/api";
-
-function BrandLogo({ textColor, loginSuccess, isSP, accent }) {
-  const iconGlow = isSP ? "rgba(20,184,166" : "rgba(124,92,252";
-  const badgeText = isSP ? "SP" : "PM";
-  const onyxSize = 28;
-  const pmFontSize = Math.round(onyxSize * 0.7);
-  const textColorValue = isSP ? "#14B8A6" : accent;
-  return (
-    <Box
-      sx={{
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 1,
-        transition: "filter 0.3s ease",
-        ...(loginSuccess && {
-          animation: "loginShake 0.6s ease-in-out",
-          filter: `drop-shadow(0 0 30px ${iconGlow},0.8)) drop-shadow(0 0 60px ${iconGlow},0.4)) brightness(1.2)`,
-        }),
-      }}
-    >
-      <img
-        src="/logo-icon.png"
-        alt="Onyx PM"
-        style={{
-          height: 40,
-          width: "auto",
-          display: "block",
-          background: "transparent",
-          filter: `brightness(1.1) drop-shadow(0 0 12px ${iconGlow},0.3))`,
-          mixBlendMode: "screen",
-        }}
-      />
-      <Typography
-        sx={{
-          fontSize: onyxSize,
-          fontFamily: "'Syne', sans-serif",
-          fontWeight: 700,
-          letterSpacing: "0.08em",
-          textTransform: "uppercase",
-          color: textColor,
-          lineHeight: 1,
-        }}
-      >
-        ONYX
-      </Typography>
-      <Box
-        component="span"
-        sx={{
-          backgroundColor: isSP ? "rgba(20,184,166,0.15)" : "rgba(124,92,252,0.15)",
-          color: textColorValue,
-          px: "10px",
-          py: "3px",
-          borderRadius: "6px",
-          fontFamily: "'Syne', sans-serif",
-          fontWeight: 600,
-          letterSpacing: "0.05em",
-          fontSize: `${pmFontSize}px`,
-          textTransform: "uppercase",
-          lineHeight: 1.4,
-        }}
-        >
-        {badgeText}
-      </Box>
-    </Box>
-  );
-}
+import OnyxLogo from "../components/OnyxLogo";
 
 function Login() {
   const navigate = useNavigate();
@@ -202,16 +136,6 @@ function Login() {
         justifyContent: "center",
         px: 2,
         bgcolor: "background.default",
-        "@keyframes loginShake": {
-          "0%, 100%": { transform: "translateX(0) rotate(0deg)" },
-          "10%": { transform: "translateX(-4px) rotate(-3deg)" },
-          "20%": { transform: "translateX(4px) rotate(3deg)" },
-          "30%": { transform: "translateX(-4px) rotate(-2deg)" },
-          "40%": { transform: "translateX(4px) rotate(2deg)" },
-          "50%": { transform: "translateX(-2px) rotate(-1deg)" },
-          "60%": { transform: "translateX(2px) rotate(1deg)" },
-          "70%, 100%": { transform: "translateX(0) rotate(0deg)" },
-        },
       }}
     >
       <SEO
@@ -247,11 +171,13 @@ function Login() {
           </Link>
         </Box>
         <Box sx={{ mb: 2 }}>
-          <BrandLogo
-            textColor={mode === "dark" ? "#fff" : "#111827"}
-            loginSuccess={loginSuccess}
-            isSP={isSP}
-            accent={accent}
+          <OnyxLogo
+            variant="baseline"
+            size="large"
+            showLabel={false}
+            textColor={mode === "dark" ? "#e8e8ec" : "#111827"}
+            stoneColor={mode === "dark" ? "#e8e8ec" : "#111827"}
+            title="Onyx"
           />
         </Box>
         {successMessage ? (

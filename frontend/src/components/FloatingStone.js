@@ -1,0 +1,65 @@
+import { useState } from "react";
+
+function FloatingStone({ onClick, hasPendingTasks = false }) {
+  const [hovered, setHovered] = useState(false);
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title="Command Center (/)"
+      aria-label="Command Center (/)"
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      style={{
+        position: "fixed",
+        bottom: 24,
+        right: 24,
+        width: 40,
+        height: 40,
+        padding: 0,
+        border: "none",
+        background: "transparent",
+        cursor: "pointer",
+        zIndex: 1200,
+        display: "grid",
+        placeItems: "center",
+        transform: hovered ? "scale(1.05)" : "scale(1)",
+        transition: "transform 0.15s ease",
+      }}
+    >
+      <svg width="40" height="40" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+        <rect
+          x="8"
+          y="8"
+          width="18"
+          height="18"
+          rx="2.5"
+          transform="rotate(45 17 17)"
+          fill="#7c3aed"
+          style={{
+            filter: hovered ? "drop-shadow(0 3px 10px rgba(0,0,0,0.24))" : "drop-shadow(0 2px 8px rgba(0,0,0,0.2))",
+          }}
+        />
+        <text x="20" y="23" fill="#ffffff" fontFamily="sans-serif" fontWeight="600" fontSize="12" textAnchor="middle">
+          /
+        </text>
+      </svg>
+      {hasPendingTasks ? (
+        <span
+          style={{
+            position: "absolute",
+            top: 2,
+            right: 2,
+            width: 6,
+            height: 6,
+            borderRadius: "50%",
+            background: "#ef4444",
+          }}
+        />
+      ) : null}
+    </button>
+  );
+}
+
+export default FloatingStone;

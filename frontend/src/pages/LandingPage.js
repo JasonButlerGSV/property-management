@@ -28,58 +28,7 @@ import HomeWorkIcon from "@mui/icons-material/HomeWork";
 import PublicNavBar from "../components/PublicNavBar";
 import PublicFooter from "../components/PublicFooter";
 import SEO from "../components/SEO";
-
-function BrandLogo({ textColor, onyxSize = 22, iconSize = 28, pillSize }) {
-  const pmFontSize = pillSize || `${Math.round(onyxSize * 0.7)}px`;
-  const logoSrc = `${process.env.PUBLIC_URL || ""}/logo-icon.png`;
-  return (
-    <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-      <img
-        src={logoSrc}
-        alt="Onyx PM"
-        style={{
-          height: iconSize,
-          width: "auto",
-          display: "block",
-          background: "transparent",
-          filter: "brightness(1.1)",
-          mixBlendMode: "screen",
-        }}
-      />
-      <Typography
-        sx={{
-          fontSize: onyxSize,
-          fontFamily: "'Syne', sans-serif",
-          fontWeight: 700,
-          letterSpacing: "0.08em",
-          textTransform: "uppercase",
-          color: textColor,
-          lineHeight: 1,
-        }}
-      >
-        ONYX
-      </Typography>
-      <Box
-        component="span"
-        sx={{
-          backgroundColor: "rgba(124,92,252,0.15)",
-          color: "#7c5cfc",
-          px: "10px",
-          py: "3px",
-          borderRadius: "6px",
-          fontFamily: "'Syne', sans-serif",
-          fontWeight: 600,
-          letterSpacing: "0.05em",
-          fontSize: pmFontSize,
-          textTransform: "uppercase",
-          lineHeight: 1.4,
-        }}
-      >
-        PM
-      </Box>
-    </Box>
-  );
-}
+import OnyxLogo from "../components/OnyxLogo";
 
 const featureCards = [
   {
@@ -846,7 +795,6 @@ function MaintenanceMockup() {
 function LandingPage() {
   const [visibleSections, setVisibleSections] = useState({});
   const [activeTab, setActiveTab] = useState(0);
-  const [isLogoHovered, setIsLogoHovered] = useState(false);
   const sectionRefs = useRef({});
   const isMobile = useMediaQuery("(max-width: 600px)");
   const heroParticles = useMemo(() => {
@@ -1060,39 +1008,7 @@ function LandingPage() {
                   zIndex: 1,
                 }}
               >
-                <Box
-                  onMouseEnter={() => setIsLogoHovered(true)}
-                  onMouseLeave={() => setIsLogoHovered(false)}
-                  sx={{
-                    position: "relative",
-                    display: "inline-block",
-                    textAlign: "center",
-                  }}
-                >
-                  <img
-                    src={`${process.env.PUBLIC_URL || ""}/logo-icon.png`}
-                    alt="Onyx PM"
-                    loading="eager"
-                    fetchPriority="high"
-                    style={{
-                    height: 48,
-                    width: "auto",
-                    display: "block",
-                    position: "relative",
-                    zIndex: 2,
-                    background: "transparent",
-                    margin: "0 auto",
-                    mixBlendMode: "screen",
-                    animation: isLogoHovered ? "shake 0.6s ease-in-out" : "float 3s ease-in-out infinite",
-                    filter: isLogoHovered
-                      ? "drop-shadow(0 0 40px rgba(255, 60, 60, 0.9)) brightness(1.3) hue-rotate(200deg)"
-                      : "drop-shadow(0 0 20px rgba(124, 92, 252, 0.5))",
-                    transition: "filter 0.3s ease",
-                    cursor: "pointer",
-                    willChange: "transform, opacity, filter",
-                  }}
-                />
-                </Box>
+                <OnyxLogo variant="baseline" size="large" showLabel={false} title="Onyx" />
               </Box>
               <Typography
                 component="h1"
