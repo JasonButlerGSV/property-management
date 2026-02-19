@@ -3,6 +3,7 @@ import {
   Box,
   Typography,
   Button,
+  Checkbox,
   CircularProgress,
   Table,
   TableBody,
@@ -16,21 +17,102 @@ import {
   DialogContent,
   DialogActions,
   TextField,
+  FormControl,
+  InputLabel,
+  MenuItem,
+  Select,
   InputAdornment,
   Snackbar,
   Alert,
+  Chip,
   useMediaQuery,
   useTheme,
 } from '@mui/material';
-import { Add, Edit, Delete, Search, People, Chat } from '@mui/icons-material';
+import { Add, Edit, Delete, Search, People, Chat, Description } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import {
+  bulkEmailTenants,
   createTenant,
   deleteTenant,
+  extractList,
+  generateFromTemplate,
+  getDocumentTemplates,
   getLeases,
   getTenants,
   updateTenant,
 } from '../services/api';
+import BulkActionBar from '../components/BulkActionBar';
+
+const emailTemplateOptions = [
+  {
+    value: 'rent_reminder',
+    label: 'Rent Reminder',
+    subject: 'Rent Reminder',
+    message: 'Dear tenant,\n\nThis is a reminder that your rent payment is due soon. Please submit payment on time to avoid late fees.\n\nThank you.',
+  },
+  {
+    value: 'building_notice',
+    label: 'Building Notice',
+    subject: 'Building Notice',
+    message: 'Dear tenant,\n\nPlease review this important building update. Contact management if you have any questions.\n\nThank you.',
+  },
+  {
+    value: 'lease_update',
+    label: 'Lease Update',
+    subject: 'Lease Update',
+    message: 'Dear tenant,\n\nThis is an update regarding your lease. Please reply if you need additional details.\n\nThank you.',
+  },
+  {
+    value: 'custom',
+    label: 'Custom',
+    subject: '',
+    message: '',
+  },
+];
+
+const NOTICE_TEMPLATE_TYPES = [
+  'notice_to_vacate',
+  'rent_increase_notice',
+  'late_rent_notice',
+  'lease_violation_notice',
+  'maintenance_entry_notice',
+  'security_deposit_return',
+];
+
+const AUTO_FILLED_PLACEHOLDERS = new Set([
+  'tenant_name',
+  'tenant_first_name',
+  'tenant_last_name',
+  'tenant_email',
+  'tenant_phone',
+  'property_name',
+  'property_address',
+  'unit_number',
+  'organization_name',
+  'landlord_name',
+  'landlord_email',
+  'landlord_phone',
+  'date',
+  'lease_start_date',
+  'lease_end_date',
+  'current_rent',
+  'security_deposit',
+  'amount_due',
+]);
+
+const parsePlaceholders = (content) => {
+  if (!content) return [];
+  const pattern = /{{\s*([a-zA-Z0-9_]+)\s*}}/g;
+  const names = [];
+  let match = pattern.exec(content);
+  while (match) {
+    if (match[1] && !names.includes(match[1])) {
+      names.push(match[1]);
+    }
+    match = pattern.exec(content);
+  }
+  return names;
+};
 
 export default function TenantList() {
   const theme = useTheme();
@@ -43,21 +125,27 @@ export default function TenantList() {
   const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'success' });
   const [searchTerm, setSearchTerm] = useState('');
   const [leases, setLeases] = useState([]);
+  const [selectedTenantIds, setSelectedTenantIds] = useState([]);
+  const [bulkEmailDialogOpen, setBulkEmailDialogOpen] = useState(false);
+  const [bulkEmailTarget, setBulkEmailTarget] = useState({ tenant_ids: [], filter: '' });
+  const [bulkEmailForm, setBulkEmailForm] = useState({
+    template: 'custom',
+    subject: '',
+    message: '',
+  });
+  const [sendingBulkEmail, setSendingBulkEmail] = useState(false);
+  const [documentTemplates, setDocumentTemplates] = useState([]);
+  const [sendNoticeOpen, setSendNoticeOpen] = useState(false);
+  const [sendNoticeTenant, setSendNoticeTenant] = useState(null);
+  const [selectedNoticeTemplateId, setSelectedNoticeTemplateId] = useState('');
+  const [noticeExtraFields, setNoticeExtraFields] = useState({});
+  const [sendingNotice, setSendingNotice] = useState(false);
   const navigate = useNavigate();
 
   const fetchTenants = async () => {
-    let res;
     try {
-      res = await getTenants();
-      let data = [];
-      if (Array.isArray(res.data)) {
-        data = res.data;
-      } else if (res.data && Array.isArray(res.data.results)) {
-        data = res.data.results;
-      } else if (res.data && typeof res.data === 'object') {
-        data = Object.values(res.data);
-      }
-      setTenants(data);
+      const res = await getTenants();
+      setTenants(extractList(res.data));
     } catch (err) {
       console.error('TENANT FETCH ERROR:', err);
       setTenants([]);
@@ -69,17 +157,43 @@ export default function TenantList() {
   const fetchLeases = async () => {
     try {
       const res = await getLeases();
-      setLeases(Array.isArray(res.data) ? res.data : res.data.results || []);
+      setLeases(extractList(res.data));
     } catch (err) {
       console.error(err);
       setLeases([]);
     }
   };
 
+  const fetchDocumentTemplates = async () => {
+    try {
+      const response = await getDocumentTemplates();
+      setDocumentTemplates(extractList(response.data));
+    } catch (err) {
+      console.error(err);
+      setDocumentTemplates([]);
+    }
+  };
+
   useEffect(() => {
     fetchTenants();
     fetchLeases();
+    fetchDocumentTemplates();
   }, []);
+
+  const openBulkEmailDialog = ({ tenantIds = [], filter = '' } = {}) => {
+    setBulkEmailTarget({
+      tenant_ids: tenantIds,
+      filter,
+    });
+    setBulkEmailForm({ template: 'custom', subject: '', message: '' });
+    setBulkEmailDialogOpen(true);
+  };
+
+  const closeBulkEmailDialog = () => {
+    setBulkEmailDialogOpen(false);
+    setBulkEmailTarget({ tenant_ids: [], filter: '' });
+    setBulkEmailForm({ template: 'custom', subject: '', message: '' });
+  };
 
   const handleSave = async () => {
     try {
@@ -133,6 +247,62 @@ export default function TenantList() {
     navigate('/messages', { state: { composeTo: tenant } });
   };
 
+  const noticeTemplates = documentTemplates.filter((template) =>
+    NOTICE_TEMPLATE_TYPES.includes(template.template_type)
+  );
+
+  const selectedNoticeTemplate = noticeTemplates.find(
+    (template) => String(template.id) === String(selectedNoticeTemplateId)
+  );
+
+  const customNoticeFields = parsePlaceholders(selectedNoticeTemplate?.content || '').filter(
+    (fieldName) => !AUTO_FILLED_PLACEHOLDERS.has(fieldName)
+  );
+
+  const openSendNoticeDialog = (tenant) => {
+    setSendNoticeTenant(tenant);
+    const firstTemplateId = noticeTemplates[0]?.id || '';
+    setSelectedNoticeTemplateId(firstTemplateId ? String(firstTemplateId) : '');
+    setNoticeExtraFields({});
+    setSendNoticeOpen(true);
+  };
+
+  const closeSendNoticeDialog = () => {
+    setSendNoticeOpen(false);
+    setSendNoticeTenant(null);
+    setSelectedNoticeTemplateId('');
+    setNoticeExtraFields({});
+  };
+
+  const handleSendNotice = async () => {
+    if (!sendNoticeTenant || !selectedNoticeTemplateId) {
+      setSnackbar({ open: true, message: 'Select a template first.', severity: 'error' });
+      return;
+    }
+
+    try {
+      setSendingNotice(true);
+      const lease = getTenantLease(sendNoticeTenant.id);
+      const response = await generateFromTemplate({
+        template_id: Number(selectedNoticeTemplateId),
+        tenant_id: sendNoticeTenant.id,
+        lease_id: lease?.id,
+        extra_fields: noticeExtraFields,
+        output_format: 'pdf',
+      });
+      const downloadUrl = response?.data?.download_url;
+      if (downloadUrl) {
+        window.open(downloadUrl, '_blank', 'noopener,noreferrer');
+      }
+      setSnackbar({ open: true, message: 'Notice generated.', severity: 'success' });
+      closeSendNoticeDialog();
+    } catch (err) {
+      setSnackbar({ open: true, message: 'Unable to generate notice.', severity: 'error' });
+    } finally {
+      setSendingNotice(false);
+    }
+  };
+
   const getInitials = (first, last) => `${(first || '')[0] || ''}${(last || '')[0] || ''}`.toUpperCase();
 
   const getTenantFirstName = (tenant) =>
@@ -170,6 +340,121 @@ export default function TenantList() {
     );
   });
 
+  const filteredTenantIds = filteredTenants.map((tenant) => tenant.id);
+  const allFilteredSelected =
+    filteredTenantIds.length > 0 &&
+    filteredTenantIds.every((tenantId) => selectedTenantIds.includes(tenantId));
+
+  const activeTenantIds = Array.from(
+    new Set(
+      leases
+        .filter((lease) => lease.is_active || lease.status === 'active')
+        .map((lease) => lease.tenant)
+        .filter(Boolean)
+    )
+  );
+
+  const toggleSelectAllFiltered = (checked) => {
+    if (checked) {
+      setSelectedTenantIds((previous) => Array.from(new Set([...previous, ...filteredTenantIds])));
+      return;
+    }
+    setSelectedTenantIds((previous) =>
+      previous.filter((tenantId) => !filteredTenantIds.includes(tenantId))
+    );
+  };
+
+  const toggleSelectTenant = (tenantId, checked) => {
+    setSelectedTenantIds((previous) => {
+      if (checked) {
+        return Array.from(new Set([...previous, tenantId]));
+      }
+      return previous.filter((id) => id !== tenantId);
+    });
+  };
+
+  const selectedTenantCount = selectedTenantIds.length;
+  const selectedTenantEmailCount = tenants.filter(
+    (tenant) => selectedTenantIds.includes(tenant.id) && (tenant.email || '').trim()
+  ).length;
+
+  const resolvePreviewCount = () => {
+    if (bulkEmailTarget.tenant_ids?.length) {
+      return tenants.filter(
+        (tenant) =>
+          bulkEmailTarget.tenant_ids.includes(tenant.id) &&
+          (tenant.email || '').trim()
+      ).length;
+    }
+    if (bulkEmailTarget.filter === 'all_active') {
+      return tenants.filter(
+        (tenant) => activeTenantIds.includes(tenant.id) && (tenant.email || '').trim()
+      ).length;
+    }
+    return null;
+  };
+
+  const handleTemplateChange = (templateValue) => {
+    const selectedTemplate = emailTemplateOptions.find((option) => option.value === templateValue);
+    if (!selectedTemplate) {
+      setBulkEmailForm((previous) => ({ ...previous, template: templateValue }));
+      return;
+    }
+    if (templateValue === 'custom') {
+      setBulkEmailForm((previous) => ({ ...previous, template: templateValue }));
+      return;
+    }
+    setBulkEmailForm({
+      template: templateValue,
+      subject: selectedTemplate.subject,
+      message: selectedTemplate.message,
+    });
+  };
+
+  const handleSendBulkEmail = async () => {
+    if (!bulkEmailForm.subject.trim() || !bulkEmailForm.message.trim()) {
+      setSnackbar({
+        open: true,
+        message: 'Subject and message are required.',
+        severity: 'error',
+      });
+      return;
+    }
+
+    const payload = {
+      subject: bulkEmailForm.subject.trim(),
+      message: bulkEmailForm.message.trim(),
+    };
+    if (bulkEmailTarget.tenant_ids?.length) {
+      payload.tenant_ids = bulkEmailTarget.tenant_ids;
+    } else if (bulkEmailTarget.filter) {
+      payload.filter = bulkEmailTarget.filter;
+    }
+
+    setSendingBulkEmail(true);
+    try {
+      const response = await bulkEmailTenants(payload);
+      const result = response.data || {};
+      setSnackbar({
+        open: true,
+        message: `Sent: ${result.sent || 0}, Failed: ${result.failed || 0}, No Email: ${result.skipped_no_email || 0}`,
+        severity: 'success',
+      });
+      if (bulkEmailTarget.tenant_ids?.length) {
+        setSelectedTenantIds([]);
+      }
+      closeBulkEmailDialog();
+    } catch (error) {
+      setSnackbar({
+        open: true,
+        message: 'Failed to send bulk email.',
+        severity: 'error',
+      });
+    } finally {
+      setSendingBulkEmail(false);
+    }
+  };
+
   const now = new Date();
   const totalTenants = tenants.length;
   const withEmail = tenants.filter((t) => (t.email || '').trim() !== '').length;
@@ -192,6 +477,7 @@ export default function TenantList() {
       value: hasCreatedAtField ? addedThisMonth : tenantsWithActiveLease,
     },
   ];
+  const previewRecipientCount = resolvePreviewCount();
 
   return (
     <Box sx={{ p: { xs: 2, md: 3 } }}>
@@ -223,6 +509,41 @@ export default function TenantList() {
           }}
         >
           Add Tenant
+        </Button>
+      </Box>
+
+      <BulkActionBar
+        selectedCount={selectedTenantCount}
+        actions={[
+          {
+            label: 'Email Selected',
+            onClick: () => openBulkEmailDialog({ tenantIds: selectedTenantIds }),
+            disabled: selectedTenantEmailCount === 0,
+          },
+          {
+            label: 'Clear Selection',
+            onClick: () => setSelectedTenantIds([]),
+            variant: 'outlined',
+          },
+        ]}
+      />
+
+      <Box sx={{ display: 'flex', gap: 1, mb: 2, flexWrap: 'wrap' }}>
+        <Button
+          size="small"
+          variant="outlined"
+          onClick={() => openBulkEmailDialog({ filter: 'all_active' })}
+          sx={{ textTransform: 'none', borderColor: 'rgba(124,92,252,0.35)', color: '#d6ccff' }}
+        >
+          Email All Active Tenants
+        </Button>
+        <Button
+          size="small"
+          variant="outlined"
+          onClick={() => openBulkEmailDialog({ filter: 'overdue' })}
+          sx={{ textTransform: 'none', borderColor: 'rgba(124,92,252,0.35)', color: '#d6ccff' }}
+        >
+          Email Overdue Tenants
         </Button>
       </Box>
 
@@ -282,6 +603,17 @@ export default function TenantList() {
           <Table>
             <TableHead>
               <TableRow sx={{ backgroundColor: 'rgba(255,255,255,0.03)' }}>
+                <TableCell padding="checkbox">
+                  <Checkbox
+                    checked={allFilteredSelected}
+                    indeterminate={
+                      !allFilteredSelected &&
+                      selectedTenantIds.some((tenantId) => filteredTenantIds.includes(tenantId))
+                    }
+                    onChange={(event) => toggleSelectAllFiltered(event.target.checked)}
+                    sx={{ color: 'rgba(255,255,255,0.7)' }}
+                  />
+                </TableCell>
                 <TableCell
                   sx={{
                     color: 'rgba(255,255,255,0.5)',
@@ -342,6 +674,13 @@ export default function TenantList() {
                       borderBottom: '1px solid rgba(255,255,255,0.04)',
                     }}
                   >
+                    <TableCell padding="checkbox" onClick={(event) => event.stopPropagation()}>
+                      <Checkbox
+                        checked={selectedTenantIds.includes(tenant.id)}
+                        onChange={(event) => toggleSelectTenant(tenant.id, event.target.checked)}
+                        sx={{ color: 'rgba(255,255,255,0.7)' }}
+                      />
+                    </TableCell>
                     <TableCell>
                       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
                         <Box
@@ -362,9 +701,19 @@ export default function TenantList() {
                           {getInitials(getTenantFirstName(tenant), getTenantLastName(tenant))}
                         </Box>
                         <Box>
-                          <Typography variant="body2" sx={{ color: '#fff', fontWeight: 600 }}>
-                            {getTenantFullName(tenant)}
-                          </Typography>
+                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                            <Typography variant="body2" sx={{ color: '#fff', fontWeight: 600 }}>
+                              {getTenantFullName(tenant)}
+                            </Typography>
+                            {tenant.auto_pay_enabled ? (
+                              <Chip
+                                size="small"
+                                label="Auto-Pay"
+                                color="success"
+                                sx={{ height: 20, fontSize: '0.65rem', fontWeight: 700 }}
+                              />
+                            ) : null}
+                          </Box>
                           <Typography
                             variant="caption"
                             sx={{ color: 'rgba(255,255,255,0.4)', display: { xs: 'none', md: 'block' } }}
@@ -418,6 +767,16 @@ export default function TenantList() {
                         </IconButton>
                         <IconButton
                           size="small"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openSendNoticeDialog(tenant);
+                          }}
+                          sx={{ color: 'rgba(255,255,255,0.5)', '&:hover': { color: '#7C5CFC' } }}
+                        >
+                          <Description fontSize="small" />
+                        </IconButton>
+                        <IconButton
+                          size="small"
                           onClick={() => openEdit(tenant)}
                           sx={{ color: 'rgba(255,255,255,0.5)' }}
                         >
@@ -439,6 +798,156 @@ export default function TenantList() {
           </Table>
         </TableContainer>
       )}
+
+      <Dialog
+        fullScreen={isDialogMobile}
+        open={sendNoticeOpen}
+        onClose={closeSendNoticeDialog}
+        fullWidth
+        maxWidth="sm"
+        PaperProps={{
+          sx: {
+            backgroundColor: '#0d0d14',
+            border: '1px solid rgba(255,255,255,0.08)',
+            borderRadius: '16px',
+          },
+        }}
+      >
+        <DialogTitle sx={{ color: '#fff' }}>
+          Send Notice
+          <Typography variant="body2" sx={{ color: 'rgba(255,255,255,0.55)', mt: 0.5 }}>
+            {sendNoticeTenant ? `Tenant: ${getTenantFullName(sendNoticeTenant)}` : ''}
+          </Typography>
+        </DialogTitle>
+        <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '16px !important' }}>
+          <FormControl size="small" fullWidth>
+            <InputLabel>Notice Template</InputLabel>
+            <Select
+              value={selectedNoticeTemplateId}
+              label="Notice Template"
+              onChange={(event) => {
+                setSelectedNoticeTemplateId(event.target.value);
+                setNoticeExtraFields({});
+              }}
+            >
+              {noticeTemplates.map((template) => (
+                <MenuItem key={template.id} value={String(template.id)}>
+                  {template.name}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+
+          {customNoticeFields.map((fieldName) => (
+            <TextField
+              key={fieldName}
+              size="small"
+              label={fieldName}
+              value={noticeExtraFields[fieldName] || ''}
+              onChange={(event) =>
+                setNoticeExtraFields((previous) => ({
+                  ...previous,
+                  [fieldName]: event.target.value,
+                }))
+              }
+              fullWidth
+            />
+          ))}
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button onClick={closeSendNoticeDialog} sx={{ color: 'rgba(255,255,255,0.5)', textTransform: 'none' }}>
+            Cancel
+          </Button>
+          <Button
+            onClick={handleSendNotice}
+            variant="contained"
+            disabled={sendingNotice || !selectedNoticeTemplateId}
+            sx={{
+              backgroundColor: '#7C5CFC',
+              textTransform: 'none',
+              '&:hover': { backgroundColor: '#6B4FD8' },
+            }}
+          >
+            {sendingNotice ? 'Generating...' : 'Generate Notice PDF'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog
+        fullScreen={isDialogMobile}
+        open={bulkEmailDialogOpen}
+        onClose={closeBulkEmailDialog}
+        fullWidth
+        maxWidth="sm"
+        PaperProps={{
+          sx: {
+            backgroundColor: '#0d0d14',
+            border: '1px solid rgba(255,255,255,0.08)',
+            borderRadius: '16px',
+          },
+        }}
+      >
+        <DialogTitle sx={{ color: '#fff' }}>Email Tenants</DialogTitle>
+        <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '16px !important' }}>
+          <FormControl size="small">
+            <InputLabel>Quick Template</InputLabel>
+            <Select
+              value={bulkEmailForm.template}
+              label="Quick Template"
+              onChange={(event) => handleTemplateChange(event.target.value)}
+            >
+              {emailTemplateOptions.map((template) => (
+                <MenuItem key={template.value} value={template.value}>
+                  {template.label}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+          <TextField
+            label="Subject"
+            size="small"
+            value={bulkEmailForm.subject}
+            onChange={(event) =>
+              setBulkEmailForm((previous) => ({ ...previous, subject: event.target.value }))
+            }
+            fullWidth
+          />
+          <TextField
+            label="Message"
+            value={bulkEmailForm.message}
+            onChange={(event) =>
+              setBulkEmailForm((previous) => ({ ...previous, message: event.target.value }))
+            }
+            multiline
+            minRows={6}
+            fullWidth
+          />
+          <Typography variant="body2" sx={{ color: 'rgba(255,255,255,0.65)' }}>
+            {previewRecipientCount !== null
+              ? `This will be sent to ${previewRecipientCount} tenants.`
+              : bulkEmailTarget.filter === 'overdue'
+                ? 'This will be sent to tenants in the overdue group.'
+                : 'This will be sent to tenants matching the selected filter.'}
+          </Typography>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button onClick={closeBulkEmailDialog} sx={{ color: 'rgba(255,255,255,0.5)', textTransform: 'none' }}>
+            Cancel
+          </Button>
+          <Button
+            onClick={handleSendBulkEmail}
+            variant="contained"
+            disabled={sendingBulkEmail}
+            sx={{
+              backgroundColor: '#7C5CFC',
+              textTransform: 'none',
+              '&:hover': { backgroundColor: '#6B4FD8' },
+            }}
+          >
+            {sendingBulkEmail ? 'Sending...' : 'Send'}
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       <Dialog
         fullScreen={isDialogMobile}

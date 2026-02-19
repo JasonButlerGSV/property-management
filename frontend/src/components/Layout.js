@@ -188,6 +188,7 @@ const PM_OPERATIONS_GROUP = {
     { label: "Maintenance", path: "/maintenance", icon: <BuildIcon /> },
     { label: "Vendors", path: "/vendors", icon: <BuildIcon /> },
     { label: "Documents", path: "/documents", icon: <FolderIcon /> },
+    { label: "Templates", path: "/templates", icon: <DescriptionIcon /> },
     { label: "Messages", path: "/messages", icon: <ChatBubbleOutlineIcon /> },
   ],
 };
@@ -271,7 +272,7 @@ const getSectionTitle = (pathname, isFS = false) => {
   if (pathname.startsWith("/fs")) return "Operations";
   const marketing = ["/listings", "/syndication", "/leads"];
   const leasing = ["/applications", "/screening", "/leases"];
-  const operations = ["/tenants", "/maintenance", "/documents", "/messages", "/vendors", "/my-maintenance"];
+  const operations = ["/tenants", "/maintenance", "/documents", "/templates", "/messages", "/vendors", "/my-maintenance"];
   const finance = ["/payments", "/bills", "/accounting", "/banking"];
 
   if (pathname === "/dashboard") return "Dashboard";

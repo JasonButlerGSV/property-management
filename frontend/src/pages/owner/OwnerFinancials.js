@@ -18,7 +18,7 @@ import {
   Typography,
 } from "@mui/material";
 import PrintIcon from "@mui/icons-material/Print";
-import { getOwnerFinancials, getOwnerProperties } from "../../services/api";
+import { extractList, getOwnerFinancials, getOwnerProperties } from "../../services/api";
 
 const ACCENT = "#7c3aed";
 
@@ -50,7 +50,8 @@ function OwnerFinancials() {
   const loadPropertyOptions = useCallback(async () => {
     try {
       const response = await getOwnerProperties();
-      setProperties(response?.data?.properties || []);
+      const payload = response?.data;
+      setProperties(extractList(payload?.properties ?? payload));
     } catch {
       setProperties([]);
     }
@@ -225,4 +226,3 @@ function OwnerFinancials() {
 }
 
 export default OwnerFinancials;
-

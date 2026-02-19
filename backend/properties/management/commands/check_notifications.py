@@ -24,11 +24,18 @@ class Command(BaseCommand):
         }
 
         created_count = 0
+        eligible_count = 0
         active_leases = Lease.objects.filter(is_active=True).select_related(
             "tenant", "unit", "unit__property", "organization"
         )
 
         for lease in active_leases:
+            days_until_expiry = (lease.end_date - today).days
+            if lease.renewal_status == Lease.RENEWAL_NONE and 0 <= days_until_expiry <= 90:
+                lease.renewal_status = Lease.RENEWAL_ELIGIBLE
+                lease.save(update_fields=["renewal_status", "updated_at"])
+                eligible_count += 1
+
             organization = lease.organization
             if not organization:
                 continue
@@ -67,7 +74,6 @@ class Command(BaseCommand):
                     today=today,
                 )
 
-            days_until_expiry = (lease.end_date - today).days
             if 0 <= days_until_expiry <= 30:
                 expiry_message = (
                     f"Lease for Unit {lease.unit.unit_number} at {lease.unit.property.name} "
@@ -100,7 +106,8 @@ class Command(BaseCommand):
 
         self.stdout.write(
             self.style.SUCCESS(
-                f"Notification check complete. Created {created_count} notifications."
+                f"Notification check complete. Created {created_count} notifications. "
+                f"Marked {eligible_count} leases as renewal-eligible."
             )
         )
 

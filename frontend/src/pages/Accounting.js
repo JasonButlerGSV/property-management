@@ -85,12 +85,14 @@ import {
   createJournalEntry,
   createRecurringTransaction,
   bulkApproveTransactions,
+  bulkApplyLateFees,
   bookImport,
   getAccountingCashflow,
   getAccountingCategories,
   getAccountingCategoryLedger,
   getTransactionImport,
   createTransactionImport,
+  generateAccountingCharges,
   getClassificationRules,
   createClassificationRule,
   updateClassificationRule,
@@ -196,6 +198,11 @@ const monthBounds = () => {
   const start = new Date(now.getFullYear(), now.getMonth(), 1);
   const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
   return { start: toDateStr(start), end: toDateStr(end), today: toDateStr(now) };
+};
+const monthInputValue = (value = new Date()) => {
+  const date = value instanceof Date ? value : new Date(value);
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  return `${date.getFullYear()}-${month}`;
 };
 
 const parseRent = (payload = {}) => {
@@ -602,6 +609,18 @@ function Accounting() {
     tax: null,
     owner: [],
   });
+  const [showGenerateChargesDialog, setShowGenerateChargesDialog] = useState(false);
+  const [generateChargesMonth, setGenerateChargesMonth] = useState(monthInputValue(new Date()));
+  const [generateChargesBusy, setGenerateChargesBusy] = useState(false);
+  const [generateChargesError, setGenerateChargesError] = useState("");
+  const [generateChargesPreview, setGenerateChargesPreview] = useState(null);
+  const [generateChargesResult, setGenerateChargesResult] = useState(null);
+  const [showLateFeesDialog, setShowLateFeesDialog] = useState(false);
+  const [lateFeesMonth, setLateFeesMonth] = useState(monthInputValue(new Date()));
+  const [lateFeesBusy, setLateFeesBusy] = useState(false);
+  const [lateFeesError, setLateFeesError] = useState("");
+  const [lateFeesPreview, setLateFeesPreview] = useState(null);
+  const [lateFeesResult, setLateFeesResult] = useState(null);
 
   const [showIncome, setShowIncome] = useState(false);
   const [showExpense, setShowExpense] = useState(false);
@@ -889,10 +908,10 @@ const [periods, setPeriods] = useState([]);
       getTrialBalanceReport({ as_of: prevMonthWindow.end }),
     ]);
     setDashboardPnL(pnlRes.data || null);
-    setDashboardCashflow(cashflowRes.data || []);
+    setDashboardCashflow(parseList(cashflowRes.data));
     setRentRoll(parseRent(rentRes.data || {}));
     setAccountBalances(parseList(trialRes.data));
-    const priorTrialTotals = trialBalanceBucket(priorTrialRes?.data || []);
+    const priorTrialTotals = trialBalanceBucket(parseList(priorTrialRes?.data));
     setDashboardPrevCashPosition(parseNumber(priorTrialTotals.cash));
   };
 
@@ -1392,6 +1411,96 @@ const [periods, setPeriods] = useState([]);
     if (type === "recurring") {
       const res = await getRecurringTransactions();
       setRecurringTemplates(parseList(res.data));
+    }
+  };
+
+  const openGenerateRentChargesDialog = () => {
+    setGenerateChargesMonth(monthInputValue(new Date()));
+    setGenerateChargesError("");
+    setGenerateChargesPreview(null);
+    setGenerateChargesResult(null);
+    setShowGenerateChargesDialog(true);
+  };
+
+  const closeGenerateRentChargesDialog = () => {
+    setShowGenerateChargesDialog(false);
+    setGenerateChargesError("");
+    setGenerateChargesBusy(false);
+  };
+
+  const runGenerateRentCharges = async (dryRun) => {
+    if (!generateChargesMonth) {
+      setGenerateChargesError("Month is required.");
+      return;
+    }
+    setGenerateChargesBusy(true);
+    setGenerateChargesError("");
+    try {
+      const response = await generateAccountingCharges({
+        month: generateChargesMonth,
+        dry_run: Boolean(dryRun),
+      });
+      const payload = response?.data || {};
+      if (dryRun) {
+        setGenerateChargesPreview(payload);
+      } else {
+        setGenerateChargesResult(payload);
+        setGenerateChargesPreview(payload);
+        await loadDashboardData();
+        await loadReports("rent");
+        await loadTransactions();
+      }
+    } catch (err) {
+      const detail = err?.response?.data?.detail;
+      const message = typeof detail === "string" ? detail : "Unable to generate rent charges.";
+      setGenerateChargesError(message);
+    } finally {
+      setGenerateChargesBusy(false);
+    }
+  };
+
+  const openLateFeesDialog = () => {
+    setLateFeesMonth(monthInputValue(new Date()));
+    setLateFeesError("");
+    setLateFeesPreview(null);
+    setLateFeesResult(null);
+    setShowLateFeesDialog(true);
+  };
+
+  const closeLateFeesDialog = () => {
+    setShowLateFeesDialog(false);
+    setLateFeesError("");
+    setLateFeesBusy(false);
+  };
+
+  const runLateFees = async (dryRun) => {
+    if (!lateFeesMonth) {
+      setLateFeesError("Month is required.");
+      return;
+    }
+    setLateFeesBusy(true);
+    setLateFeesError("");
+    try {
+      const response = await bulkApplyLateFees({
+        month: lateFeesMonth,
+        dry_run: Boolean(dryRun),
+      });
+      const payload = response?.data || {};
+      if (dryRun) {
+        setLateFeesPreview(payload);
+      } else {
+        setLateFeesResult(payload);
+        setLateFeesPreview(payload);
+        await loadDashboardData();
+        await loadReports("rent");
+        await loadTransactions();
+      }
+    } catch (err) {
+      const detail = err?.response?.data?.detail;
+      const message = typeof detail === "string" ? detail : "Unable to apply late fees.";
+      setLateFeesError(message);
+    } finally {
+      setLateFeesBusy(false);
     }
   };
 
@@ -1903,12 +2012,20 @@ const [periods, setPeriods] = useState([]);
   const dashboardCashMovement = summaryCashPositive ? "up" : "down";
   const summaryCollectionRate = (() => {
     const summary = rentRoll?.summary || {};
-    const collected = parseNumber(summary.total_collected_rent);
+    const collected = parseNumber(summary.total_collected_rent || summary.total_collected);
     const expected = parseNumber(summary.total_expected_rent);
     if (parseNumber(summary.rent_collection_rate) > 0) return parseNumber(summary.rent_collection_rate);
     if (!expected) return 0;
     return (collected / expected) * 100;
   })();
+  const monthChargesGenerated = parseNumber(rentRoll?.summary?.month_charges_generated);
+  const monthPaymentsReceived = parseNumber(rentRoll?.summary?.month_payments_received);
+  const monthChargeOutstanding = parseNumber(rentRoll?.summary?.month_charge_outstanding);
+  const generateChargesPayload = generateChargesResult || generateChargesPreview;
+  const generateChargeRows = parseList(generateChargesPayload?.charges);
+  const generateLateFeeRows = parseList(generateChargesPayload?.late_fees);
+  const lateFeesPayload = lateFeesResult || lateFeesPreview;
+  const lateFeeRows = Array.isArray(lateFeesPayload?.details) ? lateFeesPayload.details : [];
 
   const cashflowByMonth = useMemo(() => {
     const rows = {};
@@ -2031,8 +2148,11 @@ const [periods, setPeriods] = useState([]);
         const balanceDueRaw = row.balance_due;
         const hasBalanceDue = balanceDueRaw !== null && balanceDueRaw !== undefined && String(balanceDueRaw).trim() !== "" && String(balanceDueRaw).trim() !== "-";
         const balanceDue = hasBalanceDue ? parseNumber(balanceDueRaw) : 0;
+        const outstandingBalance = parseNumber(row.outstanding_balance);
+        const chargeGenerated = Boolean(row.charge_generated);
+        const chargePaid = Boolean(row.charge_paid);
         return {
-          id: row.id,
+          id: row.id || row.lease_id || row.lease,
           propertyName: row.property_name || row.property || row.property?.name || "-",
           unit: row.unit_number || row.unit_name || row.unit || row.unit?.unit_number || "-",
           tenant: row.tenant_name || "-",
@@ -2046,6 +2166,9 @@ const [periods, setPeriods] = useState([]);
           leaseId: row.lease_id || row.lease,
           hasBalanceStyle: hasBalanceDue ? (balanceDue > 0 ? "error.main" : "success.main") : "text.disabled",
           balanceDisplay: hasBalanceDue ? money(balanceDue) : "-",
+          chargeGenerated,
+          chargePaid,
+          outstandingBalance,
           propertyId: row.property,
           unitId: row.unit || row.unit_id,
           tenantId: row.tenant_id || row.tenantId || "",
@@ -2224,6 +2347,37 @@ const [periods, setPeriods] = useState([]);
 
       {!loading && tab === 0 ? (
         <Box sx={{ display: "grid", gap: 1.5 }}>
+          <Paper sx={{ border: "1px solid rgba(255,255,255,0.08)", p: 1.5, borderRadius: "16px", bgcolor: "rgba(255,255,255,0.03)" }}>
+            <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1, flexWrap: "wrap" }}>
+              <Box>
+                <Typography sx={{ fontWeight: 700 }}>Rent Charges</Typography>
+                <Typography sx={{ fontSize: 12, color: "text.secondary" }}>
+                  This month: charges {money(monthChargesGenerated)} | payments {money(monthPaymentsReceived)} | outstanding {money(monthChargeOutstanding)}
+                </Typography>
+              </Box>
+              <Button
+                size="small"
+                variant="contained"
+                onClick={openGenerateRentChargesDialog}
+                sx={{ bgcolor: accent, textTransform: "none" }}
+              >
+                Generate Rent Charges
+              </Button>
+              <Button
+                size="small"
+                variant="outlined"
+                startIcon={<Rule />}
+                onClick={openLateFeesDialog}
+                sx={{
+                  textTransform: "none",
+                  borderColor: "rgba(124,92,252,0.5)",
+                  color: "rgba(255,255,255,0.8)",
+                }}
+              >
+                Apply Late Fees
+              </Button>
+            </Box>
+          </Paper>
           {!dashboardHasTransactions ? (
             <Paper sx={{ border: "1px solid rgba(255,255,255,0.08)", p: 6, textAlign: "center", borderRadius: "16px", bgcolor: "rgba(255,255,255,0.03)" }}>
               <Typography sx={{ fontSize: 24, fontWeight: 700, mb: 1 }}>Set up your books</Typography>
@@ -3236,17 +3390,20 @@ const [periods, setPeriods] = useState([]);
                 {reportHasData.rent ? (
                   <TableContainer>
                     <Table size="small">
-                      <TableHead>
-                        <TableRow>
-                          <TableCell sx={headerCellStyle}>Property</TableCell>
-                          <TableCell sx={headerCellStyle}>Unit</TableCell>
-                          <TableCell sx={headerCellStyle}>Tenant</TableCell>
-                          <TableCell sx={headerCellStyle}>Monthly Rent</TableCell>
-                          <TableCell sx={headerCellStyle}>Last Payment Date</TableCell>
-                          <TableCell sx={headerCellStyle}>Days Since Payment</TableCell>
-                          <TableCell sx={headerCellStyle}>Balance Due</TableCell>
-                          <TableCell sx={headerCellStyle}>Status</TableCell>
-                        </TableRow>
+                        <TableHead>
+                          <TableRow>
+                            <TableCell sx={headerCellStyle}>Property</TableCell>
+                            <TableCell sx={headerCellStyle}>Unit</TableCell>
+                            <TableCell sx={headerCellStyle}>Tenant</TableCell>
+                            <TableCell sx={headerCellStyle}>Monthly Rent</TableCell>
+                            <TableCell sx={headerCellStyle}>Charge Generated</TableCell>
+                            <TableCell sx={headerCellStyle}>Charge Paid</TableCell>
+                            <TableCell sx={headerCellStyle}>Outstanding Balance</TableCell>
+                            <TableCell sx={headerCellStyle}>Last Payment Date</TableCell>
+                            <TableCell sx={headerCellStyle}>Days Since Payment</TableCell>
+                            <TableCell sx={headerCellStyle}>Balance Due</TableCell>
+                            <TableCell sx={headerCellStyle}>Status</TableCell>
+                          </TableRow>
                       </TableHead>
                       <TableBody>
                         {rentRows.map((row) => {
@@ -3257,6 +3414,9 @@ const [periods, setPeriods] = useState([]);
                             : null;
                           const hasBalanceDue = row.balance_due !== null && row.balance_due !== undefined && String(row.balance_due).trim() !== "" && String(row.balance_due).trim() !== "-";
                           const balanceDue = hasBalanceDue ? parseNumber(row.balance_due) : null;
+                          const chargeGenerated = Boolean(row.charge_generated);
+                          const chargePaid = Boolean(row.charge_paid);
+                          const outstandingBalance = parseNumber(row.outstanding_balance);
                           const status = rentStatus(daysSince, hasBalanceDue ? balanceDue : 0, row.monthly_rent);
 
                           return (
@@ -3266,6 +3426,37 @@ const [periods, setPeriods] = useState([]);
                               <TableCell>{row.tenant_name || row.tenant || "-"}</TableCell>
                               <TableCell align="right" sx={{ fontFamily: "monospace" }}>
                                 {money(row.monthly_rent)}
+                              </TableCell>
+                              <TableCell>
+                                <Chip
+                                  size="small"
+                                  label={chargeGenerated ? "Generated" : "Not Generated"}
+                                  sx={{
+                                    backgroundColor: chargeGenerated ? "rgba(34,197,94,0.2)" : "rgba(156,163,175,0.2)",
+                                    color: chargeGenerated ? "#22c55e" : "#9ca3af",
+                                  }}
+                                />
+                              </TableCell>
+                              <TableCell>
+                                <Chip
+                                  size="small"
+                                  label={chargeGenerated ? (chargePaid ? "Paid" : "Unpaid") : "-"}
+                                  sx={{
+                                    backgroundColor: chargeGenerated
+                                      ? (chargePaid ? "rgba(34,197,94,0.2)" : "rgba(239,68,68,0.2)")
+                                      : "rgba(156,163,175,0.2)",
+                                    color: chargeGenerated ? (chargePaid ? "#22c55e" : "#ef4444") : "#9ca3af",
+                                  }}
+                                />
+                              </TableCell>
+                              <TableCell
+                                align="right"
+                                sx={{
+                                  fontFamily: "monospace",
+                                  color: outstandingBalance > 0 ? "#ef4444" : "#22c55e",
+                                }}
+                              >
+                                {money(outstandingBalance)}
                               </TableCell>
                               <TableCell>
                                 {hasLast ? (
@@ -3432,12 +3623,15 @@ const [periods, setPeriods] = useState([]);
         <Paper>
           <TableContainer>
             <Table size="small">
-              <TableHead>
+                <TableHead>
                 <TableRow>
                   <TableCell sx={headerCellStyle}>Property</TableCell>
                   <TableCell sx={headerCellStyle}>Unit</TableCell>
                   <TableCell sx={headerCellStyle}>Tenant</TableCell>
                   <TableCell sx={headerCellStyle}>Monthly Rent</TableCell>
+                  <TableCell sx={headerCellStyle}>Charge Generated</TableCell>
+                  <TableCell sx={headerCellStyle}>Charge Paid</TableCell>
+                  <TableCell sx={headerCellStyle}>Outstanding Balance</TableCell>
                   <TableCell sx={headerCellStyle}>Last Payment Date</TableCell>
                   <TableCell sx={headerCellStyle}>Days Since Payment</TableCell>
                   <TableCell sx={headerCellStyle}>Balance Due</TableCell>
@@ -3461,6 +3655,31 @@ const [periods, setPeriods] = useState([]);
                       <TableCell>{row.unit}</TableCell>
                       <TableCell>{row.tenant}</TableCell>
                       <TableCell>{money(row.monthlyRent)}</TableCell>
+                      <TableCell>
+                        <Chip
+                          size="small"
+                          label={row.chargeGenerated ? "Generated" : "Not Generated"}
+                          sx={{
+                            backgroundColor: row.chargeGenerated ? "rgba(34,197,94,0.2)" : "rgba(156,163,175,0.2)",
+                            color: row.chargeGenerated ? "#22c55e" : "#9ca3af",
+                          }}
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <Chip
+                          size="small"
+                          label={row.chargeGenerated ? (row.chargePaid ? "Paid" : "Unpaid") : "-"}
+                          sx={{
+                            backgroundColor: row.chargeGenerated
+                              ? (row.chargePaid ? "rgba(34,197,94,0.2)" : "rgba(239,68,68,0.2)")
+                              : "rgba(156,163,175,0.2)",
+                            color: row.chargeGenerated ? (row.chargePaid ? "#22c55e" : "#ef4444") : "#9ca3af",
+                          }}
+                        />
+                      </TableCell>
+                      <TableCell sx={{ color: row.outstandingBalance > 0 ? "error.main" : "success.main" }}>
+                        {money(row.outstandingBalance)}
+                      </TableCell>
                       <TableCell>
                         {row.lastDateText ? row.lastDateText : <Typography sx={{ color: "text.secondary", fontStyle: "italic" }}>No payments</Typography>}
                       </TableCell>
@@ -3487,7 +3706,7 @@ const [periods, setPeriods] = useState([]);
             <Card>
               <CardContent>
                 <Typography variant="body2">Collected Rent</Typography>
-                <Typography sx={{ fontWeight: 700, color: "success.main" }}>{money(rentRoll.summary.total_collected_rent)}</Typography>
+                <Typography sx={{ fontWeight: 700, color: "success.main" }}>{money(rentRoll.summary.total_collected_rent || rentRoll.summary.total_collected)}</Typography>
               </CardContent>
             </Card>
             <Card>
@@ -3507,6 +3726,193 @@ const [periods, setPeriods] = useState([]);
           </Box>
         </Paper>
       ) : null}
+
+      <Dialog
+        fullScreen={isDialogMobile}
+        open={showGenerateChargesDialog}
+        onClose={closeGenerateRentChargesDialog}
+        fullWidth
+        maxWidth="md"
+      >
+        <DialogTitle>Generate Rent Charges</DialogTitle>
+        <DialogContent dividers sx={{ display: "grid", gap: 1.2 }}>
+          {generateChargesError ? <Alert severity="error">{generateChargesError}</Alert> : null}
+          <TextField
+            label="Month"
+            type="month"
+            size="small"
+            value={generateChargesMonth}
+            onChange={(e) => setGenerateChargesMonth(e.target.value)}
+            InputLabelProps={{ shrink: true }}
+            sx={{ maxWidth: 220 }}
+          />
+          {generateChargesPayload ? (
+            <Alert severity={generateChargesPayload.dry_run ? "info" : "success"}>
+              Generated {parseNumber(generateChargesPayload.generated)} charges totaling {money(generateChargesPayload.total_amount)}.
+              {parseNumber(generateChargesPayload.skipped) ? ` Skipped ${parseNumber(generateChargesPayload.skipped)}.` : ""}
+              {parseNumber(generateChargesPayload.late_fees_created)
+                ? ` Late fees created: ${parseNumber(generateChargesPayload.late_fees_created)} totaling ${money(generateChargesPayload.late_fees_total)}.`
+                : ""}
+            </Alert>
+          ) : null}
+          {generateChargeRows.length > 0 ? (
+            <TableContainer>
+              <Table size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell sx={headerCellStyle}>Property</TableCell>
+                    <TableCell sx={headerCellStyle}>Unit</TableCell>
+                    <TableCell sx={headerCellStyle}>Tenant</TableCell>
+                    <TableCell sx={headerCellStyle} align="right">Amount</TableCell>
+                    <TableCell sx={headerCellStyle}>Status</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {generateChargeRows.map((row) => (
+                    <TableRow key={`${row.lease_id}-${row.charge_key}`}>
+                      <TableCell>{row.property || "-"}</TableCell>
+                      <TableCell>{row.unit || "-"}</TableCell>
+                      <TableCell>{row.tenant_name || "-"}</TableCell>
+                      <TableCell align="right" sx={{ fontFamily: "monospace" }}>
+                        {money(row.amount)}
+                      </TableCell>
+                      <TableCell>
+                        <Chip size="small" label={row.status || "-"} />
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          ) : (
+            <Typography sx={{ color: "text.secondary" }}>
+              Preview to see charges for the selected month.
+            </Typography>
+          )}
+          {generateLateFeeRows.length > 0 ? (
+            <Box sx={{ display: "grid", gap: 0.8 }}>
+              <Typography sx={{ fontWeight: 700 }}>Late Fees</Typography>
+              {generateLateFeeRows.map((row) => (
+                <Typography key={`${row.lease_id}-${row.late_fee_key}`} sx={{ fontSize: 12, color: "text.secondary" }}>
+                  {row.property} Unit {row.unit} - {row.tenant_name}: {money(row.late_fee_amount)} ({row.status})
+                </Typography>
+              ))}
+            </Box>
+          ) : null}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={closeGenerateRentChargesDialog}>Close</Button>
+          <Button
+            variant="outlined"
+            onClick={() => runGenerateRentCharges(true)}
+            disabled={generateChargesBusy}
+          >
+            {generateChargesBusy ? "Working..." : "Preview"}
+          </Button>
+          <Button
+            variant="contained"
+            sx={{ bgcolor: accent }}
+            onClick={() => runGenerateRentCharges(false)}
+            disabled={generateChargesBusy}
+          >
+            {generateChargesBusy ? "Working..." : "Generate"}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog
+        fullScreen={isDialogMobile}
+        open={showLateFeesDialog}
+        onClose={closeLateFeesDialog}
+        fullWidth
+        maxWidth="md"
+      >
+        <DialogTitle>Apply Late Fees</DialogTitle>
+        <DialogContent dividers sx={{ display: "grid", gap: 1.2 }}>
+          {lateFeesError ? <Alert severity="error">{lateFeesError}</Alert> : null}
+          <TextField
+            label="Month"
+            type="month"
+            size="small"
+            value={lateFeesMonth}
+            onChange={(e) => setLateFeesMonth(e.target.value)}
+            InputLabelProps={{ shrink: true }}
+            sx={{ maxWidth: 220 }}
+          />
+          {lateFeesPayload ? (
+            <Alert severity={lateFeesPayload.dry_run ? "info" : "success"}>
+              {lateFeesPayload.dry_run
+                ? `Preview: ${parseNumber(lateFeesPayload.applied)} leases would be charged ${money(lateFeesPayload.total_fees)} in late fees.`
+                : `Applied ${money(lateFeesPayload.total_fees)} in late fees to ${parseNumber(lateFeesPayload.applied)} leases.`}
+              {parseNumber(lateFeesPayload.skipped_paid)
+                ? ` Skipped paid leases: ${parseNumber(lateFeesPayload.skipped_paid)}.`
+                : ""}
+            </Alert>
+          ) : null}
+          {lateFeeRows.length > 0 ? (
+            <TableContainer>
+              <Table size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell sx={headerCellStyle}>Property</TableCell>
+                    <TableCell sx={headerCellStyle}>Unit</TableCell>
+                    <TableCell sx={headerCellStyle}>Tenant</TableCell>
+                    <TableCell sx={headerCellStyle} align="right">
+                      Rent
+                    </TableCell>
+                    <TableCell sx={headerCellStyle} align="right">
+                      Paid
+                    </TableCell>
+                    <TableCell sx={headerCellStyle} align="right">
+                      Late Fee
+                    </TableCell>
+                    <TableCell sx={headerCellStyle}>Status</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {lateFeeRows.map((row, index) => (
+                    <TableRow key={`${row.lease_id || "lease"}-${index}`}>
+                      <TableCell>{row.property || "-"}</TableCell>
+                      <TableCell>{row.unit || "-"}</TableCell>
+                      <TableCell>{row.tenant_name || "-"}</TableCell>
+                      <TableCell align="right" sx={{ fontFamily: "monospace" }}>
+                        {money(row.rent)}
+                      </TableCell>
+                      <TableCell align="right" sx={{ fontFamily: "monospace" }}>
+                        {money(row.paid)}
+                      </TableCell>
+                      <TableCell align="right" sx={{ fontFamily: "monospace" }}>
+                        {row.fee_amount !== undefined ? money(row.fee_amount) : "-"}
+                      </TableCell>
+                      <TableCell>
+                        <Chip size="small" label={row.status || "-"} />
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          ) : (
+            <Typography sx={{ color: "text.secondary" }}>
+              Preview to see which leases would receive late fees.
+            </Typography>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={closeLateFeesDialog}>Close</Button>
+          <Button variant="outlined" onClick={() => runLateFees(true)} disabled={lateFeesBusy}>
+            {lateFeesBusy ? "Working..." : "Preview"}
+          </Button>
+          <Button
+            variant="contained"
+            sx={{ bgcolor: accent }}
+            onClick={() => runLateFees(false)}
+            disabled={lateFeesBusy}
+          >
+            {lateFeesBusy ? "Working..." : "Apply Late Fees"}
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       <Dialog fullScreen={isDialogMobile} open={showReconcileStart} onClose={closeReconcileStart} fullWidth maxWidth="sm">
         <DialogTitle>Start Reconciliation</DialogTitle>

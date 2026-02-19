@@ -40,16 +40,15 @@ import { loadStripe } from "@stripe/stripe-js";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Navigate as Redirect } from "react-router-dom";
 import {
-  autoPayCancel,
-  autoPayEnroll,
-  autoPaySetupIntent,
+  cancelAutoPay,
+  confirmAutoPay,
   confirmStripePayment,
   createPaymentIntent,
   downloadPaymentReceipt,
   getAutoPayStatus,
-  getAutoPayUpdate,
   getMyLease,
   getMyPayments,
+  setupAutoPay,
 } from "../services/api";
 import { useUser } from "../services/userContext";
 
@@ -107,20 +106,6 @@ const paymentStatusMeta = (status) => {
     return { label: "Failed", color: "error" };
   }
   return { label: "Unknown", color: "default" };
-};
-
-const autoPayStatusMeta = (status) => {
-  const normalized = normalize(status);
-  if (normalized === "succeeded") {
-    return { label: "Succeeded", color: "success" };
-  }
-  if (normalized === "pending") {
-    return { label: "Pending", color: "warning" };
-  }
-  if (normalized === "failed") {
-    return { label: "Failed", color: "error" };
-  }
-  return { label: status || "Not charged", color: "default" };
 };
 
 function toOrdinal(day) {
@@ -564,25 +549,43 @@ function AutoPayTab({ lease }) {
   const stripe = useStripe();
   const elements = useElements();
   const [autopayData, setAutopayData] = useState(null);
+  const [autoPayHistory, setAutoPayHistory] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [historyLoading, setHistoryLoading] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [enrollDay, setEnrollDay] = useState(1);
-  const [editDay, setEditDay] = useState(1);
-  const [isEditing, setIsEditing] = useState(false);
   const [setupLoading, setSetupLoading] = useState(false);
-  const [updateLoading, setUpdateLoading] = useState(false);
+  const [updateMethodLoading, setUpdateMethodLoading] = useState(false);
+  const [updatingMethod, setUpdatingMethod] = useState(false);
   const [cancelLoading, setCancelLoading] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
 
   const hasActiveLease = Boolean(lease && lease.has_lease);
-  const isEnrolled = Boolean(autopayData?.enrolled && autopayData?.is_active);
-  const amount = autopayData?.amount || lease?.monthly_rent || 0;
-  const brand = String(autopayData?.payment_method_brand || "").toUpperCase();
+  const isEnrolled = Boolean(autopayData?.enrolled);
+  const amount = autopayData?.monthly_amount ?? lease?.monthly_rent ?? 0;
+  const brand = String(autopayData?.brand || autopayData?.payment_method_brand || "").toUpperCase();
+  const cardLast4 = String(autopayData?.last4 || autopayData?.payment_method_last4 || "");
   const methodLabel =
-    autopayData?.payment_method_last4
-      ? `${brand || "Card"} ending in ${autopayData.payment_method_last4}`
+    cardLast4
+      ? `${brand || "Card"} ending in ${cardLast4}`
       : "-";
+
+  const loadAutoPayHistory = useCallback(async () => {
+    setHistoryLoading(true);
+    try {
+      const response = await getMyPayments({ page_size: 25 });
+      const rows = Array.isArray(response?.data?.results) ? response.data.results : [];
+      const autoPayRows = rows
+        .filter((row) => String(row?.payment_method || "").toLowerCase().includes("auto-pay"))
+        .slice(0, 5);
+      setAutoPayHistory(autoPayRows);
+    } catch (_historyError) {
+      setAutoPayHistory([]);
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, []);
 
   const loadStatus = useCallback(async () => {
     setLoading(true);
@@ -592,11 +595,14 @@ function AutoPayTab({ lease }) {
       const response = await getAutoPayStatus();
       const payload = response.data || {};
       setAutopayData(payload);
-      if (Number(payload?.billing_day || 0)) {
-        setEnrollDay(payload.billing_day);
+      const day = Number(payload?.auto_pay_day || payload?.billing_day || 1);
+      if (!isNaN(day) && day >= 1 && day <= 28) {
+        setEnrollDay(day);
       }
-      if (!isNaN(Number(payload?.billing_day))) {
-        setEditDay(payload.billing_day);
+      if (payload?.enrolled) {
+        await loadAutoPayHistory();
+      } else {
+        setAutoPayHistory([]);
       }
     } catch (loadError) {
       if (loadError?.response?.status === 404 || normalize(loadError?.response?.status) === "404") {
@@ -607,16 +613,14 @@ function AutoPayTab({ lease }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [loadAutoPayHistory]);
 
   useEffect(() => {
     loadStatus();
   }, [loadStatus]);
 
-  const handleSetupAutoPay = async (event) => {
-    event.preventDefault();
-
-    if (setupLoading || !hasActiveLease) {
+  const runSetupAndConfirm = async ({ day, setLoadingState, successMessage }) => {
+    if (!hasActiveLease) {
       return;
     }
     if (!stripe || !elements) {
@@ -630,11 +634,11 @@ function AutoPayTab({ lease }) {
       return;
     }
 
-    setSetupLoading(true);
+    setLoadingState(true);
     setError("");
     setMessage("");
     try {
-      const setupResponse = await autoPaySetupIntent();
+      const setupResponse = await setupAutoPay();
       const clientSecret = setupResponse.data?.client_secret;
       if (!clientSecret) {
         throw new Error("Stripe setup session could not be started.");
@@ -656,35 +660,41 @@ function AutoPayTab({ lease }) {
         throw new Error("Card was not attached. Please try again.");
       }
 
-      await autoPayEnroll({
+      await confirmAutoPay({
         payment_method_id: paymentMethodId,
-        billing_day: Number(enrollDay),
+        auto_pay_day: Number(day),
       });
       await loadStatus();
-      setMessage("Auto-pay has been enabled.");
+      setUpdatingMethod(false);
+      setMessage(successMessage);
     } catch (enrollError) {
       setError(enrollError.message || "Unable to enable auto-pay.");
     } finally {
-      setSetupLoading(false);
+      setLoadingState(false);
     }
   };
 
-  const handleUpdateDay = async () => {
-    if (updateLoading) {
+  const handleSetupAutoPay = async (event) => {
+    event.preventDefault();
+    if (setupLoading) {
       return;
     }
-    setUpdateLoading(true);
-    setError("");
-    try {
-      await getAutoPayUpdate({ billing_day: Number(editDay) });
-      await loadStatus();
-      setIsEditing(false);
-      setMessage("Billing day updated.");
-    } catch (updateError) {
-      setError(updateError.message || "Unable to update billing day.");
-    } finally {
-      setUpdateLoading(false);
+    await runSetupAndConfirm({
+      day: enrollDay,
+      setLoadingState: setSetupLoading,
+      successMessage: "Auto-pay has been enabled.",
+    });
+  };
+
+  const handleUpdatePaymentMethod = async () => {
+    if (updateMethodLoading) {
+      return;
     }
+    await runSetupAndConfirm({
+      day: Number(autopayData?.auto_pay_day || 1),
+      setLoadingState: setUpdateMethodLoading,
+      successMessage: "Payment method updated.",
+    });
   };
 
   const handleCancel = async () => {
@@ -692,8 +702,9 @@ function AutoPayTab({ lease }) {
     setCancelLoading(true);
     setError("");
     try {
-      await autoPayCancel();
+      await cancelAutoPay();
       await loadStatus();
+      setUpdatingMethod(false);
       setMessage("Auto-pay has been canceled.");
     } catch (cancelError) {
       setError(cancelError.message || "Unable to cancel auto-pay.");
@@ -724,7 +735,7 @@ function AutoPayTab({ lease }) {
           <CardContent>
             <Typography sx={{ fontWeight: 700, mb: 1 }}>Set Up Auto-Pay</Typography>
             <Typography color="text.secondary" sx={{ mb: 1.5 }}>
-              We will charge your card on your selected day every month.
+              Never miss a rent payment. Your card will be charged automatically on the 1st of each month.
             </Typography>
 
             <Grid container spacing={2}>
@@ -733,17 +744,17 @@ function AutoPayTab({ lease }) {
                   Monthly amount
                 </Typography>
                 <Typography sx={{ fontWeight: 700, fontSize: 22 }}>
-                  {formatCurrency(amount)}
+                  {formatCurrency(amount)} / month
                 </Typography>
               </Grid>
               <Grid size={12} sm={5}>
                 <FormControl fullWidth size="small">
-                  <InputLabel id="billing-day-label">Billing Day</InputLabel>
+                  <InputLabel id="billing-day-label">Auto-Pay Day</InputLabel>
                   <Select
                     labelId="billing-day-label"
                     value={enrollDay}
-                    label="Billing Day"
-                    onChange={(event) => setEnrollDay(event.target.value)}
+                    label="Auto-Pay Day"
+                    onChange={(event) => setEnrollDay(Number(event.target.value))}
                   >
                     {BILLING_DAYS.map((day) => (
                       <MenuItem key={day} value={day}>
@@ -777,7 +788,7 @@ function AutoPayTab({ lease }) {
               onClick={handleSetupAutoPay}
               disabled={setupLoading || loading}
             >
-              Enable Auto-Pay
+              Enroll in Auto-Pay
             </Button>
           </CardContent>
         </Card>
@@ -791,72 +802,104 @@ function AutoPayTab({ lease }) {
           }}
         >
           <CardContent>
-            <Typography sx={{ fontWeight: 700, mb: 1 }}>Auto-Pay Active</Typography>
+            <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1 }}>
+              <CheckCircle color="success" />
+              <Typography sx={{ fontWeight: 700 }}>Auto-Pay Active</Typography>
+            </Stack>
             <Typography sx={{ color: "text.secondary", mb: 1 }}>
-              Your rent will be charged automatically on day {autopayData?.billing_day || 1} each month.
+              Your card will be charged on day {autopayData?.auto_pay_day || 1} of each month.
             </Typography>
             <Divider sx={{ mb: 1.5 }} />
             <Grid container spacing={2}>
               <Grid size={12} sm={6}>
-                <Typography color="text.secondary">Card</Typography>
+                <Typography color="text.secondary">Card on file</Typography>
                 <Typography sx={{ fontWeight: 600 }}>{methodLabel}</Typography>
               </Grid>
               <Grid size={12} sm={6}>
-                <Typography color="text.secondary">Amount</Typography>
+                <Typography color="text.secondary">Monthly amount</Typography>
                 <Typography sx={{ fontWeight: 700 }}>{formatCurrency(amount)} / month</Typography>
               </Grid>
               <Grid size={12} sm={6}>
                 <Typography color="text.secondary">Next charge</Typography>
-                <Typography>{formatDate(autopayData?.next_charge_date)}</Typography>
-              </Grid>
-              <Grid size={12} sm={6}>
-                <Typography color="text.secondary">Last charge</Typography>
                 <Typography>
-                  {formatDate(autopayData?.last_charge_date)}{" "}
-                  <Chip
-                    size="small"
-                    label={autoPayStatusMeta(autopayData?.last_charge_status).label}
-                    color={autoPayStatusMeta(autopayData?.last_charge_status).color}
-                    sx={{ ml: 1 }}
-                  />
+                  {formatDate(autopayData?.next_charge_date)} - {formatCurrency(amount)}
                 </Typography>
               </Grid>
             </Grid>
 
-            <Box sx={{ mt: 2, display: "flex", gap: 1.5, flexWrap: "wrap" }}>
-              {!isEditing ? (
-                <Button variant="outlined" onClick={() => setIsEditing(true)}>
-                  Change Billing Day
-                </Button>
-              ) : (
-                <>
-                  <FormControl size="small" sx={{ minWidth: 180 }}>
-                    <InputLabel id="edit-billing-day-label">New Billing Day</InputLabel>
-                    <Select
-                      labelId="edit-billing-day-label"
-                      value={editDay}
-                      label="New Billing Day"
-                      onChange={(event) => setEditDay(Number(event.target.value))}
+            <Box sx={{ mt: 2 }}>
+              <Typography sx={{ fontWeight: 600, mb: 1 }}>Auto-Pay History</Typography>
+              {historyLoading ? (
+                <CircularProgress size={18} />
+              ) : autoPayHistory.length ? (
+                <Stack spacing={1}>
+                  {autoPayHistory.map((payment) => (
+                    <Box
+                      key={payment.id}
+                      sx={{
+                        p: 1.25,
+                        borderRadius: 1.5,
+                        border: "1px solid",
+                        borderColor: "divider",
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                      }}
                     >
-                      {BILLING_DAYS.map((day) => (
-                        <MenuItem key={day} value={day}>
-                          {toOrdinal(day)} of each month
-                        </MenuItem>
-                      ))}
-                    </Select>
-                  </FormControl>
+                      <Typography variant="body2">{formatDate(payment.date)}</Typography>
+                      <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                        {payment.payment_method}
+                      </Typography>
+                      <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                        {formatCurrency(payment.amount)}
+                      </Typography>
+                    </Box>
+                  ))}
+                </Stack>
+              ) : (
+                <Typography color="text.secondary" variant="body2">
+                  No auto-pay transactions yet.
+                </Typography>
+              )}
+            </Box>
+
+            {updatingMethod ? (
+              <Paper
+                variant="outlined"
+                sx={{
+                  p: 2,
+                  mt: 2,
+                  borderRadius: 2,
+                  borderColor: "divider",
+                }}
+              >
+                <Typography sx={{ mb: 1, color: "text.secondary" }}>
+                  Enter New Card
+                </Typography>
+                <CardElement options={cardElementOptions} />
+                <Stack direction="row" spacing={1} sx={{ mt: 1.5 }}>
                   <Button
                     variant="contained"
-                    disabled={updateLoading}
-                    onClick={handleUpdateDay}
+                    onClick={handleUpdatePaymentMethod}
+                    disabled={updateMethodLoading}
                   >
-                    {updateLoading ? <CircularProgress size={16} /> : "Save"}
+                    {updateMethodLoading ? <CircularProgress size={16} /> : "Save New Card"}
                   </Button>
-                  <Button variant="text" onClick={() => setIsEditing(false)}>
+                  <Button
+                    variant="text"
+                    onClick={() => setUpdatingMethod(false)}
+                    disabled={updateMethodLoading}
+                  >
                     Cancel
                   </Button>
-                </>
-              )}
+                </Stack>
+              </Paper>
+            ) : null}
+
+            <Box sx={{ mt: 2, display: "flex", gap: 1.5, flexWrap: "wrap" }}>
+              <Button variant="outlined" onClick={() => setUpdatingMethod(true)}>
+                Update Payment Method
+              </Button>
               <Button
                 color="error"
                 variant="outlined"

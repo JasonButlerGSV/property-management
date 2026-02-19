@@ -1,15 +1,20 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import {
   Alert,
   Box,
   Button,
+  Chip,
   CircularProgress,
+  Collapse,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
+  IconButton,
+  MenuItem,
   Paper,
   Snackbar,
+  Stack,
   Table,
   TableBody,
   TableCell,
@@ -19,229 +24,435 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
-import { Add } from "@mui/icons-material";
-import { getVendors, getWorkOrders, inviteVendor } from "../services/api";
+import {
+  Add,
+  Delete,
+  Edit,
+  ExpandLess,
+  ExpandMore,
+} from "@mui/icons-material";
+import {
+  createVendor,
+  deleteVendor,
+  getVendors,
+  getWorkOrders,
+  updateVendor,
+} from "../services/api";
 
-const normalizeResponseList = (payload) => {
-  if (Array.isArray(payload)) {
-    return payload;
-  }
-  if (Array.isArray(payload?.results)) {
-    return payload.results;
-  }
-  if (Array.isArray(payload?.data)) {
-    return payload.data;
-  }
+const SPECIALTY_OPTIONS = [
+  { value: "all", label: "All specialties" },
+  { value: "general", label: "General Handyman" },
+  { value: "plumbing", label: "Plumbing" },
+  { value: "electrical", label: "Electrical" },
+  { value: "hvac", label: "HVAC" },
+  { value: "painting", label: "Painting" },
+  { value: "landscaping", label: "Landscaping" },
+  { value: "cleaning", label: "Cleaning" },
+  { value: "roofing", label: "Roofing" },
+  { value: "appliance", label: "Appliance Repair" },
+  { value: "pest_control", label: "Pest Control" },
+  { value: "other", label: "Other" },
+];
+
+const specialtyLabelMap = SPECIALTY_OPTIONS.reduce((map, option) => {
+  map[option.value] = option.label;
+  return map;
+}, {});
+
+const extractList = (payload) => {
+  if (Array.isArray(payload)) return payload;
+  if (Array.isArray(payload?.results)) return payload.results;
+  if (Array.isArray(payload?.data)) return payload.data;
   return [];
 };
 
-const resolveId = (value) => {
-  if (value === null || value === undefined || value === "") {
-    return "";
-  }
-  if (typeof value === "number") {
-    return String(value);
-  }
-  if (typeof value === "string") {
-    return value.trim();
-  }
-  if (typeof value === "object" && value.id !== undefined && value.id !== null) {
-    return String(value.id);
-  }
-  return "";
+const formatCurrency = (value) => {
+  if (value === null || value === undefined || value === "") return "-";
+  const amount = Number(value);
+  if (!Number.isFinite(amount)) return "-";
+  return `$${amount.toFixed(2)}`;
 };
 
-const normalizeText = (value) => (value || "").toString().trim();
+const formatDate = (value) => {
+  if (!value) return "-";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "-";
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(date);
+};
 
-const ACTIVE_WORK_ORDER_STATUSES = new Set(["assigned", "accepted", "in_progress"]);
+const initialForm = {
+  name: "",
+  company: "",
+  email: "",
+  phone: "",
+  specialty: "",
+  hourly_rate: "",
+  notes: "",
+  is_active: true,
+};
+
+const statusChipSx = (isActive) =>
+  isActive
+    ? {
+        backgroundColor: "rgba(34,197,94,0.18)",
+        color: "#22c55e",
+      }
+    : {
+        backgroundColor: "rgba(148,163,184,0.18)",
+        color: "#94a3b8",
+      };
+
+const workOrderStatusChipSx = (status) => {
+  const normalized = (status || "").toLowerCase();
+  if (normalized === "completed") {
+    return { backgroundColor: "rgba(34,197,94,0.15)", color: "#22c55e" };
+  }
+  if (normalized === "in_progress") {
+    return { backgroundColor: "rgba(251,191,36,0.15)", color: "#fbbf24" };
+  }
+  if (normalized === "assigned") {
+    return { backgroundColor: "rgba(59,130,246,0.15)", color: "#60a5fa" };
+  }
+  return { backgroundColor: "rgba(148,163,184,0.15)", color: "#9ca3af" };
+};
 
 function Vendors() {
   const [vendors, setVendors] = useState([]);
   const [workOrders, setWorkOrders] = useState([]);
+  const [specialtyFilter, setSpecialtyFilter] = useState("all");
   const [loading, setLoading] = useState(true);
-  const [inviteOpen, setInviteOpen] = useState(false);
-  const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteMessage, setInviteMessage] = useState("");
-  const [inviteSubmitting, setInviteSubmitting] = useState(false);
-  const [error, setError] = useState("");
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editingVendor, setEditingVendor] = useState(null);
+  const [vendorForm, setVendorForm] = useState(initialForm);
+  const [saving, setSaving] = useState(false);
+  const [expandedVendorId, setExpandedVendorId] = useState(null);
+  const [formError, setFormError] = useState("");
   const [snackbar, setSnackbar] = useState({
     open: false,
     message: "",
     severity: "success",
   });
 
-  const loadVendors = async () => {
+  const loadData = useCallback(async () => {
+    setLoading(true);
     try {
+      const vendorParams = specialtyFilter === "all" ? {} : { specialty: specialtyFilter };
       const [vendorsRes, workOrdersRes] = await Promise.all([
-        getVendors(),
-        getWorkOrders({ page_size: 500 }),
+        getVendors(vendorParams),
+        getWorkOrders({ ordering: "-created_at", page_size: 500 }),
       ]);
-      setVendors(normalizeResponseList(vendorsRes?.data));
-      setWorkOrders(normalizeResponseList(workOrdersRes?.data));
+      setVendors(extractList(vendorsRes?.data));
+      setWorkOrders(extractList(workOrdersRes?.data));
     } catch (err) {
       console.error("Failed to load vendors", err);
       setVendors([]);
       setWorkOrders([]);
+      setSnackbar({
+        open: true,
+        severity: "error",
+        message: "Unable to load vendors.",
+      });
     } finally {
       setLoading(false);
     }
-  };
+  }, [specialtyFilter]);
 
   useEffect(() => {
-    loadVendors();
-  }, []);
+    loadData();
+  }, [loadData]);
 
-  const vendorWorkOrderCounts = useMemo(() => {
+  const workOrdersByVendor = useMemo(() => {
     const map = new Map();
     workOrders.forEach((order) => {
-      const status = normalizeText(order.status).toLowerCase();
-      if (!ACTIVE_WORK_ORDER_STATUSES.has(status)) {
-        return;
-      }
-      const vendorId = resolveId(order.vendor_id || order.vendor?.id || order.vendor);
-      if (!vendorId) {
-        return;
-      }
-      map.set(vendorId, (map.get(vendorId) || 0) + 1);
+      const vendorId = order?.vendor_id || order?.vendor?.id || order?.vendor;
+      if (!vendorId) return;
+      if (!map.has(vendorId)) map.set(vendorId, []);
+      map.get(vendorId).push(order);
     });
     return map;
   }, [workOrders]);
 
-  const openInvite = () => {
-    setError("");
-    setInviteEmail("");
-    setInviteMessage("");
-    setInviteOpen(true);
+  const openCreateDialog = () => {
+    setEditingVendor(null);
+    setVendorForm(initialForm);
+    setFormError("");
+    setDialogOpen(true);
   };
 
-  const closeInvite = () => {
-    if (inviteSubmitting) {
-      return;
-    }
-    setInviteOpen(false);
+  const openEditDialog = (vendor) => {
+    setEditingVendor(vendor);
+    setVendorForm({
+      name: vendor?.name || "",
+      company: vendor?.company || "",
+      email: vendor?.email || "",
+      phone: vendor?.phone || "",
+      specialty: vendor?.specialty || "",
+      hourly_rate: vendor?.hourly_rate ?? "",
+      notes: vendor?.notes || "",
+      is_active: Boolean(vendor?.is_active),
+    });
+    setFormError("");
+    setDialogOpen(true);
   };
 
-  const sendInvite = async () => {
-    const email = normalizeText(inviteEmail);
-    if (!email) {
-      setError("Email is required.");
+  const closeDialog = () => {
+    if (saving) return;
+    setDialogOpen(false);
+    setFormError("");
+  };
+
+  const saveVendor = async () => {
+    const name = vendorForm.name.trim();
+    if (!name) {
+      setFormError("Vendor name is required.");
       return;
     }
 
+    const payload = {
+      name,
+      company: vendorForm.company.trim(),
+      email: vendorForm.email.trim(),
+      phone: vendorForm.phone.trim(),
+      specialty: vendorForm.specialty,
+      notes: vendorForm.notes.trim(),
+      is_active: Boolean(vendorForm.is_active),
+    };
+
+    const hourlyRate = vendorForm.hourly_rate;
+    if (hourlyRate !== "" && hourlyRate !== null && hourlyRate !== undefined) {
+      const normalized = Number(hourlyRate);
+      if (!Number.isFinite(normalized) || normalized < 0) {
+        setFormError("Hourly rate must be a valid non-negative number.");
+        return;
+      }
+      payload.hourly_rate = normalized;
+    } else {
+      payload.hourly_rate = null;
+    }
+
+    setSaving(true);
+    setFormError("");
     try {
-      setInviteSubmitting(true);
-      setError("");
-      await inviteVendor({
-        email,
-        message: normalizeText(inviteMessage),
-      });
+      if (editingVendor?.id) {
+        await updateVendor(editingVendor.id, payload);
+      } else {
+        await createVendor(payload);
+      }
+      setDialogOpen(false);
+      await loadData();
       setSnackbar({
         open: true,
         severity: "success",
-        message: `Invitation sent to ${email}`,
+        message: editingVendor ? "Vendor updated." : "Vendor created.",
       });
-      setInviteOpen(false);
-      setInviteEmail("");
-      setInviteMessage("");
     } catch (err) {
-      setError(
-        err?.response?.data?.error ||
-          err?.response?.data?.detail ||
-          "Unable to send the invitation. Please try again."
-      );
+      const detail =
+        err?.response?.data?.detail ||
+        err?.response?.data?.name?.[0] ||
+        "Unable to save vendor.";
+      setFormError(detail);
     } finally {
-      setInviteSubmitting(false);
+      setSaving(false);
     }
   };
 
-  const closeSnackbar = () => {
-    setSnackbar((prev) => ({ ...prev, open: false }));
+  const removeVendor = async (vendor) => {
+    if (!vendor?.id) return;
+    const confirmed = window.confirm(`Delete vendor '${vendor.name || "this vendor"}'?`);
+    if (!confirmed) return;
+
+    try {
+      await deleteVendor(vendor.id);
+      if (expandedVendorId === vendor.id) {
+        setExpandedVendorId(null);
+      }
+      await loadData();
+      setSnackbar({
+        open: true,
+        severity: "success",
+        message: "Vendor deleted.",
+      });
+    } catch (err) {
+      setSnackbar({
+        open: true,
+        severity: "error",
+        message: err?.response?.data?.detail || "Unable to delete vendor.",
+      });
+    }
   };
 
-  const emptyStateMessage = "No vendors yet. Invite your first vendor to get started.";
+  const toggleExpanded = (vendorId) => {
+    setExpandedVendorId((current) => (current === vendorId ? null : vendorId));
+  };
 
   return (
     <Box sx={{ p: { xs: 2, md: 3 } }}>
-      <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 2.2 }}>
+      <Stack
+        direction={{ xs: "column", md: "row" }}
+        justifyContent="space-between"
+        alignItems={{ xs: "stretch", md: "center" }}
+        spacing={2}
+        sx={{ mb: 2.5 }}
+      >
         <Box>
-          <Typography variant="h5" sx={{ color: "#fff", fontWeight: 700 }}>
+          <Typography variant="h5" sx={{ color: "text.primary", fontWeight: 700 }}>
             Vendors
           </Typography>
-          <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.6)" }}>
-            Manage vendor profiles and send invitations.
+          <Typography sx={{ color: "text.secondary" }}>
+            Manage vendor relationships and assignment history.
           </Typography>
         </Box>
-        <Button
-          variant="contained"
-          startIcon={<Add />}
-          onClick={openInvite}
-          sx={{
-            backgroundColor: "#7c5cfc",
-            textTransform: "none",
-            "&:hover": { backgroundColor: "#6b4fd8" },
-          }}
-        >
-          Invite Vendor
-        </Button>
-      </Box>
+
+        <Stack direction={{ xs: "column", sm: "row" }} spacing={1.2}>
+          <TextField
+            select
+            size="small"
+            value={specialtyFilter}
+            onChange={(event) => setSpecialtyFilter(event.target.value)}
+            sx={{ minWidth: 220 }}
+            label="Specialty"
+          >
+            {SPECIALTY_OPTIONS.map((option) => (
+              <MenuItem key={option.value} value={option.value}>
+                {option.label}
+              </MenuItem>
+            ))}
+          </TextField>
+
+          <Button
+            variant="contained"
+            startIcon={<Add />}
+            onClick={openCreateDialog}
+            sx={{ textTransform: "none" }}
+          >
+            Add Vendor
+          </Button>
+        </Stack>
+      </Stack>
 
       {loading ? (
-        <Box sx={{ display: "flex", justifyContent: "center", py: 8 }}>
-          <CircularProgress sx={{ color: "#7c5cfc" }} />
+        <Box sx={{ py: 10, display: "flex", justifyContent: "center" }}>
+          <CircularProgress size={28} />
         </Box>
       ) : vendors.length === 0 ? (
         <Paper
           sx={{
-            p: 4,
-            borderRadius: 2,
-            backgroundColor: "rgba(255,255,255,0.03)",
-            border: "1px solid rgba(255,255,255,0.08)",
+            p: 5,
             textAlign: "center",
+            borderRadius: 2,
+            border: "1px dashed",
+            borderColor: "divider",
+            bgcolor: "background.paper",
           }}
         >
-          <Typography variant="h6" sx={{ color: "rgba(255,255,255,0.5)" }}>
-            {emptyStateMessage}
-          </Typography>
+          <Typography sx={{ color: "text.secondary" }}>No vendors found.</Typography>
         </Paper>
       ) : (
-        <TableContainer component={Paper} sx={{ border: "1px solid rgba(255,255,255,0.08)" }}>
+        <TableContainer component={Paper}>
           <Table>
             <TableHead>
-              <TableRow sx={{ backgroundColor: "rgba(255,255,255,0.03)" }}>
-                <TableCell sx={{ color: "rgba(255,255,255,0.55)", fontWeight: 600 }}>Name</TableCell>
-                <TableCell sx={{ color: "rgba(255,255,255,0.55)", fontWeight: 600 }}>Category</TableCell>
-                <TableCell sx={{ color: "rgba(255,255,255,0.55)", fontWeight: 600 }}>Phone</TableCell>
-                <TableCell sx={{ color: "rgba(255,255,255,0.55)", fontWeight: 600 }}>Email</TableCell>
-                <TableCell sx={{ color: "rgba(255,255,255,0.55)", fontWeight: 600 }} align="right">
-                  Active Work Orders
-                </TableCell>
+              <TableRow>
+                <TableCell />
+                <TableCell>Name</TableCell>
+                <TableCell>Company</TableCell>
+                <TableCell>Specialty</TableCell>
+                <TableCell>Phone</TableCell>
+                <TableCell>Email</TableCell>
+                <TableCell>Hourly Rate</TableCell>
+                <TableCell>Status</TableCell>
+                <TableCell align="right">Actions</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
               {vendors.map((vendor) => {
-                const vendorId = resolveId(vendor?.id);
-                const activeWorkOrders = vendorWorkOrderCounts.get(vendorId) || 0;
-                const category =
-                  typeof vendor?.category === "string"
-                    ? vendor.category
-                    : normalizeText(vendor?.category?.label || vendor?.category?.name);
+                const history = workOrdersByVendor.get(vendor.id) || [];
+                const expanded = expandedVendorId === vendor.id;
+
                 return (
-                  <TableRow
-                    key={vendor.id || vendor.email || vendor.name || vendor.phone}
-                    sx={{ "&:hover": { backgroundColor: "rgba(255,255,255,0.02)" } }}
-                  >
-                    <TableCell sx={{ color: "#fff" }}>{vendor.name || "-"}
-                    </TableCell>
-                    <TableCell sx={{ color: "rgba(255,255,255,0.7)" }}>{category || "-"}
-                    </TableCell>
-                    <TableCell sx={{ color: "rgba(255,255,255,0.7)" }}>{vendor.phone || "-"}
-                    </TableCell>
-                    <TableCell sx={{ color: "rgba(255,255,255,0.7)" }}>{vendor.email || "-"}
-                    </TableCell>
-                    <TableCell sx={{ color: "rgba(255,255,255,0.7)" }} align="right">
-                      {activeWorkOrders}
-                    </TableCell>
-                  </TableRow>
+                  <Fragment key={vendor.id}>
+                    <TableRow hover>
+                      <TableCell width={32}>
+                        <IconButton size="small" onClick={() => toggleExpanded(vendor.id)}>
+                          {expanded ? <ExpandLess fontSize="small" /> : <ExpandMore fontSize="small" />}
+                        </IconButton>
+                      </TableCell>
+                      <TableCell sx={{ fontWeight: 600 }}>{vendor.name || "-"}</TableCell>
+                      <TableCell>{vendor.company || "-"}</TableCell>
+                      <TableCell>{specialtyLabelMap[vendor.specialty] || "-"}</TableCell>
+                      <TableCell>{vendor.phone || "-"}</TableCell>
+                      <TableCell>{vendor.email || "-"}</TableCell>
+                      <TableCell>{formatCurrency(vendor.hourly_rate)}</TableCell>
+                      <TableCell>
+                        <Chip
+                          size="small"
+                          label={vendor.is_active ? "Active" : "Inactive"}
+                          sx={statusChipSx(vendor.is_active)}
+                        />
+                      </TableCell>
+                      <TableCell align="right">
+                        <Stack direction="row" spacing={0.5} justifyContent="flex-end">
+                          <IconButton size="small" onClick={() => openEditDialog(vendor)}>
+                            <Edit fontSize="small" />
+                          </IconButton>
+                          <IconButton size="small" onClick={() => removeVendor(vendor)}>
+                            <Delete fontSize="small" />
+                          </IconButton>
+                        </Stack>
+                      </TableCell>
+                    </TableRow>
+                    <TableRow>
+                      <TableCell colSpan={9} sx={{ py: 0 }}>
+                        <Collapse in={expanded} timeout="auto" unmountOnExit>
+                          <Box sx={{ p: 2.2, backgroundColor: "rgba(255,255,255,0.02)" }}>
+                            <Typography sx={{ fontWeight: 600, mb: 1 }}>Work Order History</Typography>
+                            {history.length === 0 ? (
+                              <Typography sx={{ color: "text.secondary", fontSize: 14 }}>
+                                No work orders for this vendor yet.
+                              </Typography>
+                            ) : (
+                              <Stack spacing={1}>
+                                {history.map((order) => (
+                                  <Paper
+                                    key={order.id}
+                                    variant="outlined"
+                                    sx={{
+                                      p: 1.5,
+                                      borderColor: "rgba(255,255,255,0.08)",
+                                      backgroundColor: "rgba(255,255,255,0.02)",
+                                    }}
+                                  >
+                                    <Stack
+                                      direction={{ xs: "column", sm: "row" }}
+                                      justifyContent="space-between"
+                                      spacing={1}
+                                    >
+                                      <Box>
+                                        <Typography sx={{ fontWeight: 600 }}>
+                                          {order.title || "Work Order"}
+                                        </Typography>
+                                        <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                                          Scheduled: {formatDate(order.scheduled_date)} | Est: {formatCurrency(order.estimated_cost)} | Actual: {formatCurrency(order.actual_cost)}
+                                        </Typography>
+                                      </Box>
+                                      <Chip
+                                        size="small"
+                                        label={(order.status || "unknown").replace("_", " ")}
+                                        sx={workOrderStatusChipSx(order.status)}
+                                      />
+                                    </Stack>
+                                  </Paper>
+                                ))}
+                              </Stack>
+                            )}
+                          </Box>
+                        </Collapse>
+                      </TableCell>
+                    </TableRow>
+                  </Fragment>
                 );
               })}
             </TableBody>
@@ -249,68 +460,109 @@ function Vendors() {
         </TableContainer>
       )}
 
-      <Dialog
-        open={inviteOpen}
-        onClose={closeInvite}
-        maxWidth="sm"
-        fullWidth
-        PaperProps={{
-          sx: {
-            backgroundColor: "#0f1014",
-            border: "1px solid rgba(255,255,255,0.08)",
-            borderRadius: 2,
-            p: 0.8,
-          },
-        }}
-      >
-        <DialogTitle sx={{ color: "#fff" }}>Invite Vendor</DialogTitle>
-        <DialogContent sx={{ display: "flex", flexDirection: "column", gap: 2, pt: "16px !important" }}>
-          <TextField
-            label="Email"
-            type="email"
-            value={inviteEmail}
-            onChange={(event) => setInviteEmail(event.target.value)}
-            required
-            fullWidth
-          />
-          <TextField
-            label="Message"
-            multiline
-            minRows={3}
-            value={inviteMessage}
-            placeholder="Add a personal message"
-            onChange={(event) => setInviteMessage(event.target.value)}
-            fullWidth
-            helperText="Add a personal message"
-          />
-          {error ? <Alert severity="error">{error}</Alert> : null}
+      <Dialog open={dialogOpen} onClose={closeDialog} maxWidth="sm" fullWidth>
+        <DialogTitle>{editingVendor ? "Edit Vendor" : "Add Vendor"}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ mt: 1 }}>
+            <TextField
+              label="Name"
+              value={vendorForm.name}
+              onChange={(event) => setVendorForm((prev) => ({ ...prev, name: event.target.value }))}
+              fullWidth
+              required
+            />
+            <TextField
+              label="Company"
+              value={vendorForm.company}
+              onChange={(event) => setVendorForm((prev) => ({ ...prev, company: event.target.value }))}
+              fullWidth
+            />
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+              <TextField
+                label="Email"
+                type="email"
+                value={vendorForm.email}
+                onChange={(event) => setVendorForm((prev) => ({ ...prev, email: event.target.value }))}
+                fullWidth
+              />
+              <TextField
+                label="Phone"
+                value={vendorForm.phone}
+                onChange={(event) => setVendorForm((prev) => ({ ...prev, phone: event.target.value }))}
+                fullWidth
+              />
+            </Stack>
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+              <TextField
+                select
+                label="Specialty"
+                value={vendorForm.specialty}
+                onChange={(event) => setVendorForm((prev) => ({ ...prev, specialty: event.target.value }))}
+                fullWidth
+              >
+                <MenuItem value="">Not set</MenuItem>
+                {SPECIALTY_OPTIONS.filter((option) => option.value !== "all").map((option) => (
+                  <MenuItem key={option.value} value={option.value}>
+                    {option.label}
+                  </MenuItem>
+                ))}
+              </TextField>
+              <TextField
+                label="Hourly Rate"
+                type="number"
+                value={vendorForm.hourly_rate}
+                onChange={(event) =>
+                  setVendorForm((prev) => ({ ...prev, hourly_rate: event.target.value }))
+                }
+                fullWidth
+                inputProps={{ min: 0, step: 0.01 }}
+              />
+            </Stack>
+            <TextField
+              label="Notes"
+              value={vendorForm.notes}
+              onChange={(event) => setVendorForm((prev) => ({ ...prev, notes: event.target.value }))}
+              fullWidth
+              multiline
+              minRows={3}
+            />
+            <TextField
+              select
+              label="Status"
+              value={vendorForm.is_active ? "active" : "inactive"}
+              onChange={(event) =>
+                setVendorForm((prev) => ({ ...prev, is_active: event.target.value === "active" }))
+              }
+              fullWidth
+            >
+              <MenuItem value="active">Active</MenuItem>
+              <MenuItem value="inactive">Inactive</MenuItem>
+            </TextField>
+            {formError ? <Alert severity="error">{formError}</Alert> : null}
+          </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={closeInvite} sx={{ color: "rgba(255,255,255,0.5)" }}>
-            Cancel
-          </Button>
-          <Button
-            variant="contained"
-            onClick={sendInvite}
-            disabled={inviteSubmitting}
-            sx={{
-              backgroundColor: "#7c5cfc",
-              textTransform: "none",
-              "&:hover": { backgroundColor: "#6b4fd8" },
-            }}
-          >
-            {inviteSubmitting ? "Sending..." : "Send Invitation"}
+          <Button onClick={closeDialog} disabled={saving}>Cancel</Button>
+          <Button variant="contained" onClick={saveVendor} disabled={saving}>
+            {saving ? "Saving..." : editingVendor ? "Update" : "Create"}
           </Button>
         </DialogActions>
       </Dialog>
 
       <Snackbar
         open={snackbar.open}
-        onClose={closeSnackbar}
-        autoHideDuration={3000}
-        message={snackbar.message}
+        autoHideDuration={3500}
+        onClose={() => setSnackbar((prev) => ({ ...prev, open: false }))}
         anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-      />
+      >
+        <Alert
+          severity={snackbar.severity}
+          onClose={() => setSnackbar((prev) => ({ ...prev, open: false }))}
+          sx={{ width: "100%" }}
+        >
+          {snackbar.message}
+        </Alert>
+      </Snackbar>
     </Box>
   );
 }

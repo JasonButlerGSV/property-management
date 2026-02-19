@@ -54,6 +54,9 @@ else:
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "Onyx <notifications@onyx-pm.com>")
 FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:3000")
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "").strip()
+PLAID_CLIENT_ID = os.environ.get("PLAID_CLIENT_ID", "").strip()
+PLAID_SECRET = os.environ.get("PLAID_SECRET", "").strip()
+PLAID_ENV = os.environ.get("PLAID_ENV", "sandbox").strip().lower()  # sandbox, development, or production
 PASSWORD_RESET_TIMEOUT = int(os.environ.get("PASSWORD_RESET_TIMEOUT", "3600"))
 
 

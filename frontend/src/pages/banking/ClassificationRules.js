@@ -67,8 +67,8 @@ export default function ClassificationRules() {
         getBankingRules(),
         getAccountingCategories({ tree: false }),
       ]);
-      setRules(Array.isArray(rulesResponse.data) ? rulesResponse.data : []);
-      setCategories(categoriesResponse.data);
+      setRules(extractList(rulesResponse.data));
+      setCategories(extractList(categoriesResponse.data));
     } catch (err) {
       setError(err?.response?.data?.detail || "Unable to load classification rules.");
     } finally {
@@ -305,4 +305,3 @@ export default function ClassificationRules() {
     </Box>
   );
 }
-

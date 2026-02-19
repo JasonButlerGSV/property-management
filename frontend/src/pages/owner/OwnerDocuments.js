@@ -13,7 +13,7 @@ import {
   Typography,
 } from "@mui/material";
 import { useCallback, useEffect, useState } from "react";
-import { downloadDocument, getOwnerDocuments } from "../../services/api";
+import { downloadDocument, extractList, getOwnerDocuments } from "../../services/api";
 
 const formatDate = (value) =>
   value
@@ -34,7 +34,8 @@ function OwnerDocuments() {
       setLoading(true);
       setError("");
       const response = await getOwnerDocuments();
-      setDocuments(response?.data?.documents || []);
+      const payload = response?.data;
+      setDocuments(extractList(payload?.documents ?? payload));
     } catch {
       setError("Unable to load owner documents.");
     } finally {

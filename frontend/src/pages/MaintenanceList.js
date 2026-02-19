@@ -10,6 +10,7 @@ import {
   DialogTitle,
   Divider,
   Chip,
+  Checkbox,
   CircularProgress,
   Drawer,
   IconButton,
@@ -39,7 +40,8 @@ import MoreVertIcon from "@mui/icons-material/MoreVert";
 import SearchIcon from "@mui/icons-material/Search";
 import VisibilityIcon from "@mui/icons-material/Visibility";
 import {
-  createWorkOrder,
+  assignMaintenanceVendor,
+  bulkUpdateMaintenance,
   deleteMaintenanceRequest,
   extractList,
   getMaintenanceRequests,
@@ -49,6 +51,7 @@ import {
   patchMaintenanceRequest,
 } from "../services/api";
 import { useUser } from "../services/userContext";
+import BulkActionBar from "../components/BulkActionBar";
 
 const priorityChipStyles = {
   emergency: {
@@ -123,6 +126,13 @@ const formatDate = (value) => {
   }).format(parsed);
 };
 
+const formatCurrency = (value) => {
+  if (value === null || value === undefined || value === "") return "-";
+  const amount = Number(value);
+  if (!Number.isFinite(amount)) return "-";
+  return `$${amount.toFixed(2)}`;
+};
+
 const formatRelativeDate = (value) => {
   if (!value) return "";
   const now = new Date();
@@ -173,6 +183,22 @@ const getPropertyUnit = (request) => {
 const getStatusLabel = (status = "") =>
   status === "submitted" ? "Open" : toTitle(status);
 
+const getLatestWorkOrderFromRequest = (request) => {
+  const orders = Array.isArray(request?.work_orders) ? request.work_orders : [];
+  return orders[0] || null;
+};
+
+const getAssignedVendorName = (request) => {
+  if (request?.assigned_vendor_name) return request.assigned_vendor_name;
+  const latestOrder = getLatestWorkOrderFromRequest(request);
+  return latestOrder?.vendor_name || "-";
+};
+
+const getRequestWorkOrderStatus = (request) => {
+  const status = request?.latest_work_order_status || getLatestWorkOrderFromRequest(request)?.status;
+  return status ? toTitle(status) : "-";
+};
+
 const getPriorityWeight = (priority = "") => {
   const normalized = priority.toLowerCase();
   if (normalized === "emergency") return 4;
@@ -210,6 +236,7 @@ function MaintenanceList() {
   const navigate = useNavigate();
 
   const [requests, setRequests] = useState([]);
+  const [selectedRequestIds, setSelectedRequestIds] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
@@ -229,9 +256,6 @@ function MaintenanceList() {
   const [assigningWorkOrder, setAssigningWorkOrder] = useState(false);
   const [assignWorkOrderForm, setAssignWorkOrderForm] = useState({
     vendor_id: "",
-    title: "",
-    description: "",
-    priority: "medium",
     scheduled_date: "",
     estimated_cost: "",
   });
@@ -303,18 +327,16 @@ function MaintenanceList() {
     }
   }, [role]);
 
-  const openAssignWorkOrderDialog = () => {
-    if (!selectedRequest) {
+  const openAssignWorkOrderDialog = (requestRecord = selectedRequest) => {
+    if (!requestRecord) {
       return;
     }
 
+    setSelectedRequest(requestRecord);
     setAssignWorkOrderForm({
       vendor_id: "",
-      title: selectedRequest.title || "",
-      description: selectedRequest.description || "",
-      priority: selectedRequest.priority || "medium",
-      scheduled_date: toInputDate(selectedRequest.scheduled_date),
-      estimated_cost: "",
+      scheduled_date: toInputDate(requestRecord.scheduled_date),
+      estimated_cost: requestRecord.estimated_cost ?? "",
     });
     setAssignDialogOpen(true);
   };
@@ -323,9 +345,6 @@ function MaintenanceList() {
     setAssignDialogOpen(false);
     setAssignWorkOrderForm({
       vendor_id: "",
-      title: "",
-      description: "",
-      priority: "medium",
       scheduled_date: "",
       estimated_cost: "",
     });
@@ -348,13 +367,7 @@ function MaintenanceList() {
     setAssigningWorkOrder(true);
     try {
       const estimatedCost = Number(assignWorkOrderForm.estimated_cost);
-      const payload = {
-        maintenance_request: selectedRequest.id,
-        vendor: assignWorkOrderForm.vendor_id,
-        title: assignWorkOrderForm.title,
-        description: assignWorkOrderForm.description,
-        priority: assignWorkOrderForm.priority,
-      };
+      const payload = { vendor_id: assignWorkOrderForm.vendor_id };
 
       if (assignWorkOrderForm.scheduled_date) {
         payload.scheduled_date = assignWorkOrderForm.scheduled_date;
@@ -363,11 +376,14 @@ function MaintenanceList() {
         payload.estimated_cost = estimatedCost;
       }
 
-      await createWorkOrder(payload);
-      setSnackbar({ open: true, message: "Work order assigned successfully.", severity: "success" });
+      await assignMaintenanceVendor(selectedRequest.id, payload);
+      setSnackbar({ open: true, message: "Vendor assigned successfully.", severity: "success" });
       closeAssignWorkOrderDialog();
       const refreshedRequests = await loadRequests();
       setRequests(refreshedRequests);
+      setSelectedRequestIds((previous) =>
+        previous.filter((id) => refreshedRequests.some((requestItem) => requestItem.id === id))
+      );
       await loadWorkOrdersForRequest(selectedRequest.id);
     } catch {
       setSnackbar({ open: true, message: "Unable to assign work order.", severity: "error" });
@@ -395,6 +411,9 @@ function MaintenanceList() {
       await loadVendors();
     }
     setRequests(data);
+    setSelectedRequestIds((previous) =>
+      previous.filter((id) => data.some((requestItem) => requestItem.id === id))
+    );
     return data;
   }, [loadRequests, loadVendors, role]);
 
@@ -404,6 +423,9 @@ function MaintenanceList() {
       setSnackbar({ open: true, message: "Maintenance request deleted successfully.", severity: "success" });
       const data = await loadRequests();
       setRequests(data);
+      setSelectedRequestIds((previous) =>
+        previous.filter((id) => data.some((requestItem) => requestItem.id === id))
+      );
       if (selectedRequest && selectedRequest.id === requestId) {
         setSelectedRequest(null);
         setDrawerOpen(false);
@@ -432,6 +454,9 @@ function MaintenanceList() {
       await patchMaintenanceRequest(request.id, { status: nextStatus });
       const data = await loadRequests();
       setRequests(data);
+      setSelectedRequestIds((previous) =>
+        previous.filter((id) => data.some((requestItem) => requestItem.id === id))
+      );
       const refreshed = data.find((item) => item.id === request.id);
       if (selectedRequest?.id === request.id) {
         setSelectedRequest(refreshed || request);
@@ -500,6 +525,63 @@ function MaintenanceList() {
     });
   }, [requests, searchTerm, statusFilter, priorityFilter, sortValue]);
 
+  const filteredRequestIds = filteredRequests.map((request) => request.id);
+  const allFilteredSelected =
+    filteredRequestIds.length > 0 &&
+    filteredRequestIds.every((id) => selectedRequestIds.includes(id));
+
+  const toggleSelectAllFiltered = (checked) => {
+    if (checked) {
+      setSelectedRequestIds((previous) =>
+        Array.from(new Set([...previous, ...filteredRequestIds]))
+      );
+      return;
+    }
+    setSelectedRequestIds((previous) =>
+      previous.filter((id) => !filteredRequestIds.includes(id))
+    );
+  };
+
+  const toggleSelectRequest = (requestId, checked) => {
+    setSelectedRequestIds((previous) => {
+      if (checked) return Array.from(new Set([...previous, requestId]));
+      return previous.filter((id) => id !== requestId);
+    });
+  };
+
+  const applyBulkStatus = async (nextStatus, successMessage) => {
+    if (!selectedRequestIds.length || isUpdating) return;
+    setIsUpdating(true);
+    try {
+      await bulkUpdateMaintenance({
+        request_ids: selectedRequestIds,
+        status: nextStatus,
+      });
+      const data = await loadRequests();
+      setRequests(data);
+      setSelectedRequestIds([]);
+      if (selectedRequest?.id) {
+        const refreshed = data.find((item) => item.id === selectedRequest.id);
+        if (refreshed) {
+          setSelectedRequest(refreshed);
+        }
+      }
+      setSnackbar({
+        open: true,
+        message: successMessage,
+        severity: "success",
+      });
+    } catch {
+      setSnackbar({
+        open: true,
+        message: "Failed to apply bulk status update.",
+        severity: "error",
+      });
+    } finally {
+      setIsUpdating(false);
+    }
+  };
+
   const stats = useMemo(() => {
     return {
       total: requests.length,
@@ -547,7 +629,10 @@ function MaintenanceList() {
         selectedRequest.status === "in_progress" || selectedRequest.status === "completed"
           ? selectedRequest.updated_at
           : "",
-      completedDate: selectedRequest.status === "completed" ? selectedRequest.updated_at : "",
+      completedDate:
+        selectedRequest.status === "completed"
+          ? selectedRequest.completed_date || selectedRequest.updated_at
+          : "",
     };
   }, [selectedRequest]);
 
@@ -763,6 +848,32 @@ function MaintenanceList() {
         </Select>
       </Box>
 
+      {role !== "tenant" ? (
+        <BulkActionBar
+          selectedCount={selectedRequestIds.length}
+          actions={[
+            {
+              label: "Mark as In Progress",
+              onClick: () =>
+                applyBulkStatus("in_progress", "Selected requests marked In Progress."),
+              disabled: !selectedRequestIds.length || isUpdating,
+            },
+            {
+              label: "Mark as Completed",
+              onClick: () =>
+                applyBulkStatus("completed", "Selected requests marked Completed."),
+              disabled: !selectedRequestIds.length || isUpdating,
+            },
+            {
+              label: "Mark as Acknowledged",
+              onClick: () =>
+                applyBulkStatus("acknowledged", "Selected requests marked Acknowledged."),
+              disabled: !selectedRequestIds.length || isUpdating,
+            },
+          ]}
+        />
+      ) : null}
+
       {loading ? (
         <Box sx={{ minHeight: "38vh", display: "flex", alignItems: "center", justifyContent: "center" }}>
           <CircularProgress size={30} />
@@ -805,10 +916,31 @@ function MaintenanceList() {
           <Table>
             <TableHead>
               <TableRow>
+                {role !== "tenant" ? (
+                  <TableCell padding="checkbox" sx={tableHeaderCellSx}>
+                    <Checkbox
+                      checked={allFilteredSelected}
+                      indeterminate={
+                        !allFilteredSelected &&
+                        selectedRequestIds.some((id) => filteredRequestIds.includes(id))
+                      }
+                      onChange={(event) => toggleSelectAllFiltered(event.target.checked)}
+                      sx={{ color: "rgba(255,255,255,0.7)" }}
+                    />
+                  </TableCell>
+                ) : null}
                 <TableCell sx={tableHeaderCellSx}>Request</TableCell>
                 <TableCell sx={tableHeaderCellSx}>Property · Unit</TableCell>
                 <TableCell sx={tableHeaderCellSx}>Priority</TableCell>
                 <TableCell sx={tableHeaderCellSx}>Status</TableCell>
+                <TableCell sx={tableHeaderCellSx}>Assigned Vendor</TableCell>
+                <TableCell sx={tableHeaderCellSx}>Work Order</TableCell>
+                <TableCell sx={{ ...tableHeaderCellSx, display: { xs: "none", md: "table-cell" } }}>
+                  Est. Cost
+                </TableCell>
+                <TableCell sx={{ ...tableHeaderCellSx, display: { xs: "none", md: "table-cell" } }}>
+                  Actual Cost
+                </TableCell>
                 <TableCell sx={tableHeaderCellSx}>Submitted</TableCell>
                 <TableCell align="right" sx={tableHeaderCellSx}>Actions</TableCell>
               </TableRow>
@@ -841,6 +973,20 @@ function MaintenanceList() {
                     }}
                     onClick={() => openDrawer(request)}
                   >
+                    {role !== "tenant" ? (
+                      <TableCell
+                        padding="checkbox"
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        <Checkbox
+                          checked={selectedRequestIds.includes(request.id)}
+                          onChange={(event) =>
+                            toggleSelectRequest(request.id, event.target.checked)
+                          }
+                          sx={{ color: "rgba(255,255,255,0.7)" }}
+                        />
+                      </TableCell>
+                    ) : null}
                     <TableCell>
                       <Typography sx={{ color: "white", fontWeight: 700 }}>
                         {request.title || "Untitled"}
@@ -891,6 +1037,26 @@ function MaintenanceList() {
                       />
                     </TableCell>
                     <TableCell>
+                      <Typography sx={{ color: "text.primary" }}>
+                        {getAssignedVendorName(request)}
+                      </Typography>
+                    </TableCell>
+                    <TableCell>
+                      <Typography sx={{ color: "text.primary" }}>
+                        {getRequestWorkOrderStatus(request)}
+                      </Typography>
+                    </TableCell>
+                    <TableCell sx={{ display: { xs: "none", md: "table-cell" } }}>
+                      <Typography sx={{ color: "text.primary" }}>
+                        {formatCurrency(request.estimated_cost)}
+                      </Typography>
+                    </TableCell>
+                    <TableCell sx={{ display: { xs: "none", md: "table-cell" } }}>
+                      <Typography sx={{ color: "text.primary" }}>
+                        {formatCurrency(request.actual_cost)}
+                      </Typography>
+                    </TableCell>
+                    <TableCell>
                       <Typography sx={{ color: "text.primary", fontWeight: 600 }}>
                         {formatDate(request.created_at)}
                       </Typography>
@@ -931,6 +1097,23 @@ function MaintenanceList() {
                         >
                           <EditIcon sx={{ fontSize: 16 }} />
                         </IconButton>
+                        {role !== "tenant" ? (
+                          <Button
+                            size="small"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              openAssignWorkOrderDialog(request);
+                            }}
+                            sx={{
+                              textTransform: "none",
+                              color: theme.palette.primary.main,
+                              minWidth: "auto",
+                              px: 1,
+                            }}
+                          >
+                            Assign Vendor
+                          </Button>
+                        ) : null}
                         {role !== "tenant" ? (
                           <IconButton
                             size="small"
@@ -1087,7 +1270,11 @@ function MaintenanceList() {
               </Typography>
             <Typography sx={{ color: "text.primary" }}>
               {selectedRequest.status === "completed"
-                ? formatDate(selectedRequest.updated_at || selectedRequest.created_at)
+                ? formatDate(
+                    selectedRequest.completed_date ||
+                      selectedRequest.updated_at ||
+                      selectedRequest.created_at
+                  )
                 : "Pending"}
             </Typography>
           </Box>
@@ -1377,32 +1564,6 @@ function MaintenanceList() {
                   {vendor.name}
                 </MenuItem>
               ))}
-            </TextField>
-            <TextField
-              fullWidth
-              label="Title"
-              value={assignWorkOrderForm.title}
-              onChange={(event) => setAssignWorkOrderForm((previous) => ({ ...previous, title: event.target.value }))}
-            />
-            <TextField
-              fullWidth
-              label="Description"
-              multiline
-              minRows={3}
-              value={assignWorkOrderForm.description}
-              onChange={(event) => setAssignWorkOrderForm((previous) => ({ ...previous, description: event.target.value }))}
-            />
-            <TextField
-              select
-              fullWidth
-              label="Priority"
-              value={assignWorkOrderForm.priority}
-              onChange={(event) => setAssignWorkOrderForm((previous) => ({ ...previous, priority: event.target.value }))}
-            >
-              <MenuItem value="low">Low</MenuItem>
-              <MenuItem value="medium">Medium</MenuItem>
-              <MenuItem value="high">High</MenuItem>
-              <MenuItem value="emergency">Emergency</MenuItem>
             </TextField>
             <TextField
               fullWidth

@@ -19,10 +19,14 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
+import { usePlaidLink } from "react-plaid-link";
 import { useUser } from "../../services/userContext";
 import {
+  createPlaidLinkToken,
   createBankAccount,
   deleteBankAccount,
+  exchangePlaidToken,
+  extractList,
   getBankAccounts,
   syncBankAccount,
 } from "../../services/api";
@@ -61,12 +65,18 @@ const formatDateTime = (value) => {
   return parsed.toLocaleString();
 };
 
+const getApiErrorMessage = (err, fallback) =>
+  err?.response?.data?.message || err?.response?.data?.detail || fallback;
+
 export default function BankAccounts() {
   const { role } = useUser();
   const [accounts, setAccounts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [syncingId, setSyncingId] = useState(null);
+  const [plaidToken, setPlaidToken] = useState("");
+  const [plaidLoading, setPlaidLoading] = useState(false);
+  const [shouldOpenPlaid, setShouldOpenPlaid] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -77,17 +87,63 @@ export default function BankAccounts() {
     setError("");
     try {
       const response = await getBankAccounts();
-      setAccounts(Array.isArray(response.data) ? response.data : []);
+      setAccounts(extractList(response.data));
     } catch (err) {
-      setError(err?.response?.data?.detail || "Unable to load bank accounts.");
+      setError(getApiErrorMessage(err, "Unable to load bank accounts."));
     } finally {
       setLoading(false);
     }
   };
 
+  const { open: openPlaid, ready: plaidReady } = usePlaidLink({
+    token: plaidToken || null,
+    onSuccess: async (publicToken, metadata) => {
+      const institutionName = metadata?.institution?.name || "";
+      setPlaidLoading(true);
+      setError("");
+      try {
+        const response = await exchangePlaidToken(publicToken, institutionName);
+        const accountsCreated = Number(
+          response?.data?.accounts_created ?? response?.data?.accounts?.length ?? 0
+        );
+        const connectedInstitution =
+          institutionName ||
+          response?.data?.accounts?.[0]?.institution_name ||
+          "Connected Bank";
+        setMessage(`Connected ${accountsCreated} accounts from ${connectedInstitution}.`);
+        await loadAccounts();
+      } catch (err) {
+        setError(getApiErrorMessage(err, "Unable to complete Plaid connection."));
+      } finally {
+        setPlaidLoading(false);
+        setPlaidToken("");
+        setShouldOpenPlaid(false);
+      }
+    },
+    onExit: (plaidError) => {
+      setPlaidLoading(false);
+      setPlaidToken("");
+      setShouldOpenPlaid(false);
+      if (plaidError) {
+        setError(
+          plaidError.display_message ||
+            plaidError.error_message ||
+            "Plaid connection could not be completed."
+        );
+      }
+    },
+  });
+
   useEffect(() => {
     loadAccounts();
   }, []);
+
+  useEffect(() => {
+    if (!shouldOpenPlaid || !plaidReady) return;
+    openPlaid();
+    setShouldOpenPlaid(false);
+    setPlaidLoading(false);
+  }, [openPlaid, plaidReady, shouldOpenPlaid]);
 
   const onCreate = async () => {
     setSaving(true);
@@ -102,20 +158,51 @@ export default function BankAccounts() {
       setMessage("Bank account added.");
       await loadAccounts();
     } catch (err) {
-      setError(err?.response?.data?.detail || "Unable to create bank account.");
+      setError(getApiErrorMessage(err, "Unable to create bank account."));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const onConnectPlaid = async () => {
+    setPlaidLoading(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await createPlaidLinkToken();
+      const token = response?.data?.link_token;
+      if (!token) {
+        throw new Error("Missing Plaid link token.");
+      }
+      setPlaidToken(token);
+      setShouldOpenPlaid(true);
+    } catch (err) {
+      setPlaidLoading(false);
+      setShouldOpenPlaid(false);
+      setError(getApiErrorMessage(err, "Unable to start Plaid connection."));
     }
   };
 
   const onSync = async (accountId) => {
     setSyncingId(accountId);
     setError("");
+    setMessage("");
     try {
       const response = await syncBankAccount(accountId);
-      setMessage(response?.data?.message || "Sync requested.");
+      const imported = Number(response?.data?.imported);
+      const skippedDuplicates = Number(response?.data?.skipped_duplicates || 0);
+      if (Number.isFinite(imported)) {
+        setMessage(
+          skippedDuplicates > 0
+            ? `Imported ${imported} transactions (${skippedDuplicates} duplicates skipped).`
+            : `Imported ${imported} transactions.`
+        );
+      } else {
+        setMessage(response?.data?.message || "Sync requested.");
+      }
+      await loadAccounts();
     } catch (err) {
-      setError(err?.response?.data?.detail || "Unable to sync bank account.");
+      setError(getApiErrorMessage(err, "Unable to sync bank account."));
     } finally {
       setSyncingId(null);
     }
@@ -129,7 +216,7 @@ export default function BankAccounts() {
       setMessage("Bank account removed.");
       await loadAccounts();
     } catch (err) {
-      setError(err?.response?.data?.detail || "Unable to delete bank account.");
+      setError(getApiErrorMessage(err, "Unable to delete bank account."));
     }
   };
 
@@ -149,15 +236,12 @@ export default function BankAccounts() {
         <Box>
           <Typography sx={{ fontSize: 24, fontWeight: 700 }}>Bank Accounts</Typography>
           <Typography sx={{ fontSize: 13, color: "text.secondary" }}>
-            Connect accounts now in manual mode. Plaid will activate once approved.
+            Connect live bank accounts with Plaid or add accounts manually.
           </Typography>
         </Box>
         <Stack direction="row" spacing={1}>
-          <Button
-            variant="outlined"
-            onClick={() => setMessage("Coming soon — Plaid integration pending approval.")}
-          >
-            Connect Bank (Plaid)
+          <Button variant="outlined" onClick={onConnectPlaid} disabled={plaidLoading}>
+            {plaidLoading ? "Connecting..." : "Connect Bank (Plaid)"}
           </Button>
           <Button variant="contained" onClick={() => setDialogOpen(true)}>
             Add Bank Account

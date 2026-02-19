@@ -1,8 +1,12 @@
-from datetime import date
-from decimal import Decimal, ROUND_HALF_UP
+import calendar
+import logging
+from datetime import date, timedelta
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from django.conf import settings
+from django.core.mail import send_mail
 from django.core.paginator import Paginator
+from django.db import transaction as db_transaction
 from django.db.models import Sum
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
@@ -18,11 +22,14 @@ from .models import AutoPayEnrollment, Lease, MaintenanceRequest, Notification, 
 from .permissions import IsLandlord, IsTenant
 from .serializers import (
     AutoPayEnrollmentSerializer,
+    LeaseSerializer,
     MaintenanceCommentSerializer,
     MyLeaseSerializer,
     MyMaintenanceSerializer,
     PaymentHistorySerializer,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _tenant_from_request(request):
@@ -35,12 +42,12 @@ def _tenant_from_request(request):
 def _active_lease_for_tenant(tenant):
     if not tenant:
         return None
-    return (
-        Lease.objects.filter(tenant=tenant, is_active=True)
-        .select_related("unit", "unit__property")
-        .order_by("-start_date")
-        .first()
-    )
+    today = timezone.localdate()
+    queryset = Lease.objects.filter(tenant=tenant, is_active=True).select_related("unit", "unit__property")
+    current = queryset.filter(start_date__lte=today, end_date__gte=today).order_by("-start_date").first()
+    if current:
+        return current
+    return queryset.order_by("-start_date").first()
 
 
 def _coerce_int(value, default=None):
@@ -104,6 +111,25 @@ def _notify_user(recipient, organization, title, message, link=""):
         notification_type=Notification.TYPE_GENERAL,
         link=link,
     )
+
+
+def _add_months(start, months):
+    month_index = (start.month - 1) + months
+    year = start.year + (month_index // 12)
+    month = (month_index % 12) + 1
+    day = min(start.day, calendar.monthrange(year, month)[1])
+    return date(year, month, day)
+
+
+def _to_money(value):
+    try:
+        return Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    except (InvalidOperation, TypeError, ValueError):
+        return None
+
+
+def _renewal_child_lease(lease):
+    return lease.renewals.order_by("-start_date", "-id").first()
 
 
 def _get_stripe_client():
@@ -181,6 +207,265 @@ class MyLeaseView(APIView):
         payload = MyLeaseSerializer(lease).data
         payload["has_lease"] = True
         return Response(payload)
+
+
+class LeaseRequestRenewalView(APIView):
+    permission_classes = [IsAuthenticated, IsTenant]
+
+    def post(self, request, pk):
+        tenant = _tenant_from_request(request)
+        if not tenant:
+            return Response(
+                {"detail": "Tenant profile not found."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        lease = get_object_or_404(
+            Lease.objects.select_related("tenant", "unit", "unit__property", "organization", "organization__owner"),
+            id=pk,
+            tenant=tenant,
+            is_active=True,
+        )
+        if not lease.end_date:
+            return Response(
+                {"detail": "This lease does not have an end date."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        days_remaining = (lease.end_date - timezone.localdate()).days
+        if days_remaining < 0 or days_remaining > 90:
+            return Response(
+                {"detail": "Renewal requests are only available within 90 days of lease expiration."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if lease.renewal_status not in {Lease.RENEWAL_NONE, Lease.RENEWAL_ELIGIBLE}:
+            return Response(
+                {"detail": "A renewal request already exists for this lease."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        lease.renewal_status = Lease.RENEWAL_REQUESTED
+        lease.renewal_requested_at = timezone.now()
+        lease.save(update_fields=["renewal_status", "renewal_requested_at", "updated_at"])
+
+        landlord_user = lease.organization.owner if lease.organization and lease.organization.owner_id else None
+        tenant_name = f"{tenant.first_name or ''} {tenant.last_name or ''}".strip() or tenant.email
+        unit_name = lease.unit.unit_number if lease.unit else "Unknown"
+        _notify_user(
+            landlord_user,
+            lease.organization,
+            "Lease renewal requested",
+            f"Tenant {tenant_name} requested lease renewal for Unit {unit_name}.",
+            link="/leases",
+        )
+        if landlord_user and landlord_user.email:
+            try:
+                send_mail(
+                    subject="Lease renewal requested",
+                    message=(
+                        f"Tenant {tenant_name} requested lease renewal for Unit {unit_name}. "
+                        "Review the lease in your dashboard to respond."
+                    ),
+                    from_email=settings.DEFAULT_FROM_EMAIL,
+                    recipient_list=[landlord_user.email],
+                    fail_silently=False,
+                )
+            except Exception:
+                logger.exception("Failed sending lease renewal request email for lease=%s", lease.id)
+
+        return Response(LeaseSerializer(lease).data, status=status.HTTP_200_OK)
+
+
+class LeaseOfferRenewalView(APIView):
+    permission_classes = [IsAuthenticated, IsLandlord]
+
+    def post(self, request, pk):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response(
+                {"detail": "No organization assigned."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        lease = get_object_or_404(
+            Lease.objects.select_related("tenant", "unit", "unit__property", "organization"),
+            id=pk,
+            organization=organization,
+        )
+        renewal_rent = _to_money(request.data.get("renewal_rent"))
+        renewal_term_months = _coerce_int(request.data.get("renewal_term_months"), None)
+        renewal_notes = (request.data.get("renewal_notes") or "").strip()
+
+        if renewal_rent is None or renewal_rent <= 0:
+            return Response(
+                {"detail": "renewal_rent must be a valid positive amount."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if renewal_term_months is None or renewal_term_months <= 0:
+            return Response(
+                {"detail": "renewal_term_months must be a positive integer."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        lease.renewal_status = Lease.RENEWAL_OFFERED
+        lease.renewal_rent = renewal_rent
+        lease.renewal_term_months = renewal_term_months
+        lease.renewal_notes = renewal_notes
+        lease.renewal_offered_at = timezone.now()
+        lease.save(
+            update_fields=[
+                "renewal_status",
+                "renewal_rent",
+                "renewal_term_months",
+                "renewal_notes",
+                "renewal_offered_at",
+                "updated_at",
+            ]
+        )
+
+        tenant_user = _tenant_notification_recipient(lease.tenant)
+        unit_name = lease.unit.unit_number if lease.unit else "Unknown"
+        _notify_user(
+            tenant_user,
+            lease.organization,
+            "Renewal offer received",
+            f"Your landlord has sent a renewal offer for Unit {unit_name}.",
+            link="/my-lease",
+        )
+        if tenant_user and tenant_user.email:
+            try:
+                send_mail(
+                    subject="Your lease renewal offer is ready",
+                    message=(
+                        f"Your landlord sent a renewal offer for Unit {unit_name}.\n\n"
+                        f"Proposed rent: ${renewal_rent}\n"
+                        f"Term: {renewal_term_months} months\n"
+                        f"Notes: {renewal_notes or 'None'}\n\n"
+                        "Log in to your tenant portal to review and respond."
+                    ),
+                    from_email=settings.DEFAULT_FROM_EMAIL,
+                    recipient_list=[tenant_user.email],
+                    fail_silently=False,
+                )
+            except Exception:
+                logger.exception("Failed sending renewal offer email for lease=%s", lease.id)
+
+        return Response(LeaseSerializer(lease).data, status=status.HTTP_200_OK)
+
+
+class LeaseAcceptRenewalView(APIView):
+    permission_classes = [IsAuthenticated, IsTenant]
+
+    def post(self, request, pk):
+        tenant = _tenant_from_request(request)
+        if not tenant:
+            return Response(
+                {"detail": "Tenant profile not found."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        lease = get_object_or_404(
+            Lease.objects.select_related("tenant", "unit", "unit__property", "organization", "organization__owner"),
+            id=pk,
+            tenant=tenant,
+            is_active=True,
+        )
+        if lease.renewal_status != Lease.RENEWAL_OFFERED:
+            return Response(
+                {"detail": "No active renewal offer is available for this lease."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if lease.renewal_rent is None or not lease.renewal_term_months:
+            return Response(
+                {"detail": "Renewal offer details are incomplete."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if _renewal_child_lease(lease):
+            return Response(
+                {"detail": "A renewal lease has already been created for this lease."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        start_date = lease.end_date + timedelta(days=1)
+        end_date = _add_months(start_date, int(lease.renewal_term_months))
+
+        with db_transaction.atomic():
+            new_lease = Lease.objects.create(
+                unit=lease.unit,
+                tenant=lease.tenant,
+                organization=lease.organization,
+                start_date=start_date,
+                end_date=end_date,
+                monthly_rent=lease.renewal_rent,
+                security_deposit=lease.security_deposit,
+                signature_status=Lease.SIGNATURE_DRAFT,
+                is_active=True,
+                parent_lease=lease,
+            )
+            lease.renewal_status = Lease.RENEWAL_RENEWED
+            lease.save(update_fields=["renewal_status", "updated_at"])
+
+        tenant_user = _tenant_notification_recipient(tenant)
+        landlord_user = lease.organization.owner if lease.organization and lease.organization.owner_id else None
+        tenant_name = f"{tenant.first_name or ''} {tenant.last_name or ''}".strip() or tenant.email
+        unit_name = lease.unit.unit_number if lease.unit else "Unknown"
+
+        _notify_user(
+            tenant_user,
+            lease.organization,
+            "Renewal accepted",
+            "Renewal accepted. Your new lease is being prepared.",
+            link="/my-lease",
+        )
+        _notify_user(
+            landlord_user,
+            lease.organization,
+            "Renewal accepted by tenant",
+            f"Tenant {tenant_name} accepted the renewal offer for Unit {unit_name}.",
+            link="/leases",
+        )
+
+        return Response(LeaseSerializer(new_lease).data, status=status.HTTP_201_CREATED)
+
+
+class LeaseDeclineRenewalView(APIView):
+    permission_classes = [IsAuthenticated, IsTenant]
+
+    def post(self, request, pk):
+        tenant = _tenant_from_request(request)
+        if not tenant:
+            return Response(
+                {"detail": "Tenant profile not found."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        lease = get_object_or_404(
+            Lease.objects.select_related("tenant", "unit", "unit__property", "organization", "organization__owner"),
+            id=pk,
+            tenant=tenant,
+            is_active=True,
+        )
+        if lease.renewal_status not in {Lease.RENEWAL_REQUESTED, Lease.RENEWAL_OFFERED}:
+            return Response(
+                {"detail": "No renewal request or offer is available to decline for this lease."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        lease.renewal_status = Lease.RENEWAL_DECLINED
+        lease.save(update_fields=["renewal_status", "updated_at"])
+
+        landlord_user = lease.organization.owner if lease.organization and lease.organization.owner_id else None
+        tenant_name = f"{tenant.first_name or ''} {tenant.last_name or ''}".strip() or tenant.email
+        unit_name = lease.unit.unit_number if lease.unit else "Unknown"
+        _notify_user(
+            landlord_user,
+            lease.organization,
+            "Renewal declined",
+            f"Tenant {tenant_name} declined the renewal for Unit {unit_name}.",
+            link="/leases",
+        )
+
+        return Response(LeaseSerializer(lease).data, status=status.HTTP_200_OK)
 
 
 class MyPaymentsView(APIView):

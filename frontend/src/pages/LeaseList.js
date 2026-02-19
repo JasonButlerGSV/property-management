@@ -18,6 +18,7 @@ import {
   Button,
   Card,
   Chip,
+  Checkbox,
   CircularProgress,
   Dialog,
   Divider,
@@ -52,9 +53,12 @@ import { CheckCircle, Search as SearchIcon, VerifiedUser } from "@mui/icons-mate
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
-  createLease,
+  bulkLeaseAction,
   deleteLease,
   downloadDocument,
+  extractList,
+  generateFromTemplate,
+  getDocumentTemplates,
   generateLeaseDocument,
   getLeases,
   getPayments,
@@ -62,9 +66,11 @@ import {
   getTenants,
   getUnits,
   landlordSignLease,
+  offerLeaseRenewal,
   sendLeaseForSigning,
   updateLease,
 } from "../services/api";
+import BulkActionBar from "../components/BulkActionBar";
 
 const ACCENT = "#7C5CFC";
 const MUTED = "rgba(255,255,255,0.55)";
@@ -179,6 +185,55 @@ function leaseStatusMeta(status) {
   return map[status] || map.draft;
 }
 
+function renewalStatusMeta(status) {
+  const normalized = `${status || "none"}`.toLowerCase();
+  const map = {
+    none: {
+      label: "No Renewal",
+      bg: "rgba(156,163,175,0.15)",
+      color: "#9ca3af",
+      border: "rgba(156,163,175,0.35)",
+    },
+    eligible: {
+      label: "Eligible",
+      bg: "rgba(59,130,246,0.15)",
+      color: "#3b82f6",
+      border: "rgba(59,130,246,0.35)",
+    },
+    requested: {
+      label: "Requested",
+      bg: "rgba(245,158,11,0.15)",
+      color: "#f59e0b",
+      border: "rgba(245,158,11,0.35)",
+    },
+    offered: {
+      label: "Offered",
+      bg: "rgba(168,85,247,0.15)",
+      color: "#a855f7",
+      border: "rgba(168,85,247,0.35)",
+    },
+    accepted: {
+      label: "Accepted",
+      bg: "rgba(34,197,94,0.15)",
+      color: "#22c55e",
+      border: "rgba(34,197,94,0.35)",
+    },
+    declined: {
+      label: "Declined",
+      bg: "rgba(239,68,68,0.15)",
+      color: "#ef4444",
+      border: "rgba(239,68,68,0.35)",
+    },
+    renewed: {
+      label: "Renewed",
+      bg: "rgba(34,197,94,0.15)",
+      color: "#22c55e",
+      border: "rgba(34,197,94,0.35)",
+    },
+  };
+  return map[normalized] || map.none;
+}
+
 function resolveLeaseStatus(lease) {
   const endDate = parseDate(lease.end_date);
   const active = Boolean(lease.is_active);
@@ -275,6 +330,7 @@ function LeaseList() {
   const [properties, setProperties] = useState([]);
   const [tenants, setTenants] = useState([]);
   const [payments, setPayments] = useState([]);
+  const [templateOptions, setTemplateOptions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -286,30 +342,38 @@ function LeaseList() {
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedId, setSelectedId] = useState(null);
+  const [selectedLeaseIds, setSelectedLeaseIds] = useState([]);
   const [drawerTab, setDrawerTab] = useState(0);
   const [menuAnchor, setMenuAnchor] = useState(null);
   const [menuLease, setMenuLease] = useState(null);
   const [actionLoading, setActionLoading] = useState("");
 
-  const [renewOpen, setRenewOpen] = useState(false);
-  const [renewValues, setRenewValues] = useState({ startDate: "", endDate: "", monthlyRent: "" });
+  const [offerOpen, setOfferOpen] = useState(false);
+  const [offerLeaseId, setOfferLeaseId] = useState(null);
+  const [offerValues, setOfferValues] = useState({ renewal_rent: "", renewal_term_months: "12", renewal_notes: "" });
   const [snackbar, setSnackbar] = useState({ open: false, message: "", severity: "success" });
 
   const loadData = useCallback(async () => {
     try {
       setLoading(true);
-      const [leaseRes, propertyRes, unitRes, tenantRes, paymentRes] = await Promise.all([
+      const [leaseRes, propertyRes, unitRes, tenantRes, paymentRes, templateRes] = await Promise.all([
         getLeases(),
         getProperties(),
         getUnits(),
         getTenants(),
         getPayments(),
+        getDocumentTemplates(),
       ]);
-      setLeases(leaseRes.data || []);
-      setProperties(propertyRes.data || []);
-      setUnits(unitRes.data || []);
-      setTenants(tenantRes.data || []);
-      setPayments(paymentRes.data || []);
+      const leaseRows = extractList(leaseRes.data);
+      setLeases(leaseRows);
+      setSelectedLeaseIds((previous) =>
+        previous.filter((id) => leaseRows.some((lease) => lease.id === id))
+      );
+      setProperties(extractList(propertyRes.data));
+      setUnits(extractList(unitRes.data));
+      setTenants(extractList(tenantRes.data));
+      setPayments(extractList(paymentRes.data));
+      setTemplateOptions(extractList(templateRes.data));
       setError("");
     } catch (err) {
       setError("Unable to load lease data.");
@@ -318,6 +382,7 @@ function LeaseList() {
       setUnits([]);
       setTenants([]);
       setPayments([]);
+      setTemplateOptions([]);
     } finally {
       setLoading(false);
     }
@@ -351,6 +416,7 @@ function LeaseList() {
       const tenant = lease.tenant_detail || {};
       const status = resolveLeaseStatus(lease);
       const meta = leaseStatusMeta(status);
+      const renewalMeta = renewalStatusMeta(lease.renewal_status);
       return {
         ...lease,
         _unit: unit,
@@ -361,6 +427,7 @@ function LeaseList() {
         _status: status,
         _statusMeta: meta,
         _statusChip: meta,
+        _renewalMeta: renewalMeta,
         _expiration: expirationMeta(lease),
         _workflow: workflowMeta(lease),
         _expiring60: isExpiringSoon(lease, 60),
@@ -428,6 +495,51 @@ function LeaseList() {
     return result;
   }, [enriched, statusFilter, propertyFilter, showExpiringOnly, search, sortOption]);
 
+  const filteredLeaseIds = filtered.map((lease) => lease.id);
+  const allFilteredSelected =
+    filteredLeaseIds.length > 0 &&
+    filteredLeaseIds.every((id) => selectedLeaseIds.includes(id));
+
+  const toggleSelectAllFiltered = (checked) => {
+    if (checked) {
+      setSelectedLeaseIds((previous) =>
+        Array.from(new Set([...previous, ...filteredLeaseIds]))
+      );
+      return;
+    }
+    setSelectedLeaseIds((previous) =>
+      previous.filter((id) => !filteredLeaseIds.includes(id))
+    );
+  };
+
+  const toggleSelectLease = (leaseId, checked) => {
+    setSelectedLeaseIds((previous) => {
+      if (checked) return Array.from(new Set([...previous, leaseId]));
+      return previous.filter((id) => id !== leaseId);
+    });
+  };
+
+  const handleBulkLeaseAction = async (actionName, successMessage) => {
+    if (!selectedLeaseIds.length) return;
+    try {
+      setActionLoading(`bulk-${actionName}`);
+      const response = await bulkLeaseAction({
+        lease_ids: selectedLeaseIds,
+        action: actionName,
+      });
+      await loadData();
+      setSelectedLeaseIds([]);
+      const result = response?.data || {};
+      showSnackbar(
+        `${successMessage} Succeeded: ${result.succeeded || 0}, Failed: ${result.failed || 0}.`
+      );
+    } catch {
+      showSnackbar("Bulk lease action failed", "error");
+    } finally {
+      setActionLoading("");
+    }
+  };
+
   const statCards = useMemo(() => {
     const total = enriched.length;
     const active = enriched.filter((lease) => lease._status === "active").length;
@@ -477,6 +589,23 @@ function LeaseList() {
           backgroundColor: lease._statusMeta.bg,
           color: lease._statusMeta.color,
           border: `1px solid ${lease._statusMeta.border}`,
+          height: 24,
+        }}
+      />
+    );
+  };
+
+  const renewalChip = (lease) => {
+    return (
+      <Chip
+        size="small"
+        label={lease._renewalMeta.label}
+        sx={{
+          fontSize: "0.72rem",
+          fontWeight: 600,
+          backgroundColor: lease._renewalMeta.bg,
+          color: lease._renewalMeta.color,
+          border: `1px solid ${lease._renewalMeta.border}`,
           height: 24,
         }}
       />
@@ -567,37 +696,35 @@ function LeaseList() {
     signature_status: lease.signature_status || "draft",
   });
 
-  const submitRenewal = async () => {
-    if (!selectedLease) return;
+  const submitOfferRenewal = async () => {
+    const targetLease = enriched.find((lease) => lease.id === offerLeaseId) || selectedLease;
+    if (!targetLease) return;
     try {
-      setActionLoading("renewal");
-      await createLease({
-        unit: selectedLease.unit,
-        tenant: selectedLease.tenant,
-        start_date: renewValues.startDate,
-        end_date: renewValues.endDate,
-        monthly_rent: Number(renewValues.monthlyRent || 0),
-        security_deposit: Number(selectedLease.security_deposit || 0),
-        is_active: true,
+      setActionLoading("renewal_offer");
+      await offerLeaseRenewal(targetLease.id, {
+        renewal_rent: Number(offerValues.renewal_rent || 0),
+        renewal_term_months: Number(offerValues.renewal_term_months || 0),
+        renewal_notes: offerValues.renewal_notes || "",
       });
-      showSnackbar("Lease renewed successfully");
-      setRenewOpen(false);
+      showSnackbar("Renewal offer sent");
+      setOfferOpen(false);
+      setOfferLeaseId(null);
       await loadData();
-    } catch {
-      showSnackbar("Unable to create renewal lease", "error");
+    } catch (err) {
+      showSnackbar(err?.response?.data?.detail || "Unable to send renewal offer", "error");
     } finally {
       setActionLoading("");
     }
   };
 
-  const openRenew = (lease) => {
-    const startDate = lease.end_date || lease.start_date || "";
-    const start = parseDate(startDate);
-    const nextEnd = start
-      ? new Date(start.getFullYear(), start.getMonth() + 12, start.getDate()).toISOString().slice(0, 10)
-      : "";
-    setRenewValues({ startDate, endDate: nextEnd, monthlyRent: String(lease.monthly_rent || "") });
-    setRenewOpen(true);
+  const openOfferDialog = (lease) => {
+    setOfferLeaseId(lease.id);
+    setOfferValues({
+      renewal_rent: String(lease.monthly_rent || ""),
+      renewal_term_months: String(lease.renewal_term_months || 12),
+      renewal_notes: lease.renewal_notes || "",
+    });
+    setOfferOpen(true);
   };
 
   const actionGenerate = async (lease) => {
@@ -608,6 +735,26 @@ function LeaseList() {
       showSnackbar("Document generated successfully");
     } catch {
       showSnackbar("Document generation failed", "error");
+    } finally {
+      setActionLoading("");
+    }
+  };
+
+  const actionGenerateFromTemplate = async (lease, templateId) => {
+    try {
+      setActionLoading(`template-${lease.id}`);
+      const response = await generateFromTemplate({
+        template_id: templateId,
+        lease_id: lease.id,
+        output_format: "pdf",
+      });
+      const downloadUrl = response?.data?.download_url;
+      if (downloadUrl) {
+        window.open(downloadUrl, "_blank", "noopener,noreferrer");
+      }
+      showSnackbar("Template document generated");
+    } catch {
+      showSnackbar("Unable to generate template document", "error");
     } finally {
       setActionLoading("");
     }
@@ -724,10 +871,18 @@ function LeaseList() {
     if (lease.tenant_signature && !lease.landlord_signature) {
       menu.push({ action: "landlord_sign", label: "Landlord Sign" });
     }
+    if (`${lease.renewal_status || ""}`.toLowerCase() === "requested") {
+      menu.push({ action: "send_offer", label: "Send Offer" });
+    }
     if (lease._status === "active") {
-      menu.push({ action: "renew", label: "Renew Lease" });
       menu.push({ action: "terminate", label: "Terminate Lease" });
     }
+    templateOptions.forEach((template) => {
+      menu.push({
+        action: `template_generate_${template.id}`,
+        label: `Generate: ${template.name}`,
+      });
+    });
     menu.push({ action: "delete", label: "Delete" });
     return menu;
   };
@@ -735,6 +890,13 @@ function LeaseList() {
   const runMenuAction = async (action, lease) => {
     closeMenu();
     if (!lease) return;
+    if (action.startsWith("template_generate_")) {
+      const templateId = Number(action.replace("template_generate_", ""));
+      if (!Number.isNaN(templateId)) {
+        await actionGenerateFromTemplate(lease, templateId);
+      }
+      return;
+    }
     if (action === "view_tenant") {
       navigate(tenantLink(lease));
       return;
@@ -759,8 +921,8 @@ function LeaseList() {
       await actionLandlordSign(lease);
       return;
     }
-    if (action === "renew") {
-      openRenew(lease);
+    if (action === "send_offer") {
+      openOfferDialog(lease);
       return;
     }
     if (action === "terminate") {
@@ -826,16 +988,16 @@ function LeaseList() {
           View Tenant
         </Button>,
       );
-      if (isExpiringSoon(lease, 60)) {
+      if (`${lease.renewal_status || ""}`.toLowerCase() === "requested") {
         buttons.push(
           <Button
-            key="renew"
+            key="send_offer"
             size="small"
             variant="contained"
-            onClick={() => openRenew(lease)}
+            onClick={() => openOfferDialog(lease)}
             sx={{ backgroundColor: ACCENT }}
           >
-            Renew Lease
+            Send Offer
           </Button>,
         );
       }
@@ -1077,6 +1239,30 @@ function LeaseList() {
       </Box>
 
       <Box sx={{ maxWidth: 1320, mx: "auto", px: { xs: 2, md: 3 }, py: 3 }}>
+        <BulkActionBar
+          selectedCount={selectedLeaseIds.length}
+          actions={[
+            {
+              label: "Send Renewal Notices",
+              onClick: () =>
+                handleBulkLeaseAction(
+                  "send_renewal_notice",
+                  "Bulk renewal notices processed."
+                ),
+              disabled: !selectedLeaseIds.length || actionLoading.startsWith("bulk-"),
+            },
+            {
+              label: "Generate Documents",
+              onClick: () =>
+                handleBulkLeaseAction(
+                  "generate_documents",
+                  "Bulk document generation processed."
+                ),
+              disabled: !selectedLeaseIds.length || actionLoading.startsWith("bulk-"),
+            },
+          ]}
+        />
+
         {filtered.length === 0 ? (
           <Paper
             sx={{
@@ -1112,11 +1298,23 @@ function LeaseList() {
             <Table size="small">
                <TableHead>
                  <TableRow>
+                   <TableCell padding="checkbox" sx={tableHeaderSx}>
+                     <Checkbox
+                       checked={allFilteredSelected}
+                       indeterminate={
+                         !allFilteredSelected &&
+                         selectedLeaseIds.some((id) => filteredLeaseIds.includes(id))
+                       }
+                       onChange={(event) => toggleSelectAllFiltered(event.target.checked)}
+                       sx={{ color: "rgba(255,255,255,0.7)" }}
+                     />
+                   </TableCell>
                    <TableCell sx={tableHeaderSx}>Property · Unit</TableCell>
                    <TableCell sx={tableHeaderSx}>Tenant</TableCell>
                    <TableCell sx={{ ...tableHeaderSx, display: { xs: "none", md: "table-cell" } }}>Term</TableCell>
                    <TableCell sx={tableHeaderSx}>Rent</TableCell>
                    <TableCell sx={tableHeaderSx}>Status</TableCell>
+                   <TableCell sx={tableHeaderSx}>Renewal</TableCell>
                    <TableCell sx={{ ...tableHeaderSx, display: { xs: "none", md: "table-cell" } }}>Expiration</TableCell>
                    <TableCell sx={{ ...tableHeaderSx, textAlign: "right" }}>Actions</TableCell>
                  </TableRow>
@@ -1135,6 +1333,18 @@ function LeaseList() {
                       }}
                       onClick={() => openDrawer(lease)}
                     >
+                      <TableCell
+                        padding="checkbox"
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        <Checkbox
+                          checked={selectedLeaseIds.includes(lease.id)}
+                          onChange={(event) =>
+                            toggleSelectLease(lease.id, event.target.checked)
+                          }
+                          sx={{ color: "rgba(255,255,255,0.7)" }}
+                        />
+                      </TableCell>
                       <TableCell>
                         <Typography variant="body2" sx={{ fontWeight: 600, color: "#fff" }}>
                           {lease._propertyName}
@@ -1171,6 +1381,7 @@ function LeaseList() {
                         </Typography>
                       </TableCell>
                       <TableCell>{statusChip(lease)}</TableCell>
+                      <TableCell>{renewalChip(lease)}</TableCell>
                       <TableCell sx={{ display: { xs: "none", md: "table-cell" } }}>
                           <Box sx={{ display: "inline-flex", alignItems: "center", gap: 0.7, color: expiration.color }}>
                             {expiration.icon}
@@ -1188,6 +1399,21 @@ function LeaseList() {
                               flexWrap: "nowrap",
                             }}
                           >
+                            {`${lease.renewal_status || ""}`.toLowerCase() === "requested" ? (
+                              <Tooltip title="Send Offer">
+                                <IconButton
+                                  size="small"
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    openOfferDialog(lease);
+                                  }}
+                                  sx={{ color: "#f59e0b" }}
+                                  aria-label={`Send renewal offer for lease ${lease.id}`}
+                                >
+                                  <SendRoundedIcon fontSize="small" />
+                                </IconButton>
+                              </Tooltip>
+                            ) : null}
                             <Tooltip title="View">
                               <IconButton
                                 size="small"
@@ -1716,9 +1942,9 @@ function LeaseList() {
                 </Button>
               ) : null}
 
-              {selectedLease._status === "active" && isExpiringSoon(selectedLease, 60) ? (
-                <Button size="small" variant="contained" sx={{ backgroundColor: ACCENT }} onClick={() => openRenew(selectedLease)}>
-                  Renew Lease
+              {`${selectedLease.renewal_status || ""}`.toLowerCase() === "requested" ? (
+                <Button size="small" variant="contained" sx={{ backgroundColor: ACCENT }} onClick={() => openOfferDialog(selectedLease)}>
+                  Send Offer
                 </Button>
               ) : null}
 
@@ -1739,46 +1965,56 @@ function LeaseList() {
 
       <Dialog
         fullScreen={isDialogMobile}
-        open={renewOpen}
-        onClose={() => setRenewOpen(false)}
+        open={offerOpen}
+        onClose={() => setOfferOpen(false)}
         PaperProps={{ sx: { backgroundColor: "#0a0a0f", color: "#fff" } }}
       >
         <Box sx={{ p: 2.5 }}>
           <Typography variant="h6" sx={{ color: "#fff", fontWeight: 700 }}>
-            Renew Lease
+            Send Renewal Offer
           </Typography>
           <Stack spacing={2} sx={{ mt: 1.5 }}>
             <TextField
-              type="date"
-              label="Start date"
-              value={renewValues.startDate}
-              onChange={(event) => setRenewValues((previous) => ({ ...previous, startDate: event.target.value }))}
-              fullWidth
-              size="small"
-              InputLabelProps={{ shrink: true }}
-            />
-            <TextField
-              type="date"
-              label="End date"
-              value={renewValues.endDate}
-              onChange={(event) => setRenewValues((previous) => ({ ...previous, endDate: event.target.value }))}
-              fullWidth
-              size="small"
-              InputLabelProps={{ shrink: true }}
-            />
-            <TextField
-              label="Monthly Rent"
+              label="New rent"
               type="number"
-              value={renewValues.monthlyRent}
-              onChange={(event) => setRenewValues((previous) => ({ ...previous, monthlyRent: event.target.value }))}
+              value={offerValues.renewal_rent}
+              onChange={(event) => setOfferValues((previous) => ({ ...previous, renewal_rent: event.target.value }))}
+              fullWidth
+              size="small"
+            />
+            <TextField
+              select
+              label="Term (months)"
+              value={offerValues.renewal_term_months}
+              onChange={(event) => setOfferValues((previous) => ({ ...previous, renewal_term_months: event.target.value }))}
+              fullWidth
+              size="small"
+            >
+              {[6, 12, 18, 24].map((months) => (
+                <MenuItem key={`offer-term-${months}`} value={String(months)}>
+                  {months} months
+                </MenuItem>
+              ))}
+            </TextField>
+            <TextField
+              label="Notes"
+              value={offerValues.renewal_notes}
+              onChange={(event) => setOfferValues((previous) => ({ ...previous, renewal_notes: event.target.value }))}
+              multiline
+              minRows={3}
               fullWidth
               size="small"
             />
           </Stack>
           <Box sx={{ mt: 2.5, display: "flex", justifyContent: "flex-end", gap: 1 }}>
-            <Button onClick={() => setRenewOpen(false)}>Cancel</Button>
-            <Button variant="contained" sx={{ backgroundColor: ACCENT }} onClick={submitRenewal}>
-              Create Renewal
+            <Button onClick={() => setOfferOpen(false)}>Cancel</Button>
+            <Button
+              variant="contained"
+              sx={{ backgroundColor: ACCENT }}
+              onClick={submitOfferRenewal}
+              disabled={actionLoading === "renewal_offer"}
+            >
+              Send Offer
             </Button>
           </Box>
         </Box>

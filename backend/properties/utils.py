@@ -1,5 +1,9 @@
 from datetime import date
 import io
+import re
+from html import unescape as html_unescape
+from html.parser import HTMLParser
+from xml.sax.saxutils import escape as xml_escape
 
 from django.db.models import Q
 from django.utils import timezone
@@ -9,7 +13,7 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import inch
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from .models import AccountingCategory, ClassificationRule, ImportedTransaction
+from .models import AccountingCategory, ClassificationRule, DocumentTemplate, ImportedTransaction
 from .models import JournalEntryLine, ReconciliationMatch, JournalEntry, LateFeeRule
 
 
@@ -528,6 +532,452 @@ def _build_lease_pdf(lease):
 
 def generate_lease_document(lease):
     return _build_lease_pdf(lease)
+
+
+_PLACEHOLDER_PATTERN = re.compile(r"{{\s*([a-zA-Z0-9_]+)\s*}}")
+
+DEFAULT_DOCUMENT_TEMPLATES = [
+    {
+        "name": "Move-In/Move-Out Checklist",
+        "template_type": "move_in_checklist",
+        "content": """
+<h1>Move-In/Move-Out Inspection Checklist</h1>
+<p><strong>Property:</strong> {{property_name}}</p>
+<p><strong>Unit:</strong> {{unit_number}}</p>
+<p><strong>Tenant:</strong> {{tenant_name}}</p>
+<p><strong>Date:</strong> {{date}}</p>
+<p><strong>Type:</strong> [ ] Move-In  [ ] Move-Out</p>
+<table>
+<tr><th>Area</th><th>Condition</th><th>Notes</th></tr>
+<tr><td>Living Room - Walls</td><td>[ ] Good [ ] Fair [ ] Poor</td><td></td></tr>
+<tr><td>Living Room - Flooring</td><td>[ ] Good [ ] Fair [ ] Poor</td><td></td></tr>
+<tr><td>Living Room - Windows</td><td>[ ] Good [ ] Fair [ ] Poor</td><td></td></tr>
+<tr><td>Kitchen - Countertops</td><td>[ ] Good [ ] Fair [ ] Poor</td><td></td></tr>
+<tr><td>Kitchen - Appliances</td><td>[ ] Good [ ] Fair [ ] Poor</td><td></td></tr>
+<tr><td>Kitchen - Sink/Faucet</td><td>[ ] Good [ ] Fair [ ] Poor</td><td></td></tr>
+<tr><td>Bathroom - Toilet</td><td>[ ] Good [ ] Fair [ ] Poor</td><td></td></tr>
+<tr><td>Bathroom - Tub/Shower</td><td>[ ] Good [ ] Fair [ ] Poor</td><td></td></tr>
+<tr><td>Bathroom - Sink</td><td>[ ] Good [ ] Fair [ ] Poor</td><td></td></tr>
+<tr><td>Bedroom 1 - Walls</td><td>[ ] Good [ ] Fair [ ] Poor</td><td></td></tr>
+<tr><td>Bedroom 1 - Flooring</td><td>[ ] Good [ ] Fair [ ] Poor</td><td></td></tr>
+<tr><td>Bedroom 1 - Closet</td><td>[ ] Good [ ] Fair [ ] Poor</td><td></td></tr>
+<tr><td>Doors/Locks</td><td>[ ] Good [ ] Fair [ ] Poor</td><td></td></tr>
+<tr><td>HVAC System</td><td>[ ] Good [ ] Fair [ ] Poor</td><td></td></tr>
+<tr><td>Smoke Detectors</td><td>[ ] Working [ ] Not Working</td><td></td></tr>
+<tr><td>Other</td><td></td><td></td></tr>
+</table>
+<p><strong>Tenant Signature:</strong> ___________________ <strong>Date:</strong> ___________</p>
+<p><strong>Landlord Signature:</strong> ___________________ <strong>Date:</strong> ___________</p>
+""".strip(),
+    },
+    {
+        "name": "Notice to Vacate",
+        "template_type": "notice_to_vacate",
+        "content": """
+<h1>Notice to Vacate</h1>
+<p>Date: {{date}}</p>
+<p>To: {{tenant_name}}</p>
+<p>Property: {{property_name}}, Unit {{unit_number}}</p>
+<p>Address: {{property_address}}</p>
+<p>Dear {{tenant_name}},</p>
+<p>This letter serves as formal notice that you are required to vacate the above-referenced premises by <strong>{{vacate_date}}</strong>.</p>
+<p>{{reason}}</p>
+<p>Please ensure the unit is returned in the condition outlined in your lease agreement, normal wear and tear excepted. Your security deposit of <strong>{{security_deposit}}</strong> will be handled in accordance with applicable state law.</p>
+<p>If you have any questions, please contact us at {{landlord_email}} or {{landlord_phone}}.</p>
+<p>Sincerely,<br>{{landlord_name}}<br>{{organization_name}}</p>
+""".strip(),
+    },
+    {
+        "name": "Rent Increase Notice",
+        "template_type": "rent_increase_notice",
+        "content": """
+<h1>Notice of Rent Increase</h1>
+<p>Date: {{date}}</p>
+<p>To: {{tenant_name}}</p>
+<p>Property: {{property_name}}, Unit {{unit_number}}</p>
+<p>Dear {{tenant_name}},</p>
+<p>This letter is to inform you that effective <strong>{{effective_date}}</strong>, the monthly rent for your unit will be adjusted from <strong>{{current_rent}}</strong> to <strong>{{new_rent}}</strong>.</p>
+<p>This represents a change of {{change_amount}} ({{change_percent}}%).</p>
+<p>{{additional_notes}}</p>
+<p>All other terms of your lease agreement remain unchanged. If you have any questions or concerns, please do not hesitate to contact us.</p>
+<p>Sincerely,<br>{{landlord_name}}<br>{{organization_name}}</p>
+""".strip(),
+    },
+    {
+        "name": "Late Rent Notice",
+        "template_type": "late_rent_notice",
+        "content": """
+<h1>Late Rent Notice</h1>
+<p>Date: {{date}}</p>
+<p>To: {{tenant_name}}</p>
+<p>Property: {{property_name}}, Unit {{unit_number}}</p>
+<p>Dear {{tenant_name}},</p>
+<p>Our records indicate your rent payment of <strong>{{current_rent}}</strong> due on <strong>{{due_date}}</strong> has not been received.</p>
+<p>Current amount due: <strong>{{amount_due}}</strong></p>
+<p>Late fees to date: <strong>{{late_fee_amount}}</strong></p>
+<p>Please submit payment by <strong>{{pay_by_date}}</strong> to avoid further action.</p>
+<p>If payment has already been made, please disregard this notice and contact us with confirmation.</p>
+<p>Sincerely,<br>{{landlord_name}}<br>{{organization_name}}</p>
+""".strip(),
+    },
+    {
+        "name": "Lease Violation Notice",
+        "template_type": "lease_violation_notice",
+        "content": """
+<h1>Lease Violation Notice</h1>
+<p>Date: {{date}}</p>
+<p>To: {{tenant_name}}</p>
+<p>Property: {{property_name}}, Unit {{unit_number}}</p>
+<p>Dear {{tenant_name}},</p>
+<p>This letter serves as notice that the following lease violation has been observed:</p>
+<p><strong>{{violation_details}}</strong></p>
+<p>Please correct this issue by <strong>{{cure_date}}</strong> to remain in compliance with your lease agreement.</p>
+<p>Failure to cure may result in additional enforcement actions as permitted by law.</p>
+<p>Sincerely,<br>{{landlord_name}}<br>{{organization_name}}</p>
+""".strip(),
+    },
+    {
+        "name": "Maintenance Entry Notice",
+        "template_type": "maintenance_entry_notice",
+        "content": """
+<h1>Notice of Entry for Maintenance</h1>
+<p>Date: {{date}}</p>
+<p>To: {{tenant_name}}</p>
+<p>Property: {{property_name}}, Unit {{unit_number}}</p>
+<p>Dear {{tenant_name}},</p>
+<p>This notice confirms entry to your unit on <strong>{{entry_date}}</strong> between <strong>{{entry_window}}</strong> for the following purpose:</p>
+<p>{{entry_reason}}</p>
+<p>Please ensure reasonable access is available. Contact us immediately with scheduling conflicts.</p>
+<p>Sincerely,<br>{{landlord_name}}<br>{{organization_name}}</p>
+""".strip(),
+    },
+    {
+        "name": "Welcome Letter",
+        "template_type": "welcome_letter",
+        "content": """
+<h1>Welcome Letter</h1>
+<p>Date: {{date}}</p>
+<p>Dear {{tenant_name}},</p>
+<p>Welcome to {{property_name}}, Unit {{unit_number}}. We are excited to have you as a resident.</p>
+<p>Your lease begins on <strong>{{lease_start_date}}</strong>. Monthly rent is <strong>{{current_rent}}</strong>, due on the <strong>{{rent_due_day}}</strong> of each month.</p>
+<p>For maintenance requests, please use the tenant portal or contact us directly at {{landlord_email}}.</p>
+<p>We look forward to serving you.</p>
+<p>Sincerely,<br>{{landlord_name}}<br>{{organization_name}}</p>
+""".strip(),
+    },
+    {
+        "name": "Security Deposit Return Letter",
+        "template_type": "security_deposit_return",
+        "content": """
+<h1>Security Deposit Return Letter</h1>
+<p>Date: {{date}}</p>
+<p>To: {{tenant_name}}</p>
+<p>Former Property: {{property_name}}, Unit {{unit_number}}</p>
+<p>Dear {{tenant_name}},</p>
+<p>This letter confirms the disposition of your security deposit.</p>
+<p>Original deposit: <strong>{{security_deposit}}</strong></p>
+<p>Deductions: <strong>{{deductions}}</strong></p>
+<p>Amount returned: <strong>{{deposit_return_amount}}</strong></p>
+<p>Notes: {{deposit_notes}}</p>
+<p>Thank you for your tenancy.</p>
+<p>Sincerely,<br>{{landlord_name}}<br>{{organization_name}}</p>
+""".strip(),
+    },
+    {
+        "name": "Pet Agreement Addendum",
+        "template_type": "pet_agreement",
+        "content": """
+<h1>Pet Agreement Addendum</h1>
+<p>Date: {{date}}</p>
+<p>Tenant: {{tenant_name}}</p>
+<p>Property: {{property_name}}, Unit {{unit_number}}</p>
+<p>Approved pet type/breed: {{pet_type}}</p>
+<p>Pet name: {{pet_name}}</p>
+<p>Weight: {{pet_weight}}</p>
+<p>Pet deposit/fee: {{pet_fee}}</p>
+<p>The tenant agrees to comply with all pet policies in the lease. Tenant is responsible for damages and nuisance caused by the pet.</p>
+<p><strong>Tenant Signature:</strong> ___________________ <strong>Date:</strong> ___________</p>
+<p><strong>Landlord Signature:</strong> ___________________ <strong>Date:</strong> ___________</p>
+""".strip(),
+    },
+    {
+        "name": "Custom Template",
+        "template_type": "custom",
+        "content": """
+<h1>{{document_title}}</h1>
+<p>Date: {{date}}</p>
+<p>To: {{tenant_name}}</p>
+<p>Property: {{property_name}}, Unit {{unit_number}}</p>
+<p>{{body_text}}</p>
+<p>Sincerely,<br>{{landlord_name}}<br>{{organization_name}}</p>
+""".strip(),
+    },
+]
+
+
+def extract_template_placeholders(content):
+    if not content:
+        return []
+    placeholders = []
+    for match in _PLACEHOLDER_PATTERN.finditer(content):
+        key = (match.group(1) or "").strip()
+        if key and key not in placeholders:
+            placeholders.append(key)
+    return placeholders
+
+
+def render_document_template_content(template_content, context):
+    values = {str(key): "" if value is None else str(value) for key, value in (context or {}).items()}
+
+    def _replace(match):
+        key = (match.group(1) or "").strip()
+        return values.get(key, "")
+
+    return _PLACEHOLDER_PATTERN.sub(_replace, template_content or "")
+
+
+class _TemplateHtmlToBlocksParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.blocks = []
+        self._text_parts = []
+        self._current_text_tag = None
+        self._in_table = False
+        self._table_rows = []
+        self._current_row = None
+        self._in_cell = False
+        self._current_cell_is_header = False
+        self._current_cell_parts = []
+
+    @staticmethod
+    def _normalize_text(value):
+        normalized = html_unescape(value or "")
+        normalized = normalized.replace("\xa0", " ")
+        normalized = re.sub(r"\s+", " ", normalized).strip()
+        return normalized
+
+    def _flush_text_block(self):
+        text = self._normalize_text("".join(self._text_parts))
+        if not text:
+            self._text_parts = []
+            return
+
+        tag = self._current_text_tag or "p"
+        if tag == "li":
+            text = f"- {text}"
+        block_type = tag if tag in {"h1", "h2", "h3"} else "p"
+        self.blocks.append({"type": block_type, "text": text})
+        self._text_parts = []
+        self._current_text_tag = None
+
+    def handle_starttag(self, tag, attrs):
+        normalized = tag.lower()
+        if normalized in {"h1", "h2", "h3", "p", "li"}:
+            self._flush_text_block()
+            self._current_text_tag = normalized
+            return
+
+        if normalized == "br":
+            if self._in_table and self._in_cell:
+                self._current_cell_parts.append(" ")
+            else:
+                self._text_parts.append(" ")
+            return
+
+        if normalized == "table":
+            self._flush_text_block()
+            self._in_table = True
+            self._table_rows = []
+            self._current_row = None
+            return
+
+        if normalized == "tr" and self._in_table:
+            self._current_row = []
+            return
+
+        if normalized in {"td", "th"} and self._in_table:
+            self._in_cell = True
+            self._current_cell_is_header = normalized == "th"
+            self._current_cell_parts = []
+
+    def handle_endtag(self, tag):
+        normalized = tag.lower()
+        if normalized in {"h1", "h2", "h3", "p", "li"}:
+            self._flush_text_block()
+            return
+
+        if normalized in {"td", "th"} and self._in_table and self._in_cell:
+            cell_text = self._normalize_text("".join(self._current_cell_parts))
+            if self._current_row is not None:
+                self._current_row.append(
+                    {
+                        "text": cell_text,
+                        "is_header": self._current_cell_is_header,
+                    }
+                )
+            self._in_cell = False
+            self._current_cell_is_header = False
+            self._current_cell_parts = []
+            return
+
+        if normalized == "tr" and self._in_table:
+            if self._current_row:
+                self._table_rows.append(self._current_row)
+            self._current_row = None
+            return
+
+        if normalized == "table" and self._in_table:
+            if self._table_rows:
+                self.blocks.append({"type": "table", "rows": self._table_rows})
+            self._in_table = False
+            self._table_rows = []
+            self._current_row = None
+
+    def handle_data(self, data):
+        if self._in_table and self._in_cell:
+            self._current_cell_parts.append(data)
+        else:
+            self._text_parts.append(data)
+
+    def close(self):
+        self._flush_text_block()
+        return super().close()
+
+
+def render_template_html_to_pdf(html_content, title="Document"):
+    parser = _TemplateHtmlToBlocksParser()
+    parser.feed(html_content or "")
+    parser.close()
+
+    styles = getSampleStyleSheet()
+    heading = ParagraphStyle(
+        "template_heading",
+        parent=styles["Heading1"],
+        fontName="Helvetica-Bold",
+        fontSize=18,
+        leading=22,
+        textColor=colors.HexColor("#111827"),
+        spaceAfter=8,
+    )
+    subheading = ParagraphStyle(
+        "template_subheading",
+        parent=styles["Heading2"],
+        fontName="Helvetica-Bold",
+        fontSize=14,
+        leading=18,
+        textColor=colors.HexColor("#111827"),
+        spaceAfter=6,
+    )
+    body = ParagraphStyle(
+        "template_body",
+        parent=styles["BodyText"],
+        fontName="Helvetica",
+        fontSize=10.5,
+        leading=14,
+        textColor=colors.HexColor("#1f2937"),
+        spaceAfter=5,
+    )
+
+    output = io.BytesIO()
+    doc = SimpleDocTemplate(
+        output,
+        pagesize=letter,
+        leftMargin=0.7 * inch,
+        rightMargin=0.7 * inch,
+        topMargin=0.7 * inch,
+        bottomMargin=0.7 * inch,
+    )
+    story = []
+
+    if title:
+        story.append(Paragraph(xml_escape(str(title)), heading))
+        story.append(Spacer(1, 0.03 * inch))
+
+    for block in parser.blocks:
+        block_type = block.get("type")
+        if block_type == "table":
+            rows = block.get("rows") or []
+            if not rows:
+                continue
+
+            col_count = max((len(row) for row in rows), default=0)
+            if col_count <= 0:
+                continue
+
+            data = []
+            for row in rows:
+                normalized = [cell.get("text", "") for cell in row]
+                if len(normalized) < col_count:
+                    normalized.extend([""] * (col_count - len(normalized)))
+                data.append(normalized)
+
+            table = Table(data, repeatRows=1, hAlign="LEFT")
+            table_style = [
+                ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#d1d5db")),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("FONTNAME", (0, 0), (-1, -1), "Helvetica"),
+                ("FONTSIZE", (0, 0), (-1, -1), 9),
+                ("LEFTPADDING", (0, 0), (-1, -1), 5),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+                ("TOPPADDING", (0, 0), (-1, -1), 4),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ]
+            first_row = rows[0]
+            if first_row and any(cell.get("is_header") for cell in first_row):
+                table_style.extend(
+                    [
+                        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#f3f4f6")),
+                        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                    ]
+                )
+            table.setStyle(TableStyle(table_style))
+            story.append(table)
+            story.append(Spacer(1, 0.1 * inch))
+            continue
+
+        text = (block.get("text") or "").strip()
+        if not text:
+            continue
+
+        style = body
+        if block_type == "h1":
+            style = heading
+        elif block_type in {"h2", "h3"}:
+            style = subheading
+
+        story.append(Paragraph(xml_escape(text), style))
+
+    if not story:
+        story.append(Paragraph("Document", body))
+
+    doc.build(story)
+    return output.getvalue()
+
+
+def seed_default_templates(organization):
+    if not organization:
+        return []
+
+    created_ids = []
+    for template in DEFAULT_DOCUMENT_TEMPLATES:
+        template_type = template.get("template_type")
+        if DocumentTemplate.objects.filter(
+            organization=organization,
+            template_type=template_type,
+            is_default=True,
+        ).exists():
+            continue
+
+        created = DocumentTemplate.objects.create(
+            organization=organization,
+            name=template.get("name", "Template"),
+            template_type=template_type or DocumentTemplate.TYPE_CUSTOM,
+            content=template.get("content", ""),
+            is_default=True,
+        )
+        created_ids.append(created.id)
+
+    return created_ids
 
 
 def seed_chart_of_accounts(organization):

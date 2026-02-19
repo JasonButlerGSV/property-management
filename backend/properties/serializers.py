@@ -26,6 +26,7 @@ from .models import (
     Bill,
     BillPayment,
     Document,
+    DocumentTemplate,
     Expense,
     RentLedgerEntry,
     Transaction,
@@ -63,6 +64,7 @@ from .models import (
     ListingSyndication,
 )
 from .mixins import resolve_request_organization
+from .utils import extract_template_placeholders
 
 
 class UserSummarySerializer(serializers.ModelSerializer):
@@ -340,7 +342,11 @@ class LeaseSerializer(serializers.ModelSerializer):
     class Meta:
         model = Lease
         fields = "__all__"
-        read_only_fields = ["organization"]
+        read_only_fields = [
+            "organization",
+            "renewal_requested_at",
+            "renewal_offered_at",
+        ]
 
 
 class PaymentSerializer(serializers.ModelSerializer):
@@ -352,14 +358,54 @@ class PaymentSerializer(serializers.ModelSerializer):
         read_only_fields = ["organization"]
 
 
+class MaintenanceWorkOrderSerializer(serializers.ModelSerializer):
+    vendor_name = serializers.CharField(source="vendor.name", read_only=True)
+    maintenance_request_title = serializers.CharField(source="maintenance_request.title", read_only=True)
+
+    class Meta:
+        model = WorkOrder
+        fields = [
+            "id",
+            "maintenance_request",
+            "maintenance_request_title",
+            "vendor",
+            "vendor_name",
+            "title",
+            "description",
+            "status",
+            "priority",
+            "scheduled_date",
+            "completed_date",
+            "estimated_cost",
+            "actual_cost",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = fields
+
+
 class MaintenanceRequestSerializer(serializers.ModelSerializer):
     unit_detail = UnitSerializer(source="unit", read_only=True)
     tenant_detail = TenantSerializer(source="tenant", read_only=True)
+    assigned_vendor_name = serializers.CharField(source="assigned_vendor.name", read_only=True)
+    assigned_vendor_company = serializers.CharField(source="assigned_vendor.company", read_only=True)
+    latest_work_order_status = serializers.SerializerMethodField(read_only=True)
+    work_orders = MaintenanceWorkOrderSerializer(many=True, read_only=True)
 
     class Meta:
         model = MaintenanceRequest
         fields = "__all__"
-        read_only_fields = ["organization"]
+        read_only_fields = [
+            "organization",
+            "assigned_vendor_name",
+            "assigned_vendor_company",
+            "latest_work_order_status",
+            "work_orders",
+        ]
+
+    def get_latest_work_order_status(self, obj):
+        latest_status = obj.work_orders.values_list("status", flat=True).first()
+        return latest_status or None
 
 
 class NotificationSerializer(serializers.ModelSerializer):
@@ -493,6 +539,30 @@ class DocumentSerializer(serializers.ModelSerializer):
         if request and request.user and request.user.is_authenticated:
             validated_data["uploaded_by"] = request.user
         return super().create(validated_data)
+
+
+class DocumentTemplateSerializer(serializers.ModelSerializer):
+    template_type_display = serializers.CharField(source="get_template_type_display", read_only=True)
+    placeholder_fields = serializers.SerializerMethodField()
+
+    class Meta:
+        model = DocumentTemplate
+        fields = [
+            "id",
+            "organization",
+            "name",
+            "template_type",
+            "template_type_display",
+            "content",
+            "is_default",
+            "placeholder_fields",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = ["organization", "is_default", "created_at", "updated_at"]
+
+    def get_placeholder_fields(self, obj):
+        return extract_template_placeholders(obj.content)
 
 
 class RentalApplicationSerializer(serializers.ModelSerializer):
@@ -779,10 +849,13 @@ class VendorListSerializer(serializers.ModelSerializer):
         fields = [
             "id",
             "name",
+            "company",
             "contact_name",
             "email",
             "phone",
             "category",
+            "specialty",
+            "hourly_rate",
             "is_1099_eligible",
             "is_active",
             "total_bills",
@@ -822,11 +895,14 @@ class VendorSerializer(serializers.ModelSerializer):
             "id",
             "organization",
             "name",
+            "company",
             "contact_name",
             "email",
             "phone",
             "address",
             "category",
+            "specialty",
+            "hourly_rate",
             "tax_id",
             "is_1099_eligible",
             "notes",
@@ -905,6 +981,7 @@ class WorkOrderSerializer(serializers.ModelSerializer):
     property_name = serializers.CharField(source="property.name", read_only=True)
     unit_number = serializers.CharField(source="unit.unit_number", read_only=True)
     maintenance_title = serializers.CharField(source="maintenance_request.title", read_only=True)
+    maintenance_request_title = serializers.CharField(source="maintenance_request.title", read_only=True)
     notes = WorkOrderNoteSerializer(many=True, read_only=True)
 
     class Meta:
@@ -915,6 +992,7 @@ class WorkOrderSerializer(serializers.ModelSerializer):
             "property_name",
             "unit_number",
             "maintenance_title",
+            "maintenance_request_title",
             "notes",
             "id",
             "created_at",
@@ -948,11 +1026,14 @@ class WorkOrderListSerializer(serializers.ModelSerializer):
     vendor_id = serializers.IntegerField(read_only=True)
     property_name = serializers.CharField(source="property.name", read_only=True)
     unit_number = serializers.CharField(source="unit.unit_number", read_only=True)
+    maintenance_title = serializers.CharField(source="maintenance_request.title", read_only=True)
 
     class Meta:
         model = WorkOrder
         fields = [
             "id",
+            "maintenance_request",
+            "maintenance_title",
             "title",
             "vendor_name",
             "vendor_id",
@@ -991,6 +1072,15 @@ class WorkOrderCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {"maintenance_request": "maintenance_request does not belong to your organization."}
             )
+        vendor = validated_data.get("vendor")
+        if vendor and vendor.organization_id != maintenance_request.organization_id:
+            raise serializers.ValidationError({"vendor": "vendor does not belong to your organization."})
+
+        if not validated_data.get("title"):
+            validated_data["title"] = maintenance_request.title
+        if not validated_data.get("description"):
+            validated_data["description"] = maintenance_request.description
+
         validated_data["organization"] = maintenance_request.organization
         if maintenance_request.unit_id:
             validated_data["property"] = maintenance_request.unit.property
@@ -998,7 +1088,29 @@ class WorkOrderCreateSerializer(serializers.ModelSerializer):
         else:
             validated_data["property"] = None
             validated_data["unit"] = None
-        return super().create(validated_data)
+        work_order = super().create(validated_data)
+
+        maintenance_updates = []
+        if work_order.vendor_id and maintenance_request.assigned_vendor_id != work_order.vendor_id:
+            maintenance_request.assigned_vendor_id = work_order.vendor_id
+            maintenance_updates.append("assigned_vendor")
+        if work_order.estimated_cost is not None:
+            maintenance_request.estimated_cost = work_order.estimated_cost
+            maintenance_updates.append("estimated_cost")
+        if work_order.scheduled_date:
+            scheduled_value = work_order.scheduled_date
+            if hasattr(scheduled_value, "date"):
+                scheduled_value = scheduled_value.date()
+            maintenance_request.scheduled_date = scheduled_value
+            maintenance_updates.append("scheduled_date")
+        if maintenance_request.status != MaintenanceRequest.STATUS_IN_PROGRESS:
+            maintenance_request.status = MaintenanceRequest.STATUS_IN_PROGRESS
+            maintenance_updates.append("status")
+
+        if maintenance_updates:
+            maintenance_request.save(update_fields=[*set(maintenance_updates), "updated_at"])
+
+        return work_order
 
 
 class VendorWorkOrderSerializer(serializers.ModelSerializer):
@@ -2142,6 +2254,9 @@ class MyLeaseSerializer(serializers.ModelSerializer):
     lease_terms = serializers.SerializerMethodField(read_only=True)
     renewal_eligible = serializers.SerializerMethodField(read_only=True)
     signed_at = serializers.SerializerMethodField(read_only=True)
+    renewal_new_lease_id = serializers.SerializerMethodField(read_only=True)
+    renewal_new_lease_url = serializers.SerializerMethodField(read_only=True)
+    renewal_new_lease_document_url = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = Lease
@@ -2162,6 +2277,16 @@ class MyLeaseSerializer(serializers.ModelSerializer):
             "landlord_phone",
             "lease_terms",
             "renewal_eligible",
+            "renewal_status",
+            "renewal_rent",
+            "renewal_term_months",
+            "renewal_notes",
+            "renewal_requested_at",
+            "renewal_offered_at",
+            "parent_lease",
+            "renewal_new_lease_id",
+            "renewal_new_lease_url",
+            "renewal_new_lease_document_url",
             "signed_at",
         ]
 
@@ -2225,6 +2350,21 @@ class MyLeaseSerializer(serializers.ModelSerializer):
 
     def get_signed_at(self, obj):
         return obj.tenant_signed_date
+
+    def get_renewal_new_lease_id(self, obj):
+        return obj.renewals.order_by("-created_at").values_list("id", flat=True).first()
+
+    def get_renewal_new_lease_url(self, obj):
+        renewal = obj.renewals.order_by("-created_at", "-id").first()
+        if not renewal:
+            return None
+        return f"/api/leases/{renewal.id}/"
+
+    def get_renewal_new_lease_document_url(self, obj):
+        renewal = obj.renewals.order_by("-created_at", "-id").first()
+        if not renewal or not renewal.lease_document_id:
+            return None
+        return f"/api/leases/{renewal.id}/document/download/"
 
 
 class PaymentHistorySerializer(serializers.ModelSerializer):

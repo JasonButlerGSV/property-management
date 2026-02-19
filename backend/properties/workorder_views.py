@@ -50,6 +50,10 @@ class WorkOrderViewSet(OrganizationQuerySetMixin, ModelViewSet):
         if vendor_id:
             queryset = queryset.filter(vendor_id=vendor_id)
 
+        maintenance_request_id = params.get("maintenance_request")
+        if maintenance_request_id:
+            queryset = queryset.filter(maintenance_request_id=maintenance_request_id)
+
         property_id = params.get("property")
         if property_id:
             queryset = queryset.filter(property_id=property_id)
@@ -71,6 +75,51 @@ class WorkOrderViewSet(OrganizationQuerySetMixin, ModelViewSet):
             ordering = "-created_at"
 
         return queryset.order_by(ordering)
+
+    @action(detail=True, methods=["post"], url_path="complete")
+    def complete(self, request, pk=None):
+        work_order = self.get_object()
+        payload = request.data or {}
+
+        update_fields = ["status", "completed_date", "updated_at"]
+        work_order.status = WorkOrder.STATUS_COMPLETED
+        work_order.completed_date = timezone.now()
+
+        actual_cost = payload.get("actual_cost")
+        if actual_cost not in (None, ""):
+            try:
+                normalized_cost = Decimal(str(actual_cost))
+            except Exception:
+                return Response(
+                    {"actual_cost": "actual_cost must be a valid number."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if normalized_cost < 0:
+                return Response(
+                    {"actual_cost": "actual_cost cannot be negative."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            work_order.actual_cost = normalized_cost
+            update_fields.append("actual_cost")
+
+        completion_notes = (payload.get("completion_notes") or "").strip()
+        if completion_notes:
+            work_order.completion_notes = completion_notes
+            update_fields.append("completion_notes")
+
+        work_order.save(update_fields=list(dict.fromkeys(update_fields)))
+
+        maintenance_request = work_order.maintenance_request
+        if maintenance_request:
+            maintenance_updates = ["status", "completed_date", "updated_at"]
+            maintenance_request.status = "completed"
+            maintenance_request.completed_date = timezone.localdate()
+            if work_order.actual_cost is not None:
+                maintenance_request.actual_cost = work_order.actual_cost
+                maintenance_updates.append("actual_cost")
+            maintenance_request.save(update_fields=list(dict.fromkeys(maintenance_updates)))
+
+        return Response(WorkOrderSerializer(work_order).data)
 
     @action(detail=True, methods=["post"], url_path="add-note")
     def add_note(self, request, pk=None):

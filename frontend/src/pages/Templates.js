@@ -1,8 +1,711 @@
-import Documents from "./Documents";
+import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
+import DescriptionIcon from "@mui/icons-material/Description";
+import EditIcon from "@mui/icons-material/Edit";
+import FactCheckIcon from "@mui/icons-material/FactCheck";
+import GavelIcon from "@mui/icons-material/Gavel";
+import HomeIcon from "@mui/icons-material/Home";
+import NotificationImportantIcon from "@mui/icons-material/NotificationImportant";
+import PersonAddAltIcon from "@mui/icons-material/PersonAddAlt";
+import PetsIcon from "@mui/icons-material/Pets";
+import RuleIcon from "@mui/icons-material/Rule";
+import SaveIcon from "@mui/icons-material/Save";
+import WarningAmberIcon from "@mui/icons-material/WarningAmber";
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  CardActions,
+  CardContent,
+  Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  Divider,
+  FormControl,
+  Grid,
+  IconButton,
+  InputLabel,
+  MenuItem,
+  Select,
+  Snackbar,
+  Stack,
+  TextField,
+  Tooltip,
+  Typography,
+} from "@mui/material";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import {
+  createDocumentTemplate,
+  deleteDocumentTemplate,
+  extractList,
+  generateFromTemplate,
+  getDocumentTemplates,
+  getLeases,
+  getProperties,
+  getTenants,
+  getUnits,
+  updateDocumentTemplate,
+} from "../services/api";
+
+const ACCENT = "#7C5CFC";
+
+const TEMPLATE_TYPE_OPTIONS = [
+  { value: "move_in_checklist", label: "Move-In/Move-Out Checklist" },
+  { value: "notice_to_vacate", label: "Notice to Vacate" },
+  { value: "rent_increase_notice", label: "Rent Increase Notice" },
+  { value: "late_rent_notice", label: "Late Rent Notice" },
+  { value: "lease_violation_notice", label: "Lease Violation Notice" },
+  { value: "maintenance_entry_notice", label: "Maintenance Entry Notice" },
+  { value: "welcome_letter", label: "Welcome Letter" },
+  { value: "security_deposit_return", label: "Security Deposit Return Letter" },
+  { value: "pet_agreement", label: "Pet Agreement Addendum" },
+  { value: "custom", label: "Custom Template" },
+];
+
+const PLACEHOLDER_LIBRARY = [
+  "tenant_name",
+  "tenant_first_name",
+  "tenant_last_name",
+  "tenant_email",
+  "tenant_phone",
+  "property_name",
+  "property_address",
+  "unit_number",
+  "organization_name",
+  "landlord_name",
+  "landlord_email",
+  "landlord_phone",
+  "date",
+  "lease_start_date",
+  "lease_end_date",
+  "current_rent",
+  "new_rent",
+  "change_amount",
+  "change_percent",
+  "security_deposit",
+  "amount_due",
+  "document_title",
+  "body_text",
+];
+
+const AUTO_FILLED_PLACEHOLDERS = new Set(PLACEHOLDER_LIBRARY);
+
+const typeIcon = {
+  move_in_checklist: FactCheckIcon,
+  notice_to_vacate: NotificationImportantIcon,
+  rent_increase_notice: WarningAmberIcon,
+  late_rent_notice: WarningAmberIcon,
+  lease_violation_notice: RuleIcon,
+  maintenance_entry_notice: HomeIcon,
+  welcome_letter: PersonAddAltIcon,
+  security_deposit_return: DescriptionIcon,
+  pet_agreement: PetsIcon,
+  custom: AutoAwesomeIcon,
+};
+
+const parsePlaceholders = (content) => {
+  if (!content) return [];
+  const pattern = /{{\s*([a-zA-Z0-9_]+)\s*}}/g;
+  const names = [];
+  let match = pattern.exec(content);
+  while (match) {
+    const key = match[1];
+    if (key && !names.includes(key)) names.push(key);
+    match = pattern.exec(content);
+  }
+  return names;
+};
+
+const renderContent = (content, context) =>
+  String(content || "").replace(/{{\s*([a-zA-Z0-9_]+)\s*}}/g, (_, key) =>
+    context[key] !== undefined && context[key] !== null ? String(context[key]) : ""
+  );
+
+const stripHtml = (value) =>
+  String(value || "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+const todayIso = () => new Date().toISOString().slice(0, 10);
 
 function Templates() {
-  return <Documents templateOnly />;
+  const navigate = useNavigate();
+  const [templates, setTemplates] = useState([]);
+  const [leases, setLeases] = useState([]);
+  const [tenants, setTenants] = useState([]);
+  const [units, setUnits] = useState([]);
+  const [properties, setProperties] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [snackbar, setSnackbar] = useState({ open: false, message: "", severity: "success" });
+
+  const [generateOpen, setGenerateOpen] = useState(false);
+  const [selectedTemplate, setSelectedTemplate] = useState(null);
+  const [selectedLeaseId, setSelectedLeaseId] = useState("");
+  const [selectedTenantId, setSelectedTenantId] = useState("");
+  const [extraFields, setExtraFields] = useState({});
+  const [generateBusy, setGenerateBusy] = useState(false);
+
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editingTemplate, setEditingTemplate] = useState(null);
+  const [editorForm, setEditorForm] = useState({
+    name: "",
+    template_type: "custom",
+    content: "",
+  });
+  const [editorBusy, setEditorBusy] = useState(false);
+
+  const loadData = useCallback(async () => {
+    try {
+      setLoading(true);
+      const [templateRes, leaseRes, tenantRes, unitRes, propertyRes] = await Promise.all([
+        getDocumentTemplates(),
+        getLeases(),
+        getTenants(),
+        getUnits(),
+        getProperties(),
+      ]);
+      setTemplates(extractList(templateRes.data));
+      setLeases(extractList(leaseRes.data));
+      setTenants(extractList(tenantRes.data));
+      setUnits(extractList(unitRes.data));
+      setProperties(extractList(propertyRes.data));
+      setError("");
+    } catch {
+      setError("Unable to load templates.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  const unitById = useMemo(() => {
+    const map = {};
+    units.forEach((unit) => {
+      map[unit.id] = unit;
+    });
+    return map;
+  }, [units]);
+
+  const propertyById = useMemo(() => {
+    const map = {};
+    properties.forEach((property) => {
+      map[property.id] = property;
+    });
+    return map;
+  }, [properties]);
+
+  const tenantById = useMemo(() => {
+    const map = {};
+    tenants.forEach((tenant) => {
+      map[tenant.id] = tenant;
+    });
+    return map;
+  }, [tenants]);
+
+  const leaseById = useMemo(() => {
+    const map = {};
+    leases.forEach((lease) => {
+      map[lease.id] = lease;
+    });
+    return map;
+  }, [leases]);
+
+  const selectedLease = selectedLeaseId ? leaseById[Number(selectedLeaseId)] : null;
+  const selectedTenant = selectedTenantId ? tenantById[Number(selectedTenantId)] : null;
+
+  const autoContext = useMemo(() => {
+    const tenant = selectedTenant || selectedLease?.tenant_detail || null;
+    const lease = selectedLease || null;
+    const unit = lease?.unit_detail || (lease?.unit ? unitById[lease.unit] : null) || null;
+    const property =
+      (unit?.property ? propertyById[unit.property] : null) ||
+      null;
+
+    const tenantName = tenant
+      ? `${tenant.first_name || ""} ${tenant.last_name || ""}`.trim()
+      : "";
+    const tenantEmail = tenant?.email || "";
+    const tenantPhone = tenant?.phone || tenant?.phone_number || "";
+    const propertyAddress = property
+      ? [property.address_line1, property.address_line2, property.city, property.state, property.zip_code]
+          .filter(Boolean)
+          .join(", ")
+      : "";
+
+    return {
+      tenant_name: tenantName,
+      tenant_first_name: tenant?.first_name || "",
+      tenant_last_name: tenant?.last_name || "",
+      tenant_email: tenantEmail,
+      tenant_phone: tenantPhone,
+      property_name: property?.name || "",
+      property_address: propertyAddress,
+      unit_number: unit?.unit_number || "",
+      organization_name: "",
+      landlord_name: "",
+      landlord_email: "",
+      landlord_phone: "",
+      date: todayIso(),
+      lease_start_date: lease?.start_date || "",
+      lease_end_date: lease?.end_date || "",
+      current_rent: lease?.monthly_rent ? `$${Number(lease.monthly_rent).toFixed(2)}` : "",
+      new_rent: "",
+      change_amount: "",
+      change_percent: "",
+      security_deposit: lease?.security_deposit ? `$${Number(lease.security_deposit).toFixed(2)}` : "",
+      amount_due: lease?.monthly_rent ? `$${Number(lease.monthly_rent).toFixed(2)}` : "",
+      document_title: selectedTemplate?.name || "",
+      body_text: "",
+    };
+  }, [propertyById, selectedLease, selectedTemplate, selectedTenant, unitById]);
+
+  const mergedContext = useMemo(() => ({ ...autoContext, ...extraFields }), [autoContext, extraFields]);
+
+  const selectedTemplatePlaceholders = useMemo(
+    () => parsePlaceholders(selectedTemplate?.content || ""),
+    [selectedTemplate]
+  );
+
+  const customPlaceholderFields = useMemo(
+    () => selectedTemplatePlaceholders.filter((name) => !AUTO_FILLED_PLACEHOLDERS.has(name)),
+    [selectedTemplatePlaceholders]
+  );
+
+  const previewHtml = useMemo(() => {
+    if (!selectedTemplate) return "";
+    return renderContent(selectedTemplate.content, mergedContext);
+  }, [selectedTemplate, mergedContext]);
+
+  const handleOpenGenerate = (template) => {
+    setSelectedTemplate(template);
+    setSelectedLeaseId("");
+    setSelectedTenantId("");
+    setExtraFields({});
+    setGenerateOpen(true);
+  };
+
+  const handleGenerate = async (mode = "pdf", sendMode = false) => {
+    if (!selectedTemplate) return;
+    try {
+      setGenerateBusy(true);
+      const payload = {
+        template_id: selectedTemplate.id,
+        lease_id: selectedLeaseId ? Number(selectedLeaseId) : undefined,
+        tenant_id: selectedTenantId ? Number(selectedTenantId) : undefined,
+        extra_fields: extraFields,
+        output_format: mode,
+      };
+      const response = await generateFromTemplate(payload);
+      const downloadUrl = response?.data?.download_url;
+      if (downloadUrl) {
+        window.open(downloadUrl, "_blank", "noopener,noreferrer");
+      }
+      if (sendMode) {
+        if (selectedTenant) {
+          navigate("/messages", { state: { composeTo: selectedTenant } });
+        }
+        setSnackbar({
+          open: true,
+          severity: "success",
+          message: "Document generated. Continue in Messages to send notice.",
+        });
+      } else {
+        setSnackbar({ open: true, severity: "success", message: "Document generated." });
+      }
+      setGenerateOpen(false);
+    } catch {
+      setSnackbar({
+        open: true,
+        severity: "error",
+        message: "Unable to generate document from template.",
+      });
+    } finally {
+      setGenerateBusy(false);
+    }
+  };
+
+  const openCreateEditor = () => {
+    setEditingTemplate(null);
+    setEditorForm({
+      name: "",
+      template_type: "custom",
+      content:
+        "<h1>{{document_title}}</h1>\n<p>Date: {{date}}</p>\n<p>To: {{tenant_name}}</p>\n<p>{{body_text}}</p>\n<p>Sincerely,<br>{{landlord_name}}<br>{{organization_name}}</p>",
+    });
+    setEditorOpen(true);
+  };
+
+  const openEditEditor = (template) => {
+    setEditingTemplate(template);
+    setEditorForm({
+      name: template.name || "",
+      template_type: template.template_type || "custom",
+      content: template.content || "",
+    });
+    setEditorOpen(true);
+  };
+
+  const handleSaveTemplate = async () => {
+    if (!editorForm.name.trim() || !editorForm.content.trim()) {
+      setSnackbar({
+        open: true,
+        severity: "error",
+        message: "Template name and content are required.",
+      });
+      return;
+    }
+    try {
+      setEditorBusy(true);
+      const payload = {
+        name: editorForm.name.trim(),
+        template_type: editorForm.template_type,
+        content: editorForm.content,
+      };
+      if (editingTemplate) {
+        await updateDocumentTemplate(editingTemplate.id, payload);
+      } else {
+        await createDocumentTemplate(payload);
+      }
+      setEditorOpen(false);
+      await loadData();
+      setSnackbar({
+        open: true,
+        severity: "success",
+        message: editingTemplate ? "Template updated." : "Template created.",
+      });
+    } catch {
+      setSnackbar({
+        open: true,
+        severity: "error",
+        message: "Unable to save template.",
+      });
+    } finally {
+      setEditorBusy(false);
+    }
+  };
+
+  const handleDeleteTemplate = async (template) => {
+    if (template.is_default) {
+      setSnackbar({
+        open: true,
+        severity: "error",
+        message: "Default templates cannot be deleted.",
+      });
+      return;
+    }
+    if (!window.confirm(`Delete "${template.name}"?`)) return;
+    try {
+      await deleteDocumentTemplate(template.id);
+      await loadData();
+      setSnackbar({ open: true, severity: "success", message: "Template deleted." });
+    } catch {
+      setSnackbar({ open: true, severity: "error", message: "Unable to delete template." });
+    }
+  };
+
+  return (
+    <Box sx={{ minHeight: "100vh", backgroundColor: "#0a0a0f", color: "#fff", p: { xs: 2, md: 3 } }}>
+      <Stack direction={{ xs: "column", md: "row" }} justifyContent="space-between" alignItems={{ xs: "flex-start", md: "center" }} spacing={2} sx={{ mb: 3 }}>
+        <Box>
+          <Typography variant="h4" sx={{ fontWeight: 700 }}>
+            Templates
+          </Typography>
+          <Typography sx={{ color: "rgba(255,255,255,0.65)", mt: 0.5 }}>
+            Generate standardized notices, checklists, and addendums.
+          </Typography>
+        </Box>
+        <Button variant="contained" startIcon={<SaveIcon />} onClick={openCreateEditor} sx={{ backgroundColor: ACCENT, textTransform: "none" }}>
+          Create Custom Template
+        </Button>
+      </Stack>
+
+      {error ? <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert> : null}
+      {loading ? (
+        <Typography sx={{ color: "rgba(255,255,255,0.7)" }}>Loading templates...</Typography>
+      ) : (
+        <Grid container spacing={2}>
+          {templates.map((template) => {
+            const Icon = typeIcon[template.template_type] || DescriptionIcon;
+            const snippet = stripHtml(template.content).slice(0, 140);
+            const label =
+              TEMPLATE_TYPE_OPTIONS.find((item) => item.value === template.template_type)?.label ||
+              template.template_type;
+
+            return (
+              <Grid item xs={12} md={6} lg={4} key={template.id}>
+                <Card sx={{ height: "100%", backgroundColor: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)" }}>
+                  <CardContent>
+                    <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
+                      <Stack direction="row" spacing={1.2} alignItems="center">
+                        <Box sx={{ width: 34, height: 34, borderRadius: 1, backgroundColor: "rgba(124,92,252,0.18)", display: "grid", placeItems: "center", color: ACCENT }}>
+                          <Icon sx={{ fontSize: 18 }} />
+                        </Box>
+                        <Box>
+                          <Typography sx={{ fontWeight: 700, color: "#fff" }}>{template.name}</Typography>
+                          <Chip size="small" label={label} sx={{ mt: 0.5, bgcolor: "rgba(124,92,252,0.2)", color: "#d7ccff", fontSize: 11 }} />
+                        </Box>
+                      </Stack>
+                      {template.is_default ? (
+                        <Chip label="Default" size="small" sx={{ bgcolor: "rgba(59,130,246,0.18)", color: "#93c5fd" }} />
+                      ) : null}
+                    </Stack>
+                    <Typography sx={{ mt: 1.5, color: "rgba(255,255,255,0.7)", fontSize: 13 }}>
+                      {snippet || "No preview content."}
+                    </Typography>
+                  </CardContent>
+                  <CardActions sx={{ px: 2, pb: 2, pt: 0, justifyContent: "space-between" }}>
+                    <Button size="small" variant="contained" onClick={() => handleOpenGenerate(template)} sx={{ backgroundColor: ACCENT, textTransform: "none" }}>
+                      Generate
+                    </Button>
+                    <Stack direction="row" spacing={0.5}>
+                      <Tooltip title="Edit template">
+                        <IconButton size="small" onClick={() => openEditEditor(template)} sx={{ color: "rgba(255,255,255,0.7)" }}>
+                          <EditIcon fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                      {!template.is_default ? (
+                        <Button size="small" color="error" onClick={() => handleDeleteTemplate(template)} sx={{ textTransform: "none" }}>
+                          Delete
+                        </Button>
+                      ) : null}
+                    </Stack>
+                  </CardActions>
+                </Card>
+              </Grid>
+            );
+          })}
+        </Grid>
+      )}
+
+      <Dialog open={generateOpen} onClose={() => setGenerateOpen(false)} fullWidth maxWidth="md" PaperProps={{ sx: { backgroundColor: "#0d0d14", border: "1px solid rgba(255,255,255,0.08)" } }}>
+        <DialogTitle sx={{ color: "#fff" }}>
+          Generate from Template
+          <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.55)", mt: 0.5 }}>
+            {selectedTemplate?.name || ""}
+          </Typography>
+        </DialogTitle>
+        <DialogContent sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
+          <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
+            <FormControl fullWidth size="small">
+              <InputLabel sx={{ color: "rgba(255,255,255,0.6)" }}>Lease (optional)</InputLabel>
+              <Select
+                value={selectedLeaseId}
+                label="Lease (optional)"
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setSelectedLeaseId(value);
+                  const lease = value ? leaseById[Number(value)] : null;
+                  const leaseTenant = lease?.tenant || lease?.tenant_detail?.id || "";
+                  if (leaseTenant) setSelectedTenantId(String(leaseTenant));
+                }}
+                sx={{ color: "#fff" }}
+              >
+                <MenuItem value="">
+                  <em>None</em>
+                </MenuItem>
+                {leases.map((lease) => {
+                  const tenantName = lease.tenant_detail
+                    ? `${lease.tenant_detail.first_name || ""} ${lease.tenant_detail.last_name || ""}`.trim()
+                    : `Tenant #${lease.tenant}`;
+                  const unitLabel = lease.unit_detail?.unit_number || lease.unit || "-";
+                  return (
+                    <MenuItem key={lease.id} value={String(lease.id)}>
+                      Lease #{lease.id} - {tenantName} - Unit {unitLabel}
+                    </MenuItem>
+                  );
+                })}
+              </Select>
+            </FormControl>
+            <FormControl fullWidth size="small">
+              <InputLabel sx={{ color: "rgba(255,255,255,0.6)" }}>Tenant (optional)</InputLabel>
+              <Select
+                value={selectedTenantId}
+                label="Tenant (optional)"
+                onChange={(event) => setSelectedTenantId(event.target.value)}
+                sx={{ color: "#fff" }}
+              >
+                <MenuItem value="">
+                  <em>None</em>
+                </MenuItem>
+                {tenants.map((tenant) => (
+                  <MenuItem key={tenant.id} value={String(tenant.id)}>
+                    {(tenant.first_name || "") + " " + (tenant.last_name || "")} ({tenant.email || "No email"})
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+          </Stack>
+
+          {customPlaceholderFields.length > 0 ? (
+            <Box>
+              <Typography sx={{ color: "#fff", fontWeight: 600, mb: 1 }}>Custom Fields</Typography>
+              <Grid container spacing={1.2}>
+                {customPlaceholderFields.map((fieldName) => (
+                  <Grid item xs={12} md={6} key={fieldName}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label={fieldName}
+                      value={extraFields[fieldName] || ""}
+                      onChange={(event) =>
+                        setExtraFields((previous) => ({
+                          ...previous,
+                          [fieldName]: event.target.value,
+                        }))
+                      }
+                    />
+                  </Grid>
+                ))}
+              </Grid>
+            </Box>
+          ) : null}
+
+          <Divider sx={{ borderColor: "rgba(255,255,255,0.08)" }} />
+          <Typography sx={{ color: "#fff", fontWeight: 600 }}>Preview</Typography>
+          <Box
+            sx={{
+              maxHeight: 320,
+              overflowY: "auto",
+              backgroundColor: "rgba(255,255,255,0.02)",
+              border: "1px solid rgba(255,255,255,0.08)",
+              borderRadius: 1,
+              p: 2,
+              color: "rgba(255,255,255,0.82)",
+            }}
+            dangerouslySetInnerHTML={{ __html: previewHtml }}
+          />
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button onClick={() => setGenerateOpen(false)} sx={{ color: "rgba(255,255,255,0.55)", textTransform: "none" }}>
+            Cancel
+          </Button>
+          <Button
+            onClick={() => handleGenerate("pdf", false)}
+            disabled={generateBusy || !selectedTemplate}
+            variant="contained"
+            sx={{ backgroundColor: ACCENT, textTransform: "none" }}
+          >
+            Generate PDF
+          </Button>
+          <Button
+            onClick={() => handleGenerate("pdf", true)}
+            disabled={generateBusy || !selectedTemplate}
+            variant="outlined"
+            sx={{ borderColor: ACCENT, color: "#d8ccff", textTransform: "none" }}
+          >
+            Generate &amp; Send to Tenant
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={editorOpen} onClose={() => setEditorOpen(false)} fullWidth maxWidth="lg" PaperProps={{ sx: { backgroundColor: "#0d0d14", border: "1px solid rgba(255,255,255,0.08)" } }}>
+        <DialogTitle sx={{ color: "#fff" }}>
+          {editingTemplate ? "Edit Template" : "Create Custom Template"}
+        </DialogTitle>
+        <DialogContent sx={{ pt: "16px !important" }}>
+          <Grid container spacing={2}>
+            <Grid item xs={12} md={8}>
+              <Stack spacing={2}>
+                <TextField
+                  label="Template Name"
+                  value={editorForm.name}
+                  onChange={(event) =>
+                    setEditorForm((previous) => ({ ...previous, name: event.target.value }))
+                  }
+                  fullWidth
+                  size="small"
+                />
+                <FormControl size="small" fullWidth>
+                  <InputLabel>Template Type</InputLabel>
+                  <Select
+                    label="Template Type"
+                    value={editorForm.template_type}
+                    onChange={(event) =>
+                      setEditorForm((previous) => ({ ...previous, template_type: event.target.value }))
+                    }
+                  >
+                    {TEMPLATE_TYPE_OPTIONS.map((option) => (
+                      <MenuItem key={option.value} value={option.value}>
+                        {option.label}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+                <TextField
+                  label="HTML Content"
+                  value={editorForm.content}
+                  onChange={(event) =>
+                    setEditorForm((previous) => ({ ...previous, content: event.target.value }))
+                  }
+                  fullWidth
+                  multiline
+                  minRows={16}
+                  sx={{ "& textarea": { fontFamily: "Consolas, monospace", fontSize: 13 } }}
+                />
+              </Stack>
+            </Grid>
+            <Grid item xs={12} md={4}>
+              <Box sx={{ p: 2, backgroundColor: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 1 }}>
+                <Typography sx={{ color: "#fff", fontWeight: 700, mb: 1 }}>
+                  Available Placeholders
+                </Typography>
+                <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.55)", mb: 1.5 }}>
+                  Insert placeholders exactly as <code>{"{{placeholder_name}}"}</code>.
+                </Typography>
+                <Stack direction="row" spacing={0.8} useFlexGap flexWrap="wrap">
+                  {PLACEHOLDER_LIBRARY.map((placeholder) => (
+                    <Chip
+                      key={placeholder}
+                      label={`{{${placeholder}}}`}
+                      size="small"
+                      onClick={() =>
+                        setEditorForm((previous) => ({
+                          ...previous,
+                          content: `${previous.content}${previous.content.endsWith("\n") ? "" : "\n"}{{${placeholder}}}`,
+                        }))
+                      }
+                      sx={{
+                        bgcolor: "rgba(124,92,252,0.18)",
+                        color: "#d8ccff",
+                        fontSize: 11,
+                        cursor: "pointer",
+                      }}
+                    />
+                  ))}
+                </Stack>
+              </Box>
+            </Grid>
+          </Grid>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button onClick={() => setEditorOpen(false)} sx={{ color: "rgba(255,255,255,0.55)", textTransform: "none" }}>
+            Cancel
+          </Button>
+          <Button onClick={handleSaveTemplate} disabled={editorBusy} variant="contained" sx={{ backgroundColor: ACCENT, textTransform: "none" }}>
+            Save
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Snackbar
+        open={snackbar.open}
+        autoHideDuration={3500}
+        onClose={() => setSnackbar((prev) => ({ ...prev, open: false }))}
+      >
+        <Alert severity={snackbar.severity} onClose={() => setSnackbar((prev) => ({ ...prev, open: false }))}>
+          {snackbar.message}
+        </Alert>
+      </Snackbar>
+    </Box>
+  );
 }
 
 export default Templates;
-

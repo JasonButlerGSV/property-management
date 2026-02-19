@@ -14,8 +14,13 @@ import CalendarMonthIcon from "@mui/icons-material/CalendarMonth";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import DownloadIcon from "@mui/icons-material/Download";
 import HomeWorkIcon from "@mui/icons-material/HomeWork";
-import { Navigate as Redirect, useNavigate } from "react-router-dom";
-import { getMyLease } from "../services/api";
+import { Navigate as Redirect } from "react-router-dom";
+import {
+  acceptLeaseRenewal,
+  declineLeaseRenewal,
+  getMyLease,
+  requestLeaseRenewal,
+} from "../services/api";
 import { useUser } from "../services/userContext";
 
 const formatCurrency = (value) =>
@@ -62,41 +67,39 @@ const statusPalette = (status) =>
 
 function MyLease() {
   const { role, loading } = useUser();
-  const navigate = useNavigate();
   const [lease, setLease] = useState(null);
   const [loadingLease, setLoadingLease] = useState(true);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [renewalLoading, setRenewalLoading] = useState("");
+
+  const loadLease = async (mountedRef = { current: true }) => {
+    try {
+      setLoadingLease(true);
+      const response = await getMyLease();
+      if (!mountedRef.current) {
+        return;
+      }
+      setLease(response.data || null);
+      setError("");
+    } catch (err) {
+      if (!mountedRef.current) {
+        return;
+      }
+      setError("Unable to load lease details.");
+      setLease(null);
+    } finally {
+      if (mountedRef.current) {
+        setLoadingLease(false);
+      }
+    }
+  };
 
   useEffect(() => {
-    let mounted = true;
-
-    const loadLease = async () => {
-      try {
-        setLoadingLease(true);
-        const response = await getMyLease();
-        if (!mounted) {
-          return;
-        }
-        setLease(response.data || null);
-        setError("");
-      } catch (err) {
-        if (!mounted) {
-          return;
-        }
-        setError("Unable to load lease details.");
-        setLease(null);
-      } finally {
-        if (mounted) {
-          setLoadingLease(false);
-        }
-      }
-    };
-
-    loadLease();
-
+    const mountedRef = { current: true };
+    loadLease(mountedRef);
     return () => {
-      mounted = false;
+      mountedRef.current = false;
     };
   }, []);
 
@@ -108,9 +111,54 @@ function MyLease() {
     return computeProgress(lease.start_date, lease.end_date);
   }, [lease]);
 
-  const handleRequestRenewal = () => {
-    setMessage("Use Messages to request renewal with your landlord.");
-    navigate("/messages");
+  const handleRequestRenewal = async () => {
+    if (!lease?.id) return;
+    try {
+      setRenewalLoading("request");
+      await requestLeaseRenewal(lease.id);
+      await loadLease();
+      setMessage("Renewal request submitted.");
+      setError("");
+    } catch (err) {
+      setError(err?.response?.data?.detail || "Unable to submit renewal request.");
+    } finally {
+      setRenewalLoading("");
+    }
+  };
+
+  const handleAcceptRenewal = async () => {
+    if (!lease?.id) return;
+    try {
+      setRenewalLoading("accept");
+      const response = await acceptLeaseRenewal(lease.id);
+      const newLeaseId = response?.data?.id;
+      setMessage(
+        newLeaseId
+          ? `Renewal accepted. New lease #${newLeaseId} is being prepared.`
+          : "Renewal accepted. Your new lease is being prepared."
+      );
+      await loadLease();
+      setError("");
+    } catch (err) {
+      setError(err?.response?.data?.detail || "Unable to accept renewal offer.");
+    } finally {
+      setRenewalLoading("");
+    }
+  };
+
+  const handleDeclineRenewal = async () => {
+    if (!lease?.id) return;
+    try {
+      setRenewalLoading("decline");
+      await declineLeaseRenewal(lease.id);
+      await loadLease();
+      setMessage("Renewal offer declined.");
+      setError("");
+    } catch (err) {
+      setError(err?.response?.data?.detail || "Unable to decline renewal offer.");
+    } finally {
+      setRenewalLoading("");
+    }
   };
 
   if (!loading && role !== "tenant") {
@@ -268,23 +316,122 @@ function MyLease() {
               <Typography sx={{ color: "text.secondary", fontSize: 13, mb: 1 }}>
                 Your lease ends in {lease.days_remaining} days.
               </Typography>
-              <Typography sx={{ color: "text.secondary", fontSize: 12, mb: 1.2 }}>
-                Renewal requests open within 90 days of expiration.
-              </Typography>
-              <Button
-                variant={lease.renewal_eligible ? "contained" : "outlined"}
-                size="small"
-                startIcon={<CalendarMonthIcon />}
-                disabled={!lease.renewal_eligible}
-                onClick={handleRequestRenewal}
-              >
-                Request Renewal
-              </Button>
-              {!lease.renewal_eligible ? (
-                <Typography sx={{ color: "text.secondary", fontSize: 11.5, mt: 0.9 }}>
-                  This option will be enabled automatically when you are within the renewal window.
-                </Typography>
-              ) : null}
+              {(() => {
+                const status = `${lease.renewal_status || "none"}`.toLowerCase();
+                const withinWindow = Number(lease.days_remaining) >= 0 && Number(lease.days_remaining) <= 90;
+                const canRequest =
+                  withinWindow && ["none", "eligible"].includes(status);
+
+                if (status === "requested") {
+                  return (
+                    <>
+                      <Alert severity="info" sx={{ mb: 1 }}>
+                        Renewal Requested - Waiting for landlord response
+                      </Alert>
+                      <Typography sx={{ color: "text.secondary", fontSize: 12 }}>
+                        Requested: {formatDateTime(lease.renewal_requested_at)}
+                      </Typography>
+                    </>
+                  );
+                }
+
+                if (status === "offered") {
+                  return (
+                    <>
+                      <Alert severity="success" sx={{ mb: 1 }}>
+                        Renewal offer received
+                      </Alert>
+                      <Typography sx={{ color: "text.secondary", fontSize: 12 }}>
+                        New rent: {formatCurrency(lease.renewal_rent)}
+                      </Typography>
+                      <Typography sx={{ color: "text.secondary", fontSize: 12 }}>
+                        Term: {lease.renewal_term_months || "-"} months
+                      </Typography>
+                      <Typography sx={{ color: "text.secondary", fontSize: 12, mb: 1.2 }}>
+                        Notes: {lease.renewal_notes || "-"}
+                      </Typography>
+                      <Typography sx={{ color: "text.secondary", fontSize: 12, mb: 1.2 }}>
+                        Offered: {formatDateTime(lease.renewal_offered_at)}
+                      </Typography>
+                      <Box sx={{ display: "flex", gap: 1 }}>
+                        <Button
+                          variant="contained"
+                          size="small"
+                          disabled={renewalLoading === "accept"}
+                          onClick={handleAcceptRenewal}
+                        >
+                          Accept
+                        </Button>
+                        <Button
+                          variant="outlined"
+                          size="small"
+                          color="error"
+                          disabled={renewalLoading === "decline"}
+                          onClick={handleDeclineRenewal}
+                        >
+                          Decline
+                        </Button>
+                      </Box>
+                    </>
+                  );
+                }
+
+                if (status === "accepted") {
+                  return (
+                    <Alert severity="success">
+                      Renewal accepted! Your new lease is being prepared.
+                    </Alert>
+                  );
+                }
+
+                if (status === "renewed") {
+                  return (
+                    <>
+                      <Alert severity="success" sx={{ mb: 1 }}>
+                        Renewal complete. Your new lease has been created.
+                      </Alert>
+                      {lease.renewal_new_lease_id ? (
+                        <Button
+                          component="a"
+                          href={lease.renewal_new_lease_document_url || lease.renewal_new_lease_url}
+                          size="small"
+                          variant="outlined"
+                          rel="noopener noreferrer"
+                          target="_blank"
+                        >
+                          {lease.renewal_new_lease_document_url ? "Download New Lease" : "View New Lease"}
+                        </Button>
+                      ) : null}
+                    </>
+                  );
+                }
+
+                if (status === "declined") {
+                  return <Alert severity="warning">Renewal declined</Alert>;
+                }
+
+                return (
+                  <>
+                    <Typography sx={{ color: "text.secondary", fontSize: 12, mb: 1.2 }}>
+                      Renewal requests open within 90 days of expiration.
+                    </Typography>
+                    <Button
+                      variant={canRequest ? "contained" : "outlined"}
+                      size="small"
+                      startIcon={<CalendarMonthIcon />}
+                      disabled={!canRequest || renewalLoading === "request"}
+                      onClick={handleRequestRenewal}
+                    >
+                      Request Renewal
+                    </Button>
+                    {!canRequest ? (
+                      <Typography sx={{ color: "text.secondary", fontSize: 11.5, mt: 0.9 }}>
+                        This option will be enabled automatically when you are within the renewal window.
+                      </Typography>
+                    ) : null}
+                  </>
+                );
+              })()}
             </CardContent>
           </Card>
         </>

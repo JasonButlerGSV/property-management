@@ -80,8 +80,8 @@ export default function BankTransactions() {
       getBankAccounts(),
       getAccountingCategories({ tree: false }),
     ]);
-    setAccounts(Array.isArray(accountResponse.data) ? accountResponse.data : []);
-    setCategories(categoryResponse.data);
+    setAccounts(extractList(accountResponse.data));
+    setCategories(extractList(categoryResponse.data));
   }, []);
 
   const loadTransactions = useCallback(async () => {
@@ -91,7 +91,7 @@ export default function BankTransactions() {
     if (filters.date_from) params.date_from = filters.date_from;
     if (filters.date_to) params.date_to = filters.date_to;
     const response = await getBankingTransactions(params);
-    setRows(Array.isArray(response.data) ? response.data : []);
+    setRows(extractList(response.data));
   }, [filters.bank_account, filters.status, filters.date_from, filters.date_to]);
 
   const reloadAll = useCallback(async () => {

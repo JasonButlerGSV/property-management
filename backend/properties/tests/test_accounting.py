@@ -28,9 +28,12 @@ from properties.models import (
     JournalEntry,
     JournalEntryLine,
     Lease,
+    LateFeeRule,
     Organization,
     OwnerStatement,
+    Payment,
     Property,
+    RentLedgerEntry,
     Tenant,
     Transaction,
     Unit,
@@ -973,6 +976,206 @@ class TestAccountingSampleEntries(AccountingTestBase):
         self.assertIn("totals", balance_sheet.data)
         self.assertIn("verification", balance_sheet.data)
         self.assertIn("is_balanced", balance_sheet.data["verification"])
+
+
+class TestGenerateRentCharges(AccountingTestBase):
+    def create_active_lease(self, unit_number="R1", monthly_rent=Decimal("1500.00")):
+        tenant = Tenant.objects.create(
+            organization=self.organization,
+            first_name="Rent",
+            last_name=f"Tenant{unit_number}",
+            email=f"rent.{unit_number.lower()}@acme.test",
+            phone="555-1200",
+        )
+        unit = Unit.objects.create(
+            property=self.property,
+            organization=self.organization,
+            unit_number=unit_number,
+            bedrooms=2,
+            bathrooms=Decimal("1.0"),
+            square_feet=850,
+            rent_amount=monthly_rent,
+            is_available=False,
+        )
+        return Lease.objects.create(
+            unit=unit,
+            tenant=tenant,
+            organization=self.organization,
+            start_date=date(2025, 1, 1),
+            end_date=date(2026, 12, 31),
+            monthly_rent=monthly_rent,
+            security_deposit=monthly_rent,
+            is_active=True,
+        )
+
+    def test_generate_charges_creates_posted_journal_entry_and_lines(self):
+        lease = self.create_active_lease(unit_number="R101", monthly_rent=Decimal("1800.00"))
+
+        response = self.client.post(
+            "/api/accounting/generate-charges/",
+            {"month": "2026-02", "dry_run": False},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+        self.assertEqual(response.data["generated"], 1)
+        self.assertEqual(response.data["skipped"], 0)
+        self.assertEqual(_to_decimal(response.data["total_amount"]), Decimal("1800.00"))
+
+        entry = JournalEntry.objects.get(
+            organization=self.organization,
+            source_type="rent_charge",
+            source_id=lease.id,
+            entry_date=date(2026, 2, 1),
+        )
+        self.assertEqual(entry.status, JournalEntry.STATUS_POSTED)
+        lines = list(entry.lines.order_by("id"))
+        self.assertEqual(len(lines), 2)
+        account_ids = {line.account_id for line in lines}
+        self.assertSetEqual(account_ids, {self.get_account("1100").id, self.get_account("4100").id})
+        self.assertTrue(
+            any(_to_decimal(line.debit_amount) == Decimal("1800.00") for line in lines),
+            "Expected rent charge debit line for accounts receivable.",
+        )
+        self.assertTrue(
+            any(_to_decimal(line.credit_amount) == Decimal("1800.00") for line in lines),
+            "Expected rent charge credit line for rental income.",
+        )
+        self.assertTrue(
+            RentLedgerEntry.objects.filter(
+                organization=self.organization,
+                lease=lease,
+                entry_type=RentLedgerEntry.TYPE_CHARGE,
+                date=date(2026, 2, 1),
+            ).exists()
+        )
+
+    def test_generate_charges_dry_run_does_not_create_entries(self):
+        self.create_active_lease(unit_number="R102", monthly_rent=Decimal("1200.00"))
+
+        response = self.client.post(
+            "/api/accounting/generate-charges/",
+            {"month": "2026-02", "dry_run": True},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+        self.assertEqual(response.data["generated"], 1)
+        self.assertTrue(response.data["dry_run"])
+        self.assertEqual(JournalEntry.objects.filter(organization=self.organization, source_type="rent_charge").count(), 0)
+        self.assertEqual(RentLedgerEntry.objects.filter(organization=self.organization, entry_type=RentLedgerEntry.TYPE_CHARGE).count(), 0)
+
+    def test_generate_charges_prevents_duplicates_for_same_lease_month(self):
+        lease = self.create_active_lease(unit_number="R103", monthly_rent=Decimal("1450.00"))
+
+        first = self.client.post(
+            "/api/accounting/generate-charges/",
+            {"month": "2026-02", "dry_run": False},
+            format="json",
+        )
+        self.assertEqual(first.status_code, status.HTTP_200_OK, first.content)
+        self.assertEqual(first.data["generated"], 1)
+
+        second = self.client.post(
+            "/api/accounting/generate-charges/",
+            {"month": "2026-02", "dry_run": False},
+            format="json",
+        )
+        self.assertEqual(second.status_code, status.HTTP_200_OK, second.content)
+        self.assertEqual(second.data["generated"], 0)
+        self.assertEqual(second.data["skipped"], 1)
+        self.assertEqual(
+            JournalEntry.objects.filter(
+                organization=self.organization,
+                source_type="rent_charge",
+                source_id=lease.id,
+                entry_date=date(2026, 2, 1),
+            ).count(),
+            1,
+        )
+
+    def test_generate_charges_applies_late_fee_for_unpaid_previous_month(self):
+        lease = self.create_active_lease(unit_number="R104", monthly_rent=Decimal("1000.00"))
+
+        january = self.client.post(
+            "/api/accounting/generate-charges/",
+            {"month": "2026-01", "dry_run": False},
+            format="json",
+        )
+        self.assertEqual(january.status_code, status.HTTP_200_OK, january.content)
+        self.assertEqual(january.data["generated"], 1)
+
+        LateFeeRule.objects.create(
+            organization=self.organization,
+            name="Standard Late Fee",
+            grace_period_days=0,
+            fee_type=LateFeeRule.TYPE_FLAT,
+            amount=Decimal("50.00"),
+            max_fee=None,
+            is_active=True,
+            apply_to_all=True,
+        )
+
+        february = self.client.post(
+            "/api/accounting/generate-charges/",
+            {"month": "2026-02", "dry_run": False},
+            format="json",
+        )
+        self.assertEqual(february.status_code, status.HTTP_200_OK, february.content)
+        self.assertEqual(february.data["late_fees_created"], 1)
+
+        late_fee_entry = JournalEntry.objects.get(
+            organization=self.organization,
+            source_type="late_fee",
+            source_id=lease.id,
+            entry_date=date(2026, 2, 1),
+        )
+        lines = list(late_fee_entry.lines.order_by("id"))
+        self.assertEqual(len(lines), 2)
+        account_ids = {line.account_id for line in lines}
+        self.assertSetEqual(account_ids, {self.get_account("1100").id, self.get_account("4200").id})
+        self.assertTrue(
+            any(_to_decimal(line.debit_amount) == Decimal("50.00") for line in lines),
+            "Expected late fee debit line for accounts receivable.",
+        )
+        self.assertTrue(
+            any(_to_decimal(line.credit_amount) == Decimal("50.00") for line in lines),
+            "Expected late fee credit line for late fee income.",
+        )
+
+    def test_rent_roll_includes_charge_status_and_outstanding_balance(self):
+        lease = self.create_active_lease(unit_number="R105", monthly_rent=Decimal("900.00"))
+        current_month = timezone.localdate().strftime("%Y-%m")
+
+        generate = self.client.post(
+            "/api/accounting/generate-charges/",
+            {"month": current_month, "dry_run": False},
+            format="json",
+        )
+        self.assertEqual(generate.status_code, status.HTTP_200_OK, generate.content)
+
+        rent_roll = self.client.get("/api/accounting/rent-roll/", format="json")
+        self.assertEqual(rent_roll.status_code, status.HTTP_200_OK, rent_roll.content)
+        lease_row = next((row for row in rent_roll.data["rows"] if row.get("lease_id") == lease.id), None)
+        self.assertIsNotNone(lease_row)
+        self.assertTrue(lease_row["charge_generated"])
+        self.assertFalse(lease_row["charge_paid"])
+        self.assertEqual(_to_decimal(lease_row["outstanding_balance"]), Decimal("900.00"))
+
+        Payment.objects.create(
+            lease=lease,
+            organization=self.organization,
+            amount=Decimal("900.00"),
+            payment_date=timezone.localdate(),
+            payment_method=Payment.PAYMENT_METHOD_CASH,
+            status=Payment.STATUS_COMPLETED,
+        )
+
+        rent_roll_after_payment = self.client.get("/api/accounting/rent-roll/", format="json")
+        self.assertEqual(rent_roll_after_payment.status_code, status.HTTP_200_OK, rent_roll_after_payment.content)
+        updated_row = next((row for row in rent_roll_after_payment.data["rows"] if row.get("lease_id") == lease.id), None)
+        self.assertIsNotNone(updated_row)
+        self.assertTrue(updated_row["charge_generated"])
+        self.assertTrue(updated_row["charge_paid"])
+        self.assertEqual(_to_decimal(updated_row["outstanding_balance"]), Decimal("0.00"))
 
 
 class TestOwnerPortalEndpoints(AccountingTestBase):

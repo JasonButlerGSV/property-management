@@ -2,9 +2,13 @@ from django.urls import path
 from rest_framework.routers import DefaultRouter
 
 from .payment_views import (
+    AutoPayStatusView,
+    CancelAutoPayView,
+    ConfirmAutoPayView,
     ConfirmStripePaymentView,
     CreatePaymentIntentView,
     PaymentHistoryView,
+    SetupAutoPayView,
 )
 from . import tenant_portal_views
 from . import stripe_onboarding_views
@@ -14,15 +18,20 @@ from .views import (
     AccountingCategoryViewSet,
     AccountingPnLView,
     AccountingPeriodViewSet,
-    ReportingBalanceSheetView,
     AccountingRentRollView,
     AccountingTaxReportView,
     TransactionViewSet,
     OwnerStatementViewSet,
     GenerateOwnerStatementView,
     DocumentViewSet,
+    DocumentTemplateViewSet,
     ExpenseViewSet,
+    GenerateFromTemplateView,
     GenerateChargesView,
+    BulkEmailTenantsView,
+    BulkLateFeeView,
+    BulkMaintenanceUpdateView,
+    BulkLeaseActionView,
     JournalEntryViewSet,
     RecordExpenseView,
     RecordIncomeView,
@@ -64,6 +73,8 @@ from .views import (
     BankAccountListCreateView,
     BankAccountDetailView,
     BankAccountSyncView,
+    PlaidCreateLinkTokenView,
+    PlaidExchangeTokenView,
     ImportedTransactionListCreateView,
     ImportedTransactionDetailView,
     CategorizeTransactionView,
@@ -194,9 +205,49 @@ urlpatterns = [
         name="payments-history",
     ),
     path(
+        "payments/setup-auto-pay/",
+        SetupAutoPayView.as_view(),
+        name="payments-setup-auto-pay",
+    ),
+    path(
+        "payments/confirm-auto-pay/",
+        ConfirmAutoPayView.as_view(),
+        name="payments-confirm-auto-pay",
+    ),
+    path(
+        "payments/cancel-auto-pay/",
+        CancelAutoPayView.as_view(),
+        name="payments-cancel-auto-pay",
+    ),
+    path(
+        "payments/auto-pay-status/",
+        AutoPayStatusView.as_view(),
+        name="payments-auto-pay-status",
+    ),
+    path(
         "my-lease/",
         tenant_portal_views.MyLeaseView.as_view(),
         name="my-lease",
+    ),
+    path(
+        "leases/<int:pk>/request-renewal/",
+        tenant_portal_views.LeaseRequestRenewalView.as_view(),
+        name="lease-request-renewal",
+    ),
+    path(
+        "leases/<int:pk>/offer-renewal/",
+        tenant_portal_views.LeaseOfferRenewalView.as_view(),
+        name="lease-offer-renewal",
+    ),
+    path(
+        "leases/<int:pk>/accept-renewal/",
+        tenant_portal_views.LeaseAcceptRenewalView.as_view(),
+        name="lease-accept-renewal",
+    ),
+    path(
+        "leases/<int:pk>/decline-renewal/",
+        tenant_portal_views.LeaseDeclineRenewalView.as_view(),
+        name="lease-decline-renewal",
     ),
     path(
         "my-payments/",
@@ -367,9 +418,29 @@ urlpatterns = [
         name="stripe-fee-settings",
     ),
     path(
+        "tenants/bulk-email/",
+        BulkEmailTenantsView.as_view(),
+        name="tenants-bulk-email",
+    ),
+    path(
+        "maintenance-requests/bulk-update/",
+        BulkMaintenanceUpdateView.as_view(),
+        name="maintenance-requests-bulk-update",
+    ),
+    path(
+        "leases/bulk-action/",
+        BulkLeaseActionView.as_view(),
+        name="leases-bulk-action",
+    ),
+    path(
         "accounting/generate-charges/",
         GenerateChargesView.as_view(),
         name="accounting-generate-charges",
+    ),
+    path(
+        "accounting/bulk-late-fees/",
+        BulkLateFeeView.as_view(),
+        name="accounting-bulk-late-fees",
     ),
     path(
         "accounting/dashboard/",
@@ -456,10 +527,29 @@ urlpatterns = [
         GenerateOwnerStatementView.as_view(),
         name="accounting-generate-owner-statement",
     ),
+    path(
+        "document-templates/",
+        DocumentTemplateViewSet.as_view({"get": "list", "post": "create"}),
+        name="document-template-list-create",
+    ),
+    path(
+        "document-templates/<int:pk>/",
+        DocumentTemplateViewSet.as_view(
+            {"get": "retrieve", "patch": "partial_update", "delete": "destroy"}
+        ),
+        name="document-template-detail",
+    ),
+    path(
+        "documents/generate-from-template/",
+        GenerateFromTemplateView.as_view(),
+        name="document-generate-from-template",
+    ),
     # Banking
     path("banking/accounts/", BankAccountListCreateView.as_view(), name="banking-accounts"),
     path("banking/accounts/<int:pk>/", BankAccountDetailView.as_view(), name="banking-account-detail"),
     path("banking/accounts/<int:pk>/sync/", BankAccountSyncView.as_view(), name="banking-account-sync"),
+    path("banking/plaid/create-link-token/", PlaidCreateLinkTokenView.as_view(), name="banking-plaid-create-link-token"),
+    path("banking/plaid/exchange-token/", PlaidExchangeTokenView.as_view(), name="banking-plaid-exchange-token"),
     path("banking/transactions/", ImportedTransactionListCreateView.as_view(), name="banking-transactions"),
     path(
         "banking/transactions/<int:pk>/",

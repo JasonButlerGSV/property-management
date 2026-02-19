@@ -13,7 +13,7 @@ import {
   Typography,
 } from "@mui/material";
 import { useCallback, useEffect, useState } from "react";
-import { getOwnerStatements } from "../../services/api";
+import { extractList, getOwnerStatements } from "../../services/api";
 
 const formatCurrency = (value) =>
   Number(value || 0).toLocaleString("en-US", {
@@ -40,7 +40,8 @@ function OwnerStatements() {
       setLoading(true);
       setError("");
       const response = await getOwnerStatements();
-      setStatements(response?.data?.statements || []);
+      const payload = response?.data;
+      setStatements(extractList(payload?.statements ?? payload));
     } catch {
       setError("Unable to load owner statements.");
     } finally {
@@ -150,4 +151,3 @@ function OwnerStatements() {
 }
 
 export default OwnerStatements;
-

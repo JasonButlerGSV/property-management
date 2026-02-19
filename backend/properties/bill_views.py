@@ -60,6 +60,20 @@ class VendorViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
             return VendorListSerializer
         return VendorSerializer
 
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        params = self.request.query_params
+
+        specialty = (params.get("specialty") or "").strip()
+        if specialty:
+            queryset = queryset.filter(specialty=specialty)
+
+        is_active = _coerce_bool(params.get("is_active"))
+        if is_active is not None:
+            queryset = queryset.filter(is_active=is_active)
+
+        return queryset.order_by("name")
+
     @action(detail=True, methods=["get"], url_path="bills")
     def bills(self, request, pk=None):
         vendor = self.get_object()

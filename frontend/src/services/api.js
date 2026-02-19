@@ -203,12 +203,18 @@ export const getTenant = (id) => api.get(`tenants/${id}/`);
 export const createTenant = (data) => api.post("tenants/", data);
 export const updateTenant = (id, data) => api.put(`tenants/${id}/`, data);
 export const deleteTenant = (id) => api.delete(`tenants/${id}/`);
+export const bulkEmailTenants = (payload) => api.post("tenants/bulk-email/", payload);
 
 export const getLeases = () => api.get("leases/");
 export const getLease = (id) => api.get(`leases/${id}/`);
 export const createLease = (data) => api.post("leases/", data);
 export const updateLease = (id, data) => api.put(`leases/${id}/`, data);
 export const deleteLease = (id) => api.delete(`leases/${id}/`);
+export const bulkLeaseAction = (payload) => api.post("leases/bulk-action/", payload);
+export const requestLeaseRenewal = (id) => api.post(`leases/${id}/request-renewal/`);
+export const offerLeaseRenewal = (id, data) => api.post(`leases/${id}/offer-renewal/`, data);
+export const acceptLeaseRenewal = (id) => api.post(`leases/${id}/accept-renewal/`);
+export const declineLeaseRenewal = (id) => api.post(`leases/${id}/decline-renewal/`);
 export const getScreenings = () => api.get("screenings/");
 export const getScreening = (id) => api.get(`screenings/${id}/`);
 export const createScreening = (data) => api.post("screenings/", data);
@@ -230,6 +236,16 @@ export const updateDocument = (id, data) => api.patch(`documents/${id}/`, data);
 export const deleteDocument = (id) => api.delete(`documents/${id}/`);
 export const downloadDocument = (id) =>
   api.get(`documents/${id}/download/`, { responseType: "blob" });
+export const getDocumentTemplates = (params = {}) =>
+  api.get("document-templates/", { params });
+export const createDocumentTemplate = (data) =>
+  api.post("document-templates/", data);
+export const updateDocumentTemplate = (id, data) =>
+  api.patch(`document-templates/${id}/`, data);
+export const deleteDocumentTemplate = (id) =>
+  api.delete(`document-templates/${id}/`);
+export const generateFromTemplate = (payload) =>
+  api.post("documents/generate-from-template/", payload);
 
 export const getExpenses = (params = {}) => api.get("expenses/", { params });
 export const getExpense = (id) => api.get(`expenses/${id}/`);
@@ -245,8 +261,10 @@ export const updateLateFeeRule = (id, data) =>
   api.patch(`accounting/late-fee-rules/${id}/`, data);
 export const deleteLateFeeRule = (id) => api.delete(`accounting/late-fee-rules/${id}/`);
 
-export const generateAccountingCharges = () =>
-  api.post("accounting/generate-charges/");
+export const generateAccountingCharges = (payload = {}) =>
+  api.post("accounting/generate-charges/", payload);
+export const bulkApplyLateFees = (payload) =>
+  api.post("accounting/bulk-late-fees/", payload);
 export const getAccountingDashboard = (params = {}) =>
   api.get("accounting/dashboard/", { params });
 export const getAccountingPnL = (params = {}) =>
@@ -338,6 +356,12 @@ export const createBankAccount = (payload) => api.post("banking/accounts/", payl
 export const updateBankAccount = (id, payload) => api.patch(`banking/accounts/${id}/`, payload);
 export const deleteBankAccount = (id) => api.delete(`banking/accounts/${id}/`);
 export const syncBankAccount = (id) => api.post(`banking/accounts/${id}/sync/`);
+export const createPlaidLinkToken = () => api.post("banking/plaid/create-link-token/");
+export const exchangePlaidToken = (publicToken, institutionName = "") =>
+  api.post("banking/plaid/exchange-token/", {
+    public_token: publicToken,
+    institution_name: institutionName,
+  });
 
 export const getBankingTransactions = (params = {}) =>
   api.get("banking/transactions/", { params });
@@ -437,7 +461,10 @@ export const stripeCustomerPaymentMethod = () => api.get("stripe/customer/paymen
 export const stripeFeeSettings = () => api.get("stripe/fee-settings/");
 export const updateStripeFeeSettings = (data) => api.patch("stripe/fee-settings/", data);
 export const updateFeeSettings = (data) => api.patch("stripe/fee-settings/", data);
-export const getAutoPayStatus = () => api.get("autopay/status/");
+export const getAutoPayStatus = () => api.get("payments/auto-pay-status/");
+export const setupAutoPay = () => api.post("payments/setup-auto-pay/");
+export const confirmAutoPay = (data) => api.post("payments/confirm-auto-pay/", data);
+export const cancelAutoPay = () => api.post("payments/cancel-auto-pay/");
 export const autoPayStatus = getAutoPayStatus;
 export const getAutoPaySetupIntent = () => api.post("autopay/setup-intent/");
 export const autoPaySetupIntent = getAutoPaySetupIntent;
@@ -450,7 +477,7 @@ export const getAutoPayUpdate = (data) => autoPayUpdate(data);
 export const getAutoPayEnrollments = () => api.get("autopay/enrollments/");
 export const getAutopayEnrollments = () => api.get("autopay/enrollments/");
 
-export const getVendors = () => api.get("vendors/");
+export const getVendors = (params = {}) => api.get("vendors/", { params });
 export const getVendor = (id) => api.get(`vendors/${id}/`);
 export const createVendor = (data) => api.post("vendors/", data);
 export const updateVendor = (id, data) => api.patch(`vendors/${id}/`, data);
@@ -506,6 +533,10 @@ export const patchMaintenanceRequest = (id, data) =>
   api.patch(`maintenance-requests/${id}/`, data);
 export const deleteMaintenanceRequest = (id) =>
   api.delete(`maintenance-requests/${id}/`);
+export const bulkUpdateMaintenance = (payload) =>
+  api.post("maintenance-requests/bulk-update/", payload);
+export const assignMaintenanceVendor = (id, data) =>
+  api.post(`maintenance-requests/${id}/assign/`, data);
 export const getMyMaintenance = (params = {}) => api.get("my-maintenance/", { params });
 export const getMyMaintenanceDetail = (id) => api.get(`my-maintenance/${id}/`);
 export const submitMaintenance = (data) => api.post("my-maintenance/", data);
@@ -518,6 +549,8 @@ export const getWorkOrder = (id) => api.get(`work-orders/${id}/`);
 export const createWorkOrder = (data) => api.post("work-orders/", data);
 export const updateWorkOrder = (id, data) => api.patch(`work-orders/${id}/`, data);
 export const deleteWorkOrder = (id) => api.delete(`work-orders/${id}/`);
+export const completeMaintenanceWorkOrder = (id, data = {}) =>
+  api.post(`work-orders/${id}/complete/`, data);
 export const addWorkOrderNote = (id, data) => api.post(`work-orders/${id}/add_note/`, data);
 export const getWorkOrderSummary = () => api.get("work-orders/summary/");
 

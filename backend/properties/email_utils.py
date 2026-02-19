@@ -371,3 +371,30 @@ def send_maintenance_update_email(tenant, maintenance_request, new_status):
         footer_text="Questions? Sign in to your portal for the latest details.",
         plain_message=plain_message,
     )
+
+
+def send_bulk_tenant_message(tenant, subject, message):
+    tenant_email = _clean_text(getattr(tenant, "email", ""))
+    if not tenant_email:
+        return False
+
+    cleaned_subject = _clean_text(subject, "Important Notice")
+    message_text = _clean_text(message)
+    if not message_text:
+        return False
+
+    paragraphs = [line.strip() for line in message_text.splitlines() if line and line.strip()]
+    if not paragraphs:
+        paragraphs = [message_text]
+
+    dashboard_url = f"{settings.FRONTEND_URL}/dashboard"
+    return _send_templated_email(
+        subject=cleaned_subject,
+        recipient_email=tenant_email,
+        heading=cleaned_subject,
+        paragraphs=paragraphs,
+        cta_text="Open Dashboard",
+        cta_url=dashboard_url,
+        footer_text="This message was sent by your property management team.",
+        plain_message=message_text,
+    )

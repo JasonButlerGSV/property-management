@@ -40,6 +40,7 @@ import ContentCopy from "@mui/icons-material/ContentCopy";
 import FileDownload from "@mui/icons-material/FileDownload";
 import {
   deletePayment,
+  extractList,
   getPayments,
   getProperties,
   getTenants,
@@ -90,11 +91,9 @@ const DATE_PRESETS = [
 const AVATAR_COLORS = ["#7c5cfc", "#3b82f6", "#22c55e", "#eab308", "#ef4444", "#8b5cf6", "#06b6d4", "#ec4899"];
 
 const parseList = (payload) => {
-  if (Array.isArray(payload)) {
-    return payload;
-  }
-  if (Array.isArray(payload?.results)) {
-    return payload.results;
+  const extracted = extractList(payload);
+  if (extracted.length > 0 || Array.isArray(payload)) {
+    return extracted;
   }
   if (Array.isArray(payload?.rows)) {
     return payload.rows;
@@ -384,11 +383,11 @@ function PaymentsList() {
           ? [getPayments(), getProperties(), getTenants()]
           : [getPayments(), getProperties()];
       const [paymentsRes, propertiesRes, tenantsRes] = await Promise.all(requests);
-      const rawPayments = parseList(paymentsRes?.data);
-      const rawProperties = parseList(propertiesRes?.data);
+      const rawPayments = extractList(paymentsRes?.data);
+      const rawProperties = extractList(propertiesRes?.data);
       const tenantId =
         role === "tenant"
-          ? resolveForeignId(tenantsRes?.data && parseList(tenantsRes?.data)[0]?.id)
+          ? resolveForeignId(tenantsRes?.data && extractList(tenantsRes?.data)[0]?.id)
           : null;
 
       const tenantFilteredPayments =

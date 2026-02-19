@@ -255,6 +255,11 @@ class Tenant(models.Model):
     email = models.EmailField()
     phone = models.CharField(max_length=30)
     date_of_birth = models.DateField(blank=True, null=True)
+    stripe_customer_id = models.CharField(max_length=200, blank=True)
+    stripe_payment_method_id = models.CharField(max_length=200, blank=True)
+    auto_pay_enabled = models.BooleanField(default=False)
+    auto_pay_day = models.IntegerField(default=1)
+    auto_pay_enrolled_at = models.DateTimeField(null=True, blank=True)
     organization = models.ForeignKey(
         Organization,
         on_delete=models.CASCADE,
@@ -286,7 +291,22 @@ class Lease(models.Model):
         (SIGNATURE_SIGNED, "Signed"),
         (SIGNATURE_DECLINED, "Declined"),
     ]
-
+    RENEWAL_NONE = "none"
+    RENEWAL_ELIGIBLE = "eligible"
+    RENEWAL_REQUESTED = "requested"
+    RENEWAL_OFFERED = "offered"
+    RENEWAL_ACCEPTED = "accepted"
+    RENEWAL_DECLINED = "declined"
+    RENEWAL_RENEWED = "renewed"
+    RENEWAL_STATUS_CHOICES = [
+        (RENEWAL_NONE, "No Renewal"),
+        (RENEWAL_ELIGIBLE, "Eligible"),
+        (RENEWAL_REQUESTED, "Requested by Tenant"),
+        (RENEWAL_OFFERED, "Offer Sent"),
+        (RENEWAL_ACCEPTED, "Accepted"),
+        (RENEWAL_DECLINED, "Declined"),
+        (RENEWAL_RENEWED, "Renewed"),
+    ]
     unit = models.ForeignKey(Unit, on_delete=models.CASCADE, related_name="leases")
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="leases")
     organization = models.ForeignKey(
@@ -324,6 +344,23 @@ class Lease(models.Model):
     landlord_signature = models.CharField(max_length=255, blank=True)
     landlord_signed_date = models.DateTimeField(null=True, blank=True)
     signing_token = models.CharField(max_length=64, unique=True, null=True, blank=True)
+    renewal_status = models.CharField(
+        max_length=20,
+        choices=RENEWAL_STATUS_CHOICES,
+        default=RENEWAL_NONE,
+    )
+    renewal_rent = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    renewal_term_months = models.IntegerField(null=True, blank=True)
+    renewal_notes = models.TextField(blank=True)
+    renewal_requested_at = models.DateTimeField(null=True, blank=True)
+    renewal_offered_at = models.DateTimeField(null=True, blank=True)
+    parent_lease = models.ForeignKey(
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="renewals",
+    )
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -493,6 +530,17 @@ class MaintenanceRequest(models.Model):
     description = models.TextField()
     priority = models.CharField(max_length=20, choices=PRIORITY_CHOICES)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES)
+    assigned_vendor = models.ForeignKey(
+        "Vendor",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="assigned_maintenance_requests",
+    )
+    estimated_cost = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    actual_cost = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    scheduled_date = models.DateField(null=True, blank=True)
+    completed_date = models.DateField(null=True, blank=True)
     timeline = models.JSONField(default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -957,6 +1005,49 @@ class Document(models.Model):
         return f"{self.name} ({self.document_type})"
 
 
+class DocumentTemplate(models.Model):
+    TYPE_MOVE_IN_CHECKLIST = "move_in_checklist"
+    TYPE_NOTICE_TO_VACATE = "notice_to_vacate"
+    TYPE_RENT_INCREASE_NOTICE = "rent_increase_notice"
+    TYPE_LATE_RENT_NOTICE = "late_rent_notice"
+    TYPE_LEASE_VIOLATION_NOTICE = "lease_violation_notice"
+    TYPE_MAINTENANCE_ENTRY_NOTICE = "maintenance_entry_notice"
+    TYPE_WELCOME_LETTER = "welcome_letter"
+    TYPE_SECURITY_DEPOSIT_RETURN = "security_deposit_return"
+    TYPE_PET_AGREEMENT = "pet_agreement"
+    TYPE_CUSTOM = "custom"
+    TEMPLATE_TYPES = [
+        (TYPE_MOVE_IN_CHECKLIST, "Move-In/Move-Out Checklist"),
+        (TYPE_NOTICE_TO_VACATE, "Notice to Vacate"),
+        (TYPE_RENT_INCREASE_NOTICE, "Rent Increase Notice"),
+        (TYPE_LATE_RENT_NOTICE, "Late Rent Notice"),
+        (TYPE_LEASE_VIOLATION_NOTICE, "Lease Violation Notice"),
+        (TYPE_MAINTENANCE_ENTRY_NOTICE, "Maintenance Entry Notice"),
+        (TYPE_WELCOME_LETTER, "Welcome Letter"),
+        (TYPE_SECURITY_DEPOSIT_RETURN, "Security Deposit Return Letter"),
+        (TYPE_PET_AGREEMENT, "Pet Agreement Addendum"),
+        (TYPE_CUSTOM, "Custom Template"),
+    ]
+
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.CASCADE,
+        related_name="document_templates",
+    )
+    name = models.CharField(max_length=200)
+    template_type = models.CharField(max_length=50, choices=TEMPLATE_TYPES)
+    content = models.TextField()
+    is_default = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["name", "id"]
+
+    def __str__(self):
+        return f"{self.name} ({self.template_type})"
+
+
 class Expense(models.Model):
     CATEGORY_MAINTENANCE = "maintenance"
     CATEGORY_INSURANCE = "insurance"
@@ -1051,6 +1142,19 @@ class Vendor(models.Model):
         ("property_management", "Property Management"),
         ("other", "Other"),
     ]
+    SPECIALTY_CHOICES = [
+        ("general", "General Handyman"),
+        ("plumbing", "Plumbing"),
+        ("electrical", "Electrical"),
+        ("hvac", "HVAC"),
+        ("painting", "Painting"),
+        ("landscaping", "Landscaping"),
+        ("cleaning", "Cleaning"),
+        ("roofing", "Roofing"),
+        ("appliance", "Appliance Repair"),
+        ("pest_control", "Pest Control"),
+        ("other", "Other"),
+    ]
 
     organization = models.ForeignKey(
         "Organization", on_delete=models.CASCADE, related_name="vendors", null=True, blank=True
@@ -1063,6 +1167,7 @@ class Vendor(models.Model):
         related_name="vendor_profile",
     )
     name = models.CharField(max_length=200)
+    company = models.CharField(max_length=200, blank=True, default="")
     contact_name = models.CharField(max_length=200, blank=True, default="")
     email = models.EmailField(blank=True, default="")
     phone = models.CharField(max_length=20, blank=True, default="")
@@ -1071,6 +1176,8 @@ class Vendor(models.Model):
     invite_sent_at = models.DateTimeField(null=True, blank=True)
     address = models.TextField(blank=True, default="")
     category = models.CharField(max_length=50, choices=VENDOR_CATEGORY_CHOICES, default="other")
+    specialty = models.CharField(max_length=100, choices=SPECIALTY_CHOICES, blank=True, default="")
+    hourly_rate = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
     tax_id = models.CharField(max_length=20, blank=True, default="", help_text="EIN or SSN for 1099")
     is_1099_eligible = models.BooleanField(default=False)
     notes = models.TextField(blank=True, default="")
@@ -1223,6 +1330,7 @@ class WorkOrder(models.Model):
     STATUS_ACCEPTED = "accepted"
     STATUS_IN_PROGRESS = "in_progress"
     STATUS_COMPLETED = "completed"
+    STATUS_CANCELLED = "cancelled"
     STATUS_REJECTED = "rejected"
 
     STATUS_CHOICES = [
@@ -1230,6 +1338,7 @@ class WorkOrder(models.Model):
         (STATUS_ACCEPTED, "Accepted"),
         (STATUS_IN_PROGRESS, "In Progress"),
         (STATUS_COMPLETED, "Completed"),
+        (STATUS_CANCELLED, "Cancelled"),
         (STATUS_REJECTED, "Rejected"),
     ]
 
@@ -1258,13 +1367,13 @@ class WorkOrder(models.Model):
         "auth.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="assigned_work_orders"
     )
     vendor = models.ForeignKey(
-        "Vendor", on_delete=models.CASCADE, related_name="work_orders", null=True, blank=True
+        "Vendor", on_delete=models.SET_NULL, related_name="work_orders", null=True, blank=True
     )
     source_estimate = models.ForeignKey(
         "Estimate", on_delete=models.SET_NULL, null=True, blank=True, related_name="work_orders"
     )
 
-    title = models.CharField(max_length=200)
+    title = models.CharField(max_length=300)
     description = models.TextField(blank=True, default="")
     priority = models.CharField(max_length=20, choices=PRIORITY_CHOICES, default=PRIORITY_MEDIUM)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_ASSIGNED)

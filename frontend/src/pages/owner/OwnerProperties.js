@@ -15,7 +15,7 @@ import {
   Typography,
 } from "@mui/material";
 import { useCallback, useEffect, useState } from "react";
-import { getOwnerProperties } from "../../services/api";
+import { extractList, getOwnerProperties } from "../../services/api";
 
 const formatCurrency = (value) =>
   Number(value || 0).toLocaleString("en-US", {
@@ -44,7 +44,12 @@ function OwnerProperties() {
       setLoading(true);
       setError("");
       const response = await getOwnerProperties();
-      setPayload(response?.data || { properties: [], portfolio_summary: {} });
+      const data = response?.data;
+      setPayload({
+        ...(data && typeof data === "object" && !Array.isArray(data) ? data : {}),
+        properties: extractList(data?.properties ?? data),
+        portfolio_summary: data?.portfolio_summary || {},
+      });
     } catch {
       setError("Unable to load owner properties.");
     } finally {
@@ -123,4 +128,3 @@ function OwnerProperties() {
 }
 
 export default OwnerProperties;
-

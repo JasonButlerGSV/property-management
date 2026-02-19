@@ -9,7 +9,7 @@ import {
   LinearProgress,
   Typography,
 } from "@mui/material";
-import { getOwnerDashboard } from "../../services/api";
+import { extractList, getOwnerDashboard } from "../../services/api";
 
 const ACCENT = "#7c3aed";
 
@@ -46,7 +46,12 @@ function OwnerDashboard() {
       setLoading(true);
       setError("");
       const response = await getOwnerDashboard();
-      setPayload(response?.data || { properties: [], portfolio_summary: {} });
+      const data = response?.data;
+      setPayload({
+        ...(data && typeof data === "object" && !Array.isArray(data) ? data : {}),
+        properties: extractList(data?.properties ?? data),
+        portfolio_summary: data?.portfolio_summary || {},
+      });
     } catch {
       setError("Unable to load owner dashboard.");
     } finally {

@@ -1,3 +1,4 @@
+from calendar import monthrange
 from datetime import date, timedelta
 from collections import defaultdict
 import csv
@@ -10,13 +11,17 @@ import random
 import uuid
 import hashlib
 
+from django.conf import settings
 from django.contrib.auth.models import User
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.mail import send_mail
 from django.core.files.base import ContentFile
 from django.db import IntegrityError, transaction as db_transaction
 from django.db.models import Case, DecimalField, ExpressionWrapper, F, Q, Sum, Value, Count, Max, IntegerField, When
 from django.db.models.functions import Coalesce, TruncMonth
 from django.http import FileResponse, HttpResponse
 from xml.sax.saxutils import escape
+from django.template.defaultfilters import slugify
 from django.utils import timezone
 from rest_framework_simplejwt.views import TokenObtainPairView
 from rest_framework import status, viewsets
@@ -39,6 +44,7 @@ from .models import (
     ReconciliationMatch,
     TransactionImport,
     Document,
+    DocumentTemplate,
     Expense,
     Lease,
     LateFeeRule,
@@ -64,11 +70,14 @@ from .models import (
     Vendor,
     VendorInvitation,
     UserProfile,
+    WorkOrder,
 )
-from .permissions import IsLandlord, IsOrgAdmin
+from .permissions import IsLandlord, IsOrgAdmin, IsTenant
+from .rent_charges import generate_rent_charges_for_organization
 from .serializers import (
     AccountingCategorySerializer,
     DocumentSerializer,
+    DocumentTemplateSerializer,
     ExpenseSerializer,
     LeaseSerializer,
     LateFeeRuleSerializer,
@@ -107,7 +116,11 @@ from .serializers import (
 )
 from .signals import recalculate_lease_balances
 from .utils import (
+    extract_template_placeholders,
     generate_lease_document,
+    render_document_template_content,
+    render_template_html_to_pdf,
+    seed_default_templates,
     seed_chart_of_accounts,
     apply_classification_rules,
     auto_match_reconciliation,
@@ -125,11 +138,41 @@ from .emails import (
 )
 from .email_utils import (
     generate_verification_token,
+    send_bulk_tenant_message,
     send_lease_welcome_email,
     send_maintenance_update_email,
     send_verification_email,
     send_welcome_email,
 )
+
+try:
+    from plaid import ApiClient, Configuration, Environment
+    from plaid.api import plaid_api
+    from plaid.model.accounts_get_request import AccountsGetRequest
+    from plaid.model.country_code import CountryCode
+    from plaid.model.institutions_get_by_id_request import InstitutionsGetByIdRequest
+    from plaid.model.item_get_request import ItemGetRequest
+    from plaid.model.item_public_token_exchange_request import ItemPublicTokenExchangeRequest
+    from plaid.model.link_token_create_request import LinkTokenCreateRequest
+    from plaid.model.link_token_create_request_user import LinkTokenCreateRequestUser
+    from plaid.model.products import Products
+    from plaid.model.transactions_get_request import TransactionsGetRequest
+    from plaid.model.transactions_get_request_options import TransactionsGetRequestOptions
+except ImportError:
+    ApiClient = None
+    Configuration = None
+    Environment = None
+    plaid_api = None
+    AccountsGetRequest = None
+    CountryCode = None
+    InstitutionsGetByIdRequest = None
+    ItemGetRequest = None
+    ItemPublicTokenExchangeRequest = None
+    LinkTokenCreateRequest = None
+    LinkTokenCreateRequestUser = None
+    Products = None
+    TransactionsGetRequest = None
+    TransactionsGetRequestOptions = None
 
 SITEMAP_BASE_URL = "https://www.onyx-pm.com"
 
@@ -467,6 +510,167 @@ def _ensure_chart_of_accounts(organization):
         logger.exception(
             "Failed to seed default chart of accounts for organization=%s", organization.id
         )
+
+
+_TEMPLATE_TYPE_TO_DOCUMENT_TYPE = {
+    DocumentTemplate.TYPE_MOVE_IN_CHECKLIST: Document.TYPE_INSPECTION_REPORT,
+    DocumentTemplate.TYPE_NOTICE_TO_VACATE: Document.TYPE_NOTICE,
+    DocumentTemplate.TYPE_RENT_INCREASE_NOTICE: Document.TYPE_NOTICE,
+    DocumentTemplate.TYPE_LATE_RENT_NOTICE: Document.TYPE_NOTICE,
+    DocumentTemplate.TYPE_LEASE_VIOLATION_NOTICE: Document.TYPE_NOTICE,
+    DocumentTemplate.TYPE_MAINTENANCE_ENTRY_NOTICE: Document.TYPE_NOTICE,
+    DocumentTemplate.TYPE_WELCOME_LETTER: Document.TYPE_OTHER,
+    DocumentTemplate.TYPE_SECURITY_DEPOSIT_RETURN: Document.TYPE_NOTICE,
+    DocumentTemplate.TYPE_PET_AGREEMENT: Document.TYPE_LEASE_AGREEMENT,
+    DocumentTemplate.TYPE_CUSTOM: Document.TYPE_OTHER,
+}
+
+
+def _ensure_default_document_templates(organization):
+    if not organization:
+        return
+    try:
+        seed_default_templates(organization)
+    except Exception:
+        logger.exception(
+            "Failed to seed default document templates for organization=%s",
+            organization.id,
+        )
+
+
+def _template_document_type(template_type):
+    return _TEMPLATE_TYPE_TO_DOCUMENT_TYPE.get(template_type, Document.TYPE_OTHER)
+
+
+def _format_money(value):
+    if value in (None, ""):
+        return ""
+    try:
+        return f"${Decimal(str(value)):,.2f}"
+    except (ArithmeticError, TypeError, ValueError):
+        return str(value)
+
+
+def _to_decimal_or_none(value):
+    if value in (None, ""):
+        return None
+    normalized = str(value).replace("$", "").replace(",", "").replace("%", "").strip()
+    if not normalized:
+        return None
+    try:
+        return Decimal(normalized)
+    except (ArithmeticError, TypeError, ValueError):
+        return None
+
+
+def _build_property_address(property_obj):
+    if not property_obj:
+        return ""
+    parts = [
+        property_obj.address_line1 or "",
+        property_obj.address_line2 or "",
+    ]
+    city_state_zip = ", ".join(
+        [part for part in [property_obj.city, property_obj.state, property_obj.zip_code] if part]
+    ).strip()
+    if city_state_zip:
+        parts.append(city_state_zip)
+    return ", ".join([part for part in parts if part]).strip()
+
+
+def _resolve_landlord_name(request, organization):
+    user = getattr(request, "user", None)
+    if user and user.is_authenticated:
+        full_name = f"{user.first_name or ''} {user.last_name or ''}".strip()
+        if full_name:
+            return full_name
+        if user.username:
+            return user.username
+
+    owner = getattr(organization, "owner", None)
+    if owner:
+        owner_name = f"{owner.first_name or ''} {owner.last_name or ''}".strip()
+        if owner_name:
+            return owner_name
+        if owner.username:
+            return owner.username
+    return "Property Manager"
+
+
+def _build_template_context(request, organization, lease=None, tenant=None, extra_fields=None):
+    unit = None
+    property_obj = None
+    if lease:
+        unit = lease.unit
+        property_obj = lease.unit.property if lease.unit else None
+        tenant = tenant or lease.tenant
+
+    tenant_first_name = getattr(tenant, "first_name", "") if tenant else ""
+    tenant_last_name = getattr(tenant, "last_name", "") if tenant else ""
+    tenant_name = f"{tenant_first_name} {tenant_last_name}".strip()
+    tenant_name = tenant_name or "Tenant"
+
+    landlord_email = ""
+    if getattr(request, "user", None) and request.user.is_authenticated:
+        landlord_email = request.user.email or ""
+    if not landlord_email:
+        owner = getattr(organization, "owner", None)
+        landlord_email = getattr(owner, "email", "") if owner else ""
+
+    current_rent = getattr(lease, "monthly_rent", None)
+    security_deposit = getattr(lease, "security_deposit", None)
+
+    context = {
+        "organization_name": organization.name if organization else "",
+        "landlord_name": _resolve_landlord_name(request, organization),
+        "landlord_email": landlord_email,
+        "landlord_phone": "",
+        "tenant_name": tenant_name,
+        "tenant_first_name": tenant_first_name,
+        "tenant_last_name": tenant_last_name,
+        "tenant_email": getattr(tenant, "email", "") if tenant else "",
+        "tenant_phone": getattr(tenant, "phone", "") if tenant else "",
+        "property_name": getattr(property_obj, "name", "") if property_obj else "",
+        "property_address": _build_property_address(property_obj),
+        "unit_number": getattr(unit, "unit_number", "") if unit else "",
+        "lease_start_date": str(lease.start_date) if lease and lease.start_date else "",
+        "lease_end_date": str(lease.end_date) if lease and lease.end_date else "",
+        "current_rent": _format_money(current_rent),
+        "new_rent": "",
+        "change_amount": "",
+        "change_percent": "",
+        "security_deposit": _format_money(security_deposit),
+        "amount_due": _format_money(current_rent),
+        "rent_due_day": "1",
+        "date": timezone.localdate().isoformat(),
+        "document_title": "",
+        "body_text": "",
+        "additional_notes": "",
+        "reason": "",
+        "deductions": "",
+        "deposit_return_amount": "",
+        "deposit_notes": "",
+    }
+
+    merged_extras = {}
+    if isinstance(extra_fields, dict):
+        merged_extras = {str(key): value for key, value in extra_fields.items()}
+        for key, value in merged_extras.items():
+            context[key] = "" if value is None else str(value)
+
+    current_rent_decimal = _to_decimal_or_none(current_rent)
+    new_rent_decimal = _to_decimal_or_none(merged_extras.get("new_rent"))
+    if new_rent_decimal is not None:
+        context["new_rent"] = _format_money(new_rent_decimal)
+
+    if current_rent_decimal is not None and new_rent_decimal is not None:
+        delta = new_rent_decimal - current_rent_decimal
+        context["change_amount"] = _format_money(delta)
+        if current_rent_decimal != Decimal("0"):
+            percent = (delta / current_rent_decimal) * Decimal("100")
+            context["change_percent"] = f"{percent.quantize(Decimal('0.01'))}"
+
+    return {str(key): "" if value is None else str(value) for key, value in context.items()}
 
 
 def _resolve_chart_account(
@@ -828,15 +1032,52 @@ def _build_rent_roll_report_data(organization, property_id=None):
     )
     now = timezone.now().date()
     month_start = date(now.year, now.month, 1)
+    month_end = _month_end(month_start)
 
-    leases = Lease.objects.filter(organization=organization, is_active=True).select_related("tenant", "unit", "unit__property")
+    leases = Lease.objects.filter(organization=organization, is_active=True).select_related(
+        "tenant", "unit", "unit__property"
+    )
     if property_id:
         leases = leases.filter(unit__property_id=property_id)
+    leases = list(leases)
+    lease_ids = [lease.id for lease in leases]
+
+    charge_amount_by_lease = {}
+    payment_amount_by_lease = {}
+    if lease_ids:
+        charge_amount_by_lease = dict(
+            JournalEntryLine.objects.filter(
+                journal_entry__organization=organization,
+                journal_entry__source_type="rent_charge",
+                journal_entry__entry_date__gte=month_start,
+                journal_entry__entry_date__lte=month_end,
+                lease_id__in=lease_ids,
+                debit_amount__gt=0,
+            )
+            .values("lease_id")
+            .annotate(total=Sum("debit_amount"))
+            .values_list("lease_id", "total")
+        )
+        payment_amount_by_lease = dict(
+            Payment.objects.filter(
+                organization=organization,
+                status=Payment.STATUS_COMPLETED,
+                lease_id__in=lease_ids,
+                payment_date__gte=month_start,
+                payment_date__lte=month_end,
+            )
+            .values("lease_id")
+            .annotate(total=Sum("amount"))
+            .values_list("lease_id", "total")
+        )
 
     rows = []
     total_expected_rent = Decimal("0.00")
     total_collected = Decimal("0.00")
     total_outstanding = Decimal("0.00")
+    total_month_charges_generated = Decimal("0.00")
+    total_month_payments_received = Decimal("0.00")
+    total_month_charge_outstanding = Decimal("0.00")
 
     for lease in leases:
         monthly_rent = lease.monthly_rent or Decimal("0.00")
@@ -865,6 +1106,18 @@ def _build_rent_roll_report_data(organization, property_id=None):
         balance_due = max(Decimal("0.00"), monthly_rent - collected_this_month)
         total_outstanding += balance_due
 
+        current_month_charge = _to_decimal(charge_amount_by_lease.get(lease.id))
+        current_month_payment = _to_decimal(payment_amount_by_lease.get(lease.id))
+        charge_generated = current_month_charge > Decimal("0.00")
+        charge_paid = charge_generated and current_month_payment >= current_month_charge
+        charge_outstanding = max(
+            Decimal("0.00"),
+            current_month_charge - current_month_payment,
+        )
+        total_month_charges_generated += current_month_charge
+        total_month_payments_received += current_month_payment
+        total_month_charge_outstanding += charge_outstanding
+
         last_payment = (
             Transaction.objects.filter(
                 organization=organization,
@@ -886,6 +1139,7 @@ def _build_rent_roll_report_data(organization, property_id=None):
 
         rows.append(
             {
+                "lease_id": lease.id,
                 "tenant_name": f"{lease.tenant.first_name} {lease.tenant.last_name}".strip(),
                 "property_id": lease.unit.property.id if lease.unit and lease.unit.property else None,
                 "unit_id": lease.unit.id if lease.unit else None,
@@ -900,6 +1154,11 @@ def _build_rent_roll_report_data(organization, property_id=None):
                 "balance_due": _to_float(balance_due),
                 "status": status_label,
                 "collected_total": _to_float(collected_total),
+                "charge_generated": charge_generated,
+                "charge_paid": charge_paid,
+                "charge_amount": _to_float(current_month_charge),
+                "payments_received_this_month": _to_float(current_month_payment),
+                "outstanding_balance": _to_float(charge_outstanding),
             }
         )
 
@@ -916,6 +1175,10 @@ def _build_rent_roll_report_data(organization, property_id=None):
             "total_collected": float(total_collected),
             "total_outstanding": float(total_outstanding),
             "collection_rate": collection_rate,
+            "month": month_start.strftime("%Y-%m"),
+            "month_charges_generated": float(total_month_charges_generated),
+            "month_payments_received": float(total_month_payments_received),
+            "month_charge_outstanding": float(total_month_charge_outstanding),
         },
     }
 
@@ -1886,8 +2149,12 @@ class LeaseViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
     serializer_class = LeaseSerializer
 
     def get_permissions(self):
-        if self.action in {"list", "retrieve"}:
+        if self.action in {"list", "retrieve", "download_document"}:
             return [IsAuthenticated()]
+        if self.action in {"request_renewal", "accept_renewal", "decline_renewal"}:
+            return [IsAuthenticated(), IsTenant()]
+        if self.action in {"offer_renewal"}:
+            return [IsLandlord()]
         return [IsLandlord()]
 
     def get_queryset(self):
@@ -1899,6 +2166,69 @@ class LeaseViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
             else:
                 queryset = queryset.none()
         return queryset
+
+    @staticmethod
+    def _add_months(source_date, months):
+        month_index = source_date.month - 1 + months
+        year = source_date.year + (month_index // 12)
+        month = (month_index % 12) + 1
+        day = min(source_date.day, monthrange(year, month)[1])
+        return date(year, month, day)
+
+    @staticmethod
+    def _tenant_user_for_lease(lease):
+        profile = (
+            UserProfile.objects.select_related("user")
+            .filter(tenant_id=lease.tenant_id, role=UserProfile.ROLE_TENANT)
+            .first()
+        )
+        return profile.user if profile else None
+
+    @staticmethod
+    def _landlord_users_for_organization(organization):
+        if not organization:
+            return User.objects.none()
+        return User.objects.filter(
+            profile__organization=organization,
+            profile__role__in=[UserProfile.ROLE_ADMIN, UserProfile.ROLE_OWNER],
+        ).distinct()
+
+    @staticmethod
+    def _notify_user(user, organization, title, message, link):
+        if not user:
+            return
+        Notification.objects.create(
+            recipient=user,
+            organization=organization,
+            title=title,
+            message=message,
+            notification_type=Notification.TYPE_GENERAL,
+            link=link or "",
+        )
+
+    @staticmethod
+    def _send_email(subject, message, recipients):
+        recipient_list = [email for email in (recipients or []) if email]
+        if not recipient_list:
+            return
+        try:
+            send_mail(
+                subject=subject,
+                message=message,
+                from_email=getattr(settings, "DEFAULT_FROM_EMAIL", None),
+                recipient_list=recipient_list,
+                fail_silently=False,
+            )
+        except Exception:
+            logger.exception("Failed sending renewal email. subject=%s recipients=%s", subject, recipient_list)
+
+    @staticmethod
+    def _assert_tenant_owns_lease(request, lease):
+        profile = getattr(request.user, "profile", None)
+        if not profile or profile.role != UserProfile.ROLE_TENANT:
+            raise PermissionDenied("Only tenant users can perform this action.")
+        if not profile.tenant_id or profile.tenant_id != lease.tenant_id:
+            raise PermissionDenied("You do not have access to this lease.")
 
     def _resolve_lease(self):
         return self.get_object()
@@ -2102,6 +2432,206 @@ class LeaseViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
             status=status.HTTP_200_OK,
         )
 
+    @action(detail=True, methods=["post"], url_path="request-renewal")
+    def request_renewal(self, request, pk=None):
+        lease = self._resolve_lease()
+        self._assert_tenant_owns_lease(request, lease)
+
+        if not lease.is_active:
+            return Response({"detail": "Renewal can only be requested for active leases."}, status=status.HTTP_400_BAD_REQUEST)
+
+        days_remaining = (lease.end_date - timezone.localdate()).days if lease.end_date else None
+        if days_remaining is None or days_remaining < 0 or days_remaining > 90:
+            return Response(
+                {"detail": "Renewal requests are only available within 90 days of lease end."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if lease.renewal_status not in {Lease.RENEWAL_NONE, Lease.RENEWAL_ELIGIBLE, Lease.RENEWAL_DECLINED}:
+            return Response(
+                {"detail": "A renewal request is already in progress for this lease."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        lease.renewal_status = Lease.RENEWAL_REQUESTED
+        lease.renewal_requested_at = timezone.now()
+        lease.save(update_fields=["renewal_status", "renewal_requested_at", "updated_at"])
+
+        unit_number = lease.unit.unit_number if lease.unit else ""
+        property_name = lease.unit.property.name if lease.unit and lease.unit.property else "Property"
+        tenant_name = f"{lease.tenant.first_name} {lease.tenant.last_name}".strip() if lease.tenant else "Tenant"
+        message = f"Tenant {tenant_name} requested lease renewal for Unit {unit_number}."
+        for landlord_user in self._landlord_users_for_organization(lease.organization):
+            self._notify_user(
+                user=landlord_user,
+                organization=lease.organization,
+                title="Lease renewal requested",
+                message=message,
+                link="/leases",
+            )
+
+        self._send_email(
+            subject=f"Renewal request for Unit {unit_number}",
+            message=(
+                f"{tenant_name} requested a lease renewal for {property_name} Unit {unit_number}. "
+                "Review the lease list to send a renewal offer."
+            ),
+            recipients=[user.email for user in self._landlord_users_for_organization(lease.organization)],
+        )
+
+        return Response(LeaseSerializer(lease).data, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=["post"], url_path="offer-renewal")
+    def offer_renewal(self, request, pk=None):
+        lease = self._resolve_lease()
+
+        try:
+            renewal_rent = Decimal(str(request.data.get("renewal_rent")))
+        except Exception:
+            return Response({"renewal_rent": "A valid renewal_rent is required."}, status=status.HTTP_400_BAD_REQUEST)
+        if renewal_rent <= 0:
+            return Response({"renewal_rent": "renewal_rent must be greater than 0."}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            renewal_term_months = int(request.data.get("renewal_term_months"))
+        except Exception:
+            return Response(
+                {"renewal_term_months": "A valid renewal_term_months is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if renewal_term_months <= 0:
+            return Response(
+                {"renewal_term_months": "renewal_term_months must be greater than 0."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        renewal_notes = (request.data.get("renewal_notes") or "").strip()
+        lease.renewal_status = Lease.RENEWAL_OFFERED
+        lease.renewal_rent = renewal_rent
+        lease.renewal_term_months = renewal_term_months
+        lease.renewal_notes = renewal_notes
+        lease.renewal_offered_at = timezone.now()
+        lease.save(
+            update_fields=[
+                "renewal_status",
+                "renewal_rent",
+                "renewal_term_months",
+                "renewal_notes",
+                "renewal_offered_at",
+                "updated_at",
+            ]
+        )
+
+        tenant_user = self._tenant_user_for_lease(lease)
+        unit_number = lease.unit.unit_number if lease.unit else ""
+        property_name = lease.unit.property.name if lease.unit and lease.unit.property else "your property"
+        self._notify_user(
+            user=tenant_user,
+            organization=lease.organization,
+            title="Lease renewal offer received",
+            message=f"Your landlord has sent a renewal offer for Unit {unit_number}.",
+            link="/my-lease",
+        )
+        if tenant_user and tenant_user.email:
+            self._send_email(
+                subject=f"Renewal offer for {property_name} Unit {unit_number}",
+                message=(
+                    f"You received a renewal offer.\n\n"
+                    f"New rent: ${renewal_rent:.2f}\n"
+                    f"Term: {renewal_term_months} month(s)\n"
+                    f"Notes: {renewal_notes or 'N/A'}\n\n"
+                    "Sign in to your tenant portal to accept or decline."
+                ),
+                recipients=[tenant_user.email],
+            )
+
+        return Response(LeaseSerializer(lease).data, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=["post"], url_path="accept-renewal")
+    def accept_renewal(self, request, pk=None):
+        lease = self._resolve_lease()
+        self._assert_tenant_owns_lease(request, lease)
+
+        if lease.renewal_status != Lease.RENEWAL_OFFERED:
+            return Response(
+                {"detail": "This lease does not have an active renewal offer."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if not lease.renewal_rent or not lease.renewal_term_months:
+            return Response(
+                {"detail": "Renewal terms are incomplete for this lease."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        new_start_date = lease.end_date + timedelta(days=1)
+        new_end_date = self._add_months(new_start_date, int(lease.renewal_term_months))
+
+        with db_transaction.atomic():
+            new_lease = Lease.objects.create(
+                unit=lease.unit,
+                tenant=lease.tenant,
+                organization=lease.organization,
+                start_date=new_start_date,
+                end_date=new_end_date,
+                monthly_rent=lease.renewal_rent,
+                security_deposit=lease.security_deposit,
+                signature_status=Lease.SIGNATURE_DRAFT,
+                is_active=False,
+                parent_lease=lease,
+            )
+            lease.renewal_status = Lease.RENEWAL_RENEWED
+            lease.save(update_fields=["renewal_status", "updated_at"])
+
+        tenant_user = self._tenant_user_for_lease(lease)
+        tenant_name = f"{lease.tenant.first_name} {lease.tenant.last_name}".strip() if lease.tenant else "Tenant"
+        unit_number = lease.unit.unit_number if lease.unit else ""
+        property_name = lease.unit.property.name if lease.unit and lease.unit.property else "Property"
+        for landlord_user in self._landlord_users_for_organization(lease.organization):
+            self._notify_user(
+                user=landlord_user,
+                organization=lease.organization,
+                title="Renewal offer accepted",
+                message=f"{tenant_name} accepted the renewal offer for Unit {unit_number}.",
+                link=f"/leases/{new_lease.id}/edit",
+            )
+            if landlord_user.email:
+                self._send_email(
+                    subject=f"Renewal accepted for {property_name} Unit {unit_number}",
+                    message=f"{tenant_name} accepted the renewal offer. A new lease draft (ID {new_lease.id}) was created.",
+                    recipients=[landlord_user.email],
+                )
+
+        self._notify_user(
+            user=tenant_user,
+            organization=lease.organization,
+            title="Renewal accepted",
+            message=f"Your renewal was accepted and a new lease draft was created for Unit {unit_number}.",
+            link="/my-lease",
+        )
+
+        return Response(LeaseSerializer(new_lease).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"], url_path="decline-renewal")
+    def decline_renewal(self, request, pk=None):
+        lease = self._resolve_lease()
+        self._assert_tenant_owns_lease(request, lease)
+
+        lease.renewal_status = Lease.RENEWAL_DECLINED
+        lease.save(update_fields=["renewal_status", "updated_at"])
+
+        tenant_name = f"{lease.tenant.first_name} {lease.tenant.last_name}".strip() if lease.tenant else "Tenant"
+        unit_number = lease.unit.unit_number if lease.unit else ""
+        for landlord_user in self._landlord_users_for_organization(lease.organization):
+            self._notify_user(
+                user=landlord_user,
+                organization=lease.organization,
+                title="Renewal declined",
+                message=f"{tenant_name} declined the renewal offer for Unit {unit_number}.",
+                link="/leases",
+            )
+
+        return Response(LeaseSerializer(lease).data, status=status.HTTP_200_OK)
+
 
 class LeaseSigningPublicView(APIView):
     permission_classes = [AllowAny]
@@ -2283,7 +2813,11 @@ class PaymentViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
 
 
 class MaintenanceRequestViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
-    queryset = MaintenanceRequest.objects.all()
+    queryset = MaintenanceRequest.objects.select_related(
+        "unit",
+        "tenant",
+        "assigned_vendor",
+    ).prefetch_related("work_orders", "work_orders__vendor")
     serializer_class = MaintenanceRequestSerializer
 
     def get_queryset(self):
@@ -2304,7 +2838,7 @@ class MaintenanceRequestViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet
         return queryset
 
     def get_permissions(self):
-        if self.action == "destroy":
+        if self.action in {"destroy", "assign"}:
             return [IsLandlord()]
         return [IsAuthenticated()]
 
@@ -2387,6 +2921,155 @@ class MaintenanceRequestViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet
                     "Failed to send maintenance status update email for request=%s",
                     updated_instance.id,
                 )
+
+    @action(detail=True, methods=["post"], url_path="assign")
+    def assign(self, request, pk=None):
+        maintenance_request = self.get_object()
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response(
+                {"detail": "No organization assigned to this user."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        vendor_id = request.data.get("vendor_id") or request.data.get("vendor")
+        if not vendor_id:
+            return Response(
+                {"vendor_id": "vendor_id is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            vendor = Vendor.objects.get(id=vendor_id, organization=organization)
+        except Vendor.DoesNotExist:
+            return Response(
+                {"vendor_id": "Vendor not found in your organization."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        scheduled_date_raw = request.data.get("scheduled_date")
+        scheduled_date_value = None
+        scheduled_datetime = None
+        if scheduled_date_raw:
+            try:
+                scheduled_date_value = date.fromisoformat(str(scheduled_date_raw).strip())
+                scheduled_datetime = datetime.combine(scheduled_date_value, datetime.min.time())
+                if timezone.is_naive(scheduled_datetime):
+                    scheduled_datetime = timezone.make_aware(scheduled_datetime)
+            except (TypeError, ValueError):
+                return Response(
+                    {"scheduled_date": "scheduled_date must be in YYYY-MM-DD format."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        estimated_cost_raw = request.data.get("estimated_cost")
+        estimated_cost_value = None
+        if estimated_cost_raw not in (None, ""):
+            try:
+                estimated_cost_value = Decimal(str(estimated_cost_raw))
+            except Exception:
+                return Response(
+                    {"estimated_cost": "estimated_cost must be a valid number."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if estimated_cost_value < 0:
+                return Response(
+                    {"estimated_cost": "estimated_cost cannot be negative."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        priority = (
+            request.data.get("priority")
+            or maintenance_request.priority
+            or WorkOrder.PRIORITY_MEDIUM
+        )
+        allowed_priorities = {choice[0] for choice in WorkOrder.PRIORITY_CHOICES}
+        if priority not in allowed_priorities:
+            priority = WorkOrder.PRIORITY_MEDIUM
+
+        work_order = WorkOrder.objects.create(
+            organization=organization,
+            maintenance_request=maintenance_request,
+            vendor=vendor,
+            title=(request.data.get("title") or maintenance_request.title).strip() or maintenance_request.title,
+            description=(request.data.get("description") or maintenance_request.description).strip(),
+            status=WorkOrder.STATUS_ASSIGNED,
+            priority=priority,
+            scheduled_date=scheduled_datetime,
+            estimated_cost=estimated_cost_value,
+            property=maintenance_request.unit.property if maintenance_request.unit_id else None,
+            unit=maintenance_request.unit if maintenance_request.unit_id else None,
+        )
+
+        previous_status = maintenance_request.status
+        update_fields = ["assigned_vendor", "status", "updated_at"]
+        maintenance_request.assigned_vendor = vendor
+        maintenance_request.status = MaintenanceRequest.STATUS_IN_PROGRESS
+        if scheduled_date_value:
+            maintenance_request.scheduled_date = scheduled_date_value
+            update_fields.append("scheduled_date")
+        if estimated_cost_value is not None:
+            maintenance_request.estimated_cost = estimated_cost_value
+            update_fields.append("estimated_cost")
+        if previous_status != maintenance_request.status:
+            _append_maintenance_timeline(
+                maintenance_request,
+                status=maintenance_request.status,
+                note=f"Vendor assigned: {vendor.name}",
+            )
+            update_fields.append("timeline")
+        maintenance_request.save(update_fields=list(dict.fromkeys(update_fields)))
+
+        if vendor.email:
+            property_name = maintenance_request.unit.property.name if maintenance_request.unit_id else "Property"
+            unit_number = maintenance_request.unit.unit_number if maintenance_request.unit_id else "N/A"
+            schedule_label = scheduled_date_value.isoformat() if scheduled_date_value else "Not scheduled"
+            cost_label = f"${estimated_cost_value}" if estimated_cost_value is not None else "Not provided"
+            try:
+                send_mail(
+                    subject=f"New Work Order Assigned: {maintenance_request.title}",
+                    message=(
+                        "You have been assigned a new work order.\n\n"
+                        f"Request: {maintenance_request.title}\n"
+                        f"Property: {property_name}\n"
+                        f"Unit: {unit_number}\n"
+                        f"Scheduled Date: {schedule_label}\n"
+                        f"Estimated Cost: {cost_label}\n"
+                        f"Details: {maintenance_request.description}\n"
+                    ),
+                    from_email=getattr(settings, "DEFAULT_FROM_EMAIL", None),
+                    recipient_list=[vendor.email],
+                    fail_silently=True,
+                )
+            except Exception:
+                logger.exception("Failed to send work-order assignment email to vendor=%s", vendor.id)
+
+        tenant_profiles = UserProfile.objects.filter(
+            tenant_id=maintenance_request.tenant_id
+        ).select_related("user")
+        for profile in tenant_profiles:
+            if not profile.user_id:
+                continue
+            Notification.objects.create(
+                recipient=profile.user,
+                organization=organization,
+                title="Vendor Assigned",
+                message="A vendor has been assigned to your request.",
+                notification_type=Notification.TYPE_MAINTENANCE_UPDATE,
+                link=f"/maintenance/{maintenance_request.id}",
+            )
+
+        return Response(
+            {
+                "maintenance_request": MaintenanceRequestSerializer(maintenance_request).data,
+                "work_order": {
+                    "id": work_order.id,
+                    "status": work_order.status,
+                    "vendor_name": vendor.name,
+                },
+            },
+            status=status.HTTP_200_OK,
+        )
 
 class NotificationViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
     queryset = Notification.objects.select_related("recipient")
@@ -3017,6 +3700,167 @@ class DocumentViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
             file_handle,
             as_attachment=True,
             filename=document.file.name.rsplit("/", 1)[-1],
+        )
+
+
+class DocumentTemplateViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
+    queryset = DocumentTemplate.objects.all()
+    serializer_class = DocumentTemplateSerializer
+    permission_classes = [IsLandlord]
+
+    def get_queryset(self):
+        organization = resolve_request_organization(self.request)
+        _ensure_default_document_templates(organization)
+        queryset = super().get_queryset()
+        template_type = self.request.query_params.get("template_type")
+        if template_type:
+            queryset = queryset.filter(template_type=template_type)
+        return queryset.order_by("name", "id")
+
+    def perform_create(self, serializer):
+        organization = resolve_request_organization(self.request)
+        if not organization:
+            raise PermissionDenied("You must belong to an organization to create records.")
+        serializer.save(organization=organization, is_default=False)
+
+
+class GenerateFromTemplateView(APIView):
+    permission_classes = [IsLandlord]
+
+    def post(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response({"detail": "No organization assigned."}, status=status.HTTP_404_NOT_FOUND)
+
+        _ensure_default_document_templates(organization)
+
+        template_id = _coerce_int(request.data.get("template_id"))
+        if not template_id:
+            return Response(
+                {"template_id": "template_id is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        template = DocumentTemplate.objects.filter(
+            organization=organization,
+            id=template_id,
+        ).first()
+        if not template:
+            return Response({"detail": "Template not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        lease = None
+        lease_id = _coerce_int(request.data.get("lease_id"))
+        if lease_id:
+            lease = (
+                Lease.objects.select_related("tenant", "unit", "unit__property")
+                .filter(id=lease_id, organization=organization)
+                .first()
+            )
+            if not lease:
+                return Response({"lease_id": "Lease not found."}, status=status.HTTP_400_BAD_REQUEST)
+
+        tenant = None
+        tenant_id = _coerce_int(request.data.get("tenant_id"))
+        if tenant_id:
+            tenant = Tenant.objects.filter(id=tenant_id, organization=organization).first()
+            if not tenant:
+                return Response({"tenant_id": "Tenant not found."}, status=status.HTTP_400_BAD_REQUEST)
+
+        if lease and tenant and lease.tenant_id != tenant.id:
+            return Response(
+                {"tenant_id": "tenant_id does not match the selected lease."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if lease and not tenant:
+            tenant = lease.tenant
+
+        if not lease and tenant:
+            lease = (
+                Lease.objects.select_related("tenant", "unit", "unit__property")
+                .filter(organization=organization, tenant=tenant)
+                .order_by("-start_date", "-id")
+                .first()
+            )
+
+        extra_fields = request.data.get("extra_fields") or {}
+        if not isinstance(extra_fields, dict):
+            return Response(
+                {"extra_fields": "extra_fields must be an object/map."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        output_format = str(request.data.get("output_format") or "pdf").strip().lower()
+        if output_format not in {"pdf", "html"}:
+            return Response(
+                {"output_format": "output_format must be either 'pdf' or 'html'."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        context = _build_template_context(
+            request=request,
+            organization=organization,
+            lease=lease,
+            tenant=tenant,
+            extra_fields=extra_fields,
+        )
+        rendered_html = render_document_template_content(template.content, context)
+
+        safe_name = slugify(template.name) or "document-template"
+        date_stamp = timezone.localdate().isoformat()
+        filename = f"{safe_name}-{date_stamp}"
+        if output_format == "pdf":
+            binary_content = render_template_html_to_pdf(rendered_html, title=template.name)
+            file_name = f"{filename}.pdf"
+            file_type = "pdf"
+        else:
+            binary_content = rendered_html.encode("utf-8")
+            file_name = f"{filename}.html"
+            file_type = "html"
+
+        document = Document.objects.create(
+            name=f"{template.name} - {context.get('tenant_name') or 'Generated'}",
+            file=ContentFile(binary_content, name=file_name),
+            organization=organization,
+            document_type=_template_document_type(template.template_type),
+            description=f"Generated from template '{template.name}'",
+            uploaded_by=request.user,
+            property=lease.unit.property if lease and lease.unit else None,
+            unit=lease.unit if lease else None,
+            tenant=tenant,
+            lease=lease,
+            file_size=len(binary_content),
+            file_type=file_type,
+        )
+
+        file_url = ""
+        if document.file:
+            try:
+                file_url = request.build_absolute_uri(document.file.url)
+            except Exception:
+                file_url = document.file.url
+
+        unresolved_fields = [
+            field_name
+            for field_name in extract_template_placeholders(template.content)
+            if not context.get(field_name)
+        ]
+
+        return Response(
+            {
+                "detail": "Document generated successfully.",
+                "template_id": template.id,
+                "output_format": output_format,
+                "document_id": document.id,
+                "document_name": document.name,
+                "document_url": file_url,
+                "download_url": request.build_absolute_uri(
+                    f"/api/documents/{document.id}/download/"
+                ),
+                "rendered_html": rendered_html if output_format == "html" else "",
+                "unresolved_fields": unresolved_fields,
+            },
+            status=status.HTTP_201_CREATED,
         )
 
 
@@ -4163,6 +5007,121 @@ def _bank_txn_hash(txn_date, description, amount):
     return hashlib.sha256(payload.encode()).hexdigest()
 
 
+def _plaid_not_configured_response():
+    return Response(
+        {
+            "error": "plaid_not_configured",
+            "message": "Plaid integration is not configured. Contact your administrator.",
+        },
+        status=status.HTTP_503_SERVICE_UNAVAILABLE,
+    )
+
+
+def _plaid_is_ready():
+    return bool(
+        settings.PLAID_CLIENT_ID
+        and settings.PLAID_SECRET
+        and plaid_api
+        and ApiClient
+        and Configuration
+        and Environment
+    )
+
+
+def _plaid_host():
+    env = (settings.PLAID_ENV or "sandbox").strip().lower()
+    if env == "production":
+        return Environment.Production
+    if env == "development" and hasattr(Environment, "Development"):
+        return Environment.Development
+    return Environment.Sandbox
+
+
+def get_plaid_client():
+    config = Configuration(
+        host=_plaid_host(),
+        api_key={
+            "clientId": settings.PLAID_CLIENT_ID,
+            "secret": settings.PLAID_SECRET,
+        },
+    )
+    api_client = ApiClient(config)
+    return plaid_api.PlaidApi(api_client)
+
+
+def _plaid_to_dict(payload):
+    if payload is None:
+        return {}
+    if isinstance(payload, dict):
+        return payload
+    if hasattr(payload, "to_dict"):
+        try:
+            return payload.to_dict()
+        except Exception:
+            return {}
+    return {}
+
+
+def _plaid_error_message(exc):
+    raw_body = getattr(exc, "body", None)
+    if isinstance(raw_body, str) and raw_body.strip():
+        return raw_body.strip()
+    if isinstance(raw_body, dict):
+        return (
+            raw_body.get("error_message")
+            or raw_body.get("display_message")
+            or raw_body.get("message")
+            or str(exc)
+        )
+    return str(exc) or "Plaid request failed."
+
+
+def _decimal_or_zero(value):
+    try:
+        if value is None:
+            return Decimal("0.00")
+        return Decimal(str(value)).quantize(Decimal("0.01"))
+    except (ArithmeticError, ValueError):
+        return Decimal("0.00")
+
+
+def _map_plaid_account_type(plaid_type, plaid_subtype):
+    type_value = str(plaid_type or "").strip().lower()
+    subtype_value = str(plaid_subtype or "").strip().lower()
+    if type_value == "depository":
+        if subtype_value == "savings":
+            return BankAccount.TYPE_SAVINGS
+        return BankAccount.TYPE_CHECKING
+    if type_value == "credit":
+        return BankAccount.TYPE_CREDIT_CARD
+    if type_value == "loan":
+        return BankAccount.TYPE_LOAN
+    return BankAccount.TYPE_CHECKING
+
+
+def _resolve_institution_name(client, access_token, fallback_name="Connected Bank"):
+    fallback = str(fallback_name or "").strip() or "Connected Bank"
+    try:
+        item_response = client.item_get(ItemGetRequest(access_token=access_token))
+        item_payload = _plaid_to_dict(item_response)
+        item_data = item_payload.get("item") if isinstance(item_payload, dict) else {}
+        institution_id = str((item_data or {}).get("institution_id") or "").strip()
+        if not institution_id:
+            return fallback
+        institution_response = client.institutions_get_by_id(
+            InstitutionsGetByIdRequest(
+                institution_id=institution_id,
+                country_codes=[CountryCode("US")],
+            )
+        )
+        institution_payload = _plaid_to_dict(institution_response)
+        institution_data = institution_payload.get("institution") if isinstance(institution_payload, dict) else {}
+        institution_name = str((institution_data or {}).get("name") or "").strip()
+        return institution_name or fallback
+    except Exception:
+        return fallback
+
+
 def _category_allowed_for_organization(category, organization):
     if not category or not organization:
         return False
@@ -4256,6 +5215,144 @@ class BankAccountDetailView(OrganizationQuerySetMixin, GenericAPIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+class PlaidCreateLinkTokenView(APIView):
+    permission_classes = [IsLandlord]
+
+    def post(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response({"detail": "No organization assigned."}, status=status.HTTP_404_NOT_FOUND)
+
+        if not _plaid_is_ready():
+            return _plaid_not_configured_response()
+
+        try:
+            client = get_plaid_client()
+            response = client.link_token_create(
+                LinkTokenCreateRequest(
+                    user=LinkTokenCreateRequestUser(client_user_id=str(request.user.id)),
+                    client_name="Onyx Property Management",
+                    products=[Products("transactions")],
+                    country_codes=[CountryCode("US")],
+                    language="en",
+                )
+            )
+            payload = _plaid_to_dict(response)
+            link_token = str(payload.get("link_token") or "").strip()
+            if not link_token and hasattr(response, "link_token"):
+                link_token = str(getattr(response, "link_token", "") or "").strip()
+            if not link_token:
+                return Response(
+                    {"detail": "Unable to create a Plaid link token."},
+                    status=status.HTTP_502_BAD_GATEWAY,
+                )
+            return Response({"link_token": link_token})
+        except Exception as exc:
+            logger.exception("Plaid link token creation failed")
+            return Response(
+                {"detail": f"Unable to create Plaid link token: {_plaid_error_message(exc)}"},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+
+
+class PlaidExchangeTokenView(APIView):
+    permission_classes = [IsLandlord]
+
+    def post(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response({"detail": "No organization assigned."}, status=status.HTTP_404_NOT_FOUND)
+
+        if not _plaid_is_ready():
+            return _plaid_not_configured_response()
+
+        public_token = str(request.data.get("public_token") or "").strip()
+        if not public_token:
+            return Response({"public_token": "This field is required."}, status=status.HTTP_400_BAD_REQUEST)
+
+        fallback_institution = str(request.data.get("institution_name") or "").strip() or "Connected Bank"
+
+        try:
+            client = get_plaid_client()
+            exchange_response = client.item_public_token_exchange(
+                ItemPublicTokenExchangeRequest(public_token=public_token)
+            )
+            exchange_payload = _plaid_to_dict(exchange_response)
+            access_token = str(exchange_payload.get("access_token") or "").strip()
+            item_id = str(exchange_payload.get("item_id") or "").strip()
+            if not access_token:
+                return Response(
+                    {"detail": "Unable to exchange Plaid public token."},
+                    status=status.HTTP_502_BAD_GATEWAY,
+                )
+
+            accounts_response = client.accounts_get(AccountsGetRequest(access_token=access_token))
+            accounts_payload = _plaid_to_dict(accounts_response)
+            accounts_data = accounts_payload.get("accounts") if isinstance(accounts_payload, dict) else []
+            if not isinstance(accounts_data, list):
+                accounts_data = []
+
+            institution_name = _resolve_institution_name(
+                client=client,
+                access_token=access_token,
+                fallback_name=fallback_institution,
+            )
+
+            synced_accounts = []
+            created_count = 0
+            synced_at = timezone.now()
+
+            with db_transaction.atomic():
+                for account_data in accounts_data:
+                    if not isinstance(account_data, dict):
+                        continue
+                    plaid_account_id = str(account_data.get("account_id") or "").strip()
+                    if not plaid_account_id:
+                        continue
+
+                    balances = account_data.get("balances") if isinstance(account_data.get("balances"), dict) else {}
+                    current_balance = _decimal_or_zero((balances or {}).get("current"))
+                    account_name = str(
+                        account_data.get("name") or account_data.get("official_name") or "Connected Account"
+                    ).strip()[:200]
+                    account_type = _map_plaid_account_type(
+                        plaid_type=account_data.get("type"),
+                        plaid_subtype=account_data.get("subtype"),
+                    )
+                    bank_account, created = BankAccount.objects.update_or_create(
+                        organization=organization,
+                        plaid_account_id=plaid_account_id,
+                        defaults={
+                            "name": account_name or "Connected Account",
+                            "institution_name": institution_name[:200],
+                            "account_type": account_type,
+                            "mask": str(account_data.get("mask") or "").strip()[:10],
+                            "current_balance": current_balance,
+                            "plaid_access_token": access_token,
+                            "plaid_item_id": item_id[:200],
+                            "is_connected": True,
+                            "last_synced": synced_at,
+                        },
+                    )
+                    synced_accounts.append(bank_account)
+                    if created:
+                        created_count += 1
+
+            return Response(
+                {
+                    "accounts_created": created_count,
+                    "accounts": BankAccountSerializer(synced_accounts, many=True).data,
+                },
+                status=status.HTTP_201_CREATED,
+            )
+        except Exception as exc:
+            logger.exception("Plaid token exchange failed")
+            return Response(
+                {"detail": f"Unable to connect Plaid account: {_plaid_error_message(exc)}"},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+
+
 class BankAccountSyncView(OrganizationQuerySetMixin, GenericAPIView):
     queryset = BankAccount.objects.all()
     permission_classes = [IsLandlord]
@@ -4268,15 +5365,128 @@ class BankAccountSyncView(OrganizationQuerySetMixin, GenericAPIView):
         if not bank_account:
             return Response({"detail": "Bank account not found."}, status=status.HTTP_404_NOT_FOUND)
 
-        return Response(
-            {
-                "status": "plaid_not_configured",
-                "message": (
-                    "Bank sync will be available once Plaid is connected. "
-                    "Use CSV import in the meantime."
-                ),
-            }
-        )
+        if not bank_account.plaid_access_token:
+            return Response(
+                {
+                    "status": "plaid_not_configured",
+                    "message": (
+                        "Bank sync will be available once Plaid is connected. "
+                        "Use CSV import in the meantime."
+                    ),
+                }
+            )
+
+        if not _plaid_is_ready():
+            return _plaid_not_configured_response()
+
+        imported_count = 0
+        skipped_duplicates = 0
+        today = date.today()
+        start_date = today - timedelta(days=30)
+
+        try:
+            client = get_plaid_client()
+            existing_hashes = set(
+                ImportedTransaction.objects.filter(organization=organization)
+                .exclude(transaction_hash__isnull=True)
+                .exclude(transaction_hash__exact="")
+                .values_list("transaction_hash", flat=True)
+            )
+
+            offset = 0
+            total_transactions = 1
+            while offset < total_transactions:
+                request_options = {"count": 100, "offset": offset}
+                if bank_account.plaid_account_id:
+                    request_options["account_ids"] = [bank_account.plaid_account_id]
+                response = client.transactions_get(
+                    TransactionsGetRequest(
+                        access_token=bank_account.plaid_access_token,
+                        start_date=start_date,
+                        end_date=today,
+                        options=TransactionsGetRequestOptions(**request_options),
+                    )
+                )
+                payload = _plaid_to_dict(response)
+                transactions = payload.get("transactions") if isinstance(payload, dict) else []
+                if not isinstance(transactions, list):
+                    transactions = []
+                total_transactions = int(payload.get("total_transactions") or len(transactions))
+                batch_count = len(transactions)
+                if batch_count == 0:
+                    break
+                offset += batch_count
+
+                for tx_data in transactions:
+                    if not isinstance(tx_data, dict):
+                        continue
+                    txn_date = _parse_date_value(tx_data.get("authorized_date")) or _parse_date_value(
+                        tx_data.get("date")
+                    )
+                    description = str(
+                        tx_data.get("name") or tx_data.get("merchant_name") or "Plaid transaction"
+                    ).strip()
+                    amount = _decimal_or_zero(tx_data.get("amount"))
+                    if not txn_date or not description:
+                        continue
+
+                    txn_hash = _bank_txn_hash(txn_date, description, amount)
+                    if txn_hash in existing_hashes:
+                        skipped_duplicates += 1
+                        continue
+
+                    existing_hashes.add(txn_hash)
+                    ImportedTransaction.objects.create(
+                        organization=organization,
+                        transaction_import=None,
+                        bank_account=bank_account,
+                        date=txn_date,
+                        description=description[:500],
+                        amount=amount,
+                        reference=str(tx_data.get("transaction_id") or "").strip()[:100],
+                        status=ImportedTransaction.STATUS_PENDING,
+                        transaction_hash=txn_hash,
+                        source="plaid",
+                        raw_data=tx_data,
+                        is_duplicate=False,
+                    )
+                    imported_count += 1
+
+            updated_balance = bank_account.current_balance
+            account_response = client.accounts_get(AccountsGetRequest(access_token=bank_account.plaid_access_token))
+            account_payload = _plaid_to_dict(account_response)
+            plaid_accounts = account_payload.get("accounts") if isinstance(account_payload, dict) else []
+            if isinstance(plaid_accounts, list):
+                for plaid_account in plaid_accounts:
+                    if not isinstance(plaid_account, dict):
+                        continue
+                    if bank_account.plaid_account_id and plaid_account.get("account_id") != bank_account.plaid_account_id:
+                        continue
+                    balances = (
+                        plaid_account.get("balances") if isinstance(plaid_account.get("balances"), dict) else {}
+                    )
+                    updated_balance = _decimal_or_zero((balances or {}).get("current"))
+                    break
+
+            bank_account.current_balance = updated_balance
+            bank_account.last_synced = timezone.now()
+            bank_account.is_connected = True
+            bank_account.save(update_fields=["current_balance", "last_synced", "is_connected", "updated_at"])
+
+            return Response(
+                {
+                    "imported": imported_count,
+                    "skipped_duplicates": skipped_duplicates,
+                    "new_balance": float(updated_balance),
+                    "message": f"Imported {imported_count} transactions.",
+                }
+            )
+        except Exception as exc:
+            logger.exception("Plaid sync failed for bank account=%s", bank_account.id)
+            return Response(
+                {"detail": f"Unable to sync account with Plaid: {_plaid_error_message(exc)}"},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
 
 
 class ImportedTransactionListCreateView(OrganizationQuerySetMixin, GenericAPIView):
@@ -5644,110 +6854,612 @@ class GenerateChargesView(APIView):
     permission_classes = [IsLandlord]
 
     def post(self, request):
-        today = timezone.now().date()
-        month_label = today.strftime("%B %Y")
-        charges_created = 0
-        late_fees_created = 0
-
         organization = resolve_request_organization(request)
-        for lease in (
+        if not organization:
+            return Response({"detail": "No organization assigned."}, status=status.HTTP_404_NOT_FOUND)
+
+        payload = request.data or {}
+        month = payload.get("month")
+        dry_run = _coerce_bool(payload.get("dry_run", False))
+        try:
+            result = generate_rent_charges_for_organization(
+                organization=organization,
+                month=month,
+                dry_run=dry_run,
+                user=request.user,
+            )
+        except (DjangoValidationError, ValidationError) as exc:
+            detail = getattr(exc, "detail", None) or getattr(exc, "message", None) or str(exc)
+            return Response({"detail": detail}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(result, status=status.HTTP_200_OK)
+
+
+class BulkEmailTenantsView(APIView):
+    permission_classes = [IsLandlord]
+
+    FILTER_ALL_ACTIVE = "all_active"
+    FILTER_OVERDUE = "overdue"
+    FILTER_EXPIRING_SOON = "expiring_soon"
+    ALLOWED_FILTERS = {
+        FILTER_ALL_ACTIVE,
+        FILTER_OVERDUE,
+        FILTER_EXPIRING_SOON,
+    }
+
+    @staticmethod
+    def _normalize_tenant_ids(value):
+        if value is None:
+            return []
+        if not isinstance(value, list):
+            raise ValidationError({"tenant_ids": "tenant_ids must be a list of tenant IDs."})
+        normalized = []
+        for tenant_id in value:
+            try:
+                normalized.append(int(tenant_id))
+            except (TypeError, ValueError):
+                raise ValidationError({"tenant_ids": "tenant_ids must contain valid integer IDs."})
+        return normalized
+
+    def _resolve_tenants(self, organization, tenant_ids, filter_value):
+        base_queryset = Tenant.objects.filter(organization=organization)
+
+        if tenant_ids:
+            return base_queryset.filter(id__in=tenant_ids).distinct()
+
+        if filter_value not in self.ALLOWED_FILTERS:
+            raise ValidationError(
+                {
+                    "filter": (
+                        "filter must be one of: "
+                        "all_active, overdue, expiring_soon."
+                    )
+                }
+            )
+
+        if filter_value == self.FILTER_ALL_ACTIVE:
+            return base_queryset.filter(
+                leases__organization=organization,
+                leases__is_active=True,
+            ).distinct()
+
+        if filter_value == self.FILTER_EXPIRING_SOON:
+            today = timezone.localdate()
+            horizon = today + timedelta(days=30)
+            return base_queryset.filter(
+                leases__organization=organization,
+                leases__is_active=True,
+                leases__end_date__gte=today,
+                leases__end_date__lte=horizon,
+            ).distinct()
+
+        # overdue
+        active_leases = list(
             Lease.objects.filter(
+                organization=organization,
                 is_active=True,
-                organization=organization,
-            )
-            .select_related("unit", "unit__property")
-        ):
-            charge_description = f"{month_label} Rent"
-            existing_charge = RentLedgerEntry.objects.filter(
-                lease=lease,
-                entry_type=RentLedgerEntry.TYPE_CHARGE,
-                description=charge_description,
-                date__year=today.year,
-                date__month=today.month,
-            ).exists()
-            if not existing_charge:
-                RentLedgerEntry.objects.create(
-                    lease=lease,
-                    organization=organization,
-                    entry_type=RentLedgerEntry.TYPE_CHARGE,
-                    description=charge_description,
-                    amount=lease.monthly_rent,
-                    balance=Decimal("0.00"),
-                    date=today,
-                )
-                charges_created += 1
+            ).values("id", "tenant_id")
+        )
+        if not active_leases:
+            return base_queryset.none()
 
-            rule = (
-                LateFeeRule.objects.filter(
-                    organization=organization,
-                    is_active=True,
-                )
-                .order_by("-created_at")
-                .first()
-            )
-            if not rule:
+        lease_ids = [item["id"] for item in active_leases]
+        latest_balances = _latest_lease_balances(organization, lease_ids)
+        overdue_tenant_ids = {
+            item["tenant_id"]
+            for item in active_leases
+            if _to_decimal(latest_balances.get(item["id"])) > Decimal("0.00")
+        }
+        if not overdue_tenant_ids:
+            return base_queryset.none()
+        return base_queryset.filter(id__in=list(overdue_tenant_ids)).distinct()
+
+    def post(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response({"detail": "No organization assigned."}, status=status.HTTP_404_NOT_FOUND)
+
+        payload = request.data or {}
+        subject = (payload.get("subject") or "").strip()
+        message = (payload.get("message") or "").strip()
+        if not subject:
+            raise ValidationError({"subject": "subject is required."})
+        if not message:
+            raise ValidationError({"message": "message is required."})
+
+        tenant_ids = self._normalize_tenant_ids(payload.get("tenant_ids"))
+        filter_value = (payload.get("filter") or "").strip().lower()
+        if not tenant_ids and not filter_value:
+            raise ValidationError({"detail": "Provide tenant_ids or filter."})
+
+        tenants = self._resolve_tenants(organization, tenant_ids, filter_value)
+
+        sent = 0
+        failed = 0
+        skipped_no_email = 0
+        for tenant in tenants:
+            if not (tenant.email or "").strip():
+                skipped_no_email += 1
                 continue
-
-            due_day = min(lease.start_date.day, 28)
-            due_date = today.replace(day=due_day)
-            overdue_date = due_date + timedelta(days=rule.grace_period_days)
-            if today <= overdue_date:
-                continue
-
-            monthly_paid = (
-                Payment.objects.filter(
-                    lease=lease,
-                    status=Payment.STATUS_COMPLETED,
-                    organization=organization,
-                    payment_date__year=today.year,
-                    payment_date__month=today.month,
-                ).aggregate(total=Sum("amount"))["total"]
-                or Decimal("0.00")
-            )
-            if monthly_paid >= lease.monthly_rent:
-                continue
-
-            existing_late_fee = RentLedgerEntry.objects.filter(
-                lease=lease,
-                entry_type=RentLedgerEntry.TYPE_LATE_FEE,
-                date__year=today.year,
-                date__month=today.month,
-            ).exists()
-            if existing_late_fee:
-                continue
-
-            if rule.fee_type == LateFeeRule.TYPE_FLAT:
-                late_fee_amount = Decimal(rule.fee_amount)
-            else:
-                late_fee_amount = (Decimal(lease.monthly_rent) * Decimal(rule.fee_amount)) / Decimal(
-                    "100"
-                )
-            if rule.max_fee is not None:
-                late_fee_amount = min(late_fee_amount, Decimal(rule.max_fee))
-
-            RentLedgerEntry.objects.create(
-                lease=lease,
-                organization=organization,
-                entry_type=RentLedgerEntry.TYPE_LATE_FEE,
-                description=f"{month_label} Late Fee",
-                amount=late_fee_amount,
-                balance=Decimal("0.00"),
-                date=today,
-            )
-            late_fees_created += 1
-
-        for lease_id in Lease.objects.filter(
-            organization=organization,
-            is_active=True,
-        ).values_list("id", flat=True):
-            recalculate_lease_balances(lease_id)
+            try:
+                if send_bulk_tenant_message(tenant=tenant, subject=subject, message=message):
+                    sent += 1
+                else:
+                    failed += 1
+            except Exception:
+                logger.exception("Failed bulk tenant email for tenant=%s", tenant.id)
+                failed += 1
 
         return Response(
             {
+                "sent": sent,
+                "failed": failed,
+                "skipped_no_email": skipped_no_email,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class BulkLateFeeView(APIView):
+    permission_classes = [IsLandlord]
+
+    @staticmethod
+    def _parse_month(month_value):
+        if not month_value:
+            raise ValidationError({"month": "month is required in YYYY-MM format."})
+        try:
+            parsed = datetime.strptime(str(month_value), "%Y-%m")
+        except (TypeError, ValueError):
+            raise ValidationError({"month": "month must be in YYYY-MM format."})
+        return date(parsed.year, parsed.month, 1)
+
+    @staticmethod
+    def _coerce_bool(value):
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, str):
+            return value.strip().lower() in {"1", "true", "yes", "y"}
+        return bool(value)
+
+    @staticmethod
+    def _calculate_late_fee_amount(rule, lease):
+        if rule.fee_type == LateFeeRule.TYPE_FLAT:
+            amount = _to_decimal(rule.amount)
+        else:
+            amount = (_to_decimal(lease.monthly_rent) * _to_decimal(rule.amount)) / Decimal("100")
+            if rule.max_fee is not None:
+                amount = min(amount, _to_decimal(rule.max_fee))
+        return amount.quantize(Decimal("0.01"))
+
+    def post(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response({"detail": "No organization assigned."}, status=status.HTTP_404_NOT_FOUND)
+
+        payload = request.data or {}
+        month_start = self._parse_month(payload.get("month"))
+        month_label = month_start.strftime("%Y-%m")
+        month_end = _month_end(month_start)
+        dry_run = self._coerce_bool(payload.get("dry_run", False))
+
+        rule = (
+            LateFeeRule.objects.filter(organization=organization, is_active=True)
+            .order_by("-created_at")
+            .first()
+        )
+        if not rule:
+            return Response(
+                {"detail": "No active late fee rule found."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        _ensure_chart_of_accounts(organization)
+        ar_account = _resolve_chart_account(
+            organization,
+            account_code="1100",
+            account_name="Accounts Receivable",
+        )
+        late_fee_income_account = _resolve_chart_account(
+            organization,
+            account_code="4200",
+            account_name="Late Fee Income",
+        )
+        if not ar_account or not late_fee_income_account:
+            return Response(
+                {
+                    "detail": "Required accounts not found. Ensure Accounts Receivable (1100) and Late Fee Income (4200) exist."
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        leases = list(
+            Lease.objects.filter(
+                organization=organization,
+                is_active=True,
+            ).select_related("tenant", "unit", "unit__property")
+        )
+        if not leases:
+            return Response(
+                {
+                    "applied": 0,
+                    "skipped_paid": 0,
+                    "total_fees": "0.00",
+                    "details": [],
+                    "dry_run": dry_run,
+                },
+                status=status.HTTP_200_OK,
+            )
+
+        lease_ids = [lease.id for lease in leases]
+        paid_by_lease = dict(
+            Payment.objects.filter(
+                organization=organization,
+                status=Payment.STATUS_COMPLETED,
+                lease_id__in=lease_ids,
+                payment_date__gte=month_start,
+                payment_date__lte=month_end,
+            )
+            .values("lease_id")
+            .annotate(total=Sum("amount"))
+            .values_list("lease_id", "total")
+        )
+        existing_entries_by_lease = set(
+            JournalEntry.objects.filter(
+                organization=organization,
+                source_type="late_fee",
+                entry_date__year=month_start.year,
+                entry_date__month=month_start.month,
+                source_id__isnull=False,
+            ).values_list("source_id", flat=True)
+        )
+
+        today = timezone.localdate()
+        applied = 0
+        skipped_paid = 0
+        total_fees = Decimal("0.00")
+        details = []
+
+        for lease in leases:
+            property_name = (
+                lease.unit.property.name
+                if lease.unit and lease.unit.property
+                else "Unknown Property"
+            )
+            unit_number = lease.unit.unit_number if lease.unit else ""
+            tenant_name = (
+                f"{lease.tenant.first_name} {lease.tenant.last_name}".strip()
+                if lease.tenant
+                else ""
+            )
+            paid_amount = _to_decimal(paid_by_lease.get(lease.id))
+
+            detail = {
+                "lease_id": lease.id,
+                "tenant_id": lease.tenant_id,
+                "tenant_name": tenant_name,
+                "property": property_name,
+                "unit": unit_number,
                 "month": month_label,
-                "charges_created": charges_created,
-                "late_fees_created": late_fees_created,
+                "paid": f"{paid_amount:.2f}",
+                "rent": f"{_to_decimal(lease.monthly_rent):.2f}",
             }
+
+            if paid_amount >= _to_decimal(lease.monthly_rent):
+                skipped_paid += 1
+                detail["status"] = "skipped_paid"
+                details.append(detail)
+                continue
+
+            due_day = min(lease.start_date.day, 28)
+            due_date = date(month_start.year, month_start.month, due_day)
+            overdue_date = due_date + timedelta(days=rule.grace_period_days)
+            if today <= overdue_date:
+                detail["status"] = "skipped_grace_period"
+                detail["due_date"] = due_date.isoformat()
+                detail["grace_until"] = overdue_date.isoformat()
+                details.append(detail)
+                continue
+
+            if lease.id in existing_entries_by_lease:
+                detail["status"] = "skipped_already_applied"
+                details.append(detail)
+                continue
+
+            fee_amount = self._calculate_late_fee_amount(rule, lease)
+            if fee_amount <= Decimal("0.00"):
+                detail["status"] = "skipped_zero_fee"
+                details.append(detail)
+                continue
+
+            memo = f"Late fee - {property_name} {unit_number} - {month_label}".strip()
+            detail["fee_amount"] = f"{fee_amount:.2f}"
+            detail["status"] = "would_apply" if dry_run else "applied"
+
+            if not dry_run:
+                with db_transaction.atomic():
+                    entry = JournalEntry.objects.create(
+                        organization=organization,
+                        entry_date=today,
+                        memo=memo[:500],
+                        status=JournalEntry.STATUS_POSTED,
+                        source_type="late_fee",
+                        source_id=lease.id,
+                        property=lease.unit.property if lease.unit and lease.unit.property else None,
+                        created_by=request.user,
+                        posted_at=timezone.now(),
+                    )
+                    JournalEntryLine.objects.bulk_create(
+                        [
+                            JournalEntryLine(
+                                journal_entry=entry,
+                                organization=organization,
+                                account=ar_account,
+                                debit_amount=fee_amount,
+                                credit_amount=Decimal("0.00"),
+                                description=memo[:300],
+                                property=lease.unit.property if lease.unit and lease.unit.property else None,
+                                unit=lease.unit if lease.unit else None,
+                                tenant=lease.tenant if lease.tenant else None,
+                                lease=lease,
+                            ),
+                            JournalEntryLine(
+                                journal_entry=entry,
+                                organization=organization,
+                                account=late_fee_income_account,
+                                debit_amount=Decimal("0.00"),
+                                credit_amount=fee_amount,
+                                description=memo[:300],
+                                property=lease.unit.property if lease.unit and lease.unit.property else None,
+                                unit=lease.unit if lease.unit else None,
+                                tenant=lease.tenant if lease.tenant else None,
+                                lease=lease,
+                            ),
+                        ]
+                    )
+                detail["journal_entry_id"] = entry.id
+
+            applied += 1
+            total_fees += fee_amount
+            details.append(detail)
+
+        return Response(
+            {
+                "applied": applied,
+                "skipped_paid": skipped_paid,
+                "total_fees": f"{total_fees:.2f}",
+                "details": details,
+                "dry_run": dry_run,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class BulkMaintenanceUpdateView(APIView):
+    permission_classes = [IsLandlord]
+    ALLOWED_STATUSES = {
+        MaintenanceRequest.STATUS_IN_PROGRESS,
+        MaintenanceRequest.STATUS_COMPLETED,
+        MaintenanceRequest.STATUS_ACKNOWLEDGED,
+    }
+
+    @staticmethod
+    def _status_label(value):
+        return str(value or "").replace("_", " ").strip().title()
+
+    @staticmethod
+    def _normalize_ids(value):
+        if not isinstance(value, list) or not value:
+            raise ValidationError({"request_ids": "request_ids must be a non-empty list."})
+        normalized = []
+        for item in value:
+            try:
+                normalized.append(int(item))
+            except (TypeError, ValueError):
+                raise ValidationError({"request_ids": "request_ids must contain valid integer IDs."})
+        return normalized
+
+    def post(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response({"detail": "No organization assigned."}, status=status.HTTP_404_NOT_FOUND)
+
+        payload = request.data or {}
+        request_ids = self._normalize_ids(payload.get("request_ids"))
+        next_status = (payload.get("status") or "").strip().lower()
+        if next_status not in self.ALLOWED_STATUSES:
+            raise ValidationError(
+                {
+                    "status": "status must be one of: in_progress, completed, acknowledged."
+                }
+            )
+
+        requests_qs = MaintenanceRequest.objects.filter(
+            organization=organization,
+            id__in=request_ids,
+        ).select_related("tenant", "unit", "unit__property")
+
+        updated = 0
+        for maintenance_request in requests_qs:
+            previous_status = maintenance_request.status
+            if previous_status == next_status:
+                continue
+
+            maintenance_request.status = next_status
+            _append_maintenance_timeline(
+                maintenance_request,
+                status=next_status,
+                note=f"Bulk status updated from {previous_status} to {next_status}",
+            )
+            maintenance_request.save(update_fields=["status", "timeline", "updated_at"])
+            updated += 1
+
+            tenant_profiles = UserProfile.objects.filter(
+                tenant_id=maintenance_request.tenant_id,
+                organization=organization,
+            ).select_related("user")
+            for profile in tenant_profiles:
+                Notification.objects.create(
+                    recipient=profile.user,
+                    organization=organization,
+                    title="Maintenance request updated",
+                    message=(
+                        f"{maintenance_request.title} is now "
+                        f"{self._status_label(next_status)}."
+                    ),
+                    notification_type=Notification.TYPE_MAINTENANCE_UPDATE,
+                    link=f"/maintenance/{maintenance_request.id}",
+                )
+
+            try:
+                if maintenance_request.tenant and maintenance_request.tenant.email:
+                    send_maintenance_update_email(
+                        tenant=maintenance_request.tenant,
+                        maintenance_request=maintenance_request,
+                        new_status=next_status,
+                    )
+            except Exception:
+                logger.exception(
+                    "Failed bulk maintenance update email for request=%s",
+                    maintenance_request.id,
+                )
+
+        return Response({"updated": updated}, status=status.HTTP_200_OK)
+
+
+class BulkLeaseActionView(APIView):
+    permission_classes = [IsLandlord]
+    ACTION_SEND_RENEWAL_NOTICE = "send_renewal_notice"
+    ACTION_GENERATE_DOCUMENTS = "generate_documents"
+    ALLOWED_ACTIONS = {ACTION_SEND_RENEWAL_NOTICE, ACTION_GENERATE_DOCUMENTS}
+
+    @staticmethod
+    def _normalize_ids(value):
+        if not isinstance(value, list) or not value:
+            raise ValidationError({"lease_ids": "lease_ids must be a non-empty list."})
+        normalized = []
+        for item in value:
+            try:
+                normalized.append(int(item))
+            except (TypeError, ValueError):
+                raise ValidationError({"lease_ids": "lease_ids must contain valid integer IDs."})
+        return normalized
+
+    def _generate_document(self, lease, user):
+        content = generate_lease_document(lease)
+        encoded = content.encode("utf-8")
+
+        if lease.lease_document_id:
+            document = lease.lease_document
+            document.file.save(
+                f"lease_{lease.id}.html",
+                ContentFile(encoded),
+                save=True,
+            )
+            document.name = f"Lease Agreement - Lease {lease.id}"
+            document.file_size = len(encoded)
+            document.file_type = "html"
+            document.save(update_fields=["name", "file_size", "file_type", "updated_at"])
+        else:
+            document = Document.objects.create(
+                name=f"Lease Agreement - Lease {lease.id}",
+                file=ContentFile(encoded, name=f"lease_{lease.id}.html"),
+                organization=lease.organization,
+                document_type=Document.TYPE_LEASE_AGREEMENT,
+                uploaded_by=user,
+                property=lease.unit.property if lease.unit else None,
+                unit=lease.unit if lease.unit else None,
+                tenant=lease.tenant if lease.tenant else None,
+                lease=lease,
+                description=(
+                    f"Generated lease agreement for tenant {lease.tenant}"
+                    if lease.tenant
+                    else "Generated lease agreement"
+                ),
+                file_size=len(encoded),
+                file_type="html",
+            )
+            lease.lease_document = document
+
+        lease.signature_status = Lease.SIGNATURE_DRAFT
+        lease.save(update_fields=["lease_document", "signature_status", "updated_at"])
+
+    def post(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response({"detail": "No organization assigned."}, status=status.HTTP_404_NOT_FOUND)
+
+        payload = request.data or {}
+        lease_ids = self._normalize_ids(payload.get("lease_ids"))
+        action_name = (payload.get("action") or "").strip()
+        if action_name not in self.ALLOWED_ACTIONS:
+            raise ValidationError(
+                {"action": "action must be one of: send_renewal_notice, generate_documents."}
+            )
+
+        leases = Lease.objects.filter(
+            organization=organization,
+            id__in=lease_ids,
+        ).select_related("tenant", "unit", "unit__property")
+
+        succeeded = 0
+        failed = 0
+        skipped_no_email = 0
+        details = []
+
+        for lease in leases:
+            try:
+                if action_name == self.ACTION_SEND_RENEWAL_NOTICE:
+                    if not lease.tenant or not (lease.tenant.email or "").strip():
+                        skipped_no_email += 1
+                        details.append({"lease_id": lease.id, "status": "skipped_no_email"})
+                        continue
+
+                    property_name = (
+                        lease.unit.property.name
+                        if lease.unit and lease.unit.property
+                        else "your property"
+                    )
+                    unit_number = lease.unit.unit_number if lease.unit else ""
+                    renewal_subject = f"Lease Renewal Notice - {property_name} {unit_number}".strip()
+                    renewal_message = (
+                        f"Hello {lease.tenant.first_name or 'Tenant'},\n\n"
+                        "This is a reminder that your lease is approaching renewal.\n"
+                        f"Current lease end date: {lease.end_date}\n\n"
+                        "Please contact management to discuss renewal options."
+                    )
+                    if send_bulk_tenant_message(
+                        tenant=lease.tenant,
+                        subject=renewal_subject,
+                        message=renewal_message,
+                    ):
+                        succeeded += 1
+                        details.append({"lease_id": lease.id, "status": "sent"})
+                    else:
+                        failed += 1
+                        details.append({"lease_id": lease.id, "status": "failed"})
+                    continue
+
+                self._generate_document(lease=lease, user=request.user)
+                succeeded += 1
+                details.append({"lease_id": lease.id, "status": "generated"})
+            except Exception:
+                logger.exception(
+                    "Failed bulk lease action '%s' for lease=%s",
+                    action_name,
+                    lease.id,
+                )
+                failed += 1
+                details.append({"lease_id": lease.id, "status": "failed"})
+
+        return Response(
+            {
+                "action": action_name,
+                "processed": leases.count(),
+                "succeeded": succeeded,
+                "failed": failed,
+                "skipped_no_email": skipped_no_email,
+                "details": details,
+            },
+            status=status.HTTP_200_OK,
         )
 
 
