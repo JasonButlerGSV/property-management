@@ -47,13 +47,15 @@ import {
   getTransactions,
 } from "../services/api";
 import { useUser } from "../services/userContext";
+import KPIDashboard from "../components/KPIDashboard";
+import PageHeader from "../components/PageHeader";
 
 const STATUS_STYLES = {
-  completed: { backgroundColor: "rgba(39,202,64,0.15)", color: "#27ca40" },
-  pending: { backgroundColor: "rgba(251,191,36,0.15)", color: "#fbbf24" },
-  processing: { backgroundColor: "rgba(59,130,246,0.15)", color: "#3b82f6" },
-  failed: { backgroundColor: "rgba(239,68,68,0.15)", color: "#ef4444" },
-  refunded: { backgroundColor: "rgba(156,163,175,0.15)", color: "#9ca3af" },
+  completed: { backgroundColor: "rgba(76,175,80,0.16)", color: "#4caf50" },
+  pending: { backgroundColor: "rgba(255,152,0,0.16)", color: "#ff9800" },
+  processing: { backgroundColor: "rgba(255,152,0,0.16)", color: "#ff9800" },
+  failed: { backgroundColor: "rgba(244,67,54,0.16)", color: "#f44336" },
+  refunded: { backgroundColor: "rgba(158,158,158,0.16)", color: "#9e9e9e" },
 };
 
 const METHOD_OPTIONS = {
@@ -478,37 +480,30 @@ function PaymentsList() {
       {
         label: "Total Collected",
         value: formatMoney(totalCollected),
-        valueColor: "#fff",
-        icon: AttachMoney,
-        iconColor: "rgba(255,255,255,0.65)",
+        icon: <AttachMoney sx={{ fontSize: 18, color: "text.secondary" }} />,
       },
       {
         label: "This Month",
         value: formatMoney(thisMonthCollected),
-        valueColor: "#22c55e",
-        icon: AttachMoney,
-        iconColor: "#22c55e",
+        color: "#4caf50",
+        icon: <AttachMoney sx={{ fontSize: 18, color: "text.secondary" }} />,
       },
       {
         label: "Pending",
         value: String(pendingCount),
-        valueColor: "#eab308",
-        icon: Search,
-        iconColor: "#eab308",
+        color: "#ff9800",
+        icon: <Search sx={{ fontSize: 18, color: "text.secondary" }} />,
       },
       {
         label: "Failed",
         value: String(failedCount),
-        valueColor: "#ef4444",
-        icon: Close,
-        iconColor: "#ef4444",
+        color: "#f44336",
+        icon: <Close sx={{ fontSize: 18, color: "text.secondary" }} />,
       },
       {
         label: "Avg Payment",
         value: formatMoney(avgPayment),
-        valueColor: "#fff",
-        icon: AttachMoney,
-        iconColor: "rgba(255,255,255,0.65)",
+        icon: <AttachMoney sx={{ fontSize: 18, color: "text.secondary" }} />,
       },
     ],
     [totalCollected, thisMonthCollected, pendingCount, failedCount, avgPayment]
@@ -908,25 +903,21 @@ function PaymentsList() {
 
   return (
     <Box sx={{ p: 3, color: "text.primary" }}>
-      <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 3 }}>
-        <Box>
-          <Typography variant="h5" sx={{ fontWeight: 700, color: "#fff" }}>
-            Payments
-          </Typography>
-          <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.5)" }}>
-            Track payment activity and statuses
-          </Typography>
-        </Box>
-        <Button
-          variant="contained"
-          startIcon={<Add />}
-          component={RouterLink}
-          to="/payments/new"
-          sx={{ backgroundColor: "#7c5cfc", textTransform: "none", px: 2 }}
-        >
-          Record Payment
-        </Button>
-      </Box>
+      <PageHeader
+        title="Payments"
+        subtitle="Track payment activity and statuses."
+        actions={(
+          <Button
+            variant="contained"
+            startIcon={<Add />}
+            component={RouterLink}
+            to="/payments/new"
+            sx={{ backgroundColor: "#7c5cfc", textTransform: "none", px: 2 }}
+          >
+            Record Payment
+          </Button>
+        )}
+      />
 
       {error ? (
         <Alert severity="error" sx={{ mb: 3 }}>
@@ -934,38 +925,7 @@ function PaymentsList() {
         </Alert>
       ) : null}
 
-      <Box sx={{ display: "flex", gap: 2, mb: 3, flexWrap: "wrap" }}>
-      {statCards.map((stat) => (
-          <Paper
-            key={stat.label}
-            sx={{
-              flex: "1 1 180px",
-              p: 2,
-              minWidth: 150,
-              backgroundColor: "rgba(255,255,255,0.03)",
-              border: "1px solid rgba(255,255,255,0.06)",
-              borderRadius: 3,
-            }}
-          >
-            {(() => {
-              const LabelIcon = stat.icon;
-              return (
-                <Box sx={{ display: "flex", flexDirection: "column", gap: 0.75 }}>
-                  <Typography variant="h5" sx={{ color: stat.valueColor, fontWeight: 700 }}>
-                    {stat.value}
-                  </Typography>
-                  <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-                    <LabelIcon sx={{ color: stat.iconColor, fontSize: "0.95rem" }} />
-                    <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.55)" }}>
-                      {stat.label}
-                    </Typography>
-                  </Box>
-                </Box>
-              );
-            })()}
-          </Paper>
-        ))}
-      </Box>
+      <KPIDashboard items={statCards} />
 
       <Box
         sx={{

@@ -35,6 +35,7 @@ import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import PauseCircleOutlineIcon from "@mui/icons-material/PauseCircleOutline";
 import PlayCircleOutlineIcon from "@mui/icons-material/PlayCircleOutline";
 import PublishIcon from "@mui/icons-material/Publish";
+import ShareIcon from "@mui/icons-material/Share";
 import {
   activateSyndication,
   bulkPublish,
@@ -47,6 +48,8 @@ import {
   getUnits,
   pauseSyndication,
 } from "../../services/api";
+import PageHeader from "../../components/PageHeader";
+import EmptyState from "../../components/EmptyState";
 
 const PLATFORM_OPTIONS = [
   { value: "zillow", label: "Zillow", color: "#006AFF" },
@@ -384,9 +387,20 @@ function SyndicationDashboard() {
       {loadingListings ? (
         <Typography color="text.secondary">Loading syndications...</Typography>
       ) : syndications.length === 0 ? (
-        <Alert severity="info">
-          No syndication records match the selected filters.
-        </Alert>
+        filters.platform || filters.status || filters.propertyId ? (
+          <Alert severity="info">No syndication records match the selected filters.</Alert>
+        ) : (
+          <EmptyState
+            icon={<ShareIcon />}
+            title="No syndicated listings"
+            description="Publish your listings to Zillow, Apartments.com, and other platforms to reach more renters."
+            actionLabel="Publish Listings"
+            onAction={() => setTab(1)}
+            actionVariant="contained"
+            actionSx={{ backgroundColor: "#7c3aed" }}
+            minHeight={260}
+          />
+        )
       ) : (
         <TableContainer>
           <Table size="small">
@@ -915,32 +929,19 @@ function SyndicationDashboard() {
 
   return (
     <Box sx={{ p: { xs: 2, md: 3 } }}>
-      <Box
-        sx={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: { xs: "flex-start", md: "center" },
-          flexDirection: { xs: "column", md: "row" },
-          gap: 2,
-          mb: 2,
-        }}
-      >
-        <Box>
-          <Typography variant="h4" sx={{ fontWeight: 700 }}>
-            Listing Syndication
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            Manage external publishing, monitor performance, and share feed data.
-          </Typography>
-        </Box>
-        <Button
-          variant="outlined"
-          onClick={handleCopyFeedUrl}
-          startIcon={<ContentCopyIcon />}
-        >
-          Copy Feed URL
-        </Button>
-      </Box>
+      <PageHeader
+        title="Listing Syndication"
+        subtitle="Manage external publishing, monitor performance, and share feed data."
+        actions={(
+          <Button
+            variant="outlined"
+            onClick={handleCopyFeedUrl}
+            startIcon={<ContentCopyIcon />}
+          >
+            Copy Feed URL
+          </Button>
+        )}
+      />
 
       <Tabs
         value={tab}

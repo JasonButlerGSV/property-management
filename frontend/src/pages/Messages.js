@@ -2,8 +2,11 @@ import SendIcon from "@mui/icons-material/Send";
 import SearchIcon from "@mui/icons-material/Search";
 import ChatBubbleOutlineIcon from "@mui/icons-material/ChatBubbleOutline";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
+import AttachFileIcon from "@mui/icons-material/AttachFile";
+import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import {
   Alert,
+  Avatar,
   Box,
   Button,
   Dialog,
@@ -16,6 +19,7 @@ import {
   Paper,
   TextField,
   Typography,
+  useMediaQuery,
   useTheme,
   Autocomplete,
   Chip,
@@ -33,6 +37,7 @@ import {
   sendMessage,
 } from "../services/api";
 import { useUser } from "../services/userContext";
+import PageHeader from "../components/PageHeader";
 
 const toTimeAgo = (value) => {
   if (!value) {
@@ -167,9 +172,39 @@ const getThreadDateLabel = (value) => {
   });
 };
 
+const getThreadPropertyUnit = (thread) => {
+  if (!thread?.messages?.length) {
+    return "Property / Unit unavailable";
+  }
+  const last = thread.messages[thread.messages.length - 1];
+  const propertyName =
+    last?.property_name ||
+    last?.property_detail?.name ||
+    last?.unit_detail?.property_name ||
+    last?.unit_detail?.property?.name ||
+    "";
+  const unitNumber =
+    last?.unit_number ||
+    last?.unit_detail?.unit_number ||
+    last?.recipient_tenant_detail?.unit ||
+    last?.recipient_tenant_detail?.unit_number ||
+    "";
+  if (propertyName && unitNumber) {
+    return `${propertyName} · Unit ${unitNumber}`;
+  }
+  if (propertyName) {
+    return propertyName;
+  }
+  if (unitNumber) {
+    return `Unit ${unitNumber}`;
+  }
+  return "Property / Unit unavailable";
+};
+
 function Messages() {
   const { user, isFS } = useUser();
   const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
   const primaryActionColor = isFS ? "#14B8A6" : "#7C5CFC";
   const primaryActionHoverColor = isFS ? "#0D9488" : "#6b52e5";
   const primaryActionAlpha = (alpha) =>
@@ -188,7 +223,9 @@ function Messages() {
   const [filterTab, setFilterTab] = useState("all");
   const [threadMenuAnchor, setThreadMenuAnchor] = useState(null);
   const [threadMenuId, setThreadMenuId] = useState(null);
+  const [mobileView, setMobileView] = useState("list");
   const longPressTimer = useRef(null);
+  const messageListRef = useRef(null);
 
   const messageRecipientOptions = useMemo(() => {
     const tenantLookup = recipients.tenants.map((tenant) => {
@@ -336,6 +373,36 @@ function Messages() {
     return groups;
   }, [selectedThread]);
 
+  const selectedThreadPropertyUnit = useMemo(
+    () => getThreadPropertyUnit(selectedThread),
+    [selectedThread]
+  );
+
+  const showListPanel = !isMobile || mobileView === "list";
+  const showConversationPanel = !isMobile || mobileView === "chat";
+
+  useEffect(() => {
+    if (!isMobile) {
+      setMobileView("list");
+    }
+  }, [isMobile]);
+
+  useEffect(() => {
+    if (isMobile && !selectedThread) {
+      setMobileView("list");
+    }
+  }, [isMobile, selectedThread]);
+
+  useEffect(() => {
+    if (!selectedThread || !messageListRef.current) {
+      return;
+    }
+    requestAnimationFrame(() => {
+      if (!messageListRef.current) return;
+      messageListRef.current.scrollTop = messageListRef.current.scrollHeight;
+    });
+  }, [selectedThread, selectedThreadId, threadedDateGroups]);
+
   const setThreadMessageReadState = useCallback(
     async (thread, readState) => {
       if (!thread) {
@@ -367,6 +434,9 @@ function Messages() {
 
   const handleSelectThread = async (thread) => {
     setSelectedThreadId(thread.id);
+    if (isMobile) {
+      setMobileView("chat");
+    }
     const unreadItems = thread.messages.filter(
       (item) => isMessageForCurrentUser(item, user) && !item.is_read
     );
@@ -500,21 +570,10 @@ function Messages() {
 
   return (
     <Box>
-      <Box sx={{ mb: 1 }}>
-        <Typography
-          sx={{
-            fontSize: 20,
-            fontWeight: 600,
-            color: "text.primary",
-            letterSpacing: "-0.01em",
-          }}
-        >
-          Messages
-        </Typography>
-        <Typography sx={{ fontSize: 13, color: "text.secondary" }}>
-          Internal communication and threaded conversations
-        </Typography>
-      </Box>
+      <PageHeader
+        title="Messages"
+        subtitle="Internal communication and threaded conversations."
+      />
       {error ? <Alert severity="error">{error}</Alert> : null}
       <Paper sx={{ p: 0, overflow: "hidden", minHeight: 520 }}>
         <Box
@@ -527,7 +586,7 @@ function Messages() {
           <Box
             sx={{
               borderRight: { md: "1px solid", borderColor: "divider" },
-              display: "flex",
+              display: showListPanel ? "flex" : "none",
               flexDirection: "column",
             }}
           >
@@ -678,7 +737,11 @@ function Messages() {
                         sx={{ display: "flex", justifyContent: "space-between", gap: 1 }}
                       >
                         <Typography
-                          sx={{ fontSize: 12, fontWeight: 500, color: "text.primary" }}
+                          sx={{
+                            fontSize: 12,
+                            fontWeight: thread.unreadCount > 0 ? 700 : 500,
+                            color: "text.primary",
+                          }}
                           noWrap
                         >
                           {thread.counterpart.name}
@@ -760,7 +823,12 @@ function Messages() {
               })}
             </Box>
           </Box>
-          <Box sx={{ display: "flex", flexDirection: "column" }}>
+          <Box
+            sx={{
+              display: showConversationPanel ? "flex" : "none",
+              flexDirection: "column",
+            }}
+          >
             {selectedThread ? (
               <>
                 <Box
@@ -770,9 +838,47 @@ function Messages() {
                     borderColor: "divider",
                   }}
                 >
-                  <Typography sx={{ fontSize: 13, fontWeight: 600, color: "text.primary" }}>
-                    {selectedThread.subject}
-                  </Typography>
+                  <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                    {isMobile ? (
+                      <IconButton
+                        size="small"
+                        onClick={() => setMobileView("list")}
+                        sx={{ color: "text.secondary" }}
+                      >
+                        <ArrowBackIcon sx={{ fontSize: 18 }} />
+                      </IconButton>
+                    ) : null}
+                    <Avatar
+                      sx={{
+                        width: 34,
+                        height: 34,
+                        fontSize: 13,
+                        fontWeight: 700,
+                        bgcolor: getAvatarColor(selectedThread.counterpart.name, isFS),
+                      }}
+                    >
+                      {getInitials(selectedThread.counterpart.name)}
+                    </Avatar>
+                    <Box sx={{ minWidth: 0, flex: 1 }}>
+                      <Typography sx={{ fontSize: 13, fontWeight: 700, color: "text.primary" }} noWrap>
+                        {selectedThread.counterpart.name}
+                      </Typography>
+                      <Typography sx={{ fontSize: 11, color: "text.secondary" }} noWrap>
+                        {selectedThreadPropertyUnit}
+                      </Typography>
+                    </Box>
+                    <Box sx={{ display: "inline-flex", alignItems: "center", gap: 0.6 }}>
+                      <Box
+                        sx={{
+                          width: 8,
+                          height: 8,
+                          borderRadius: "50%",
+                          bgcolor: "rgba(148,163,184,0.75)",
+                        }}
+                      />
+                      <Typography sx={{ fontSize: 11, color: "text.secondary" }}>Offline</Typography>
+                    </Box>
+                  </Box>
                   {selectedThread.counterpart?.type === "tenant" &&
                   !selectedThread.counterpart.hasAccount ? (
                     <Typography sx={{ mt: 0.4, fontSize: 11, color: "text.secondary" }}>
@@ -782,9 +888,10 @@ function Messages() {
                   ) : null}
                 </Box>
                 <Box
+                  ref={messageListRef}
                   sx={{
                     flexGrow: 1,
-                    maxHeight: 410,
+                    maxHeight: { xs: "calc(100vh - 280px)", md: 410 },
                     overflowY: "auto",
                     p: 1.2,
                     display: "flex",
@@ -861,7 +968,7 @@ function Messages() {
                                 borderRadius: mine
                                   ? "16px 4px 16px 16px"
                                   : "4px 16px 16px 16px",
-                                backgroundColor: mine ? primaryActionColor : "rgba(255,255,255,0.06)",
+                                backgroundColor: mine ? primaryActionColor : "#2a2a3e",
                                 color: mine ? "#fff" : "text.primary",
                               }}
                             >
@@ -881,15 +988,35 @@ function Messages() {
                               >
                                 {message.body}
                               </Typography>
-                              <Typography
+                              <Box
                                 sx={{
-                                  mt: 0.4,
-                                  fontSize: "0.65rem",
-                                  color: mine ? "rgba(255,255,255,0.65)" : "text.secondary",
+                                  mt: 0.45,
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: mine ? "flex-end" : "flex-start",
+                                  gap: 0.6,
                                 }}
                               >
-                                {formatMessageTime(message.created_at)}
-                              </Typography>
+                                <Typography
+                                  sx={{
+                                    fontSize: "0.65rem",
+                                    color: mine ? "rgba(255,255,255,0.65)" : "text.secondary",
+                                  }}
+                                >
+                                  {formatMessageTime(message.created_at)}
+                                </Typography>
+                                {mine ? (
+                                  <Typography
+                                    sx={{
+                                      fontSize: "0.66rem",
+                                      color: "rgba(255,255,255,0.75)",
+                                      letterSpacing: "0.02em",
+                                    }}
+                                  >
+                                    {message.is_read ? "✓✓" : "✓"}
+                                  </Typography>
+                                ) : null}
+                              </Box>
                             </Box>
                           </Box>
                         );
@@ -907,6 +1034,27 @@ function Messages() {
                 >
                   <Box
                     sx={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 0.8,
+                      mb: 0.8,
+                      color: "text.secondary",
+                    }}
+                  >
+                    <Box
+                      sx={{
+                        width: 7,
+                        height: 7,
+                        borderRadius: "50%",
+                        bgcolor: "rgba(148,163,184,0.75)",
+                      }}
+                    />
+                    <Typography sx={{ fontSize: "0.72rem", color: "text.secondary" }}>
+                      typing...
+                    </Typography>
+                  </Box>
+                  <Box
+                    sx={{
                       backgroundColor: "rgba(255,255,255,0.03)",
                       border: "1px solid rgba(255,255,255,0.08)",
                       borderRadius: "12px",
@@ -922,7 +1070,7 @@ function Messages() {
                       multiline
                       minRows={1}
                       maxRows={4}
-                      placeholder="Write a reply..."
+                      placeholder="Type a message..."
                       value={replyBody}
                       onChange={(event) => setReplyBody(event.target.value)}
                       onKeyDown={(event) => {
@@ -932,13 +1080,23 @@ function Messages() {
                         }
                       }}
                     />
+                    <Tooltip title="Attachment support coming soon">
+                      <span>
+                        <IconButton
+                          size="small"
+                          sx={{ color: "text.secondary", flexShrink: 0 }}
+                        >
+                          <AttachFileIcon sx={{ fontSize: 18 }} />
+                        </IconButton>
+                      </span>
+                    </Tooltip>
                     <IconButton
                       onClick={handleReply}
                       disabled={!replyBody.trim()}
                       sx={{
-                        width: 38,
-                        height: 38,
-                        borderRadius: "50%",
+                        px: 1.2,
+                        py: 0.8,
+                        borderRadius: "10px",
                         bgcolor: primaryActionColor,
                         color: "#fff",
                         "&:hover": {
@@ -947,7 +1105,7 @@ function Messages() {
                         flexShrink: 0,
                       }}
                     >
-                      <SendIcon sx={{ fontSize: 18 }} />
+                      <SendIcon sx={{ fontSize: 16 }} />
                     </IconButton>
                   </Box>
                 </Box>
@@ -970,10 +1128,7 @@ function Messages() {
                   sx={{ fontSize: 64, color: "rgba(255,255,255,0.08)" }}
                 />
                 <Typography variant="body1" sx={{ color: "rgba(255,255,255,0.2)" }}>
-                  Select a conversation
-                </Typography>
-                <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.3)" }}>
-                  or
+                  Select a conversation to start messaging
                 </Typography>
                 <Button
                   size="small"

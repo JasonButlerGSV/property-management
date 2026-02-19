@@ -27,6 +27,11 @@ DEFAULT_AGENT_SKILLS = [
         "name": "Compliance Agent",
         "description": "Checks for missing documents, expiring insurance, lease compliance issues, and regulatory deadlines",
     },
+    {
+        "skill_type": "marketing",
+        "name": "Marketing Agent",
+        "description": "Tracks lead follow-up, listing performance, and campaign activity requiring attention",
+    },
 ]
 
 

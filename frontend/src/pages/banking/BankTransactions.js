@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import ReceiptIcon from "@mui/icons-material/Receipt";
 import {
   Alert,
   Box,
@@ -20,6 +21,7 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
+import { useNavigate } from "react-router-dom";
 import { useUser } from "../../services/userContext";
 import {
   bulkCategorizeBankingTransactions,
@@ -32,6 +34,8 @@ import {
   runBankingAutoClassify,
   updateBankingTransaction,
 } from "../../services/api";
+import PageHeader from "../../components/PageHeader";
+import EmptyState from "../../components/EmptyState";
 
 const STATUS_OPTIONS = ["pending", "categorized", "matched", "excluded"];
 
@@ -50,6 +54,7 @@ const statusChipColor = (status) => {
 };
 
 export default function BankTransactions() {
+  const navigate = useNavigate();
   const { role } = useUser();
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
@@ -233,26 +238,24 @@ export default function BankTransactions() {
 
   return (
     <Box>
-      <Stack direction={{ xs: "column", md: "row" }} justifyContent="space-between" spacing={1.5} sx={{ mb: 2 }}>
-        <Box>
-          <Typography sx={{ fontSize: 24, fontWeight: 700 }}>Bank Transactions</Typography>
-          <Typography sx={{ fontSize: 13, color: "text.secondary" }}>
-            Review, categorize, and post imported bank activity.
-          </Typography>
-        </Box>
-        <Stack direction="row" spacing={1}>
-          <Button variant="outlined" onClick={onAutoClassify} disabled={working}>
-            Auto-Classify
-          </Button>
-          <Button
-            variant="contained"
-            onClick={onBulkCategorize}
-            disabled={working || !selectedIds.length || !bulkCategory}
-          >
-            Categorize Selected
-          </Button>
-        </Stack>
-      </Stack>
+      <PageHeader
+        title="Transactions"
+        subtitle="Review, categorize, and post imported bank activity."
+        actions={(
+          <Stack direction="row" spacing={1}>
+            <Button variant="outlined" onClick={onAutoClassify} disabled={working}>
+              Auto-Classify
+            </Button>
+            <Button
+              variant="contained"
+              onClick={onBulkCategorize}
+              disabled={working || !selectedIds.length || !bulkCategory}
+            >
+              Categorize Selected
+            </Button>
+          </Stack>
+        )}
+      />
 
       {error ? <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert> : null}
       {message ? <Alert severity="info" sx={{ mb: 2 }}>{message}</Alert> : null}
@@ -428,9 +431,14 @@ export default function BankTransactions() {
               {!rows.length ? (
                 <TableRow>
                   <TableCell colSpan={7}>
-                    <Typography sx={{ color: "text.secondary", py: 0.75 }}>
-                      No imported transactions found.
-                    </Typography>
+                    <EmptyState
+                      icon={<ReceiptIcon />}
+                      title="No transactions imported"
+                      description="Import transactions from your bank via CSV upload or connect a bank account for automatic imports."
+                      actionLabel="Import CSV"
+                      onAction={() => navigate("/banking/import")}
+                      minHeight={220}
+                    />
                   </TableCell>
                 </TableRow>
               ) : null}

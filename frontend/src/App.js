@@ -18,8 +18,6 @@ import Documents from "./pages/Documents";
 import Accounting from "./pages/Accounting";
 import BankAccounts from "./pages/banking/BankAccounts";
 import BankTransactions from "./pages/banking/BankTransactions";
-import CSVImport from "./pages/banking/CSVImport";
-import ClassificationRules from "./pages/banking/ClassificationRules";
 import MaintenanceList from "./pages/MaintenanceList";
 import MaintenanceForm from "./pages/MaintenanceForm";
 import ExpenseForm from "./pages/ExpenseForm";
@@ -374,8 +372,8 @@ function AppContent() {
                 <Route path="/accounting" element={<Accounting />} />
                 <Route path="/banking" element={<BankAccounts />} />
                 <Route path="/banking/transactions" element={<BankTransactions />} />
-                <Route path="/banking/import" element={<CSVImport />} />
-                <Route path="/banking/rules" element={<ClassificationRules />} />
+                <Route path="/banking/import" element={<Navigate to="/accounting" replace />} />
+                <Route path="/banking/rules" element={<Navigate to="/accounting" replace />} />
                 <Route path="/accounting/ledger/:leaseId" element={<RentLedger />} />
                 <Route path="/accounting/expenses/new" element={<ExpenseForm />} />
                 <Route path="/accounting/expenses/:id/edit" element={<ExpenseForm />} />

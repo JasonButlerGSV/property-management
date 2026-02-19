@@ -49,6 +49,9 @@ import {
   updateScreening,
 } from "../services/api";
 import { useUser } from "../services/userContext";
+import KPIDashboard from "../components/KPIDashboard";
+import PageHeader from "../components/PageHeader";
+import EmptyState from "../components/EmptyState";
 
 const ACCENT = "#7C5CFC";
 const MUTED = "rgba(255,255,255,0.55)";
@@ -126,12 +129,12 @@ const getConsentStatusMeta = (value) => {
 const getReportMeta = (status) => {
   const normalized = `${status || ""}`.toLowerCase();
   if (normalized === "completed") {
-    return { label: "Completed", bg: "rgba(39,202,64,0.15)", color: "#27ca40" };
+    return { label: "Completed", bg: "rgba(76,175,80,0.16)", color: "#4caf50" };
   }
   if (normalized === "processing") {
-    return { label: "In Progress", bg: "rgba(59,130,246,0.15)", color: "#3b82f6" };
+    return { label: "In Progress", bg: "rgba(255,152,0,0.16)", color: "#ff9800" };
   }
-  return { label: "Pending", bg: "rgba(156,163,175,0.15)", color: "#9ca3af" };
+  return { label: "Pending", bg: "rgba(158,158,158,0.16)", color: "#9e9e9e" };
 };
 
 const getRecommendationMeta = (recommendation) => {
@@ -178,30 +181,6 @@ const getApplication = (screening) => {
 function TabPanel({ value, index, children }) {
   if (value !== index) return null;
   return <Box sx={{ mt: 2 }}>{children}</Box>;
-}
-
-function StatTile({ label, value, Icon, color }) {
-  return (
-    <Card
-      sx={{
-        backgroundColor: "rgba(255,255,255,0.03)",
-        border: "1px solid rgba(255,255,255,0.06)",
-        borderRadius: 1.5,
-        p: 2,
-        color: "#fff",
-        flex: 1,
-        minWidth: 180,
-      }}
-    >
-      <Box sx={{ color, mb: 1 }}>
-        <Icon sx={{ fontSize: 21 }} />
-      </Box>
-      <Typography sx={{ fontSize: 22, fontWeight: 700, lineHeight: 1 }} color="#fff">
-        {value}
-      </Typography>
-      <Typography sx={{ color: MUTED, mt: 0.7, fontSize: 12 }}>{label}</Typography>
-    </Card>
-  );
 }
 
 function ScreeningList() {
@@ -279,13 +258,68 @@ function ScreeningList() {
     const approvalRate = eligible.length ? Math.round((approved / eligible.length) * 100) : 0;
 
     return [
-      { label: "Total Screenings", value: total, Icon: VerifiedUserIcon, color: ACCENT },
-      { label: "Awaiting Consent", value: awaitingConsent, Icon: PendingIcon, color: "#f59e0b" },
-      { label: "In Progress", value: inProgress, Icon: ViewHeadlineIcon, color: "#3b82f6" },
-      { label: "Completed", value: completed, Icon: CheckCircleIcon, color: "#27ca40" },
-      { label: "Approval Rate", value: `${approvalRate}%`, Icon: ViewAgendaIcon, color: "#27ca40" },
+      {
+        label: "Total Screenings",
+        value: total,
+        icon: <VerifiedUserIcon sx={{ fontSize: 18, color: "text.secondary" }} />,
+        filter: "all",
+      },
+      {
+        label: "Awaiting Consent",
+        value: awaitingConsent,
+        icon: <PendingIcon sx={{ fontSize: 18, color: "text.secondary" }} />,
+        color: "#ff9800",
+        filter: "awaiting",
+      },
+      {
+        label: "In Progress",
+        value: inProgress,
+        icon: <ViewHeadlineIcon sx={{ fontSize: 18, color: "text.secondary" }} />,
+        color: "#ff9800",
+        filter: "in_progress",
+      },
+      {
+        label: "Completed",
+        value: completed,
+        icon: <CheckCircleIcon sx={{ fontSize: 18, color: "text.secondary" }} />,
+        color: "#4caf50",
+        filter: "completed",
+      },
+      {
+        label: "Approval Rate",
+        value: `${approvalRate}%`,
+        icon: <ViewAgendaIcon sx={{ fontSize: 18, color: "text.secondary" }} />,
+        color: "#4caf50",
+        filter: null,
+      },
     ];
   }, [screenings]);
+
+  const handleKPIClick = (filter) => {
+    if (!filter || filter === "all") {
+      setConsentFilter("all");
+      setReportFilter("all");
+      setRecommendationFilter("all");
+      return;
+    }
+    if (filter === "awaiting") {
+      setConsentFilter("awaiting");
+      setReportFilter("all");
+      setRecommendationFilter("all");
+      return;
+    }
+    if (filter === "in_progress") {
+      setConsentFilter("all");
+      setReportFilter("pending");
+      setRecommendationFilter("all");
+      return;
+    }
+    if (filter === "completed") {
+      setConsentFilter("all");
+      setReportFilter("completed");
+      setRecommendationFilter("all");
+    }
+  };
 
     const filteredScreenings = useMemo(() => {
     const normalizedSearch = search.trim().toLowerCase();
@@ -453,16 +487,11 @@ function ScreeningList() {
 
   return (
     <Box sx={{ p: 1, color: "#fff" }}>
-      <Box sx={{ mb: 1.5 }}>
-        <Typography sx={{ fontSize: 20, fontWeight: 700, letterSpacing: "-0.01em" }}>Screenings</Typography>
-        <Typography sx={{ color: MUTED }}>Review tenant background checks and manage screening workflow.</Typography>
-      </Box>
-
-      <Box sx={{ display: "flex", gap: 1.4, mb: 2.2, overflowX: "auto", pb: 0.3, alignItems: "stretch" }}>
-        {stats.map((stat) => (
-          <StatTile key={stat.label} label={stat.label} value={stat.value} Icon={stat.Icon} color={stat.color} />
-        ))}
-      </Box>
+      <PageHeader
+        title="Screenings"
+        subtitle="Review tenant background checks and manage screening workflow."
+      />
+      <KPIDashboard items={stats.map((stat) => ({ ...stat, onClick: stat.filter ? () => handleKPIClick(stat.filter) : null }))} />
 
       <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1.2, mb: 1.6 }}>
         <TextField
@@ -546,29 +575,34 @@ function ScreeningList() {
               <TableRow>
                 <TableCell colSpan={9} sx={{ borderBottom: "none", py: 6 }}>
                   <Box sx={{ display: "grid", placeItems: "center", textAlign: "center" }}>
-                    <VerifiedUserIcon sx={{ fontSize: 56, color: "rgba(255,255,255,0.2)", mb: 1.2 }} />
                     {search || consentFilter !== "all" || reportFilter !== "all" || recommendationFilter !== "all" ? (
                       <>
                         <Typography sx={{ color: MUTED, fontWeight: 600 }}>No screenings match your filters.</Typography>
                         <Typography sx={{ color: "rgba(255,255,255,0.5)", mt: 0.5 }}>Try adjusting the search or filters.</Typography>
                       </>
                     ) : (
-                      <>
-                        <Typography sx={{ color: MUTED, fontWeight: 600 }}>No screenings yet</Typography>
-                        <Typography sx={{ color: "rgba(255,255,255,0.5)", mt: 0.5 }}>
-                          Screenings will appear here when you initiate them from the Applications page or create them manually.
-                        </Typography>
-                      </>
+                      <EmptyState
+                        icon={<VerifiedUserIcon />}
+                        title="No screenings yet"
+                        description="Start a background check from the Applications page or create one manually."
+                        actionLabel="New Screening"
+                        onAction={() => navigate("/screenings/new")}
+                        actionVariant="contained"
+                        actionSx={{ backgroundColor: ACCENT }}
+                        minHeight={220}
+                      />
                     )}
-                    <Button
-                      variant="contained"
-                      size="small"
-                      component={Link}
-                      to="/screenings/new"
-                      sx={{ mt: 1.5, backgroundColor: ACCENT }}
-                    >
-                      + New Screening
-                    </Button>
+                    {search || consentFilter !== "all" || reportFilter !== "all" || recommendationFilter !== "all" ? (
+                      <Button
+                        variant="contained"
+                        size="small"
+                        component={Link}
+                        to="/screenings/new"
+                        sx={{ mt: 1.5, backgroundColor: ACCENT }}
+                      >
+                        + New Screening
+                      </Button>
+                    ) : null}
                   </Box>
                 </TableCell>
               </TableRow>

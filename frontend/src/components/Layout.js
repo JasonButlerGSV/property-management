@@ -35,6 +35,7 @@ import {
   Collapse,
   Divider,
   Drawer,
+  Fab,
   IconButton,
   List,
   ListItem,
@@ -42,20 +43,23 @@ import {
   ListItemIcon,
   ListItemText,
   Toolbar,
+  Tooltip,
   useMediaQuery,
   Typography,
   useTheme,
 } from "@mui/material";
 import MenuIcon from "@mui/icons-material/Menu";
 import { alpha } from "@mui/material/styles";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { logout } from "../services/auth";
+import { getAgentTasks } from "../services/api";
+import { CommandCenterContext } from "../services/commandCenterContext";
 import { useUser } from "../services/userContext";
 import { useThemeMode } from "../services/themeContext";
 import SEO from "./SEO";
 import NotificationBell from "./NotificationBell";
-import AiAgent from "./AiAgent";
+import CommandCenter from "./CommandCenter";
 import verticalConfig from "../services/verticalConfig";
 
 const drawerWidth = 240;
@@ -152,8 +156,6 @@ const FINANCE_MODULE_GROUP = {
     { label: "Accounting", path: "/accounting", icon: <AccountBalanceIcon /> },
     { label: "Bank Accounts", path: "/banking", icon: <AccountBalanceIcon /> },
     { label: "Transactions", path: "/banking/transactions", icon: <Receipt /> },
-    { label: "Import", path: "/banking/import", icon: <DescriptionIcon /> },
-    { label: "Rules", path: "/banking/rules", icon: <VerifiedUserIcon /> },
   ],
 };
 
@@ -287,6 +289,24 @@ const getSectionTitle = (pathname, isFS = false) => {
   if (pathname.startsWith("/pay-rent")) return "Pay Rent";
   if (pathname.startsWith("/settings")) return "Settings";
   return "";
+};
+
+const parseList = (payload) => {
+  if (!payload) return [];
+  if (Array.isArray(payload)) return payload;
+  if (Array.isArray(payload.results)) return payload.results;
+  return [];
+};
+
+const normalizeTaskStatus = (raw) => {
+  const status = `${raw || ""}`.toLowerCase();
+  if (status === "needs_input") return "awaiting_input";
+  return status || "pending";
+};
+
+const isPendingTaskStatus = (status) => {
+  const normalized = normalizeTaskStatus(status);
+  return normalized === "pending" || normalized === "awaiting_input" || normalized === "running";
 };
 
 function Layout({ children }) {
@@ -426,7 +446,11 @@ function Layout({ children }) {
     lineHeight: 1.2,
   };
 
-  const showAiAgent = isLandlord && !isVendor && !Boolean(user?.vendor_profile);
+  const showCommandCenter = isLandlord && !isVendor && !Boolean(user?.vendor_profile);
+  const [commandCenterOpen, setCommandCenterOpen] = useState(false);
+  const [commandHistory, setCommandHistory] = useState([]);
+  const [pendingTasks, setPendingTasks] = useState([]);
+  const [queuedCommand, setQueuedCommand] = useState("");
 
   const groupHeaderTextSx = {
     fontSize: 14,
@@ -607,6 +631,61 @@ function Layout({ children }) {
     ? `${vendorName ? `${vendorName} ` : ""}Vendor Portal`
     : organization?.name || "";
   const [mobileOpen, setMobileOpen] = useState(false);
+  const hasPendingTasks = pendingTasks.length > 0;
+
+  const loadPendingTasks = useCallback(async () => {
+    if (!showCommandCenter) {
+      setPendingTasks([]);
+      return [];
+    }
+    try {
+      const pendingResponse = await getAgentTasks({ status: "pending" });
+      const pendingOnly = parseList(pendingResponse?.data);
+      setPendingTasks(pendingOnly);
+      return pendingOnly;
+    } catch (error) {
+      try {
+        const fallbackResponse = await getAgentTasks();
+        const filtered = parseList(fallbackResponse?.data).filter((task) => isPendingTaskStatus(task?.status));
+        setPendingTasks(filtered);
+        return filtered;
+      } catch (nestedError) {
+        console.error("Failed to load command center pending tasks", nestedError);
+        setPendingTasks([]);
+        return [];
+      }
+    }
+  }, [showCommandCenter]);
+
+  const openCommandCenter = useCallback(() => {
+    if (!showCommandCenter) return;
+    setCommandCenterOpen(true);
+  }, [showCommandCenter]);
+
+  const closeCommandCenter = useCallback(() => {
+    setCommandCenterOpen(false);
+  }, []);
+
+  const toggleCommandCenter = useCallback(() => {
+    if (!showCommandCenter) return;
+    setCommandCenterOpen((previous) => !previous);
+  }, [showCommandCenter]);
+
+  const runCommandInCenter = useCallback(
+    (commandText = "") => {
+      if (!showCommandCenter) return;
+      const trimmed = `${commandText || ""}`.trim();
+      if (trimmed) {
+        setQueuedCommand(trimmed);
+      }
+      setCommandCenterOpen(true);
+    },
+    [showCommandCenter]
+  );
+
+  const consumeQueuedCommand = useCallback(() => {
+    setQueuedCommand("");
+  }, []);
 
   const handleDrawerItemClick = () => {
     if (isMobile) {
@@ -622,16 +701,95 @@ function Layout({ children }) {
     }
   }, [isMobile, location.pathname, location.search]);
 
+  useEffect(() => {
+    if (!showCommandCenter) {
+      setCommandCenterOpen(false);
+      setCommandHistory([]);
+      setPendingTasks([]);
+      setQueuedCommand("");
+      return;
+    }
+
+    void loadPendingTasks();
+    const timer = setInterval(() => {
+      void loadPendingTasks();
+    }, 30000);
+    const onTaskUpdate = () => {
+      void loadPendingTasks();
+    };
+    window.addEventListener("onyx-tasks-updated", onTaskUpdate);
+
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("onyx-tasks-updated", onTaskUpdate);
+    };
+  }, [loadPendingTasks, showCommandCenter]);
+
+  useEffect(() => {
+    if (!showCommandCenter) return;
+    const handleKeyDown = (event) => {
+      const activeElement = document.activeElement;
+      const tagName = activeElement?.tagName;
+      const isTypingTarget =
+        tagName === "INPUT" ||
+        tagName === "TEXTAREA" ||
+        activeElement?.isContentEditable ||
+        activeElement?.getAttribute?.("contenteditable") === "true";
+
+      if (event.key === "\\" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        if (isTypingTarget) return;
+        event.preventDefault();
+        setCommandCenterOpen((previous) => !previous);
+      }
+
+      if (event.key === "Escape" && commandCenterOpen) {
+        event.preventDefault();
+        setCommandCenterOpen(false);
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [commandCenterOpen, showCommandCenter]);
+
+  useEffect(() => {
+    if (!commandCenterOpen || !showCommandCenter) return;
+    void loadPendingTasks();
+  }, [commandCenterOpen, loadPendingTasks, showCommandCenter]);
+
+  const commandCenterContextValue = useMemo(
+    () => ({
+      commandCenterOpen,
+      pendingTasks,
+      commandHistory,
+      openCommandCenter,
+      closeCommandCenter,
+      toggleCommandCenter,
+      runCommandInCenter,
+      setCommandHistory,
+    }),
+    [
+      closeCommandCenter,
+      commandCenterOpen,
+      commandHistory,
+      openCommandCenter,
+      pendingTasks,
+      runCommandInCenter,
+      toggleCommandCenter,
+    ]
+  );
+
   return (
-    <Box
-      sx={{
-        display: "flex",
-        minHeight: "100vh",
-        bgcolor: "background.default",
-        transition: "background-color 0.3s ease, color 0.3s ease",
-        overflowX: "hidden",
-      }}
-    >
+    <CommandCenterContext.Provider value={commandCenterContextValue}>
+      <Box
+        sx={{
+          display: "flex",
+          minHeight: "100vh",
+          bgcolor: "background.default",
+          transition: "background-color 0.3s ease, color 0.3s ease",
+          overflowX: "hidden",
+        }}
+      >
       <SEO noindex />
       <Drawer
         variant={isMobile ? "temporary" : "permanent"}
@@ -664,7 +822,47 @@ function Layout({ children }) {
               justifyContent: "center",
             }}
           >
-            <BrandLogo isDark={isDark} badgeLabel={verticalSettings.label} accentColor={verticalSettings.badgeColor} />
+            <Tooltip title="Command Center (\\)" placement="right" disableInteractive>
+              <Box
+                onClick={showCommandCenter ? toggleCommandCenter : undefined}
+                role={showCommandCenter ? "button" : undefined}
+                tabIndex={showCommandCenter ? 0 : -1}
+                onKeyDown={(event) => {
+                  if (!showCommandCenter) return;
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    toggleCommandCenter();
+                  }
+                }}
+                sx={{
+                  cursor: showCommandCenter ? "pointer" : "default",
+                  borderRadius: 1.5,
+                  px: 0.5,
+                  py: 0.3,
+                  transition: "all 0.3s ease",
+                  "&:hover": {
+                    filter: showCommandCenter ? "brightness(1.3)" : "none",
+                  },
+                  ...(showCommandCenter && hasPendingTasks
+                    ? {
+                        "@keyframes logoPulse": {
+                          "0%": { boxShadow: "0 0 0 rgba(124, 58, 237, 0)" },
+                          "50%": { boxShadow: "0 0 0 8px rgba(124, 58, 237, 0.16)" },
+                          "100%": { boxShadow: "0 0 0 rgba(124, 58, 237, 0)" },
+                        },
+                        animation: "logoPulse 2s infinite",
+                      }
+                    : {}),
+                  ...(showCommandCenter && commandCenterOpen
+                    ? {
+                        boxShadow: "0 0 20px rgba(124, 58, 237, 0.5)",
+                      }
+                    : {}),
+                }}
+              >
+                <BrandLogo isDark={isDark} badgeLabel={verticalSettings.label} accentColor={verticalSettings.badgeColor} />
+              </Box>
+            </Tooltip>
             {orgName ? (
               <Typography variant="caption" sx={{ color: "text.secondary", fontSize: 11, mt: 0.3, textAlign: "center", mb: 1.5 }}>
                 {orgName}
@@ -810,16 +1008,16 @@ function Layout({ children }) {
         </Box>
       </Drawer>
 
-      <Box
-        component="main"
-        sx={{
-          flexGrow: 1,
-          display: "flex",
-          flexDirection: "column",
-          minWidth: 0,
-          ml: { xs: 0, md: `${drawerWidth}px` },
-        }}
-      >
+        <Box
+          component="main"
+          sx={{
+            flexGrow: 1,
+            display: "flex",
+            flexDirection: "column",
+            minWidth: 0,
+            ml: { xs: 0, md: `${drawerWidth}px` },
+          }}
+        >
         <Box
           sx={{
             px: { xs: 2, md: 2.5 },
@@ -886,10 +1084,50 @@ function Layout({ children }) {
             </Avatar>
           </Box>
           </Box>
-        <Box sx={{ p: { xs: 2, md: 2.5 }, minWidth: 0 }}>{children}</Box>
+          <Box sx={{ p: { xs: 2, md: 2.5 }, minWidth: 0 }}>{children}</Box>
+        </Box>
+
+        {showCommandCenter ? (
+          <Fab
+            onClick={openCommandCenter}
+            aria-label="Open command center"
+            sx={{
+              position: "fixed",
+              bottom: 24,
+              right: 24,
+              bgcolor: "#7c3aed",
+              display: { xs: "flex", md: "none" },
+              zIndex: 1100,
+              border: commandCenterOpen ? "1px solid rgba(196, 181, 253, 0.9)" : "1px solid rgba(255,255,255,0.22)",
+              boxShadow: commandCenterOpen
+                ? "0 0 20px rgba(124,58,237,0.6)"
+                : hasPendingTasks
+                ? "0 0 16px rgba(124,58,237,0.45)"
+                : undefined,
+              "&:hover": {
+                bgcolor: "#6d28d9",
+              },
+            }}
+          >
+            <img src="/logo-icon.png" width={28} height={28} alt="Onyx Command Center" />
+          </Fab>
+        ) : null}
+
+        {showCommandCenter ? (
+          <CommandCenter
+            open={commandCenterOpen}
+            onClose={closeCommandCenter}
+            pendingTasks={pendingTasks}
+            commandHistory={commandHistory}
+            setCommandHistory={setCommandHistory}
+            queuedCommand={queuedCommand}
+            onConsumeQueuedCommand={consumeQueuedCommand}
+            onRefreshPendingTasks={loadPendingTasks}
+            onPendingTasksChange={setPendingTasks}
+          />
+        ) : null}
       </Box>
-      {showAiAgent ? <AiAgent /> : null}
-    </Box>
+    </CommandCenterContext.Provider>
   );
 }
 

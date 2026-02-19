@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import AccountBalanceIcon from "@mui/icons-material/AccountBalance";
 import {
   Alert,
   Box,
@@ -30,6 +31,8 @@ import {
   getBankAccounts,
   syncBankAccount,
 } from "../../services/api";
+import EmptyState from "../../components/EmptyState";
+import PageHeader from "../../components/PageHeader";
 
 const accountTypeOptions = [
   { value: "checking", label: "Checking" },
@@ -232,22 +235,20 @@ export default function BankAccounts() {
 
   return (
     <Box>
-      <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" spacing={1.5} sx={{ mb: 2 }}>
-        <Box>
-          <Typography sx={{ fontSize: 24, fontWeight: 700 }}>Bank Accounts</Typography>
-          <Typography sx={{ fontSize: 13, color: "text.secondary" }}>
-            Connect live bank accounts with Plaid or add accounts manually.
-          </Typography>
-        </Box>
-        <Stack direction="row" spacing={1}>
-          <Button variant="outlined" onClick={onConnectPlaid} disabled={plaidLoading}>
-            {plaidLoading ? "Connecting..." : "Connect Bank (Plaid)"}
-          </Button>
-          <Button variant="contained" onClick={() => setDialogOpen(true)}>
-            Add Bank Account
-          </Button>
-        </Stack>
-      </Stack>
+      <PageHeader
+        title="Bank Accounts"
+        subtitle="Connect live bank accounts with Plaid or add accounts manually."
+        actions={(
+          <Stack direction="row" spacing={1}>
+            <Button variant="outlined" onClick={onConnectPlaid} disabled={plaidLoading}>
+              {plaidLoading ? "Connecting..." : "Connect Bank (Plaid)"}
+            </Button>
+            <Button variant="contained" onClick={() => setDialogOpen(true)}>
+              Add Bank Account
+            </Button>
+          </Stack>
+        )}
+      />
 
       {error ? <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert> : null}
       {message ? <Alert severity="info" sx={{ mb: 2 }}>{message}</Alert> : null}
@@ -300,10 +301,17 @@ export default function BankAccounts() {
           ))}
           {!accounts.length ? (
             <Grid item xs={12}>
-              <Paper sx={{ p: 2 }}>
-                <Typography sx={{ color: "text.secondary" }}>
-                  No bank accounts yet. Add your first account to start importing transactions.
-                </Typography>
+              <Paper sx={{ p: 1 }}>
+                <EmptyState
+                  icon={<AccountBalanceIcon />}
+                  title="No bank accounts connected"
+                  description="Connect your bank account to automatically import and categorize transactions."
+                  actionLabel="Connect Bank"
+                  onAction={onConnectPlaid}
+                  secondaryActionLabel="Add Bank Account"
+                  onSecondaryAction={() => setDialogOpen(true)}
+                  minHeight={220}
+                />
               </Paper>
             </Grid>
           ) : null}

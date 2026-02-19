@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Box,
   Typography,
@@ -38,10 +38,14 @@ import {
   generateFromTemplate,
   getDocumentTemplates,
   getLeases,
+  getProperties,
   getTenants,
+  getUnits,
   updateTenant,
 } from '../services/api';
 import BulkActionBar from '../components/BulkActionBar';
+import KPIDashboard from '../components/KPIDashboard';
+import PageHeader from '../components/PageHeader';
 
 const emailTemplateOptions = [
   {
@@ -124,7 +128,10 @@ export default function TenantList() {
   const [form, setForm] = useState({ first_name: '', last_name: '', email: '', phone: '' });
   const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'success' });
   const [searchTerm, setSearchTerm] = useState('');
+  const [tenantQuickFilter, setTenantQuickFilter] = useState('all');
   const [leases, setLeases] = useState([]);
+  const [units, setUnits] = useState([]);
+  const [properties, setProperties] = useState([]);
   const [selectedTenantIds, setSelectedTenantIds] = useState([]);
   const [bulkEmailDialogOpen, setBulkEmailDialogOpen] = useState(false);
   const [bulkEmailTarget, setBulkEmailTarget] = useState({ tenant_ids: [], filter: '' });
@@ -164,6 +171,26 @@ export default function TenantList() {
     }
   };
 
+  const fetchUnits = async () => {
+    try {
+      const res = await getUnits();
+      setUnits(extractList(res.data));
+    } catch (err) {
+      console.error(err);
+      setUnits([]);
+    }
+  };
+
+  const fetchProperties = async () => {
+    try {
+      const res = await getProperties();
+      setProperties(extractList(res.data));
+    } catch (err) {
+      console.error(err);
+      setProperties([]);
+    }
+  };
+
   const fetchDocumentTemplates = async () => {
     try {
       const response = await getDocumentTemplates();
@@ -177,6 +204,8 @@ export default function TenantList() {
   useEffect(() => {
     fetchTenants();
     fetchLeases();
+    fetchUnits();
+    fetchProperties();
     fetchDocumentTemplates();
   }, []);
 
@@ -318,9 +347,74 @@ export default function TenantList() {
 
   const getTenantCreatedAt = (tenant) => tenant.created_at || tenant.date_joined || '';
 
+  const unitById = useMemo(() => {
+    const map = {};
+    units.forEach((unit) => {
+      map[String(unit.id)] = unit;
+    });
+    return map;
+  }, [units]);
+
+  const propertyById = useMemo(() => {
+    const map = {};
+    properties.forEach((property) => {
+      map[String(property.id)] = property;
+    });
+    return map;
+  }, [properties]);
+
   const getTenantLease = (tenantId) =>
-    leases.find((l) => l.tenant === tenantId && l.status === 'active') ||
-    leases.find((l) => l.tenant === tenantId);
+    leases.find(
+      (lease) =>
+        String(lease.tenant || lease.tenant_id || lease.tenant_detail?.id || '') === String(tenantId) &&
+        (lease.status === 'active' || lease.is_active)
+    ) ||
+    leases.find(
+      (lease) => String(lease.tenant || lease.tenant_id || lease.tenant_detail?.id || '') === String(tenantId)
+    );
+
+  const getLeaseUnitNumber = (lease) => {
+    const directUnit = lease?.unit_detail?.unit_number || lease?.unit_number || lease?.unit?.unit_number;
+    if (directUnit) return String(directUnit);
+    const mappedUnit = lease?.unit ? unitById[String(lease.unit)] : null;
+    return mappedUnit?.unit_number ? String(mappedUnit.unit_number) : '';
+  };
+
+  const getLeasePropertyName = (lease) => {
+    if (!lease) return '';
+    const mappedUnit = lease?.unit ? unitById[String(lease.unit)] : null;
+    const propertyId =
+      lease?.property_id ||
+      lease?.property?.id ||
+      lease?.property ||
+      lease?.unit_detail?.property_id ||
+      lease?.unit_detail?.property?.id ||
+      lease?.unit_detail?.property ||
+      mappedUnit?.property_id ||
+      mappedUnit?.property?.id ||
+      mappedUnit?.property;
+    const mappedProperty = propertyId ? propertyById[String(propertyId)] : null;
+
+    return (
+      lease?.property_name ||
+      lease?.property_detail?.name ||
+      lease?.property?.name ||
+      lease?.unit_detail?.property_name ||
+      lease?.unit_detail?.property?.name ||
+      mappedUnit?.property_name ||
+      mappedProperty?.name ||
+      ''
+    );
+  };
+
+  const getLeasePropertyUnitLabel = (lease) => {
+    const propertyName = getLeasePropertyName(lease);
+    const unitNumber = getLeaseUnitNumber(lease);
+    if (propertyName && unitNumber) return `${propertyName} · Unit ${unitNumber}`;
+    if (propertyName) return propertyName;
+    if (unitNumber) return `Unit ${unitNumber}`;
+    return '';
+  };
 
   const getAvatarColor = (name) => {
     const colors = ['#7C5CFC', '#3b82f6', '#059669', '#d97706', '#dc2626', '#8b5cf6', '#06b6d4', '#ec4899'];
@@ -330,6 +424,17 @@ export default function TenantList() {
   };
 
   const filteredTenants = tenants.filter((t) => {
+    if (tenantQuickFilter === 'added_this_month') {
+      const tenantDate = getTenantCreatedAt(t);
+      if (!tenantDate) return false;
+      const created = new Date(tenantDate);
+      if (Number.isNaN(created.getTime())) return false;
+      const now = new Date();
+      if (created.getMonth() !== now.getMonth() || created.getFullYear() !== now.getFullYear()) {
+        return false;
+      }
+    }
+
     if (!searchTerm) return true;
     const s = searchTerm.toLowerCase();
     const fullName = `${getTenantFullName(t)} ${t.email || ''} ${getTenantPhone(t)}`.toLowerCase();
@@ -466,51 +571,69 @@ export default function TenantList() {
     if (Number.isNaN(created.getTime())) return false;
     return created.getMonth() === now.getMonth() && created.getFullYear() === now.getFullYear();
   }).length;
-  const tenantsWithActiveLease = tenants.filter((t) => getTenantLease(t.id)?.status === 'active').length;
   const hasCreatedAtField = tenants.some((t) => Boolean(t.created_at));
   const stats = [
-    { label: 'Total Tenants', value: totalTenants },
-    { label: 'With Email', value: withEmail },
-    { label: 'With Phone', value: withPhone },
+    { key: 'total', label: 'Total Tenants', value: totalTenants, icon: <People sx={{ fontSize: 18, color: 'text.secondary' }} /> },
+    { label: 'With Email', value: withEmail, icon: <Chat sx={{ fontSize: 18, color: 'text.secondary' }} /> },
+    { label: 'With Phone', value: withPhone, icon: <Description sx={{ fontSize: 18, color: 'text.secondary' }} /> },
     {
-      label: hasCreatedAtField ? 'Added This Month' : 'Active Leases',
-      value: hasCreatedAtField ? addedThisMonth : tenantsWithActiveLease,
+      key: 'added_this_month',
+      label: 'Added This Month',
+      value: hasCreatedAtField ? addedThisMonth : 0,
+      icon: <Add sx={{ fontSize: 18, color: 'text.secondary' }} />,
     },
   ];
+  const handleTenantKPIClick = (key) => {
+    if (key === 'total') {
+      setSearchTerm('');
+      setTenantQuickFilter('all');
+      return;
+    }
+    if (key === 'added_this_month') {
+      setTenantQuickFilter('added_this_month');
+    }
+  };
   const previewRecipientCount = resolvePreviewCount();
 
   return (
     <Box sx={{ p: { xs: 2, md: 3 } }}>
-      <Box
-        sx={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: { xs: 'stretch', sm: 'center' },
-          mb: 3,
-          gap: 1.5,
-          flexWrap: 'wrap',
-        }}
-      >
-        <Box>
-          <Typography variant="h5" sx={{ fontWeight: 700, color: '#fff' }}>Tenants</Typography>
-          <Typography variant="body2" sx={{ color: 'rgba(255,255,255,0.5)' }}>
-            Manage tenant profiles and contacts
-          </Typography>
-        </Box>
-        <Button
-          variant="contained"
-          startIcon={<Add />}
-          onClick={openAdd}
-          sx={{
-            width: { xs: '100%', sm: 'auto' },
-            backgroundColor: '#7C5CFC',
-            textTransform: 'none',
-            '&:hover': { backgroundColor: '#6B4FD8' },
-          }}
-        >
-          Add Tenant
-        </Button>
-      </Box>
+      <PageHeader
+        title="Tenants"
+        subtitle="Manage tenant profiles and contacts."
+        actions={(
+          <>
+            <Button
+              size="small"
+              variant="outlined"
+              onClick={() => openBulkEmailDialog({ filter: 'all_active' })}
+              sx={{ textTransform: 'none', borderColor: 'rgba(124,92,252,0.35)', color: '#d6ccff' }}
+            >
+              Email All Active Tenants
+            </Button>
+            <Button
+              size="small"
+              variant="outlined"
+              onClick={() => openBulkEmailDialog({ filter: 'overdue' })}
+              sx={{ textTransform: 'none', borderColor: 'rgba(124,92,252,0.35)', color: '#d6ccff' }}
+            >
+              Email Overdue Tenants
+            </Button>
+            <Button
+              variant="contained"
+              startIcon={<Add />}
+              onClick={openAdd}
+              sx={{
+                width: { xs: '100%', sm: 'auto' },
+                backgroundColor: '#7C5CFC',
+                textTransform: 'none',
+                '&:hover': { backgroundColor: '#6B4FD8' },
+              }}
+            >
+              Add Tenant
+            </Button>
+          </>
+        )}
+      />
 
       <BulkActionBar
         selectedCount={selectedTenantCount}
@@ -528,46 +651,7 @@ export default function TenantList() {
         ]}
       />
 
-      <Box sx={{ display: 'flex', gap: 1, mb: 2, flexWrap: 'wrap' }}>
-        <Button
-          size="small"
-          variant="outlined"
-          onClick={() => openBulkEmailDialog({ filter: 'all_active' })}
-          sx={{ textTransform: 'none', borderColor: 'rgba(124,92,252,0.35)', color: '#d6ccff' }}
-        >
-          Email All Active Tenants
-        </Button>
-        <Button
-          size="small"
-          variant="outlined"
-          onClick={() => openBulkEmailDialog({ filter: 'overdue' })}
-          sx={{ textTransform: 'none', borderColor: 'rgba(124,92,252,0.35)', color: '#d6ccff' }}
-        >
-          Email Overdue Tenants
-        </Button>
-      </Box>
-
-      <Box sx={{ display: 'flex', gap: 2, mb: 3, flexWrap: 'wrap' }}>
-        {stats.map((stat) => (
-          <Box
-            key={stat.label}
-            sx={{
-              backgroundColor: 'rgba(255,255,255,0.03)',
-              border: '1px solid rgba(255,255,255,0.06)',
-              borderRadius: 12,
-              p: 2,
-              minWidth: 150,
-            }}
-          >
-            <Typography variant="h5" sx={{ color: '#fff', fontWeight: 700 }}>
-              {stat.value}
-            </Typography>
-            <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.5)' }}>
-              {stat.label}
-            </Typography>
-          </Box>
-        ))}
-      </Box>
+      <KPIDashboard items={stats.map((stat) => ({ ...stat, onClick: stat.key ? () => handleTenantKPIClick(stat.key) : null }))} />
 
       <TextField
         value={searchTerm}
@@ -727,10 +811,7 @@ export default function TenantList() {
                       {lease ? (
                         <Box>
                           <Typography variant="body2" sx={{ color: '#fff' }}>
-                            {lease.property_name || lease.property_detail?.name || '—'}
-                          </Typography>
-                          <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.4)' }}>
-                            Unit {lease.unit_number || lease.unit_detail?.unit_number || '—'}
+                            {getLeasePropertyUnitLabel(lease) || '-'}
                           </Typography>
                         </Box>
                       ) : (

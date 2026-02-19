@@ -5,7 +5,6 @@ import {
   Avatar,
   Box,
   Button,
-  Card,
   CircularProgress,
   Dialog,
   DialogActions,
@@ -37,14 +36,10 @@ import {
 import { DragDropContext, Droppable, Draggable } from "@hello-pangea/dnd";
 import Add from "@mui/icons-material/Add";
 import CalendarMonth from "@mui/icons-material/CalendarMonth";
-import Call from "@mui/icons-material/Call";
 import CheckCircle from "@mui/icons-material/CheckCircle";
 import Close from "@mui/icons-material/Close";
-import Email from "@mui/icons-material/Email";
 import Edit from "@mui/icons-material/Edit";
-import Info from "@mui/icons-material/Info";
 import MoreVert from "@mui/icons-material/MoreVert";
-import PeopleOutline from "@mui/icons-material/PeopleOutline";
 import Search from "@mui/icons-material/Search";
 import Save from "@mui/icons-material/Save";
 import Visibility from "@mui/icons-material/Visibility";
@@ -66,9 +61,10 @@ import {
   updateLead,
 } from "../services/api";
 import { useUser } from "../services/userContext";
+import PageHeader from "../components/PageHeader";
+import KPIDashboard from "../components/KPIDashboard";
 
-const ACCENT = "#7C5CFC";
-const MUTED = "rgba(255,255,255,0.5)";
+const ACCENT = "#7c3aed";
 const PM_PIPELINE_STEPS = [
   { key: "new", label: "New", color: "#3b82f6" },
   { key: "contacted", label: "Contacted", color: "#8b5cf6" },
@@ -251,13 +247,13 @@ const getStageColor = (stage = "new") => {
   const bucket = PIPELINE_STEPS.find((item) => item.key === normalize(stage));
   const color = bucket?.color || "#6b7280";
   return {
-    backgroundColor: `${color}25`,
-    color,
-    border: `1px solid ${color}66`,
+    backgroundColor: "transparent",
+    color: "rgba(255,255,255,0.82)",
+    border: `1px solid ${color}55`,
     textTransform: "capitalize",
-    fontWeight: 700,
-    fontSize: "0.65rem",
-    height: 20,
+    fontWeight: 600,
+    fontSize: "0.67rem",
+    height: 22,
   };
 };
 
@@ -333,6 +329,13 @@ const getConversionHistory = (lead = null) => {
     .filter((entry) => entry.label && entry.date);
 };
 
+const getPriorityAccent = (priority = "cold") => {
+  const normalized = normalize(priority);
+  if (normalized === "hot") return "#ef4444";
+  if (normalized === "warm") return "#f59e0b";
+  return "#64748b";
+};
+
 const stageIndex = (stage = "new", steps = PIPELINE_STEPS) => {
   const normalized = normalize(stage);
   return (steps || []).findIndex((step) => step.key === normalized);
@@ -343,33 +346,6 @@ function TabPanel({ value, index, children }) {
   return <Box sx={{ mt: 1.5 }}>{children}</Box>;
 }
 
-function StatCard({ label, value, Icon, color, children }) {
-  return (
-    <Card
-      sx={{
-        backgroundColor: "rgba(255,255,255,0.03)",
-        border: "1px solid rgba(255,255,255,0.06)",
-        borderRadius: 3,
-        p: 2,
-        minWidth: 150,
-        flex: 1,
-        display: "flex",
-        flexDirection: "column",
-        color: "#fff",
-      }}
-    >
-      <Box sx={{ color, mb: 1 }}>{Icon ? <Icon sx={{ fontSize: 20 }} /> : null}</Box>
-      <Typography variant="h5" sx={{ fontWeight: 700 }}>
-        {value}
-      </Typography>
-      <Typography variant="caption" sx={{ color: MUTED }}>
-        {label}
-      </Typography>
-      {children}
-    </Card>
-  );
-}
-
 function LeadCard({ lead, onClick }) {
   const source = normalize(lead.source || lead.source_name || "other");
   const isOverdue = Boolean(lead.is_overdue);
@@ -377,6 +353,8 @@ function LeadCard({ lead, onClick }) {
   const daysSinceActivity = Number.isFinite(Number(lead.days_since_activity))
     ? Number(lead.days_since_activity)
     : null;
+  const priorityLabel = titleCase(lead.priority || "cold");
+  const priorityAccent = getPriorityAccent(lead.priority || "cold");
 
   return (
     <Box
@@ -384,10 +362,11 @@ function LeadCard({ lead, onClick }) {
       sx={{
         backgroundColor: "rgba(255,255,255,0.03)",
         border: "1px solid rgba(255,255,255,0.06)",
+        borderLeft: `3px solid ${priorityAccent}`,
         borderRadius: "12px",
         p: 2,
         cursor: "pointer",
-        "&:hover": { border: "1px solid rgba(124,92,252,0.2)" },
+        "&:hover": { borderColor: "rgba(124,92,252,0.2)" },
         transition: "all 0.15s",
       }}
     >
@@ -395,16 +374,9 @@ function LeadCard({ lead, onClick }) {
         <Typography variant="body2" sx={{ fontWeight: 600, color: "#fff" }}>
           {getLeadName(lead)}
         </Typography>
-        <Chip
-          label={titleCase(lead.priority || "cold")}
-          size="small"
-          sx={{
-            height: 18,
-            fontSize: "0.6rem",
-            fontWeight: 700,
-            ...getPriorityColor(lead.priority),
-          }}
-        />
+        <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.45)", fontSize: "0.66rem", letterSpacing: "0.02em" }}>
+          {priorityLabel}
+        </Typography>
       </Box>
       <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.4)" }}>
         {getLeadPropertyName(lead) || "General inquiry"}
@@ -421,7 +393,7 @@ function LeadCard({ lead, onClick }) {
       <Box sx={{ mt: 0.8 }}>
         {isOverdue ? (
           <Typography variant="caption" sx={{ color: "#f87171", fontWeight: 600 }}>
-            ⚠ Follow-up overdue
+            Follow-up overdue
           </Typography>
         ) : null}
         {!isOverdue && followUpDate ? (
@@ -438,7 +410,7 @@ function LeadCard({ lead, onClick }) {
       {lead.tour_date && normalize(lead.stage) === "tour_scheduled" ? (
         <Box sx={{ mt: 1, p: 1, borderRadius: 1, backgroundColor: "rgba(251,191,36,0.08)" }}>
           <Typography variant="caption" sx={{ color: "#fbbf24", fontWeight: 600 }}>
-            🗓 Tour: {formatDateTime(lead.tour_date)}
+            Tour: {formatDateTime(lead.tour_date)}
           </Typography>
         </Box>
       ) : null}
@@ -690,7 +662,6 @@ function Leads() {
     if (!filtered) return {};
     const newCount = filtered.filter((lead) => normalize(lead.stage) === "new").length;
     const overdueCount = filtered.filter((lead) => lead.is_overdue).length;
-    const now = Date.now();
     const weekStart = new Date(new Date().setHours(0, 0, 0, 0)).getTime();
     const weekEnd = weekStart + 7 * 24 * 60 * 60 * 1000;
     const tours = filtered.filter((lead) => {
@@ -703,20 +674,59 @@ function Leads() {
       return stage === "applied" || stage === "leased";
     }).length;
     const conversionRate = filtered.length ? Math.round((converted / filtered.length) * 100) : 0;
+    const thirtyDayCutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    const leadsLast30Days = filtered.filter((lead) => {
+      const created = new Date(
+        lead.created_at || lead.created || lead.date_created || lead.inquiry_date || 0
+      ).getTime();
+      return Number.isFinite(created) && created >= thirtyDayCutoff;
+    });
+    const convertedLast30Days = leadsLast30Days.filter((lead) => {
+      const stage = normalize(lead.stage);
+      return stage === "applied" || stage === "leased";
+    }).length;
+    const conversionRate30d = leadsLast30Days.length
+      ? ((convertedLast30Days / leadsLast30Days.length) * 100).toFixed(1)
+      : "0.0";
     const conversionDays = filtered
       .map((lead) => Number(lead.days_to_convert || lead.days_in_pipeline))
       .filter((value) => Number.isFinite(value));
     const avgDays = conversionDays.length
       ? (conversionDays.reduce((sum, value) => sum + value, 0) / conversionDays.length).toFixed(1)
       : "0.0";
+    const responseDays = filtered
+      .map((lead) => {
+        const created = new Date(lead.created_at || lead.created || lead.date_created || 0).getTime();
+        const firstResponse = new Date(
+          lead.first_response_at ||
+            lead.first_contacted_at ||
+            lead.contacted_at ||
+            lead.last_contacted_at ||
+            0
+        ).getTime();
+        if (!Number.isFinite(created) || !Number.isFinite(firstResponse) || firstResponse < created) {
+          return null;
+        }
+        return (firstResponse - created) / (1000 * 60 * 60 * 24);
+      })
+      .filter((value) => value !== null);
+    const avgResponseDays = responseDays.length
+      ? (responseDays.reduce((sum, value) => sum + value, 0) / responseDays.length).toFixed(1)
+      : "0.0";
 
     return {
-      total: summary.total_leads || summary.total || filtered.length,
-      newCount: summary.new_leads || summary.new || newCount,
-      toursThisWeek: summary.tours_this_week || summary.tours || tours,
-      conversionRate: `${summary.conversion_rate || conversionRate}%`,
-      avgDaysToConvert: summary.avg_days_to_convert || avgDays,
-      overdueCount: summary.overdue_count || summary.overdue || overdueCount,
+      total: summary.total_leads ?? summary.total ?? filtered.length,
+      newCount: summary.new_leads ?? summary.new ?? newCount,
+      toursThisWeek: summary.tours_this_week ?? summary.tours ?? tours,
+      conversionRate: `${summary.conversion_rate ?? conversionRate}%`,
+      conversionRate30d: `${summary.conversion_rate_30d ?? conversionRate30d}%`,
+      avgDaysToConvert: summary.avg_days_to_convert ?? avgDays,
+      avgResponseDays:
+        summary.avg_response_days ??
+        summary.avg_response_time_days ??
+        summary.avg_days_to_first_response ??
+        avgResponseDays,
+      overdueCount: summary.overdue_count ?? summary.overdue ?? overdueCount,
     };
   }, [filtered, summary]);
 
@@ -1084,68 +1094,57 @@ function Leads() {
           {error}
         </Alert>
       ) : null}
-      <Box
-        sx={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          mb: 3,
-        }}
-      >
-        <Box>
-          <Typography variant="h5" sx={{ fontWeight: 700, color: "#fff" }}>
-            Leads
-          </Typography>
-            <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.5)" }}>
-              {leadSubtitle}
-            </Typography>
-        </Box>
-        <Box sx={{ display: "flex", gap: 1.5 }}>
-          <Box
-            sx={{
-              display: "flex",
-              borderRadius: "8px",
-              border: "1px solid rgba(255,255,255,0.1)",
-              overflow: "hidden",
-            }}
-          >
-            <IconButton
-              onClick={() => setViewMode("pipeline")}
+      <PageHeader
+        title="Leads"
+        subtitle={leadSubtitle}
+        actions={(
+          <>
+            <Box
               sx={{
-                borderRadius: 0,
-                px: 1.5,
-                backgroundColor: viewMode === "pipeline" ? "rgba(124,92,252,0.15)" : "transparent",
-                color: viewMode === "pipeline" ? "#7C5CFC" : "rgba(255,255,255,0.4)",
+                display: "flex",
+                borderRadius: "8px",
+                border: "1px solid rgba(255,255,255,0.1)",
+                overflow: "hidden",
               }}
             >
-              <ViewKanban />
-            </IconButton>
-            <IconButton
-              onClick={() => setViewMode("list")}
+              <IconButton
+                onClick={() => setViewMode("pipeline")}
+                sx={{
+                  borderRadius: 0,
+                  px: 1.5,
+                  backgroundColor: viewMode === "pipeline" ? "rgba(124,92,252,0.15)" : "transparent",
+                  color: viewMode === "pipeline" ? "#7C5CFC" : "rgba(255,255,255,0.4)",
+                }}
+              >
+                <ViewKanban />
+              </IconButton>
+              <IconButton
+                onClick={() => setViewMode("list")}
+                sx={{
+                  borderRadius: 0,
+                  px: 1.5,
+                  backgroundColor: viewMode === "list" ? "rgba(124,92,252,0.15)" : "transparent",
+                  color: viewMode === "list" ? "#7C5CFC" : "rgba(255,255,255,0.4)",
+                }}
+              >
+                <ViewList />
+              </IconButton>
+            </Box>
+            <Button
+              variant="contained"
+              startIcon={<Add />}
+              onClick={openAddLead}
               sx={{
-                borderRadius: 0,
-                px: 1.5,
-                backgroundColor: viewMode === "list" ? "rgba(124,92,252,0.15)" : "transparent",
-                color: viewMode === "list" ? "#7C5CFC" : "rgba(255,255,255,0.4)",
+                backgroundColor: "#7C5CFC",
+                textTransform: "none",
+                "&:hover": { backgroundColor: "#6B4FD8" },
               }}
             >
-              <ViewList />
-            </IconButton>
-          </Box>
-          <Button
-            variant="contained"
-            startIcon={<Add />}
-            onClick={openAddLead}
-            sx={{
-              backgroundColor: "#7C5CFC",
-              textTransform: "none",
-              "&:hover": { backgroundColor: "#6B4FD8" },
-            }}
-          >
-            Add Lead
-          </Button>
-        </Box>
-      </Box>
+              Add Lead
+            </Button>
+          </>
+        )}
+      />
 
       {loading ? (
         <Box sx={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: "45vh" }}>
@@ -1153,44 +1152,16 @@ function Leads() {
         </Box>
       ) : (
         <>
-          <Box sx={{ display: "flex", gap: 2, mb: 2, flexWrap: "wrap" }}>
-            <StatCard
-              label="Total Leads"
-              value={summaryCards.total}
-              Icon={PeopleOutline}
-              color="#7C5CFC"
-            />
-            <StatCard
-              label="New"
-              value={summaryCards.newCount}
-              Icon={Add}
-              color="#3b82f6"
-            />
-            <StatCard
-              label="Tours This Week"
-              value={summaryCards.toursThisWeek}
-              Icon={CalendarMonth}
-              color="#fbbf24"
-            />
-            <StatCard
-              label="Overdue"
-              value={summaryCards.overdueCount}
-              Icon={Close}
-              color="#ef4444"
-            />
-            <StatCard
-              label="Conversion Rate"
-              value={summaryCards.conversionRate}
-              Icon={CheckCircle}
-              color="#22c55e"
-            />
-            <StatCard
-              label="Avg Days to Convert"
-              value={summaryCards.avgDaysToConvert}
-              Icon={Info}
-              color="#a855f7"
-            />
-          </Box>
+          <KPIDashboard
+            items={[
+              { icon: ViewList, value: summaryCards.total, label: "Total Leads" },
+              { icon: Add, value: summaryCards.newCount, label: "New" },
+              { icon: CalendarMonth, value: summaryCards.toursThisWeek, label: "Tours This Week", color: "#ff9800" },
+              { icon: Close, value: summaryCards.overdueCount, label: "Overdue", color: "#f44336" },
+              { icon: CheckCircle, value: summaryCards.conversionRate30d, label: "Conversion (30d)", color: "#4caf50" },
+              { icon: CalendarMonth, value: `${summaryCards.avgResponseDays}d`, label: "Avg Response" },
+            ]}
+          />
 
           <Paper
             sx={{
@@ -1317,7 +1288,6 @@ function Leads() {
                     >
                       <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 2, px: 1 }}>
                         <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-                          <Box sx={{ width: 8, height: 8, borderRadius: "50%", backgroundColor: stage.color }} />
                           <Typography variant="subtitle2" sx={{ fontWeight: 600, color: "#fff" }}>
                             {stage.label}
                           </Typography>

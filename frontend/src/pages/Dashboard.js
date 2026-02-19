@@ -18,7 +18,6 @@ import {
   approveAgentTask,
   dismissAgentTask,
   executeAgentTask,
-  agentChat,
   getInboxMessages,
   getAgentSkills,
   getAgentTaskSummary,
@@ -29,6 +28,7 @@ import {
   provideAgentTaskInput,
   runAgentSkill,
 } from "../services/api";
+import { useCommandCenter } from "../services/commandCenterContext";
 import { useUser } from "../services/userContext";
 import "./Dashboard.css";
 
@@ -54,8 +54,6 @@ const CHAT_FEED_TIMESTAMP_STYLE = {
   flex: "0 0 65px",
   whiteSpace: "nowrap",
 };
-const CHAT_ERROR_MESSAGE = "Sorry, I couldn't process that request.";
-
 const AGENT_ACTIVATE_MS = 300;
 const AGENT_CARD_ANIMATION_STYLE_PM = `
 @keyframes agentActivate {
@@ -1089,6 +1087,7 @@ function TenantDashboard({ isFS = false }) {
 
 function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   const navigate = useNavigate();
+  const { openCommandCenter, runCommandInCenter } = useCommandCenter();
   const { isFS, isLandlord, isTenant, role, loading: userLoading } = useUser();
   const fsAccent = isFS ? FS_PRIMARY : C.purple;
   const agentCardAnimationStyle = isFS ? AGENT_CARD_ANIMATION_STYLE_FS : AGENT_CARD_ANIMATION_STYLE_PM;
@@ -1135,11 +1134,9 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     total_active: 0,
     by_skill: {},
   });
-  const [messages, setMessages] = useState(initialMessages);
+  const [messages] = useState(initialMessages);
   const [taskLoading, setTaskLoading] = useState(true);
   const [runAllLoading, setRunAllLoading] = useState(false);
-  const [chatInput, setChatInput] = useState("");
-  const [chatThinking, setChatThinking] = useState(false);
   const [taskFilter, setTaskFilter] = useState("all");
   const [rowBusy, setRowBusy] = useState({});
   const [expandedTasks, setExpandedTasks] = useState({});
@@ -1428,107 +1425,12 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     }
   };
 
-  const activePendingTasks = useMemo(
-    () => tasks.filter((task) => isPendingTaskStatus(task.status)),
-    [tasks]
-  );
-
-  const approveAllPending = async () => {
-    const pending = activePendingTasks;
-    if (!pending.length) {
-      return "No pending tasks to approve.";
-    }
-
-    for (const task of pending) {
-      setBusy(task.id, true);
-      markTaskDoneLocal(task.id, "Approved via batch command");
-      try {
-        await approveAgentTask(task.id);
-        await executeAgentTask(task.id);
-      } catch (error) {
-        console.error("Batch task error", error);
-      } finally {
-        setBusy(task.id, false);
-      }
-    }
-
-    await loadTasks();
-    return `${pending.length} tasks marked complete.`;
-  };
-
-  const onSendMessage = async () => {
-    const trimmed = chatInput.trim();
-    if (!trimmed) return;
-
-    const now = new Date();
-    const userMessageId = `user-${now.toISOString()}`;
-    const thinkingMessageId = `thinking-${now.getTime()}`;
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: userMessageId,
-        entryType: "user-message",
-        createdAt: now,
-        text: trimmed,
-      },
-      {
-        id: thinkingMessageId,
-        entryType: "thinking",
-        createdAt: new Date().toISOString(),
-        text: "Onyx is thinking...",
-      },
-    ]);
-    setChatInput("");
-    setChatThinking(true);
-
-    try {
-      const response = await agentChat(trimmed);
-      const reply = (response?.data?.response || "").trim();
-      const responseText = reply || CHAT_ERROR_MESSAGE;
-
-      setMessages((prev) => [
-        ...prev.filter((entry) => entry.id !== thinkingMessageId),
-        {
-          id: `agent-${new Date().toISOString()}`,
-          entryType: "response",
-          createdAt: new Date().toISOString(),
-          text: responseText,
-        },
-      ]);
-    } catch (error) {
-      console.error("Failed to get Onyx response", error);
-      const isNetworkError = !error?.response;
-      const resolved = isNetworkError ? resolveDemoResponse(trimmed) : null;
-      const fallbackText = isNetworkError
-        ? resolved?.command === "approve_all"
-          ? `${resolved.text}\n${await approveAllPending()}`
-          : resolved?.text || CHAT_ERROR_MESSAGE
-        : CHAT_ERROR_MESSAGE;
-
-      setMessages((prev) => [
-        ...prev.filter((entry) => entry.id !== thinkingMessageId),
-        {
-          id: `agent-${new Date().toISOString()}`,
-          entryType: "response",
-          createdAt: new Date().toISOString(),
-          text: fallbackText,
-        },
-      ]);
-    } finally {
-      setChatThinking(false);
-    }
-  };
-
-  const onKeyDown = async (event) => {
-    if (event.key === "Enter" && !event.shiftKey) {
-      if (chatThinking) return;
-      event.preventDefault();
-      await onSendMessage();
-    }
+  const onSendMessage = () => {
+    openCommandCenter();
   };
 
   const onSuggestion = (text) => {
-    setChatInput(text);
+    runCommandInCenter(text);
   };
 
   const onAgentChannelToggle = (code, checked) => {
@@ -1830,18 +1732,18 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
             <span className="dashboard-chat-input-wrap">
               <input
                 className="dashboard-chat-input"
-                value={chatInput}
+                value=""
                 placeholder="Ask Onyx anything or give a command..."
-                onChange={(event) => setChatInput(event.target.value)}
-                onKeyDown={onKeyDown}
+                readOnly
+                onFocus={onSendMessage}
+                onClick={onSendMessage}
               />
             </span>
             <Button
-              className={`dashboard-send-btn ${chatInput.trim() ? "active" : ""}`}
-              disabled={!chatInput.trim() || chatThinking}
+              className="dashboard-send-btn active"
               onClick={onSendMessage}
             >
-              Send
+              Open
             </Button>
           </Box>
           <Box className="dashboard-suggestion-chips">

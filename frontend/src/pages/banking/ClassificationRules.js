@@ -31,6 +31,7 @@ import {
   runBankingAutoClassify,
   updateBankingRule,
 } from "../../services/api";
+import PageHeader from "../../components/PageHeader";
 
 const initialForm = {
   pattern: "",
@@ -168,22 +169,20 @@ export default function ClassificationRules() {
 
   return (
     <Box>
-      <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" spacing={1.5} sx={{ mb: 2 }}>
-        <Box>
-          <Typography sx={{ fontSize: 24, fontWeight: 700 }}>Classification Rules</Typography>
-          <Typography sx={{ fontSize: 13, color: "text.secondary" }}>
-            Auto-categorize transactions using text patterns.
-          </Typography>
-        </Box>
-        <Stack direction="row" spacing={1}>
-          <Button variant="outlined" onClick={onRunRules}>
-            Run All Rules
-          </Button>
-          <Button variant="contained" onClick={openCreateDialog}>
-            Add Rule
-          </Button>
-        </Stack>
-      </Stack>
+      <PageHeader
+        title="Rules"
+        subtitle="Auto-categorize transactions using text patterns."
+        actions={(
+          <Stack direction="row" spacing={1}>
+            <Button variant="outlined" onClick={onRunRules}>
+              Run All Rules
+            </Button>
+            <Button variant="contained" onClick={openCreateDialog}>
+              Add Rule
+            </Button>
+          </Stack>
+        )}
+      />
 
       {error ? <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert> : null}
       {message ? <Alert severity="info" sx={{ mb: 2 }}>{message}</Alert> : null}

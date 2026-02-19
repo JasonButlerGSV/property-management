@@ -58,6 +58,7 @@ import {
   SwapHoriz,
   Remove,
   Assessment,
+  MenuBook,
   MoreVert,
   Refresh,
   CheckCircle,
@@ -80,6 +81,7 @@ import {
   Cell,
 } from "recharts";
 import { useNavigate } from "react-router-dom";
+import PageHeader from "../components/PageHeader";
 import {
   createAccountingCategory,
   createJournalEntry,
@@ -133,6 +135,7 @@ import {
   voidJournalEntry,
 } from "../services/api";
 import { useUser } from "../services/userContext";
+import EmptyState from "../components/EmptyState";
 
 const accent = "#7c5cfc";
 const debitColor = "#4ade80";
@@ -334,15 +337,12 @@ const rentStatus = (daysSince, balanceDue = 0, monthlyRent = 0) => {
 };
 
 const reportEmptyState = () => (
-  <Box sx={{ textAlign: "center", py: 6 }}>
-    <Assessment sx={{ fontSize: 48, color: "rgba(255,255,255,0.08)", mb: 2 }} />
-    <Typography variant="body1" sx={{ color: "rgba(255,255,255,0.3)" }}>
-      No data for this period
-    </Typography>
-    <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.15)" }}>
-      Try adjusting the date range or recording some transactions first
-    </Typography>
-  </Box>
+  <EmptyState
+    icon={<Assessment />}
+    title="No data for this period"
+    description="Try adjusting the date range or recording some transactions first."
+    minHeight={220}
+  />
 );
 
 const reportPrintButtonSx = {
@@ -2104,11 +2104,11 @@ const [periods, setPeriods] = useState([]);
   const receivableAging = useMemo(() => {
     const rows = agingBuckets(rentRoll.rows);
     return [
-      { label: "Current", value: rows.current, color: "#22c55e" },
-      { label: "1-30 days", value: rows.days1to30, color: "#eab308" },
-      { label: "31-60 days", value: rows.days31to60, color: "#f97316" },
-      { label: "61-90 days", value: rows.days61to90, color: "#ef4444" },
-      { label: "90+ days", value: rows.days90Plus, color: "#b91c1c" },
+      { label: "Current", value: rows.current, color: "#a78bfa" },
+      { label: "1-30 days", value: rows.days1to30, color: "#8b5cf6" },
+      { label: "31-60 days", value: rows.days31to60, color: "#7c3aed" },
+      { label: "61-90 days", value: rows.days61to90, color: "#6b7280" },
+      { label: "90+ days", value: rows.days90Plus, color: "#4b5563" },
     ];
   }, [rentRoll.rows]);
   const totalReceivableOutstanding = useMemo(
@@ -2320,12 +2320,10 @@ const [periods, setPeriods] = useState([]);
 
   return (
     <Box sx={{ color: theme.palette.text.primary }}>
-      <Box sx={{ mb: 1, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <Box>
-          <Typography sx={{ fontSize: 24, fontWeight: 700 }}>Accounting</Typography>
-          <Typography sx={{ fontSize: 13, color: "text.secondary" }}>Double-entry workspace</Typography>
-        </Box>
-      </Box>
+      <PageHeader
+        title="Accounting"
+        subtitle="Double-entry workspace"
+      />
 
       {error ? <Alert severity="error" sx={{ mb: 1 }}>{error}</Alert> : null}
 
@@ -2385,10 +2383,14 @@ const [periods, setPeriods] = useState([]);
                 Record your first transaction to start tracking your finances
               </Typography>
               <Box sx={{ display: "inline-flex", gap: 1, mb: 2 }}>
-                <Button variant="contained" sx={{ bgcolor: "#22c55e", "&:hover": { bgcolor: "#16a34a" } }} onClick={() => setShowIncome(true)}>
+                <Button variant="contained" sx={{ bgcolor: accent, "&:hover": { bgcolor: "#6d47f0" } }} onClick={() => setShowIncome(true)}>
                   Record Income
                 </Button>
-                <Button variant="contained" sx={{ bgcolor: "#ef4444", "&:hover": { bgcolor: "#dc2626" } }} onClick={() => setShowExpense(true)}>
+                <Button
+                  variant="outlined"
+                  sx={{ borderColor: "rgba(255,255,255,0.25)", color: "rgba(255,255,255,0.8)", "&:hover": { borderColor: "rgba(255,255,255,0.45)" } }}
+                  onClick={() => setShowExpense(true)}
+                >
                   Record Expense
                 </Button>
               </Box>
@@ -2406,8 +2408,14 @@ const [periods, setPeriods] = useState([]);
                   <CardContent sx={{ p: 0 }}>
                     <Typography sx={{ fontSize: 12, color: "text.secondary", mb: 1 }}>Cash Position</Typography>
                     <Box sx={{ alignItems: "center", display: "flex", gap: 1 }}>
-                      {dashboardCashMovement === "up" ? <TrendingUp sx={{ color: "#22c55e" }} /> : <TrendingDown sx={{ color: "#ef4444" }} />}
-                      <Typography sx={{ fontSize: 28, color: "#fff", fontWeight: 700 }}>{money(summaryCash)}</Typography>
+                      {dashboardCashMovement === "up" ? (
+                        <TrendingUp sx={{ color: "rgba(255,255,255,0.45)" }} />
+                      ) : (
+                        <TrendingDown sx={{ color: "rgba(248,113,113,0.7)" }} />
+                      )}
+                      <Typography sx={{ fontSize: 28, color: summaryCash < 0 ? "#fca5a5" : "#fff", fontWeight: 700 }}>
+                        {money(summaryCash)}
+                      </Typography>
                     </Box>
                     <Typography variant="caption" sx={{ color: "text.secondary" }}>
                       {dashboardPrevCashPosition !== 0 ? `${dashboardCashMovement === "up" ? "+" : "-"}${money(Math.abs(summaryCashChange))} vs last month` : "vs last month"}
@@ -2418,21 +2426,21 @@ const [periods, setPeriods] = useState([]);
                   <CardContent sx={{ p: 0 }}>
                     <Typography sx={{ fontSize: 12, color: "text.secondary", mb: 1 }}>Receivable</Typography>
                     <Typography sx={{ fontSize: 11, color: "text.secondary", mb: 1 }}>Outstanding rent & charges</Typography>
-                    <Typography sx={{ fontSize: 28, color: "#fbbf24", fontWeight: 700 }}>{money(summaryReceivable)}</Typography>
+                    <Typography sx={{ fontSize: 28, color: "#fff", fontWeight: 700 }}>{money(summaryReceivable)}</Typography>
                   </CardContent>
                 </Card>
                 <Card sx={{ border: "1px solid rgba(255,255,255,0.08)", p: 3, borderRadius: "16px", bgcolor: "rgba(255,255,255,0.03)" }}>
                   <CardContent sx={{ p: 0 }}>
                     <Typography sx={{ fontSize: 12, color: "text.secondary", mb: 1 }}>Payable</Typography>
                     <Typography sx={{ fontSize: 11, color: "text.secondary", mb: 1 }}>Unpaid bills & expenses</Typography>
-                    <Typography sx={{ fontSize: 28, color: "#fb7185", fontWeight: 700 }}>{money(summaryPayable)}</Typography>
+                    <Typography sx={{ fontSize: 28, color: "#fff", fontWeight: 700 }}>{money(summaryPayable)}</Typography>
                   </CardContent>
                 </Card>
                 <Card sx={{ border: "1px solid rgba(255,255,255,0.08)", p: 3, borderRadius: "16px", bgcolor: "rgba(255,255,255,0.03)" }}>
                   <CardContent sx={{ p: 0 }}>
                     <Typography sx={{ fontSize: 12, color: "text.secondary", mb: 1 }}>Net Income</Typography>
                     <Typography sx={{ fontSize: 11, color: "text.secondary", mb: 1 }}>{summaryMonth}</Typography>
-                    <Typography sx={{ fontSize: 28, color: summaryNet >= 0 ? "#22c55e" : "#ef4444", fontWeight: 700 }}>{money(summaryNet)}</Typography>
+                    <Typography sx={{ fontSize: 28, color: summaryNet < 0 ? "#fca5a5" : "#fff", fontWeight: 700 }}>{money(summaryNet)}</Typography>
                   </CardContent>
                 </Card>
               </Box>
@@ -2455,7 +2463,20 @@ const [periods, setPeriods] = useState([]);
                       </ResponsiveContainer>
                     </Box>
                   ) : (
-                    <Typography sx={{ color: "text.secondary" }}>No income or expense activity in the last 6 months</Typography>
+                    <Box
+                      sx={{
+                        minHeight: 140,
+                        border: "1px dashed rgba(255,255,255,0.14)",
+                        borderRadius: "10px",
+                        display: "grid",
+                        placeItems: "center",
+                        px: 2,
+                      }}
+                    >
+                      <Typography sx={{ color: "rgba(255,255,255,0.62)" }}>
+                        No income or expense activity in the last 6 months
+                      </Typography>
+                    </Box>
                   )}
                 </Paper>
 
@@ -2590,7 +2611,7 @@ const [periods, setPeriods] = useState([]);
                 variant="contained"
                 size="small"
                 startIcon={<Add />}
-                sx={{ backgroundColor: "#27ca40", textTransform: "none", borderRadius: "8px", "&:hover": { backgroundColor: "#1fa834" } }}
+                sx={{ backgroundColor: "#7C5CFC", textTransform: "none", borderRadius: "8px", "&:hover": { backgroundColor: "#6B4FD8" } }}
                 onClick={() => setShowIncome(true)}
               >
                 Record Income
@@ -2599,10 +2620,28 @@ const [periods, setPeriods] = useState([]);
                 variant="contained"
                 size="small"
                 startIcon={<Remove />}
-                sx={{ backgroundColor: "#ef4444", textTransform: "none", borderRadius: "8px", "&:hover": { backgroundColor: "#dc2626" } }}
+                sx={{ backgroundColor: "#7C5CFC", textTransform: "none", borderRadius: "8px", "&:hover": { backgroundColor: "#6B4FD8" } }}
                 onClick={() => setShowExpense(true)}
               >
                 Record Expense
+              </Button>
+              <Button
+                variant="outlined"
+                size="small"
+                startIcon={<Upload />}
+                sx={{ textTransform: "none", borderRadius: "8px", borderColor: "rgba(255,255,255,0.15)", color: "rgba(255,255,255,0.7)" }}
+                onClick={startImportDialog}
+              >
+                Import
+              </Button>
+              <Button
+                variant="outlined"
+                size="small"
+                startIcon={<Rule />}
+                sx={{ textTransform: "none", borderRadius: "8px", borderColor: "rgba(255,255,255,0.15)", color: "rgba(255,255,255,0.7)" }}
+                onClick={handleManageRules}
+              >
+                Rules
               </Button>
               <Button
                 variant="outlined"
@@ -2623,15 +2662,6 @@ const [periods, setPeriods] = useState([]);
                 onClick={() => setShowJournal(true)}
               >
                 Journal Entry
-              </Button>
-              <Button
-                variant="outlined"
-                size="small"
-                startIcon={<Upload />}
-                sx={{ textTransform: "none", borderRadius: "8px", borderColor: "rgba(255,255,255,0.1)", color: "rgba(255,255,255,0.5)", fontSize: "0.8rem" }}
-                onClick={startImportDialog}
-              >
-                Import
               </Button>
               <Button
                 variant="outlined"
@@ -2863,7 +2893,22 @@ const [periods, setPeriods] = useState([]);
                   })}
                   {journalEntries.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={7}>No journal entries found.</TableCell>
+                      <TableCell colSpan={7}>
+                        <EmptyState
+                          icon={<MenuBook />}
+                          title="No transactions recorded"
+                          description="Record your first income, expense, or transfer to start building your financial records."
+                          actionLabel="Record Income"
+                          onAction={() => setShowIncome(true)}
+                          actionVariant="contained"
+                          actionSx={{ backgroundColor: "#16a34a", "&:hover": { backgroundColor: "#15803d" } }}
+                          secondaryActionLabel="Record Expense"
+                          onSecondaryAction={() => setShowExpense(true)}
+                          secondaryActionVariant="contained"
+                          secondaryActionSx={{ backgroundColor: "#dc2626", "&:hover": { backgroundColor: "#b91c1c" } }}
+                          minHeight={240}
+                        />
+                      </TableCell>
                     </TableRow>
                   ) : null}
                 </TableBody>

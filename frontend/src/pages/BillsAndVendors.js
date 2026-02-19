@@ -37,13 +37,8 @@ import {
   Checkbox,
 } from "@mui/material";
 import Add from "@mui/icons-material/Add";
-import CalendarMonth from "@mui/icons-material/CalendarMonth";
-import CancelIcon from "@mui/icons-material/Cancel";
-import CheckCircleOutline from "@mui/icons-material/CheckCircleOutline";
 import Edit from "@mui/icons-material/Edit";
 import MoreVert from "@mui/icons-material/MoreVert";
-import Paid from "@mui/icons-material/Paid";
-import Receipt from "@mui/icons-material/Receipt";
 import Search from "@mui/icons-material/Search";
 import Visibility from "@mui/icons-material/Visibility";
 import {
@@ -68,6 +63,8 @@ import {
   updateBill,
   updateVendor,
 } from "../services/api";
+import { Link as RouterLink } from "react-router-dom";
+import PageHeader from "../components/PageHeader";
 
 const parseList = (payload) => {
   if (Array.isArray(payload)) return payload;
@@ -132,12 +129,12 @@ const daysUntil = (value) => {
 };
 
 const BILL_STATUS_STYLES = {
-  pending: { backgroundColor: "rgba(59,130,246,0.16)", color: "#3b82f6", borderColor: "rgba(59,130,246,0.28)" },
-  overdue: { backgroundColor: "rgba(239,68,68,0.16)", color: "#ef4444", borderColor: "rgba(239,68,68,0.28)" },
-  partial: { backgroundColor: "rgba(251,191,36,0.16)", color: "#fbbf24", borderColor: "rgba(251,191,36,0.28)" },
-  paid: { backgroundColor: "rgba(39,202,64,0.16)", color: "#27ca40", borderColor: "rgba(39,202,64,0.28)" },
-  cancelled: { backgroundColor: "rgba(107,114,128,0.2)", color: "#9ca3af", borderColor: "rgba(107,114,128,0.28)" },
-  draft: { backgroundColor: "rgba(107,114,128,0.2)", color: "#9ca3af", borderColor: "rgba(107,114,128,0.28)" },
+  pending: { backgroundColor: "rgba(255,152,0,0.16)", color: "#ff9800", borderColor: "rgba(255,152,0,0.3)" },
+  overdue: { backgroundColor: "rgba(244,67,54,0.16)", color: "#f44336", borderColor: "rgba(244,67,54,0.3)" },
+  partial: { backgroundColor: "rgba(255,152,0,0.16)", color: "#ff9800", borderColor: "rgba(255,152,0,0.3)" },
+  paid: { backgroundColor: "rgba(76,175,80,0.16)", color: "#4caf50", borderColor: "rgba(76,175,80,0.3)" },
+  cancelled: { backgroundColor: "rgba(158,158,158,0.18)", color: "#9e9e9e", borderColor: "rgba(158,158,158,0.3)" },
+  draft: { backgroundColor: "rgba(158,158,158,0.18)", color: "#9e9e9e", borderColor: "rgba(158,158,158,0.3)" },
 };
 
 const BILL_STATUS_LABELS = {
@@ -157,14 +154,6 @@ const AGING_LABELS = [
   "31-60 Days",
   "61-90 Days",
   "90+ Days",
-];
-
-const AGING_THEMES = [
-  { valueColor: "#22c55e" },
-  { valueColor: "#f59e0b" },
-  { valueColor: "#f97316" },
-  { valueColor: "#ef4444" },
-  { valueColor: "#dc2626" },
 ];
 
 const CATEGORY_PALETTE = [
@@ -230,8 +219,8 @@ const dueMeta = (bill) => {
   if (["paid", "cancelled", "draft"].includes(status) || due === null) {
     return { text: "", color: "rgba(255,255,255,0.5)" };
   }
-  if (due < 0) return { text: `${Math.abs(due)} days overdue`, color: "#ef4444" };
-  if (due <= 7) return { text: `Due in ${due} days`, color: "#fbbf24" };
+  if (due < 0) return { text: `${Math.abs(due)} days overdue`, color: "#f44336" };
+  if (due <= 7) return { text: `Due in ${due} days`, color: "#ff9800" };
   return { text: "", color: "rgba(255,255,255,0.5)" };
 };
 
@@ -261,7 +250,6 @@ const normalizeBillSummary = (payload, bills) => {
   return bills.reduce(
     (acc, bill) => {
       const status = billStatusFromData(bill);
-      const total = billAmount(bill);
       const paid = billPaid(bill);
       const balance = billBalance(bill);
       const due = daysUntil(bill.due_date || bill.dueDate || bill.due_on);
@@ -414,7 +402,7 @@ function BillsAndVendors() {
   const [units, setUnits] = useState([]);
   const [categories, setCategories] = useState([]);
   const [billSummary, setBillSummary] = useState(BILL_SUMMARY_FALLBACK);
-  const [agingBuckets, setAgingBuckets] = useState(AGING_FALLBACK);
+  const [, setAgingBuckets] = useState(AGING_FALLBACK);
   const [vendorSummary, setVendorSummary] = useState(VENDOR_SUMMARY_FALLBACK);
 
   const [billFilters, setBillFilters] = useState({
@@ -564,6 +552,14 @@ function BillsAndVendors() {
         return matchesText && matchesStatus && matchesVendor && matchesProperty;
       });
   }, [bills, billFilters, enrichBill]);
+  const openBillsCount = useMemo(
+    () =>
+      bills.reduce((count, bill) => {
+        const status = billStatusFromData(bill);
+        return ["paid", "cancelled"].includes(status) ? count : count + 1;
+      }, 0),
+    [bills]
+  );
 
   const visibleVendors = useMemo(() => {
     const query = normalize(vendorSearch);
@@ -1067,40 +1063,6 @@ function BillsAndVendors() {
     closeVendorMenu();
   };
 
-
-  const billStatCards = [
-    {
-      title: "Total Outstanding",
-      value: billSummary.totalOutstanding,
-      icon: <Receipt fontSize="small" />,
-      valueColor: "#fff",
-    },
-    {
-      title: "Due This Week",
-      value: billSummary.dueThisWeek,
-      icon: <CalendarMonth fontSize="small" />,
-      valueColor: "#fbbf24",
-    },
-    {
-      title: "Overdue",
-      value: billSummary.overdue,
-      icon: <CancelIcon fontSize="small" />,
-      valueColor: "#ef4444",
-    },
-    {
-      title: "Paid This Month",
-      value: billSummary.paidThisMonth,
-      icon: <CheckCircleOutline fontSize="small" />,
-      valueColor: "#22c55e",
-    },
-    {
-      title: "Total Bills",
-      value: billSummary.totalBills,
-      icon: <Paid fontSize="small" />,
-      valueColor: "#fff",
-    },
-  ];
-
   const vendorStatCards = [
     { title: "Total Vendors", value: vendorSummaryFromLoaded.totalVendors, valueColor: "#fff" },
     { title: "Active", value: vendorSummaryFromLoaded.activeVendors, valueColor: "#22c55e" },
@@ -1164,103 +1126,54 @@ function BillsAndVendors() {
 
   return (
     <Box>
-      <Box
-        sx={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          mb: 2,
-          gap: 2,
-          flexWrap: "wrap",
-        }}
-      >
-        <Typography variant="h5" sx={{ fontFamily: "\"Inter\", sans-serif", fontWeight: 700 }}>
-          Bills & Vendors
-        </Typography>
-        {activeTab === 0 ? (
-          <Button
-            variant="contained"
-            startIcon={<Add />}
-            onClick={() => openBillDialog("create", null)}
-            sx={{ backgroundColor: "#7c5cfc" }}
-          >
-            + New Bill
-          </Button>
-        ) : (
-          <Button
-            variant="contained"
-            startIcon={<Add />}
-            onClick={() => openVendorDialog("create", null)}
-            sx={{ backgroundColor: "#7c5cfc" }}
-          >
-            + New Vendor
-          </Button>
+      <PageHeader
+        title="Bills & Vendors"
+        subtitle="Track open bills and outstanding payables."
+        actions={(
+          <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", justifyContent: { xs: "flex-start", sm: "flex-end" } }}>
+            <Button
+              variant="outlined"
+              component={RouterLink}
+              to="/vendors"
+              sx={{ borderColor: "rgba(255,255,255,0.2)", color: "rgba(255,255,255,0.88)" }}
+            >
+              Go to Vendors
+            </Button>
+            <Button
+              variant="contained"
+              startIcon={<Add />}
+              onClick={() => openBillDialog("create", null)}
+              sx={{ backgroundColor: "#7c3aed" }}
+            >
+              + New Bill
+            </Button>
+          </Stack>
         )}
-      </Box>
+      />
 
       <Tabs value={activeTab} onChange={(event, value) => setActiveTab(value)} sx={{ mb: 2 }} textColor="primary" indicatorColor="primary">
         <Tab label="Bills" sx={{ color: "rgba(255,255,255,0.7)" }} />
-        <Tab label="Vendors" sx={{ color: "rgba(255,255,255,0.7)" }} />
       </Tabs>
 
       <Box sx={{ display: activeTab === 0 ? "block" : "none" }}>
-        <Stack direction={{ xs: "column", md: "row" }} spacing={2} sx={{ mb: 3 }}>
-          {billStatCards.map((card) => (
-            <Card
-              key={card.title}
-              sx={{
-                flex: 1,
-                p: 2,
-                borderRadius: "16px",
-                border: "1px solid rgba(255,255,255,0.06)",
-                backgroundColor: "rgba(255,255,255,0.03)",
-              }}
-            >
-              <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", mb: 1 }}>
-                <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.58)" }}>
-                  {card.title}
-                </Typography>
-                <Box sx={{ color: card.valueColor, display: "flex" }}>
-                  {card.icon}
-                </Box>
-              </Box>
-              <Typography variant="h5" sx={{ color: card.valueColor, fontWeight: 700 }}>
-                {card.title === "Total Bills" ? `${toNumber(card.value).toFixed(0)}` : formatMoney(card.value)}
-              </Typography>
-            </Card>
-          ))}
-        </Stack>
-
-        <Box sx={{ display: "flex", gap: 2, mb: 3, flexWrap: "wrap" }}>
-          {AGING_LABELS.map((label, i) => {
-            const bucket = agingBuckets[i] || AGING_FALLBACK[i];
-            const style = AGING_THEMES[i];
-            const valueColor = style?.valueColor || "rgba(255,255,255,0.8)";
-            return (
-              <Box
-                key={label}
-                sx={{
-                  flex: 1,
-                  p: 2,
-                  borderRadius: "12px",
-                  textAlign: "center",
-                  backgroundColor: "rgba(255,255,255,0.03)",
-                  border: "1px solid rgba(255,255,255,0.06)",
-                  minWidth: 120,
-                }}
-              >
-                <Typography variant="h6" sx={{ fontWeight: 700, color: valueColor }}>
-                  {formatMoney(bucket.amount)}
-                </Typography>
-                <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.58)" }}>
-                  {label}
-                </Typography>
-                <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.3)", display: "block" }}>
-                  {bucket.count} bills
-                </Typography>
-              </Box>
-            );
-          })}
+        <Box
+          sx={{
+            mb: 2.5,
+            p: 1.5,
+            borderRadius: 2,
+            border: "1px solid rgba(255,255,255,0.05)",
+            bgcolor: "background.paper",
+          }}
+        >
+          <Typography variant="body2" sx={{ color: "text.secondary" }}>
+            <Typography component="span" sx={{ color: "#fff", fontWeight: 700 }}>
+              {openBillsCount.toLocaleString("en-US")} Open Bills
+            </Typography>
+            {" | "}
+            <Typography component="span" sx={{ color: "#fff", fontWeight: 700 }}>
+              {formatMoney(billSummary.totalOutstanding)} Total Outstanding
+            </Typography>
+          </Typography>
         </Box>
 
         <Paper
@@ -1432,7 +1345,7 @@ function BillsAndVendors() {
                             <Button
                               size="small"
                               variant="contained"
-                              sx={{ backgroundColor: "#16a34a" }}
+                              sx={{ backgroundColor: "#4caf50" }}
                               onClick={() => openPayDialog(row)}
                             >
                               Pay

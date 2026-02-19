@@ -10,7 +10,7 @@ import PendingActionsIcon from "@mui/icons-material/PendingActions";
 import SearchIcon from "@mui/icons-material/Search";
 import VisibilityIcon from "@mui/icons-material/Visibility";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   Alert,
   Box,
@@ -49,6 +49,9 @@ import {
   getApplications,
   runApplicationScreening,
 } from "../services/api";
+import KPIDashboard from "../components/KPIDashboard";
+import PageHeader from "../components/PageHeader";
+import EmptyState from "../components/EmptyState";
 
 const ACCENT = "#7C5CFC";
 const MUTED = "rgba(255, 255, 255, 0.55)";
@@ -137,13 +140,13 @@ function unitLabel(application) {
 
 function statusChipStyle(status) {
   const map = {
-    submitted: { backgroundColor: "rgba(251, 191, 36, 0.15)", color: "#fbbf24" },
-    pending: { backgroundColor: "rgba(251, 191, 36, 0.15)", color: "#fbbf24" },
-    under_review: { backgroundColor: "rgba(59, 130, 246, 0.15)", color: "#3b82f6" },
-    approved: { backgroundColor: "rgba(39, 202, 64, 0.15)", color: "#27ca40" },
-    denied: { backgroundColor: "rgba(239, 68, 68, 0.15)", color: "#ef4444" },
-    lease_created: { backgroundColor: "rgba(124, 92, 252, 0.15)", color: ACCENT },
-    withdrawn: { backgroundColor: "rgba(148, 163, 184, 0.15)", color: "#94a3b8" },
+    submitted: { backgroundColor: "rgba(255,152,0,0.16)", color: "#ff9800" },
+    pending: { backgroundColor: "rgba(255,152,0,0.16)", color: "#ff9800" },
+    under_review: { backgroundColor: "rgba(255,152,0,0.16)", color: "#ff9800" },
+    approved: { backgroundColor: "rgba(76,175,80,0.16)", color: "#4caf50" },
+    denied: { backgroundColor: "rgba(244,67,54,0.16)", color: "#f44336" },
+    lease_created: { backgroundColor: "rgba(76,175,80,0.16)", color: "#4caf50" },
+    withdrawn: { backgroundColor: "rgba(158,158,158,0.16)", color: "#9e9e9e" },
   };
   const base = map[status] || map.submitted;
   return {
@@ -174,33 +177,6 @@ const tableHeaderSx = {
   fontWeight: 600,
   borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
 };
-
-function StatCard({ label, value, Icon, color }) {
-  return (
-    <Card
-      sx={{
-        backgroundColor: "rgba(255, 255, 255, 0.03)",
-        border: "1px solid rgba(255, 255, 255, 0.06)",
-        borderRadius: "12px",
-        p: 2,
-        minWidth: 140,
-        color: "#fff",
-        display: "inline-flex",
-        flexDirection: "column",
-      }}
-    >
-      <Box sx={{ color, mb: 1.2 }}>
-        <Icon sx={{ fontSize: 20 }} />
-      </Box>
-      <Typography variant="h5" sx={{ color: "#fff", fontWeight: 700, lineHeight: 1.1 }}>
-        {value}
-      </Typography>
-      <Typography variant="caption" sx={{ color: MUTED }}>
-        {label}
-      </Typography>
-    </Card>
-  );
-}
 
 function DetailField({ label, value }) {
   const hasValue = value !== null && value !== undefined && `${value}`.trim() !== "";
@@ -262,10 +238,12 @@ function TabPanel({ value, index, children }) {
 }
 
 function Applications() {
+  const navigate = useNavigate();
   const [applications, setApplications] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [kpiFilter, setKpiFilter] = useState("all");
   const [sortOrder, setSortOrder] = useState("desc");
   const [search, setSearch] = useState("");
   const [selectedApp, setSelectedApp] = useState(null);
@@ -295,8 +273,22 @@ function Applications() {
 
   const filtered = useMemo(() => {
     const normalized = search.trim().toLowerCase();
+    const nowDate = new Date();
     const filteredRows = applications.filter((application) => {
       if (statusFilter !== "all" && application.status !== statusFilter) return false;
+      if (kpiFilter === "pending_review") {
+        if (!["submitted", "pending", "under_review"].includes(application.status)) return false;
+      }
+      if (kpiFilter === "this_month") {
+        if (!application.created_at) return false;
+        const created = new Date(application.created_at);
+        if (
+          created.getMonth() !== nowDate.getMonth() ||
+          created.getFullYear() !== nowDate.getFullYear()
+        ) {
+          return false;
+        }
+      }
       if (!normalized) return true;
 
       const unit = getUnitMeta(application);
@@ -320,7 +312,7 @@ function Applications() {
     });
 
     return filteredRows;
-  }, [applications, statusFilter, sortOrder, search]);
+  }, [applications, statusFilter, kpiFilter, sortOrder, search]);
 
   const now = new Date();
   const thisMonthCount = applications.filter((application) => {
@@ -330,27 +322,60 @@ function Applications() {
   }).length;
 
   const summaryStats = [
-    { label: "Total Applications", value: applications.length, Icon: DescriptionIcon, color: "#7C5CFC" },
+    {
+      label: "Total Applications",
+      value: applications.length,
+      icon: <DescriptionIcon sx={{ fontSize: 18, color: "text.secondary" }} />,
+      filter: "all",
+    },
     {
       label: "Pending Review",
       value: applications.filter((application) => ["submitted", "pending", "under_review"].includes(application.status)).length,
-      Icon: PendingActionsIcon,
-      color: "#fbbf24",
+      icon: <PendingActionsIcon sx={{ fontSize: 18, color: "text.secondary" }} />,
+      color: "#ff9800",
+      filter: "pending_review",
     },
     {
       label: "Approved",
       value: applications.filter((application) => application.status === "approved").length,
-      Icon: CheckCircleIcon,
-      color: "#27ca40",
+      icon: <CheckCircleIcon sx={{ fontSize: 18, color: "text.secondary" }} />,
+      color: "#4caf50",
+      filter: "approved",
     },
     {
       label: "Denied",
       value: applications.filter((application) => application.status === "denied").length,
-      Icon: CancelIcon,
-      color: "#ef4444",
+      icon: <CancelIcon sx={{ fontSize: 18, color: "text.secondary" }} />,
+      color: "#f44336",
+      filter: "denied",
     },
-    { label: "This Month", value: thisMonthCount, Icon: CalendarTodayIcon, color: "#a78bfa" },
+    {
+      label: "This Month",
+      value: thisMonthCount,
+      icon: <CalendarTodayIcon sx={{ fontSize: 18, color: "text.secondary" }} />,
+      filter: "this_month",
+    },
   ];
+
+  const handleKPIClick = (filterValue) => {
+    if (filterValue === "approved" || filterValue === "denied") {
+      setStatusFilter(filterValue);
+      setKpiFilter("all");
+      return;
+    }
+    if (filterValue === "pending_review") {
+      setStatusFilter("all");
+      setKpiFilter("pending_review");
+      return;
+    }
+    if (filterValue === "this_month") {
+      setStatusFilter("all");
+      setKpiFilter("this_month");
+      return;
+    }
+    setStatusFilter("all");
+    setKpiFilter("all");
+  };
 
   const canTakeAction = (status) => ["submitted", "pending", "under_review"].includes(String(status));
   const canRunScreening = (status) => ["submitted", "pending"].includes(String(status));
@@ -535,16 +560,11 @@ function Applications() {
 
   return (
     <Box sx={{ color: "#fff", p: 1 }}>
-      <Box sx={{ mb: 1.5 }}>
-        <Typography sx={{ fontSize: 20, fontWeight: 700, letterSpacing: "-0.01em" }}>Applications</Typography>
-        <Typography sx={{ color: MUTED }}>Review rental applications, track status, and start approvals.</Typography>
-      </Box>
-
-      <Box sx={{ display: "flex", gap: 1.4, mb: 2.2, overflowX: "auto", pb: 0.5 }}>
-        {summaryStats.map((stat) => (
-          <StatCard key={stat.label} label={stat.label} value={stat.value} Icon={stat.Icon} color={stat.color} />
-        ))}
-      </Box>
+      <PageHeader
+        title="Applications"
+        subtitle="Review rental applications, track status, and start approvals."
+      />
+      <KPIDashboard items={summaryStats.map((stat) => ({ ...stat, onClick: () => handleKPIClick(stat.filter) }))} />
 
       <Box
         sx={{
@@ -573,7 +593,13 @@ function Applications() {
           />
 
           <FormControl size="small" sx={{ minWidth: 180 }}>
-            <Select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+            <Select
+              value={statusFilter}
+              onChange={(event) => {
+                setStatusFilter(event.target.value);
+                setKpiFilter("all");
+              }}
+            >
               <MenuItem value="all">All Statuses</MenuItem>
               <MenuItem value="pending">Pending</MenuItem>
               <MenuItem value="submitted">Submitted</MenuItem>
@@ -643,11 +669,14 @@ function Applications() {
             ) : filtered.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={6} sx={{ borderBottom: "none", py: 8 }}>
-                  <Box sx={{ display: "grid", placeItems: "center" }}>
-                    <DescriptionIcon sx={{ fontSize: 56, color: "rgba(255,255,255,0.2)", mb: 1.5 }} />
-                    <Typography sx={{ color: MUTED }}>No applications yet</Typography>
-                    <Typography sx={{ color: MUTED }}>Applications will appear here when tenants apply to your listings.</Typography>
-                  </Box>
+                  <EmptyState
+                    icon={<DescriptionIcon />}
+                    title="No applications yet"
+                    description="Applications will appear here when tenants apply to your listings."
+                    actionLabel="Open Listings"
+                    onAction={() => navigate("/listings")}
+                    minHeight={220}
+                  />
                 </TableCell>
               </TableRow>
             ) : null}

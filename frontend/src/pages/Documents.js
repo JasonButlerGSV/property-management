@@ -39,6 +39,8 @@ import {
   getDocuments,
 } from "../services/api";
 import { useUser } from "../services/userContext";
+import PageHeader from "../components/PageHeader";
+import EmptyState from "../components/EmptyState";
 
 const documentTypes = [
   "all",
@@ -273,16 +275,14 @@ function Documents({ templateOnly = false }) {
           </Typography>
         </Box>
       ) : null}
-      <Box sx={{ mb: 0.8 }}>
-        <Typography sx={{ fontSize: 20, fontWeight: 600, letterSpacing: "-0.01em", color: "text.primary" }}>
-          {templateOnly ? "Templates" : "Documents"}
-        </Typography>
-        <Typography sx={{ fontSize: 13, color: "text.secondary" }}>
-          {templateOnly
-            ? "Reusable document templates"
-            : "Store and manage files across properties, units, and tenants"}
-        </Typography>
-      </Box>
+      <PageHeader
+        title={templateOnly ? "Templates" : "Documents"}
+        subtitle={
+          templateOnly
+            ? "Reusable document templates."
+            : "Store and manage files across properties, units, and tenants."
+        }
+      />
       {error ? <Alert severity="error" sx={{ mb: 1 }}>{error}</Alert> : null}
       <Paper sx={{ p: 1.2, mb: 1.2, display: "flex", gap: 1, alignItems: "center", flexWrap: "wrap" }}>
         <TextField
@@ -381,11 +381,14 @@ function Documents({ templateOnly = false }) {
             {!loading && filteredDocuments.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={7}>
-                  <Box sx={{ py: 3, textAlign: "center" }}>
-                    <Typography sx={{ fontSize: 13, color: "text.secondary" }}>
-                      No documents found.
-                    </Typography>
-                  </Box>
+                  <EmptyState
+                    icon={<FolderIcon />}
+                    title="No documents yet"
+                    description="Upload lease agreements, inspection reports, and other files. Documents from generated templates will also appear here."
+                    actionLabel={role === "admin" ? "Upload Document" : ""}
+                    onAction={role === "admin" ? () => setUploadOpen(true) : null}
+                    minHeight={220}
+                  />
                 </TableCell>
               </TableRow>
             ) : null}

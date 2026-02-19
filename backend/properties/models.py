@@ -2585,6 +2585,7 @@ class AgentSkill(models.Model):
         ("maintenance", "Maintenance"),
         ("bookkeeping", "Bookkeeping"),
         ("compliance", "Compliance"),
+        ("marketing", "Marketing"),
     ]
 
     name = models.CharField(max_length=100)
@@ -2619,6 +2620,7 @@ class AgentTask(models.Model):
         ("low", "Low"),
         ("medium", "Medium"),
         ("high", "High"),
+        ("urgent", "Urgent"),
     ]
 
     SOURCE_CHOICES = [
@@ -2638,6 +2640,7 @@ class AgentTask(models.Model):
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="pending")
     priority = models.CharField(max_length=20, choices=PRIORITY_CHOICES, default="medium")
     proposed_action = models.JSONField(default=dict, blank=True)
+    suggested_actions = models.JSONField(default=list, blank=True)
     result = models.JSONField(default=dict, blank=True)
     input_prompt = models.TextField(blank=True)
     user_input = models.TextField(blank=True)

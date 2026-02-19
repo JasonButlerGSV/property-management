@@ -28,6 +28,7 @@ import {
   Add,
   Delete,
   Edit,
+  Engineering,
   ExpandLess,
   ExpandMore,
 } from "@mui/icons-material";
@@ -38,6 +39,8 @@ import {
   getWorkOrders,
   updateVendor,
 } from "../services/api";
+import PageHeader from "../components/PageHeader";
+import EmptyState from "../components/EmptyState";
 
 const SPECIALTY_OPTIONS = [
   { value: "all", label: "All specialties" },
@@ -109,15 +112,15 @@ const statusChipSx = (isActive) =>
 const workOrderStatusChipSx = (status) => {
   const normalized = (status || "").toLowerCase();
   if (normalized === "completed") {
-    return { backgroundColor: "rgba(34,197,94,0.15)", color: "#22c55e" };
+    return { backgroundColor: "rgba(76,175,80,0.16)", color: "#4caf50" };
   }
   if (normalized === "in_progress") {
-    return { backgroundColor: "rgba(251,191,36,0.15)", color: "#fbbf24" };
+    return { backgroundColor: "rgba(255,152,0,0.16)", color: "#ff9800" };
   }
   if (normalized === "assigned") {
-    return { backgroundColor: "rgba(59,130,246,0.15)", color: "#60a5fa" };
+    return { backgroundColor: "rgba(255,152,0,0.16)", color: "#ff9800" };
   }
-  return { backgroundColor: "rgba(148,163,184,0.15)", color: "#9ca3af" };
+  return { backgroundColor: "rgba(158,158,158,0.16)", color: "#9e9e9e" };
 };
 
 function Vendors() {
@@ -291,48 +294,36 @@ function Vendors() {
 
   return (
     <Box sx={{ p: { xs: 2, md: 3 } }}>
-      <Stack
-        direction={{ xs: "column", md: "row" }}
-        justifyContent="space-between"
-        alignItems={{ xs: "stretch", md: "center" }}
-        spacing={2}
-        sx={{ mb: 2.5 }}
-      >
-        <Box>
-          <Typography variant="h5" sx={{ color: "text.primary", fontWeight: 700 }}>
-            Vendors
-          </Typography>
-          <Typography sx={{ color: "text.secondary" }}>
-            Manage vendor relationships and assignment history.
-          </Typography>
-        </Box>
-
-        <Stack direction={{ xs: "column", sm: "row" }} spacing={1.2}>
-          <TextField
-            select
-            size="small"
-            value={specialtyFilter}
-            onChange={(event) => setSpecialtyFilter(event.target.value)}
-            sx={{ minWidth: 220 }}
-            label="Specialty"
-          >
-            {SPECIALTY_OPTIONS.map((option) => (
-              <MenuItem key={option.value} value={option.value}>
-                {option.label}
-              </MenuItem>
-            ))}
-          </TextField>
-
-          <Button
-            variant="contained"
-            startIcon={<Add />}
-            onClick={openCreateDialog}
-            sx={{ textTransform: "none" }}
-          >
-            Add Vendor
-          </Button>
-        </Stack>
-      </Stack>
+      <PageHeader
+        title="Vendors"
+        subtitle="Manage vendor relationships and assignment history."
+        actions={(
+          <Stack direction={{ xs: "column", sm: "row" }} spacing={1.2}>
+            <TextField
+              select
+              size="small"
+              value={specialtyFilter}
+              onChange={(event) => setSpecialtyFilter(event.target.value)}
+              sx={{ minWidth: 220 }}
+              label="Specialty"
+            >
+              {SPECIALTY_OPTIONS.map((option) => (
+                <MenuItem key={option.value} value={option.value}>
+                  {option.label}
+                </MenuItem>
+              ))}
+            </TextField>
+            <Button
+              variant="contained"
+              startIcon={<Add />}
+              onClick={openCreateDialog}
+              sx={{ textTransform: "none" }}
+            >
+              Add Vendor
+            </Button>
+          </Stack>
+        )}
+      />
 
       {loading ? (
         <Box sx={{ py: 10, display: "flex", justifyContent: "center" }}>
@@ -341,15 +332,22 @@ function Vendors() {
       ) : vendors.length === 0 ? (
         <Paper
           sx={{
-            p: 5,
-            textAlign: "center",
             borderRadius: 2,
             border: "1px dashed",
             borderColor: "divider",
             bgcolor: "background.paper",
           }}
         >
-          <Typography sx={{ color: "text.secondary" }}>No vendors found.</Typography>
+          <EmptyState
+            icon={<Engineering />}
+            title="No vendors yet"
+            description="Add your trusted contractors and service providers to assign them to maintenance work orders."
+            actionLabel="Add Vendor"
+            onAction={openCreateDialog}
+            actionVariant="contained"
+            actionSx={{ backgroundColor: "#7c3aed" }}
+            minHeight={260}
+          />
         </Paper>
       ) : (
         <TableContainer component={Paper}>

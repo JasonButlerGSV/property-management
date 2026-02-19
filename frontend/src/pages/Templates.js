@@ -1,13 +1,14 @@
 import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
+import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import DescriptionIcon from "@mui/icons-material/Description";
 import EditIcon from "@mui/icons-material/Edit";
 import FactCheckIcon from "@mui/icons-material/FactCheck";
-import GavelIcon from "@mui/icons-material/Gavel";
 import HomeIcon from "@mui/icons-material/Home";
 import NotificationImportantIcon from "@mui/icons-material/NotificationImportant";
 import PersonAddAltIcon from "@mui/icons-material/PersonAddAlt";
 import PetsIcon from "@mui/icons-material/Pets";
 import RuleIcon from "@mui/icons-material/Rule";
+import SearchIcon from "@mui/icons-material/Search";
 import SaveIcon from "@mui/icons-material/Save";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import {
@@ -26,11 +27,15 @@ import {
   FormControl,
   Grid,
   IconButton,
+  InputAdornment,
   InputLabel,
   MenuItem,
+  Paper,
   Select,
   Snackbar,
   Stack,
+  Tab,
+  Tabs,
   TextField,
   Tooltip,
   Typography,
@@ -49,6 +54,7 @@ import {
   getUnits,
   updateDocumentTemplate,
 } from "../services/api";
+import PageHeader from "../components/PageHeader";
 
 const ACCENT = "#7C5CFC";
 
@@ -106,6 +112,51 @@ const typeIcon = {
   custom: AutoAwesomeIcon,
 };
 
+const TEMPLATE_CATEGORY_ORDER = ["Notices", "Agreements", "Checklists", "Letters"];
+
+const TEMPLATE_METADATA = {
+  late_rent_notice: {
+    category: "Notices",
+    description: "Reminder for overdue rent with due-date and payment expectations.",
+  },
+  lease_violation_notice: {
+    category: "Notices",
+    description: "Formal notice for lease violations and required corrective action.",
+  },
+  notice_to_vacate: {
+    category: "Notices",
+    description: "Move-out notice covering deadlines and next steps.",
+  },
+  maintenance_entry_notice: {
+    category: "Notices",
+    description: "Advance entry notice for scheduled maintenance visits.",
+  },
+  rent_increase_notice: {
+    category: "Notices",
+    description: "Rent adjustment notice with effective date and updated amount.",
+  },
+  pet_agreement: {
+    category: "Agreements",
+    description: "Pet addendum terms for approvals, deposits, and responsibilities.",
+  },
+  custom: {
+    category: "Agreements",
+    description: "Flexible custom template for policies, agreements, or notices.",
+  },
+  move_in_checklist: {
+    category: "Checklists",
+    description: "Move-in or move-out checklist for condition and handoff tracking.",
+  },
+  welcome_letter: {
+    category: "Letters",
+    description: "Welcome letter for new residents with key property details.",
+  },
+  security_deposit_return: {
+    category: "Letters",
+    description: "Deposit return letter including deductions and refund details.",
+  },
+};
+
 const parsePlaceholders = (content) => {
   if (!content) return [];
   const pattern = /{{\s*([a-zA-Z0-9_]+)\s*}}/g;
@@ -123,12 +174,6 @@ const renderContent = (content, context) =>
   String(content || "").replace(/{{\s*([a-zA-Z0-9_]+)\s*}}/g, (_, key) =>
     context[key] !== undefined && context[key] !== null ? String(context[key]) : ""
   );
-
-const stripHtml = (value) =>
-  String(value || "")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
@@ -158,6 +203,8 @@ function Templates() {
     content: "",
   });
   const [editorBusy, setEditorBusy] = useState(false);
+  const [templateSearch, setTemplateSearch] = useState("");
+  const [activeTab, setActiveTab] = useState(0);
 
   const loadData = useCallback(async () => {
     try {
@@ -283,6 +330,46 @@ function Templates() {
     if (!selectedTemplate) return "";
     return renderContent(selectedTemplate.content, mergedContext);
   }, [selectedTemplate, mergedContext]);
+
+  const templateCards = useMemo(
+    () =>
+      templates.map((template) => {
+        const typeValue = template.template_type || "custom";
+        const typeLabel =
+          TEMPLATE_TYPE_OPTIONS.find((option) => option.value === typeValue)?.label ||
+          typeValue;
+        const metadata = TEMPLATE_METADATA[typeValue] || {
+          category: "Agreements",
+          description: "Reusable template for communication and documentation.",
+        };
+        return {
+          template,
+          typeLabel,
+          category: metadata.category,
+          description: metadata.description,
+          Icon: typeIcon[typeValue] || DescriptionIcon,
+          searchText: `${template.name || ""} ${typeLabel} ${metadata.category} ${metadata.description}`.toLowerCase(),
+        };
+      }),
+    [templates]
+  );
+
+  const filteredTemplateCards = useMemo(() => {
+    const query = templateSearch.trim().toLowerCase();
+    if (!query) return templateCards;
+    return templateCards.filter((item) => item.searchText.includes(query));
+  }, [templateCards, templateSearch]);
+
+  const groupedTemplateCards = useMemo(
+    () =>
+      TEMPLATE_CATEGORY_ORDER
+        .map((category) => ({
+          category,
+          items: filteredTemplateCards.filter((item) => item.category === category),
+        }))
+        .filter((section) => section.items.length > 0),
+    [filteredTemplateCards]
+  );
 
   const handleOpenGenerate = (template) => {
     setSelectedTemplate(template);
@@ -413,76 +500,160 @@ function Templates() {
 
   return (
     <Box sx={{ minHeight: "100vh", backgroundColor: "#0a0a0f", color: "#fff", p: { xs: 2, md: 3 } }}>
-      <Stack direction={{ xs: "column", md: "row" }} justifyContent="space-between" alignItems={{ xs: "flex-start", md: "center" }} spacing={2} sx={{ mb: 3 }}>
-        <Box>
-          <Typography variant="h4" sx={{ fontWeight: 700 }}>
-            Templates
-          </Typography>
-          <Typography sx={{ color: "rgba(255,255,255,0.65)", mt: 0.5 }}>
-            Generate standardized notices, checklists, and addendums.
-          </Typography>
-        </Box>
-        <Button variant="contained" startIcon={<SaveIcon />} onClick={openCreateEditor} sx={{ backgroundColor: ACCENT, textTransform: "none" }}>
-          Create Custom Template
-        </Button>
-      </Stack>
+      <PageHeader
+        title="Templates"
+        subtitle="Generate standardized notices, checklists, and addendums."
+        actions={(
+          <Button variant="contained" startIcon={<SaveIcon />} onClick={openCreateEditor} sx={{ backgroundColor: ACCENT, textTransform: "none" }}>
+            Create Custom Template
+          </Button>
+        )}
+      />
+
+      <Paper sx={{ mb: 2, bgcolor: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)" }}>
+        <Tabs value={activeTab} onChange={(_, value) => setActiveTab(value)}>
+          <Tab label="Template Library" />
+          <Tab label="Template Marketplace" />
+        </Tabs>
+      </Paper>
 
       {error ? <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert> : null}
-      {loading ? (
-        <Typography sx={{ color: "rgba(255,255,255,0.7)" }}>Loading templates...</Typography>
+      {activeTab === 1 ? (
+        <Paper
+          sx={{
+            border: "1px dashed rgba(255,255,255,0.2)",
+            borderRadius: "14px",
+            p: 4,
+            textAlign: "center",
+            bgcolor: "rgba(255,255,255,0.02)",
+          }}
+        >
+          <Typography sx={{ color: "#fff", fontWeight: 700, mb: 0.8 }}>Template Marketplace</Typography>
+          <Typography sx={{ color: "rgba(255,255,255,0.6)" }}>Coming Soon</Typography>
+        </Paper>
       ) : (
-        <Grid container spacing={2}>
-          {templates.map((template) => {
-            const Icon = typeIcon[template.template_type] || DescriptionIcon;
-            const snippet = stripHtml(template.content).slice(0, 140);
-            const label =
-              TEMPLATE_TYPE_OPTIONS.find((item) => item.value === template.template_type)?.label ||
-              template.template_type;
+        <>
+          <TextField
+            value={templateSearch}
+            onChange={(event) => setTemplateSearch(event.target.value)}
+            placeholder="Search templates..."
+            size="small"
+            sx={{ maxWidth: 420, mb: 2 }}
+            InputProps={{
+              startAdornment: (
+                <InputAdornment position="start">
+                  <SearchIcon sx={{ color: "rgba(255,255,255,0.5)" }} />
+                </InputAdornment>
+              ),
+            }}
+          />
 
-            return (
-              <Grid item xs={12} md={6} lg={4} key={template.id}>
-                <Card sx={{ height: "100%", backgroundColor: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)" }}>
-                  <CardContent>
-                    <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
-                      <Stack direction="row" spacing={1.2} alignItems="center">
-                        <Box sx={{ width: 34, height: 34, borderRadius: 1, backgroundColor: "rgba(124,92,252,0.18)", display: "grid", placeItems: "center", color: ACCENT }}>
-                          <Icon sx={{ fontSize: 18 }} />
-                        </Box>
-                        <Box>
-                          <Typography sx={{ fontWeight: 700, color: "#fff" }}>{template.name}</Typography>
-                          <Chip size="small" label={label} sx={{ mt: 0.5, bgcolor: "rgba(124,92,252,0.2)", color: "#d7ccff", fontSize: 11 }} />
-                        </Box>
-                      </Stack>
-                      {template.is_default ? (
-                        <Chip label="Default" size="small" sx={{ bgcolor: "rgba(59,130,246,0.18)", color: "#93c5fd" }} />
-                      ) : null}
-                    </Stack>
-                    <Typography sx={{ mt: 1.5, color: "rgba(255,255,255,0.7)", fontSize: 13 }}>
-                      {snippet || "No preview content."}
+          {loading ? (
+            <Typography sx={{ color: "rgba(255,255,255,0.7)" }}>Loading templates...</Typography>
+          ) : groupedTemplateCards.length === 0 ? (
+            <Paper sx={{ p: 3, bgcolor: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.08)" }}>
+              <Typography sx={{ color: "rgba(255,255,255,0.7)" }}>
+                No templates match your search.
+              </Typography>
+            </Paper>
+          ) : (
+            <Box sx={{ display: "grid", gap: 2.2 }}>
+              {groupedTemplateCards.map((section) => (
+                <Box key={section.category}>
+                  <Box sx={{ display: "flex", alignItems: "center", gap: 1.2, mb: 1.2 }}>
+                    <Typography sx={{ color: "rgba(255,255,255,0.8)", fontSize: 13, fontWeight: 700 }}>
+                      {section.category}
                     </Typography>
-                  </CardContent>
-                  <CardActions sx={{ px: 2, pb: 2, pt: 0, justifyContent: "space-between" }}>
-                    <Button size="small" variant="contained" onClick={() => handleOpenGenerate(template)} sx={{ backgroundColor: ACCENT, textTransform: "none" }}>
-                      Generate
-                    </Button>
-                    <Stack direction="row" spacing={0.5}>
-                      <Tooltip title="Edit template">
-                        <IconButton size="small" onClick={() => openEditEditor(template)} sx={{ color: "rgba(255,255,255,0.7)" }}>
-                          <EditIcon fontSize="small" />
-                        </IconButton>
-                      </Tooltip>
-                      {!template.is_default ? (
-                        <Button size="small" color="error" onClick={() => handleDeleteTemplate(template)} sx={{ textTransform: "none" }}>
-                          Delete
-                        </Button>
-                      ) : null}
-                    </Stack>
-                  </CardActions>
-                </Card>
-              </Grid>
-            );
-          })}
-        </Grid>
+                    <Divider sx={{ flex: 1, borderColor: "rgba(255,255,255,0.12)" }} />
+                  </Box>
+                  <Grid container spacing={2}>
+                    {section.items.map(({ template, typeLabel, description, Icon }) => (
+                      <Grid item xs={12} md={6} lg={4} key={template.id}>
+                        <Card sx={{ height: "100%", backgroundColor: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)" }}>
+                          <CardContent sx={{ pb: 1.3 }}>
+                            <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1}>
+                              <Stack direction="row" spacing={1.1} alignItems="center">
+                                <Box
+                                  sx={{
+                                    width: 32,
+                                    height: 32,
+                                    borderRadius: 1,
+                                    backgroundColor: "rgba(124,92,252,0.18)",
+                                    display: "grid",
+                                    placeItems: "center",
+                                    color: ACCENT,
+                                  }}
+                                >
+                                  <Icon sx={{ fontSize: 17 }} />
+                                </Box>
+                                <Box>
+                                  <Typography sx={{ fontWeight: 700, color: "#fff", lineHeight: 1.2 }}>
+                                    {template.name}
+                                  </Typography>
+                                  <Chip
+                                    size="small"
+                                    label={typeLabel}
+                                    sx={{
+                                      mt: 0.4,
+                                      bgcolor: "rgba(255,255,255,0.06)",
+                                      color: "rgba(255,255,255,0.72)",
+                                      fontSize: 10,
+                                      height: 18,
+                                      border: "1px solid rgba(255,255,255,0.12)",
+                                    }}
+                                  />
+                                </Box>
+                              </Stack>
+                              {template.is_default ? (
+                                <Chip label="Default" size="small" sx={{ bgcolor: "rgba(124,92,252,0.22)", color: "#ded5ff", height: 18, fontSize: 10 }} />
+                              ) : null}
+                            </Stack>
+                            <Typography
+                              sx={{
+                                mt: 1.2,
+                                color: "rgba(255,255,255,0.62)",
+                                fontSize: 12,
+                                overflow: "hidden",
+                                whiteSpace: "nowrap",
+                                textOverflow: "ellipsis",
+                              }}
+                            >
+                              {description}
+                            </Typography>
+                          </CardContent>
+                          <CardActions sx={{ px: 2, pb: 1.6, pt: 0.2, justifyContent: "space-between" }}>
+                            <Button
+                              size="small"
+                              variant="contained"
+                              onClick={() => handleOpenGenerate(template)}
+                              sx={{ backgroundColor: ACCENT, textTransform: "none", minHeight: 30, py: 0.4, px: 1.4 }}
+                            >
+                              Generate
+                            </Button>
+                            <Stack direction="row" spacing={0.5}>
+                              <Tooltip title="Edit template">
+                                <IconButton size="small" onClick={() => openEditEditor(template)} sx={{ color: "rgba(255,255,255,0.72)" }}>
+                                  <EditIcon fontSize="small" />
+                                </IconButton>
+                              </Tooltip>
+                              {!template.is_default ? (
+                                <Tooltip title="Delete template">
+                                  <IconButton size="small" onClick={() => handleDeleteTemplate(template)} sx={{ color: "rgba(248,113,113,0.9)" }}>
+                                    <DeleteOutlineIcon fontSize="small" />
+                                  </IconButton>
+                                </Tooltip>
+                              ) : null}
+                            </Stack>
+                          </CardActions>
+                        </Card>
+                      </Grid>
+                    ))}
+                  </Grid>
+                </Box>
+              ))}
+            </Box>
+          )}
+        </>
       )}
 
       <Dialog open={generateOpen} onClose={() => setGenerateOpen(false)} fullWidth maxWidth="md" PaperProps={{ sx: { backgroundColor: "#0d0d14", border: "1px solid rgba(255,255,255,0.08)" } }}>

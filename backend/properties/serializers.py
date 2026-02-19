@@ -2109,6 +2109,7 @@ class AgentSkillSerializer(serializers.ModelSerializer):
 class AgentTaskSerializer(serializers.ModelSerializer):
     skill_name = serializers.CharField(source="skill.name", read_only=True)
     skill_type = serializers.CharField(source="skill.skill_type", read_only=True)
+    channel = serializers.SerializerMethodField()
 
     class Meta:
         model = AgentTask
@@ -2120,6 +2121,7 @@ class AgentTaskSerializer(serializers.ModelSerializer):
             "status",
             "source",
             "proposed_action",
+            "suggested_actions",
             "result",
             "input_prompt",
             "user_input",
@@ -2128,6 +2130,7 @@ class AgentTaskSerializer(serializers.ModelSerializer):
             "skill",
             "skill_name",
             "skill_type",
+            "channel",
             "organization",
             "created_by",
             "created_at",
@@ -2140,6 +2143,7 @@ class AgentTaskSerializer(serializers.ModelSerializer):
             "skill",
             "skill_name",
             "skill_type",
+            "channel",
             "organization",
             "created_by",
             "created_at",
@@ -2147,11 +2151,19 @@ class AgentTaskSerializer(serializers.ModelSerializer):
             "completed_at",
         ]
 
+    def get_channel(self, obj):
+        if obj.skill and obj.skill.skill_type:
+            return obj.skill.skill_type
+        proposed_action = obj.proposed_action if isinstance(obj.proposed_action, dict) else {}
+        channel = proposed_action.get("channel")
+        return str(channel or "").strip().lower() or None
+
 
 
 class AgentTaskSerializerSummary(serializers.ModelSerializer):
     skill_name = serializers.CharField(source="skill.name", read_only=True)
     skill_type = serializers.CharField(source="skill.skill_type", read_only=True)
+    channel = serializers.SerializerMethodField()
 
     class Meta:
         model = AgentTask
@@ -2164,8 +2176,16 @@ class AgentTaskSerializerSummary(serializers.ModelSerializer):
             "skill",
             "skill_name",
             "skill_type",
+            "channel",
             "created_at",
         ]
+
+    def get_channel(self, obj):
+        if obj.skill and obj.skill.skill_type:
+            return obj.skill.skill_type
+        proposed_action = obj.proposed_action if isinstance(obj.proposed_action, dict) else {}
+        channel = proposed_action.get("channel")
+        return str(channel or "").strip().lower() or None
 
 
 class AgentChatMessageSerializer(serializers.ModelSerializer):

@@ -52,45 +52,48 @@ import {
 } from "../services/api";
 import { useUser } from "../services/userContext";
 import BulkActionBar from "../components/BulkActionBar";
+import KPIDashboard from "../components/KPIDashboard";
+import PageHeader from "../components/PageHeader";
+import EmptyState from "../components/EmptyState";
 
 const priorityChipStyles = {
   emergency: {
-    backgroundColor: "rgba(239,68,68,0.15)",
-    color: "#ef4444",
+    backgroundColor: "rgba(248,113,113,0.14)",
+    color: "#fca5a5",
   },
   high: {
-    backgroundColor: "rgba(251,146,60,0.15)",
-    color: "#fb923c",
+    backgroundColor: "rgba(251,191,36,0.13)",
+    color: "#fcd34d",
   },
   medium: {
-    backgroundColor: "rgba(251,191,36,0.15)",
-    color: "#fbbf24",
+    backgroundColor: "rgba(196,181,253,0.14)",
+    color: "#c4b5fd",
   },
   low: {
-    backgroundColor: "rgba(156,163,175,0.15)",
+    backgroundColor: "rgba(148,163,184,0.14)",
     color: "#9ca3af",
   },
 };
 
 const statusChipStyles = {
   submitted: {
-    backgroundColor: "rgba(59,130,246,0.15)",
-    color: "#3b82f6",
+    backgroundColor: "rgba(125,211,252,0.12)",
+    color: "#bae6fd",
   },
   open: {
-    backgroundColor: "rgba(59,130,246,0.15)",
-    color: "#3b82f6",
+    backgroundColor: "rgba(125,211,252,0.12)",
+    color: "#bae6fd",
   },
   in_progress: {
-    backgroundColor: "rgba(251,191,36,0.15)",
-    color: "#fbbf24",
+    backgroundColor: "rgba(196,181,253,0.14)",
+    color: "#c4b5fd",
   },
   completed: {
-    backgroundColor: "rgba(39,202,64,0.15)",
-    color: "#27ca40",
+    backgroundColor: "rgba(148,163,184,0.14)",
+    color: "#cbd5e1",
   },
   cancelled: {
-    backgroundColor: "rgba(156,163,175,0.15)",
+    backgroundColor: "rgba(148,163,184,0.12)",
     color: "#9ca3af",
   },
 };
@@ -592,6 +595,33 @@ function MaintenanceList() {
     };
   }, [requests]);
 
+  const handleMaintenanceKPIClick = (filter) => {
+    if (!filter || filter === "all") {
+      setStatusFilter("All");
+      setPriorityFilter("All");
+      return;
+    }
+    if (filter === "open") {
+      setStatusFilter("Open");
+      setPriorityFilter("All");
+      return;
+    }
+    if (filter === "in_progress") {
+      setStatusFilter("In Progress");
+      setPriorityFilter("All");
+      return;
+    }
+    if (filter === "completed") {
+      setStatusFilter("Completed");
+      setPriorityFilter("All");
+      return;
+    }
+    if (filter === "emergency") {
+      setStatusFilter("All");
+      setPriorityFilter("emergency");
+    }
+  };
+
   const menuActionItems = [
     {
       label: "Mark In Progress",
@@ -663,109 +693,65 @@ function MaintenanceList() {
   }, [location.pathname, location.state, navigate]);
   return (
     <Box>
-      <Box sx={{ mb: 2.3 }}>
-        <Typography
-          sx={{
-            fontSize: 20,
-            fontWeight: 600,
-            letterSpacing: "-0.01em",
-            color: "text.primary",
-          }}
-        >
-          Maintenance Requests
-        </Typography>
-        <Typography sx={{ fontSize: 13, color: "text.secondary" }}>
-          Track issues, priorities, and completion status
-        </Typography>
-      </Box>
+      <PageHeader
+        title="Maintenance Requests"
+        subtitle="Track issues, priorities, and completion status."
+        actions={(
+          <Button
+            component={Link}
+            to="/maintenance/new"
+            variant="outlined"
+            size="small"
+            sx={{
+              borderColor: "divider",
+              color: "text.secondary",
+              "&:hover": {
+                borderColor: theme.palette.primary.main,
+                color: theme.palette.primary.main,
+                backgroundColor: "action.hover",
+              },
+            }}
+          >
+            <AddRoundedIcon sx={{ mr: 0.6, fontSize: 16 }} />
+            Add Request
+          </Button>
+        )}
+      />
 
-      <Box sx={{ display: "flex", justifyContent: "flex-end", mb: 2 }}>
-        <Button
-          component={Link}
-          to="/maintenance/new"
-          variant="outlined"
-          size="small"
-          sx={{
-            borderColor: "divider",
-            color: "text.secondary",
-            "&:hover": {
-              borderColor: theme.palette.primary.main,
-              color: theme.palette.primary.main,
-              backgroundColor: "action.hover",
-            },
-          }}
-        >
-          <AddRoundedIcon sx={{ mr: 0.6, fontSize: 16 }} />
-          Add Request
-        </Button>
-      </Box>
-
-      <Box sx={{ display: "flex", gap: 2, mb: 3, flexWrap: "wrap" }}>
-        {[
+      <KPIDashboard
+        items={[
           {
             label: "Total Requests",
             value: stats.total,
-            icon: <BuildIcon sx={{ color: "#cbd5e1" }} />,
-            backgroundColor: "rgba(255,255,255,0.05)",
-            borderColor: "rgba(255,255,255,0.12)",
+            icon: <BuildIcon sx={{ fontSize: 18, color: "rgba(255,255,255,0.35)" }} />,
+            onClick: () => handleMaintenanceKPIClick("all"),
           },
           {
             label: "Open",
             value: stats.open,
-            icon: <BuildIcon sx={{ color: "#60a5fa" }} />,
-            backgroundColor: "rgba(59,130,246,0.12)",
-            borderColor: "rgba(59,130,246,0.3)",
+            icon: <BuildIcon sx={{ fontSize: 18, color: "rgba(125,211,252,0.35)" }} />,
+            onClick: () => handleMaintenanceKPIClick("open"),
           },
           {
             label: "In Progress",
             value: stats.inProgress,
-            icon: <BuildIcon sx={{ color: "#fbbf24" }} />,
-            backgroundColor: "rgba(251,191,36,0.12)",
-            borderColor: "rgba(251,191,36,0.35)",
+            icon: <BuildIcon sx={{ fontSize: 18, color: "rgba(196,181,253,0.35)" }} />,
+            onClick: () => handleMaintenanceKPIClick("in_progress"),
           },
           {
             label: "Completed",
             value: stats.completed,
-            icon: <BuildIcon sx={{ color: "#27ca40" }} />,
-            backgroundColor: "rgba(39,202,64,0.12)",
-            borderColor: "rgba(39,202,64,0.3)",
+            icon: <BuildIcon sx={{ fontSize: 18, color: "rgba(148,163,184,0.35)" }} />,
+            onClick: () => handleMaintenanceKPIClick("completed"),
           },
           {
             label: "Emergency",
             value: stats.emergency,
-            icon: <BuildIcon sx={{ color: "#ef4444" }} />,
-            backgroundColor: "rgba(239,68,68,0.12)",
-            borderColor: "rgba(239,68,68,0.3)",
+            icon: <BuildIcon sx={{ fontSize: 18, color: "rgba(248,113,113,0.38)" }} />,
+            onClick: () => handleMaintenanceKPIClick("emergency"),
           },
-        ].map((card) => (
-          <Paper
-            key={card.label}
-            variant="outlined"
-            sx={{
-              display: "flex",
-              flexDirection: "column",
-              gap: 1,
-              p: 2,
-              borderRadius: "12px",
-              minWidth: "140px",
-              flex: "1 1 0",
-              color: "#fff",
-              backgroundColor: card.backgroundColor,
-              borderColor: card.borderColor,
-            }}
-          >
-            <Stack direction="row" spacing={1} alignItems="center">
-              {card.icon}
-              <Typography variant="h5" sx={{ fontWeight: 700 }}>
-                {card.value}
-              </Typography>
-            </Stack>
-            <Typography variant="caption" sx={{ color: "text.secondary" }}>
-              {card.label}
-            </Typography>
-          </Paper>
-        ))}
-      </Box>
+        ]}
+      />
 
       <Box
         sx={{
@@ -887,27 +873,29 @@ function MaintenanceList() {
       {!loading && !error && filteredRequests.length === 0 ? (
         <Paper
           sx={{
-            p: 8,
-            textAlign: "center",
             borderRadius: "12px",
             border: "1px dashed rgba(255,255,255,0.18)",
             bgcolor: "rgba(255,255,255,0.01)",
           }}
         >
-          <BuildIcon sx={{ fontSize: 64, color: "text.disabled", mb: 2 }} />
-          <Typography sx={{ fontSize: 18, color: "text.primary", fontWeight: 600, mb: 1 }}>
-            {requests.length === 0 ? "No maintenance requests" : "No requests match your filters"}
-          </Typography>
-          <Typography sx={{ color: "text.secondary", mb: 3 }}>
-            {requests.length === 0
-              ? "Create a request to start tracking maintenance work."
-              : "Try adjusting your search or filters."}
-          </Typography>
           {requests.length === 0 ? (
-            <Button component={Link} to="/maintenance/new" variant="contained" startIcon={<AddRoundedIcon />}>
-              Add Request
-            </Button>
-          ) : null}
+            <EmptyState
+              icon={<BuildIcon />}
+              title="No maintenance requests"
+              description="Maintenance requests from tenants will appear here. You can also create requests on behalf of tenants."
+              actionLabel="Add Request"
+              onAction={() => navigate("/maintenance/new")}
+              actionVariant="contained"
+              actionSx={{ backgroundColor: "#7c3aed" }}
+            />
+          ) : (
+            <EmptyState
+              icon={<BuildIcon />}
+              title="No requests match your filters"
+              description="Try adjusting your search or filters."
+              minHeight={220}
+            />
+          )}
         </Paper>
       ) : null}
 

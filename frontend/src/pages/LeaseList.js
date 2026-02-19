@@ -12,7 +12,6 @@ import VisibilityRoundedIcon from "@mui/icons-material/VisibilityRounded";
 import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
 import {
   IconButton,
-  Avatar,
   Alert,
   Box,
   Button,
@@ -71,6 +70,8 @@ import {
   updateLease,
 } from "../services/api";
 import BulkActionBar from "../components/BulkActionBar";
+import KPIDashboard from "../components/KPIDashboard";
+import PageHeader from "../components/PageHeader";
 
 const ACCENT = "#7C5CFC";
 const MUTED = "rgba(255,255,255,0.55)";
@@ -153,33 +154,33 @@ function leaseStatusMeta(status) {
   const map = {
     active: {
       label: "Active",
-      bg: "rgba(39,202,64,0.15)",
-      color: "#27ca40",
-      border: "rgba(39,202,64,0.35)",
+      bg: "rgba(76,175,80,0.16)",
+      color: "#4caf50",
+      border: "rgba(76,175,80,0.35)",
     },
     pending_signature: {
       label: "Pending Signature",
-      bg: "rgba(59,130,246,0.15)",
-      color: "#3b82f6",
-      border: "rgba(59,130,246,0.35)",
+      bg: "rgba(255,152,0,0.16)",
+      color: "#ff9800",
+      border: "rgba(255,152,0,0.35)",
     },
     draft: {
       label: "Draft",
-      bg: "rgba(156,163,175,0.15)",
-      color: "#9ca3af",
-      border: "rgba(156,163,175,0.35)",
+      bg: "rgba(158,158,158,0.16)",
+      color: "#9e9e9e",
+      border: "rgba(158,158,158,0.35)",
     },
     expired: {
       label: "Expired",
-      bg: "rgba(239,68,68,0.15)",
-      color: "#ef4444",
-      border: "rgba(239,68,68,0.35)",
+      bg: "rgba(244,67,54,0.16)",
+      color: "#f44336",
+      border: "rgba(244,67,54,0.35)",
     },
     terminated: {
       label: "Terminated",
-      bg: "rgba(239,68,68,0.15)",
-      color: "#ef4444",
-      border: "rgba(239,68,68,0.35)",
+      bg: "rgba(244,67,54,0.16)",
+      color: "#f44336",
+      border: "rgba(244,67,54,0.35)",
     },
   };
   return map[status] || map.draft;
@@ -190,45 +191,45 @@ function renewalStatusMeta(status) {
   const map = {
     none: {
       label: "No Renewal",
-      bg: "rgba(156,163,175,0.15)",
-      color: "#9ca3af",
-      border: "rgba(156,163,175,0.35)",
+      bg: "rgba(158,158,158,0.16)",
+      color: "#9e9e9e",
+      border: "rgba(158,158,158,0.35)",
     },
     eligible: {
       label: "Eligible",
-      bg: "rgba(59,130,246,0.15)",
-      color: "#3b82f6",
-      border: "rgba(59,130,246,0.35)",
+      bg: "rgba(158,158,158,0.16)",
+      color: "#9e9e9e",
+      border: "rgba(158,158,158,0.35)",
     },
     requested: {
       label: "Requested",
-      bg: "rgba(245,158,11,0.15)",
-      color: "#f59e0b",
-      border: "rgba(245,158,11,0.35)",
+      bg: "rgba(255,152,0,0.16)",
+      color: "#ff9800",
+      border: "rgba(255,152,0,0.35)",
     },
     offered: {
       label: "Offered",
-      bg: "rgba(168,85,247,0.15)",
-      color: "#a855f7",
-      border: "rgba(168,85,247,0.35)",
+      bg: "rgba(255,152,0,0.16)",
+      color: "#ff9800",
+      border: "rgba(255,152,0,0.35)",
     },
     accepted: {
       label: "Accepted",
-      bg: "rgba(34,197,94,0.15)",
-      color: "#22c55e",
-      border: "rgba(34,197,94,0.35)",
+      bg: "rgba(76,175,80,0.16)",
+      color: "#4caf50",
+      border: "rgba(76,175,80,0.35)",
     },
     declined: {
       label: "Declined",
-      bg: "rgba(239,68,68,0.15)",
-      color: "#ef4444",
-      border: "rgba(239,68,68,0.35)",
+      bg: "rgba(244,67,54,0.16)",
+      color: "#f44336",
+      border: "rgba(244,67,54,0.35)",
     },
     renewed: {
       label: "Renewed",
-      bg: "rgba(34,197,94,0.15)",
-      color: "#22c55e",
-      border: "rgba(34,197,94,0.35)",
+      bg: "rgba(76,175,80,0.16)",
+      color: "#4caf50",
+      border: "rgba(76,175,80,0.35)",
     },
   };
   return map[normalized] || map.none;
@@ -339,6 +340,7 @@ function LeaseList() {
   const [propertyFilter, setPropertyFilter] = useState("all");
   const [sortOption, setSortOption] = useState("newest");
   const [showExpiringOnly, setShowExpiringOnly] = useState(false);
+  const [leaseQuickFilter, setLeaseQuickFilter] = useState("all");
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedId, setSelectedId] = useState(null);
@@ -463,6 +465,18 @@ function LeaseList() {
       });
     }
 
+    if (leaseQuickFilter === "expiring60") {
+      result = result.filter((lease) => {
+        const days = parseDaysUntil(lease.end_date);
+        return (
+          lease._status === "active" &&
+          Number.isFinite(days) &&
+          days >= 0 &&
+          days <= 60
+        );
+      });
+    }
+
     if (q) {
       result = result.filter((lease) => {
         const propertyText = `${lease._propertyName || ""}`.toLowerCase();
@@ -493,7 +507,7 @@ function LeaseList() {
     }
 
     return result;
-  }, [enriched, statusFilter, propertyFilter, showExpiringOnly, search, sortOption]);
+  }, [enriched, statusFilter, propertyFilter, showExpiringOnly, leaseQuickFilter, search, sortOption]);
 
   const filteredLeaseIds = filtered.map((lease) => lease.id);
   const allFilteredSelected =
@@ -551,13 +565,39 @@ function LeaseList() {
       .reduce((sum, lease) => sum + Number(lease.monthly_rent || 0), 0);
 
     return [
-      { label: "Total Leases", value: total, icon: DescriptionRoundedIcon, color: "#60a5fa" },
-      { label: "Active", value: active, icon: CheckCircleIcon, color: "#27ca40" },
-      { label: "Expiring in 60 Days", value: expiring60, icon: WarningAmberRoundedIcon, color: "#f59e0b" },
-      { label: "Pending Signature", value: pending, icon: SearchIcon, color: "#3b82f6" },
-      { label: "Monthly Revenue", value: formatCurrency(monthlyRevenue), icon: AutorenewRoundedIcon, color: ACCENT },
+      { label: "Total Leases", value: total, icon: DescriptionRoundedIcon, filter: "all" },
+      { label: "Active", value: active, icon: CheckCircleIcon, color: "#4caf50", filter: "active" },
+      { label: "Expiring in 60 Days", value: expiring60, icon: WarningAmberRoundedIcon, color: "#ff9800", filter: "expiring60" },
+      { label: "Pending Signature", value: pending, icon: SearchIcon, color: "#ff9800", filter: "pending" },
+      { label: "Monthly Revenue", value: formatCurrency(monthlyRevenue), icon: AutorenewRoundedIcon, color: "#4caf50", filter: null },
     ];
   }, [enriched]);
+
+  const handleLeaseKPIClick = (filter) => {
+    if (!filter || filter === "all") {
+      setStatusFilter("all");
+      setShowExpiringOnly(false);
+      setLeaseQuickFilter("all");
+      return;
+    }
+    if (filter === "active") {
+      setStatusFilter("active");
+      setShowExpiringOnly(false);
+      setLeaseQuickFilter("all");
+      return;
+    }
+    if (filter === "pending") {
+      setStatusFilter("pending");
+      setShowExpiringOnly(false);
+      setLeaseQuickFilter("all");
+      return;
+    }
+    if (filter === "expiring60") {
+      setStatusFilter("all");
+      setShowExpiringOnly(false);
+      setLeaseQuickFilter("expiring60");
+    }
+  };
 
   const expiringCount = useMemo(() => {
     return enriched.filter((lease) => {
@@ -1057,14 +1097,10 @@ function LeaseList() {
   return (
     <Box sx={{ minHeight: "100vh", backgroundColor: "#0a0a0f", color: "#fff" }}>
       <Box sx={{ maxWidth: 1320, mx: "auto", px: { xs: 2, md: 3 }, pt: 6 }}>
-        <Box>
-          <Typography variant="h4" sx={{ fontWeight: 700, color: "#fff" }}>
-            Leases
-          </Typography>
-          <Typography variant="body2" sx={{ color: MUTED, mt: 1 }}>
-            Manage contracts, renewals, and signature workflows.
-          </Typography>
-        </Box>
+        <PageHeader
+          title="Leases"
+          subtitle="Manage contracts, renewals, and signature workflows."
+        />
 
         {error ? (
           <Alert severity="error" sx={{ mt: 3 }}>
@@ -1072,46 +1108,15 @@ function LeaseList() {
           </Alert>
         ) : null}
 
-        <Box
-          sx={{
-            mt: 3,
-            display: "grid",
-            gridTemplateColumns: { xs: "repeat(1, 1fr)", sm: "repeat(2, 1fr)", lg: "repeat(5, 1fr)" },
-            gap: 2,
-          }}
-        >
-          {statCards.map((item) => {
-            const Icon = item.icon;
-            return (
-              <Paper
-                key={item.label}
-                sx={{
-                  p: 2,
-                  borderRadius: 2,
-                  border: "1px solid rgba(255,255,255,0.08)",
-                  backgroundColor: "rgba(255,255,255,0.03)",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 1,
-                }}
-                elevation={0}
-              >
-                <Avatar
-                  variant="rounded"
-                  sx={{ width: 36, height: 36, backgroundColor: "rgba(255,255,255,0.05)", color: item.color }}
-                >
-                  <Icon sx={{ fontSize: 18 }} />
-                </Avatar>
-                <Typography variant="body2" sx={{ color: MUTED }}>
-                  {item.label}
-                </Typography>
-                <Typography variant="h5" sx={{ color: "#fff", fontWeight: 700 }}>
-                  {item.value}
-                </Typography>
-              </Paper>
-            );
-          })}
-        </Box>
+        <KPIDashboard
+          items={statCards.map((item) => ({
+            label: item.label,
+            value: item.value,
+            icon: item.icon,
+            color: item.color,
+            onClick: item.filter ? () => handleLeaseKPIClick(item.filter) : null,
+          }))}
+        />
 
         {expiringCount > 0 && (
           <Box
@@ -1139,7 +1144,10 @@ function LeaseList() {
               size="small"
               variant="outlined"
               sx={{ borderColor: "#fbbf24", color: "#fbbf24" }}
-              onClick={() => setShowExpiringOnly((value) => !value)}
+              onClick={() => {
+                setLeaseQuickFilter("all");
+                setShowExpiringOnly((value) => !value);
+              }}
             >
               View Expiring
             </Button>
@@ -1176,22 +1184,35 @@ function LeaseList() {
               size="small"
               value={statusFilter}
               exclusive
-              onChange={(event, value) => value && setStatusFilter(value)}
-              sx={{ display: "flex", flexWrap: "wrap" }}
+              onChange={(event, value) => {
+                if (!value) return;
+                setStatusFilter(value);
+                  setLeaseQuickFilter("all");
+                }}
+              sx={{
+                display: "flex",
+                flexWrap: "nowrap",
+                overflowX: "auto",
+                "& .MuiToggleButton-root": {
+                  textTransform: "none",
+                  color: MUTED,
+                  minWidth: 76,
+                  px: 1.2,
+                  py: 0.4,
+                  whiteSpace: "nowrap",
+                  borderColor: "rgba(255,255,255,0.16)",
+                },
+                "& .MuiToggleButton-root.Mui-selected": {
+                  color: "#fff",
+                  backgroundColor: "rgba(124,58,237,0.2)",
+                  borderColor: "rgba(124,58,237,0.45)",
+                },
+              }}
             >
               {STATUS_OPTIONS.map((status) => (
                 <ToggleButton
                   key={status}
                   value={status}
-                  sx={{
-                    textTransform: "none",
-                    color: MUTED,
-                    minWidth: 80,
-                    "&.Mui-selected": {
-                      color: status === "active" ? "#27ca40" : status === "pending" ? "#3b82f6" : status === "expired" ? "#ef4444" : status === "terminated" ? "#ef4444" : "#fff",
-                      backgroundColor: "rgba(124,92,252,0.12)",
-                    },
-                  }}
                 >
                   {status === "all"
                     ? "All"

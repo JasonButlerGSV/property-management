@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+﻿import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Alert,
@@ -24,10 +24,11 @@ import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import DescriptionIcon from "@mui/icons-material/Description";
 import EditIcon from "@mui/icons-material/Edit";
 import HomeWorkIcon from "@mui/icons-material/HomeWork";
-import HomeWork from "@mui/icons-material/HomeWork";
+import PhotoCameraBackIcon from "@mui/icons-material/PhotoCameraBack";
 import SearchIcon from "@mui/icons-material/Search";
 import ShareIcon from "@mui/icons-material/Share";
 import { bulkPublish, extractList, getUnits } from "../services/api";
+import PageHeader from "../components/PageHeader";
 
 function formatCurrency(value) {
   const amount = Number.parseFloat(value);
@@ -78,7 +79,7 @@ function ListingCard({ listing, onCopy, onSyndicate }) {
   const photo = listing?.listing_photos?.[0];
   const propertyName = listing?.property_name || "Property";
   const unitLabel = listing?.unit_number ? `Unit ${listing.unit_number}` : "Unit";
-  const title = `${propertyName} - ${unitLabel}`;
+  const title = `${propertyName} ${unitLabel}`;
   const rent = formatCurrency(listing?.rent_amount);
   const statusLabel = listing?.is_listed ? "Listed" : "Unlisted";
   const publicUrl = listing?.listing_slug
@@ -152,16 +153,16 @@ function ListingCard({ listing, onCopy, onSyndicate }) {
           label={statusLabel}
           sx={{
             position: "absolute",
-            top: 12,
-            left: 12,
-            height: 26,
-            borderRadius: "999px",
-            fontWeight: 700,
-            fontSize: "0.75rem",
-            bgcolor: listing?.is_listed ? "rgba(39, 202, 64, 0.9)" : "rgba(120, 120, 120, 0.9)",
+            zIndex: 3,
+            top: 10,
+            left: 10,
+            height: 20,
+            borderRadius: "6px",
+            fontWeight: 600,
+            fontSize: "0.64rem",
+            bgcolor: listing?.is_listed ? "rgba(39, 202, 64, 0.25)" : "rgba(255,255,255,0.14)",
             color: "#fff",
-            border: "none",
-            boxShadow: "0 2px 8px rgba(0,0,0,0.3)",
+            border: listing?.is_listed ? "1px solid rgba(39, 202, 64, 0.55)" : "1px solid rgba(255,255,255,0.3)",
           }}
         />
         <Chip
@@ -169,18 +170,17 @@ function ListingCard({ listing, onCopy, onSyndicate }) {
           label={`${rent}/mo`}
           sx={{
             position: "absolute",
+            zIndex: 3,
             top: 12,
             right: 12,
-            height: 24,
+            height: 22,
             borderRadius: "8px",
-            px: 1.5,
-            py: 0.5,
+            px: 1.2,
             fontWeight: 700,
-            fontSize: "0.85rem",
+            fontSize: "0.78rem",
             color: "#fff",
-            bgcolor: "rgba(0, 0, 0, 0.75)",
-            border: "none",
-            boxShadow: "0 2px 8px rgba(0,0,0,0.3)",
+            bgcolor: "rgba(12,12,18,0.76)",
+            border: "1px solid rgba(255,255,255,0.14)",
             backdropFilter: "blur(4px)",
           }}
         />
@@ -191,23 +191,61 @@ function ListingCard({ listing, onCopy, onSyndicate }) {
               inset: 0,
               height: 200,
               width: "100%",
-              background: "linear-gradient(145deg, rgba(30,30,40,0.9) 0%, rgba(20,20,28,0.95) 100%)",
+              background:
+                "linear-gradient(160deg, rgba(26,26,38,0.95) 0%, rgba(18,18,30,0.96) 48%, rgba(124,92,252,0.28) 100%)",
               display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
+              flexDirection: "column",
+              justifyContent: "space-between",
+              p: 2,
             }}
           >
-            <HomeWork sx={{ fontSize: 48, color: "rgba(124,92,252,0.15)" }} />
+            <Box sx={{ alignSelf: "flex-end" }}>
+              <PhotoCameraBackIcon sx={{ fontSize: 26, color: "rgba(255,255,255,0.38)" }} />
+            </Box>
+            <Box sx={{ mt: "auto" }}>
+              <Typography sx={{ color: "rgba(255,255,255,0.94)", fontWeight: 700, fontSize: "1.05rem", lineHeight: 1.2 }}>
+                {propertyName}
+              </Typography>
+              <Typography sx={{ color: "rgba(255,255,255,0.72)", fontSize: "0.82rem", mt: 0.2 }}>
+                {unitLabel}
+              </Typography>
+              <Button
+                size="small"
+                component={Link}
+                to={editPath}
+                startIcon={<PhotoCameraBackIcon sx={{ fontSize: 15 }} />}
+                sx={{
+                  mt: 1.2,
+                  textTransform: "none",
+                  borderRadius: "7px",
+                  px: 1.2,
+                  py: 0.45,
+                  minHeight: 0,
+                  color: "#f0ebff",
+                  border: "1px solid rgba(216,204,255,0.45)",
+                  backgroundColor: "rgba(124,92,252,0.2)",
+                  "&:hover": {
+                    backgroundColor: "rgba(124,92,252,0.28)",
+                    borderColor: "rgba(216,204,255,0.65)",
+                  },
+                }}
+              >
+                Add Photo
+              </Button>
+            </Box>
           </Box>
         ) : null}
       </Box>
 
       <Box sx={{ p: 2.5, display: "flex", flexDirection: "column", flex: 1 }}>
-        <Typography variant="subtitle1" sx={{ color: "#fff", fontWeight: 700 }}>
-          {title}
+        <Typography variant="h6" sx={{ color: "#fff", fontWeight: 700, fontSize: "1.05rem", lineHeight: 1.25 }}>
+          {propertyName}
         </Typography>
-        <Typography sx={{ mt: 0.4, color: "rgba(255,255,255,0.7)", fontSize: "0.85rem" }}>
-          {address}
+        <Typography sx={{ mt: 0.35, color: "rgba(255,255,255,0.78)", fontSize: "0.84rem", fontWeight: 500 }}>
+          {unitLabel}
+        </Typography>
+        <Typography sx={{ mt: 0.3, color: "rgba(255,255,255,0.58)", fontSize: "0.82rem" }}>
+          {address || "Address unavailable"}
         </Typography>
         <Typography sx={{ mt: 1, color: "rgba(255,255,255,0.55)", fontSize: "0.84rem" }}>
           {specs.length > 0 ? specs.join(" · ") : "Specs coming soon"}
@@ -416,60 +454,52 @@ function MyListings() {
   return (
     <Box sx={{ backgroundColor: "#0a0a0f", minHeight: "100vh", px: { xs: 2, md: 3 }, py: 3, color: "#fff" }}>
       <Box sx={{ maxWidth: 1200, mx: "auto" }}>
-        <Box
-          sx={{
-            display: "flex",
-            alignItems: { xs: "stretch", sm: "center" },
-            justifyContent: "space-between",
-            mb: 3,
-            gap: 2,
-            flexWrap: "wrap",
-          }}
-        >
-          <Typography variant="h5" sx={{ fontWeight: 700, color: "#fff" }}>
-            Listings
-          </Typography>
-          <Box sx={{ display: "flex", alignItems: "center", gap: 1.2, flexWrap: "wrap", ml: "auto" }}>
-            <TextField
-              value={searchTerm}
-              onChange={(event) => setSearchTerm(event.target.value)}
-              size="small"
-              placeholder="Search listings..."
-              InputProps={{
-                startAdornment: (
-                  <InputAdornment position="start">
-                    <SearchIcon sx={{ color: "rgba(255,255,255,0.45)" }} />
-                  </InputAdornment>
-                ),
-              }}
-              sx={{
-                width: 250,
-                "& .MuiOutlinedInput-root": {
-                  backgroundColor: "rgba(255,255,255,0.03)",
-                  borderRadius: "999px",
-                  color: "#fff",
-                },
-              }}
-            />
-            <Button
-              component={Link}
-              to="/properties"
-              size="small"
-              variant="contained"
-              startIcon={<AddIcon />}
-              sx={{
-                textTransform: "none",
-                borderRadius: "8px",
-                backgroundColor: "#7C5CFC",
-                "&:hover": { backgroundColor: "#6B4FD8" },
-                px: 3,
-                whiteSpace: "nowrap",
-              }}
-            >
-              List a Unit
-            </Button>
-          </Box>
-        </Box>
+        <PageHeader
+          title="Listings"
+          subtitle="Manage your rental listings."
+          actions={(
+            <>
+              <TextField
+                value={searchTerm}
+                onChange={(event) => setSearchTerm(event.target.value)}
+                size="small"
+                placeholder="Search listings..."
+                InputProps={{
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <SearchIcon sx={{ color: "rgba(255,255,255,0.45)" }} />
+                    </InputAdornment>
+                  ),
+                }}
+                sx={{
+                  width: 250,
+                  "& .MuiOutlinedInput-root": {
+                    backgroundColor: "rgba(255,255,255,0.03)",
+                    borderRadius: "999px",
+                    color: "#fff",
+                  },
+                }}
+              />
+              <Button
+                component={Link}
+                to="/properties"
+                size="small"
+                variant="contained"
+                startIcon={<AddIcon />}
+                sx={{
+                  textTransform: "none",
+                  borderRadius: "8px",
+                  backgroundColor: "#7C5CFC",
+                  "&:hover": { backgroundColor: "#6B4FD8" },
+                  px: 3,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                List a Unit
+              </Button>
+            </>
+          )}
+        />
 
         <Box sx={{ mb: 2, display: "flex", gap: 1, alignItems: "center", flexWrap: "wrap" }}>
           <Chip
@@ -613,3 +643,4 @@ function MyListings() {
 }
 
 export default MyListings;
+
