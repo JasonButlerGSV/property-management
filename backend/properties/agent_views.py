@@ -769,7 +769,7 @@ class AgentTaskExecuteActionView(APIView):
         if not isinstance(action, dict):
             return Response({"error": "Selected action is invalid."}, status=status.HTTP_400_BAD_REQUEST)
 
-        skill_name = action.get("skill")
+        skill_name = action.get("skill") or action.get("action")
         params = action.get("params") if isinstance(action.get("params"), dict) else {}
         result = execute_skill(skill_name, params, organization, request.user)
 
