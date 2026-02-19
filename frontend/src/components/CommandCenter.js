@@ -175,14 +175,16 @@ function AssistantBubble({ entry }) {
               key={key}
               sx={{
                 borderRadius: 1,
-                border: "1px solid rgba(255,255,255,0.08)",
-                backgroundColor: "rgba(10, 10, 20, 0.38)",
+                border: "1px solid",
+                borderColor: "divider",
+                backgroundColor: (theme) =>
+                  theme.palette.mode === "dark" ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.03)",
                 px: 0.9,
                 py: 0.7,
               }}
             >
-              <Typography sx={{ color: "rgba(255,255,255,0.58)", fontSize: 11 }}>{prettyLabel(key)}</Typography>
-              <Typography sx={{ color: "#f5f3ff", fontSize: 12.5, fontWeight: 500, mt: 0.15 }}>
+              <Typography sx={{ color: "text.secondary", fontSize: 11 }}>{prettyLabel(key)}</Typography>
+              <Typography sx={{ color: "text.primary", fontSize: 12.5, fontWeight: 500, mt: 0.15 }}>
                 {typeof value === "string" || typeof value === "number" || typeof value === "boolean"
                   ? `${value}`
                   : JSON.stringify(value)}
@@ -221,9 +223,10 @@ function AssistantBubble({ entry }) {
   return (
     <Box
       sx={{
-        border: "1px solid rgba(255,255,255,0.1)",
-        backgroundColor: "rgba(255,255,255,0.05)",
-        color: "#e5e7eb",
+        border: "1px solid",
+        borderColor: "divider",
+        backgroundColor: (theme) => (theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)"),
+        color: "text.primary",
         borderRadius: 1.5,
         px: 1.2,
         py: 1,
@@ -484,7 +487,7 @@ export default function CommandCenter({
             inset: 0,
             px: { xs: 1.4, md: 2.4 },
             py: { xs: 2.4, md: 4 },
-            background: "rgba(10, 10, 20, 0.85)",
+            background: (theme) => (theme.palette.mode === "dark" ? "rgba(0,0,0,0.7)" : "rgba(0,0,0,0.3)"),
             backdropFilter: "blur(20px)",
             WebkitBackdropFilter: "blur(20px)",
             overflowY: "auto",
@@ -510,8 +513,9 @@ export default function CommandCenter({
               maxWidth: 800,
               mt: { xs: "8vh", md: "20vh" },
               mx: "auto",
-              border: "1px solid rgba(255,255,255,0.12)",
-              backgroundColor: "rgba(14, 14, 24, 0.78)",
+              border: "1px solid",
+              borderColor: "divider",
+              backgroundColor: (theme) => (theme.palette.mode === "dark" ? "rgba(14, 14, 24, 0.78)" : "#ffffff"),
               borderRadius: 2.2,
               boxShadow: "0 0 100px rgba(124, 58, 237, 0.15)",
               px: { xs: 1.4, md: 2.2 },
@@ -530,7 +534,7 @@ export default function CommandCenter({
               <OnyxLogo variant="baseline" size="small" showLabel={false} title="Onyx" />
               <Typography
                 sx={{
-                  color: "#f3f4f6",
+                  color: "text.primary",
                   fontSize: { xs: 14, md: 16 },
                   fontWeight: 600,
                   letterSpacing: "0.01em",
@@ -540,7 +544,15 @@ export default function CommandCenter({
               </Typography>
             </Box>
 
-            <Box sx={{ borderRadius: 1.4, border: "1px solid rgba(255,255,255,0.09)", backgroundColor: "rgba(10,10,20,0.45)" }}>
+            <Box
+              sx={{
+                borderRadius: 1.4,
+                border: "1px solid",
+                borderColor: "divider",
+                backgroundColor: (theme) =>
+                  theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
+              }}
+            >
               <TextField
                 inputRef={inputRef}
                 fullWidth
@@ -560,7 +572,7 @@ export default function CommandCenter({
                   sx: {
                     px: 1.6,
                     py: 1.35,
-                    color: "#f8fafc",
+                    color: "text.primary",
                     fontSize: { xs: 14, md: 17 },
                     borderBottom: "1px solid rgba(124,58,237,0.25)",
                     transition: "border-color 180ms ease, box-shadow 180ms ease",
@@ -569,7 +581,7 @@ export default function CommandCenter({
                       boxShadow: "inset 0 -2px 0 rgba(124,58,237,0.45)",
                     },
                     "& .MuiInputBase-input::placeholder": {
-                      color: "rgba(255,255,255,0.56)",
+                      color: "text.secondary",
                       opacity: 1,
                     },
                   },
@@ -578,7 +590,7 @@ export default function CommandCenter({
             </Box>
 
             {isProcessing ? (
-              <Box sx={{ display: "inline-flex", alignItems: "center", gap: 1, color: "rgba(255,255,255,0.75)", fontSize: 12.5 }}>
+              <Box sx={{ display: "inline-flex", alignItems: "center", gap: 1, color: "text.secondary", fontSize: 12.5 }}>
                 <CircularProgress size={15} sx={{ color: "#7c3aed" }} />
                 <span>Onyx is thinking...</span>
               </Box>
@@ -588,8 +600,9 @@ export default function CommandCenter({
               <Box
                 ref={messageListRef}
                 sx={{
-                  borderTop: "1px solid rgba(255,255,255,0.08)",
-                  borderBottom: "1px solid rgba(255,255,255,0.08)",
+                  borderTop: "1px solid",
+                  borderBottom: "1px solid",
+                  borderColor: "divider",
                   py: 1.1,
                   display: "flex",
                   flexDirection: "column",
@@ -640,7 +653,7 @@ export default function CommandCenter({
                   transition: "opacity 180ms ease, transform 180ms ease",
                 }}
               >
-                <Typography sx={{ color: "rgba(255,255,255,0.74)", fontSize: 12.5, mb: 0.75 }}>Quick actions</Typography>
+                <Typography sx={{ color: "text.secondary", fontSize: 12.5, mb: 0.75 }}>Quick actions</Typography>
                 <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
                   {quickActions.map((suggestion) => (
                     <Button
@@ -653,9 +666,10 @@ export default function CommandCenter({
                       size="small"
                       startIcon={<KeyboardRoundedIcon sx={{ fontSize: 14 }} />}
                       sx={{
-                        color: "#ddd6fe",
+                        color: "text.primary",
                         borderColor: "rgba(124,58,237,0.45)",
-                        backgroundColor: "rgba(124,58,237,0.09)",
+                        backgroundColor: (theme) =>
+                          theme.palette.mode === "dark" ? "rgba(255,255,255,0.08)" : "rgba(124,58,237,0.08)",
                         textTransform: "none",
                         "&:hover": {
                           borderColor: "rgba(124,58,237,0.75)",
@@ -672,7 +686,8 @@ export default function CommandCenter({
 
             <Box
               sx={{
-                borderTop: "1px solid rgba(255,255,255,0.08)",
+                borderTop: "1px solid",
+                borderColor: "divider",
                 pt: 1.05,
                 display: "flex",
                 flexDirection: "column",
@@ -682,7 +697,7 @@ export default function CommandCenter({
               }}
             >
               <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 1 }}>
-                <Typography sx={{ color: "rgba(255,255,255,0.84)", fontSize: 12.5, display: "inline-flex", alignItems: "center", gap: 0.6 }}>
+                <Typography sx={{ color: "text.secondary", fontSize: 12.5, display: "inline-flex", alignItems: "center", gap: 0.6 }}>
                   <PendingActionsRoundedIcon sx={{ fontSize: 14 }} />
                   Recent tasks
                 </Typography>
@@ -691,7 +706,7 @@ export default function CommandCenter({
 
               <Box sx={{ overflowY: "auto", maxHeight: { xs: "26vh", md: "24vh" }, pr: 0.3 }}>
                 {taskRows.length === 0 ? (
-                  <Typography sx={{ color: "rgba(255,255,255,0.5)", fontSize: 12.5, py: 1 }}>No pending tasks right now.</Typography>
+                  <Typography sx={{ color: "text.secondary", fontSize: 12.5, py: 1 }}>No pending tasks right now.</Typography>
                 ) : (
                   taskRows.map((task) => {
                     const isBusy = Boolean(taskBusy[task.id]);
@@ -702,8 +717,10 @@ export default function CommandCenter({
                         key={task.id}
                         sx={{
                           borderRadius: 1.3,
-                          border: "1px solid rgba(255,255,255,0.08)",
-                          backgroundColor: "rgba(255,255,255,0.03)",
+                          border: "1px solid",
+                          borderColor: "divider",
+                          backgroundColor: (theme) =>
+                            theme.palette.mode === "dark" ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.03)",
                           px: 1,
                           py: 0.8,
                           mb: 0.75,
@@ -711,16 +728,16 @@ export default function CommandCenter({
                       >
                         <Box sx={{ display: "flex", alignItems: "center", gap: 0.8 }}>
                           <Box sx={{ width: 9, height: 9, borderRadius: "50%", backgroundColor: isUrgent ? "#ef4444" : "#f59e0b" }} />
-                          <Typography sx={{ color: "#ede9fe", fontSize: 12.8, fontWeight: 500, flex: 1 }} title={task.summary}>
+                          <Typography sx={{ color: "text.primary", fontSize: 12.8, fontWeight: 500, flex: 1 }} title={task.summary}>
                             {task.summary}
                           </Typography>
-                          <Typography sx={{ color: "rgba(255,255,255,0.46)", fontSize: 11 }}>{formatTaskDate(task.updatedAt)}</Typography>
+                          <Typography sx={{ color: "text.secondary", fontSize: 11 }}>{formatTaskDate(task.updatedAt)}</Typography>
                         </Box>
                         {task.details ? (
                           <Typography
                             onClick={() => setExpandedTasks((previous) => ({ ...previous, [task.id]: !previous[task.id] }))}
                             sx={{
-                              color: "rgba(255,255,255,0.58)",
+                              color: "text.secondary",
                               fontSize: 12,
                               mt: 0.45,
                               cursor: "pointer",
@@ -739,15 +756,27 @@ export default function CommandCenter({
                             disabled={isBusy}
                             onClick={() => void handleTaskAction(task, "run")}
                             size="small"
-                            sx={{
-                              color: "#d1fae5",
-                              borderColor: "rgba(16,185,129,0.5)",
-                              border: "1px solid",
-                              textTransform: "none",
-                              minWidth: 0,
-                              px: 1.1,
-                              "&:hover": { borderColor: "#10b981", backgroundColor: "rgba(16,185,129,0.12)" },
-                            }}
+                            sx={(theme) =>
+                              theme.palette.mode === "dark"
+                                ? {
+                                    color: "#d1fae5",
+                                    borderColor: "rgba(16,185,129,0.5)",
+                                    border: "1px solid",
+                                    textTransform: "none",
+                                    minWidth: 0,
+                                    px: 1.1,
+                                    "&:hover": { borderColor: "#10b981", backgroundColor: "rgba(16,185,129,0.12)" },
+                                  }
+                                : {
+                                    backgroundColor: "rgba(34, 197, 94, 0.15)",
+                                    color: "#16a34a",
+                                    border: "1px solid rgba(34, 197, 94, 0.3)",
+                                    textTransform: "none",
+                                    minWidth: 0,
+                                    px: 1.1,
+                                    "&:hover": { borderColor: "#10b981", backgroundColor: "rgba(16,185,129,0.12)" },
+                                  }
+                            }
                           >
                             Execute
                           </Button>
@@ -755,15 +784,27 @@ export default function CommandCenter({
                             disabled={isBusy}
                             onClick={() => void handleTaskAction(task, "input")}
                             size="small"
-                            sx={{
-                              color: "#e9d5ff",
-                              borderColor: "rgba(124,58,237,0.45)",
-                              border: "1px solid",
-                              textTransform: "none",
-                              minWidth: 0,
-                              px: 1.1,
-                              "&:hover": { borderColor: "#7c3aed", backgroundColor: "rgba(124,58,237,0.12)" },
-                            }}
+                            sx={(theme) =>
+                              theme.palette.mode === "dark"
+                                ? {
+                                    color: "#e9d5ff",
+                                    borderColor: "rgba(124,58,237,0.45)",
+                                    border: "1px solid",
+                                    textTransform: "none",
+                                    minWidth: 0,
+                                    px: 1.1,
+                                    "&:hover": { borderColor: "#7c3aed", backgroundColor: "rgba(124,58,237,0.12)" },
+                                  }
+                                : {
+                                    backgroundColor: "rgba(124, 58, 237, 0.12)",
+                                    color: "#7c3aed",
+                                    border: "1px solid rgba(124, 58, 237, 0.3)",
+                                    textTransform: "none",
+                                    minWidth: 0,
+                                    px: 1.1,
+                                    "&:hover": { borderColor: "#7c3aed", backgroundColor: "rgba(124,58,237,0.12)" },
+                                  }
+                            }
                           >
                             Add Input
                           </Button>
@@ -771,15 +812,27 @@ export default function CommandCenter({
                             disabled={isBusy}
                             onClick={() => void handleTaskAction(task, "dismiss")}
                             size="small"
-                            sx={{
-                              color: "#fca5a5",
-                              borderColor: "rgba(239,68,68,0.45)",
-                              border: "1px solid",
-                              textTransform: "none",
-                              minWidth: 0,
-                              px: 1.1,
-                              "&:hover": { borderColor: "#ef4444", backgroundColor: "rgba(239,68,68,0.12)" },
-                            }}
+                            sx={(theme) =>
+                              theme.palette.mode === "dark"
+                                ? {
+                                    color: "#fca5a5",
+                                    borderColor: "rgba(239,68,68,0.45)",
+                                    border: "1px solid",
+                                    textTransform: "none",
+                                    minWidth: 0,
+                                    px: 1.1,
+                                    "&:hover": { borderColor: "#ef4444", backgroundColor: "rgba(239,68,68,0.12)" },
+                                  }
+                                : {
+                                    backgroundColor: "rgba(239, 68, 68, 0.12)",
+                                    color: "#dc2626",
+                                    border: "1px solid rgba(239, 68, 68, 0.3)",
+                                    textTransform: "none",
+                                    minWidth: 0,
+                                    px: 1.1,
+                                    "&:hover": { borderColor: "#ef4444", backgroundColor: "rgba(239,68,68,0.12)" },
+                                  }
+                            }
                           >
                             Dismiss
                           </Button>
@@ -792,7 +845,7 @@ export default function CommandCenter({
               </Box>
             </Box>
 
-            <Typography sx={{ color: "rgba(255,255,255,0.5)", fontSize: 11.5, textAlign: "center" }}>
+            <Typography sx={{ color: "text.secondary", fontSize: 11.5, textAlign: "center" }}>
               Press ESC to close | / to toggle
             </Typography>
           </Box>
