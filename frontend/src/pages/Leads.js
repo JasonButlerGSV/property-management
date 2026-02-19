@@ -118,6 +118,21 @@ const parseList = (response) => {
   return [];
 };
 
+const normalizeSummaryPayload = (payload) => {
+  if (payload && typeof payload === "object" && !Array.isArray(payload?.data) && payload.data && typeof payload.data === "object") {
+    return payload.data;
+  }
+  if (payload && typeof payload === "object" && !Array.isArray(payload)) {
+    return payload;
+  }
+  return {};
+};
+
+const toSummaryNumber = (value, fallback = 0) => {
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? numeric : fallback;
+};
+
 const normalize = (value) => (typeof value === "string" ? value.toLowerCase().trim() : `${value || ""}`);
 const titleCase = (value = "") =>
   normalize(value)
@@ -512,7 +527,7 @@ function Leads() {
 
   const loadSummary = useCallback(async () => {
     const response = await getLeadSummary();
-    setSummary(response?.data || {});
+    setSummary(normalizeSummaryPayload(response?.data));
   }, []);
 
   const loadBase = useCallback(async () => {
@@ -713,20 +728,30 @@ function Leads() {
     const avgResponseDays = responseDays.length
       ? (responseDays.reduce((sum, value) => sum + value, 0) / responseDays.length).toFixed(1)
       : "0.0";
+    const totalValue = toSummaryNumber(summary.total_leads ?? summary.total, filtered.length);
+    const newCountValue = toSummaryNumber(summary.new_leads ?? summary.new, newCount);
+    const toursThisWeekValue = toSummaryNumber(
+      summary.tours_scheduled_this_week ?? summary.tours_this_week ?? summary.tours,
+      tours
+    );
+    const conversionRateValue = toSummaryNumber(summary.conversion_rate, conversionRate);
+    const conversionRate30dValue = toSummaryNumber(summary.conversion_rate_30d, Number(conversionRate30d));
+    const avgDaysToConvertValue = toSummaryNumber(summary.avg_days_to_convert, Number(avgDays));
+    const avgResponseDaysValue = toSummaryNumber(
+      summary.avg_response_days ?? summary.avg_response_time_days ?? summary.avg_days_to_first_response,
+      Number(avgResponseDays)
+    );
+    const overdueCountValue = toSummaryNumber(summary.overdue_count ?? summary.overdue, overdueCount);
 
     return {
-      total: summary.total_leads ?? summary.total ?? filtered.length,
-      newCount: summary.new_leads ?? summary.new ?? newCount,
-      toursThisWeek: summary.tours_this_week ?? summary.tours ?? tours,
-      conversionRate: `${summary.conversion_rate ?? conversionRate}%`,
-      conversionRate30d: `${summary.conversion_rate_30d ?? conversionRate30d}%`,
-      avgDaysToConvert: summary.avg_days_to_convert ?? avgDays,
-      avgResponseDays:
-        summary.avg_response_days ??
-        summary.avg_response_time_days ??
-        summary.avg_days_to_first_response ??
-        avgResponseDays,
-      overdueCount: summary.overdue_count ?? summary.overdue ?? overdueCount,
+      total: totalValue,
+      newCount: newCountValue,
+      toursThisWeek: toursThisWeekValue,
+      conversionRate: `${conversionRateValue}%`,
+      conversionRate30d: `${conversionRate30dValue}%`,
+      avgDaysToConvert: avgDaysToConvertValue,
+      avgResponseDays: avgResponseDaysValue,
+      overdueCount: overdueCountValue,
     };
   }, [filtered, summary]);
 

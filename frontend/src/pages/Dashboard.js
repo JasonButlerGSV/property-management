@@ -611,6 +611,12 @@ const resolveAgentType = (name, type, configItems) => {
   return "ACC";
 };
 
+const toSafeTaskText = (value, fallback = "") => {
+  if (value === null || value === undefined) return fallback;
+  const normalized = String(value).trim();
+  return normalized || fallback;
+};
+
 export function normalizeTasksToLogEntries(tasks, messages, filterKey) {
   const normalizedTasks = Array.isArray(tasks) ? tasks : [];
   const normalizedMessages = Array.isArray(messages) ? messages : [];
@@ -1237,12 +1243,10 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
       const agentType = resolveAgentType(task?.skill_name, channel || task?.skill_type, displayConfig);
       const base = AGENT_LIBRARY[agentType] || AGENT_LIBRARY.ACC;
       const suggestedActions = Array.isArray(task?.suggested_actions) ? task.suggested_actions : [];
-      const actionMessage = `${
-        task?.result?.result?.message ||
-        task?.result?.message ||
-        task?.result?.action ||
+      const actionMessage = toSafeTaskText(
+        task?.result?.result?.message ?? task?.result?.message ?? task?.result?.action,
         "No action text yet."
-      }`;
+      );
       const actionTaken = normalizedStatus === "completed" && actionMessage
         ? (actionMessage.startsWith("?") ? actionMessage : `? ${actionMessage}`)
         : actionMessage;
@@ -1254,13 +1258,13 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
         agentType,
         channel,
         priority: `${task?.priority || "medium"}`.toLowerCase(),
-        summary: task?.title || task?.description || "Untitled task",
-        details: task?.description || task?.input_prompt || "No details yet.",
+        summary: toSafeTaskText(task?.title ?? task?.description, "Untitled task"),
+        details: toSafeTaskText(task?.description ?? task?.input_prompt, "No details yet."),
         suggestedActions,
-        suggestion:
-          task?.result?.suggestion ||
-          task?.proposed_action?.title ||
-          "Validate the context and execute only after confirming dependent objects.",
+        suggestion: toSafeTaskText(
+          task?.result?.suggestion ?? task?.proposed_action?.title,
+          "Validate the context and execute only after confirming dependent objects."
+        ),
         actionTaken,
         createdAt: task?.created_at || task?.updated_at || new Date().toISOString(),
         updatedAt: task?.updated_at || task?.created_at || new Date().toISOString(),

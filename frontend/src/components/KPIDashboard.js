@@ -1,12 +1,41 @@
+import { createElement, isValidElement } from "react";
 import { Box, Card, Typography } from "@mui/material";
 
 function renderIcon(icon) {
   if (!icon) return null;
+  if (isValidElement(icon)) return icon;
   if (typeof icon === "function") {
     const IconComponent = icon;
     return <IconComponent sx={{ fontSize: 18, color: "text.secondary" }} />;
   }
-  return icon;
+  if (typeof icon === "object" && icon.$$typeof) {
+    try {
+      return createElement(icon, { sx: { fontSize: 18, color: "text.secondary" } });
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function toKpiDisplayValue(value) {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "string" || typeof value === "number") return value;
+  if (isValidElement(value)) return "";
+  if (typeof value === "object" && value.$$typeof) return "";
+  if (Array.isArray(value)) return value.length.toString();
+  if (typeof value === "object") {
+    try {
+      return JSON.stringify(value) || "";
+    } catch {
+      return "";
+    }
+  }
+  try {
+    return String(value);
+  } catch {
+    return "";
+  }
 }
 
 function KPIDashboard({ items = [] }) {
@@ -48,14 +77,14 @@ function KPIDashboard({ items = [] }) {
                   }
                 : {},
             }}
-          >
-            <Box>{renderIcon(item.icon)}</Box>
-            <Typography variant="h4" sx={{ fontWeight: 700, color: item.color || "text.primary", lineHeight: 1.1 }}>
-              {item.value}
-            </Typography>
-            <Typography variant="body2" color="text.secondary">
-              {item.label}
-            </Typography>
+            >
+              <Box>{renderIcon(item.icon)}</Box>
+              <Typography variant="h4" sx={{ fontWeight: 700, color: item.color || "text.primary", lineHeight: 1.1 }}>
+                {toKpiDisplayValue(item.value)}
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                {item.label}
+              </Typography>
           </Card>
         </Box>
       ))}

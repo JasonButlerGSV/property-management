@@ -179,7 +179,8 @@ const tableHeaderSx = {
 };
 
 function DetailField({ label, value }) {
-  const hasValue = value !== null && value !== undefined && `${value}`.trim() !== "";
+  const displayValue = value === null || value === undefined ? "" : String(value);
+  const hasValue = displayValue.trim() !== "";
   return (
     <Box>
       <Typography
@@ -193,7 +194,7 @@ function DetailField({ label, value }) {
         {label}
       </Typography>
       {hasValue ? (
-        <Typography sx={{ color: "#fff" }}>{value}</Typography>
+        <Typography sx={{ color: "#fff" }}>{displayValue}</Typography>
       ) : (
         <Typography sx={{ color: "rgba(255,255,255,0.5)", fontStyle: "italic" }}>Not provided</Typography>
       )}
@@ -222,12 +223,17 @@ function SubtleCardList({ items, title }) {
 
   return (
     <Stack spacing={1.2}>
-      {items.map((item, index) => (
-        <Card key={`${item.title || index}`} variant="outlined" sx={{ p: 1.4, border: "1px solid rgba(255,255,255,0.08)" }}>
-          <Typography sx={{ color: "rgba(255,255,255,0.9)", fontWeight: 600 }}>{item.title}</Typography>
-          <Typography sx={{ color: MUTED, fontSize: "0.8rem" }}>{item.description}</Typography>
-        </Card>
-      ))}
+      {items.map((item, index) => {
+        const titleText = item?.title === null || item?.title === undefined ? "" : String(item.title);
+        const descriptionText =
+          item?.description === null || item?.description === undefined ? "" : String(item.description);
+        return (
+          <Card key={`${titleText || index}`} variant="outlined" sx={{ p: 1.4, border: "1px solid rgba(255,255,255,0.08)" }}>
+            <Typography sx={{ color: "rgba(255,255,255,0.9)", fontWeight: 600 }}>{titleText}</Typography>
+            <Typography sx={{ color: MUTED, fontSize: "0.8rem" }}>{descriptionText}</Typography>
+          </Card>
+        );
+      })}
     </Stack>
   );
 }

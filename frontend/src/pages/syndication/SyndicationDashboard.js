@@ -75,6 +75,11 @@ function formatDateTime(value) {
   return date.toLocaleString();
 }
 
+function toSafeNumber(value, fallback = 0) {
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? numeric : fallback;
+}
+
 function platformLabel(platform) {
   const match = PLATFORM_OPTIONS.find((item) => item.value === platform);
   return match ? match.label : platform;
@@ -292,8 +297,8 @@ function SyndicationDashboard() {
         unit_ids: selectedUnitIds,
         platforms: selectedPlatforms,
       });
-      const created = Number(response.data?.created || 0);
-      const skipped = Number(response.data?.skipped || 0);
+      const created = toSafeNumber(response.data?.created);
+      const skipped = toSafeNumber(response.data?.skipped);
       showToast(
         "success",
         `Published ${created} syndications${
@@ -313,7 +318,7 @@ function SyndicationDashboard() {
   const platformTotals = analytics?.by_platform || [];
   const maxPlatformListings = Math.max(
     1,
-    ...platformTotals.map((item) => Number(item.active_listings || 0))
+    ...platformTotals.map((item) => toSafeNumber(item.active_listings))
   );
 
   const renderActiveListingsTab = () => (
@@ -441,8 +446,8 @@ function SyndicationDashboard() {
                       }}
                     />
                   </TableCell>
-                  <TableCell align="right">{item.views || 0}</TableCell>
-                  <TableCell align="right">{item.inquiries || 0}</TableCell>
+                  <TableCell align="right">{toSafeNumber(item.views)}</TableCell>
+                  <TableCell align="right">{toSafeNumber(item.inquiries)}</TableCell>
                   <TableCell>{formatDateTime(item.last_synced)}</TableCell>
                   <TableCell align="right">
                     {item.status === "active" ? (
@@ -730,7 +735,7 @@ function SyndicationDashboard() {
                   Total Active Listings
                 </Typography>
                 <Typography variant="h5" sx={{ mt: 0.5 }}>
-                  {analytics.total_active_listings || 0}
+                  {toSafeNumber(analytics.total_active_listings)}
                 </Typography>
               </CardContent>
             </Card>
@@ -740,7 +745,7 @@ function SyndicationDashboard() {
                   Total Views
                 </Typography>
                 <Typography variant="h5" sx={{ mt: 0.5 }}>
-                  {analytics.total_views || 0}
+                  {toSafeNumber(analytics.total_views)}
                 </Typography>
               </CardContent>
             </Card>
@@ -750,7 +755,7 @@ function SyndicationDashboard() {
                   Total Inquiries
                 </Typography>
                 <Typography variant="h5" sx={{ mt: 0.5 }}>
-                  {analytics.total_inquiries || 0}
+                  {toSafeNumber(analytics.total_inquiries)}
                 </Typography>
               </CardContent>
             </Card>
@@ -760,7 +765,7 @@ function SyndicationDashboard() {
                   Total Applications
                 </Typography>
                 <Typography variant="h5" sx={{ mt: 0.5 }}>
-                  {analytics.total_applications || 0}
+                  {toSafeNumber(analytics.total_applications)}
                 </Typography>
               </CardContent>
             </Card>
@@ -777,7 +782,7 @@ function SyndicationDashboard() {
             ) : (
               <Box sx={{ display: "grid", gap: 1.2 }}>
                 {platformTotals.map((row) => {
-                  const value = Number(row.active_listings || 0);
+                  const value = toSafeNumber(row.active_listings);
                   const widthPercent = `${(value / maxPlatformListings) * 100}%`;
                   return (
                     <Box key={row.platform}>
@@ -846,11 +851,11 @@ function SyndicationDashboard() {
                         }}
                       />
                     </TableCell>
-                    <TableCell align="right">{item.views || 0}</TableCell>
-                    <TableCell align="right">{item.inquiries || 0}</TableCell>
-                    <TableCell align="right">{item.applications || 0}</TableCell>
+                    <TableCell align="right">{toSafeNumber(item.views)}</TableCell>
+                    <TableCell align="right">{toSafeNumber(item.inquiries)}</TableCell>
+                    <TableCell align="right">{toSafeNumber(item.applications)}</TableCell>
                     <TableCell align="right">
-                      {Number(item.conversion_rate || 0).toFixed(1)}%
+                      {toSafeNumber(item.conversion_rate).toFixed(1)}%
                     </TableCell>
                   </TableRow>
                 ))}
