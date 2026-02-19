@@ -18,6 +18,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   createExpense,
+  extractList,
   getDocuments,
   getExpense,
   getProperties,
@@ -94,9 +95,9 @@ function ExpenseForm() {
           getUnits(),
           getDocuments({ document_type: "receipt" }),
         ]);
-        setProperties(propertiesRes.data || []);
-        setUnits(unitsRes.data || []);
-        setDocuments(docsRes.data || []);
+        setProperties(extractList(propertiesRes));
+        setUnits(extractList(unitsRes));
+        setDocuments(extractList(docsRes));
         if (isEditMode) {
           const expenseRes = await getExpense(id);
           const exp = expenseRes.data;

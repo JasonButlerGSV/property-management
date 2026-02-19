@@ -43,9 +43,9 @@ function KPIDashboard({ items = [] }) {
   return (
     <Box
       sx={{
-        mb: 3,
+        mb: 2,
         display: "grid",
-        gap: 1.25,
+        gap: 1,
         gridTemplateColumns: {
           xs: "1fr",
           sm: "repeat(2, minmax(0, 1fr))",
@@ -59,7 +59,7 @@ function KPIDashboard({ items = [] }) {
             onClick={item.onClick}
             sx={{
               height: "100%",
-              minHeight: 84,
+              minHeight: 72,
               borderRadius: 2,
               p: 1.5,
               bgcolor: "background.paper",

@@ -15,6 +15,7 @@ import {
 } from "@mui/material";
 import {
   createPayment,
+  extractList,
   getLeases,
   getPayment,
   getProperties,
@@ -62,8 +63,8 @@ function PaymentForm() {
     const loadData = async () => {
       try {
         const [leasesRes, propertiesRes] = await Promise.all([getLeases(), getProperties()]);
-        setLeases(leasesRes.data || []);
-        setProperties(propertiesRes.data || []);
+        setLeases(extractList(leasesRes));
+        setProperties(extractList(propertiesRes));
         if (isEditMode) {
           const paymentRes = await getPayment(id);
           const payment = paymentRes.data;

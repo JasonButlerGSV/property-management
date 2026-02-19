@@ -17,7 +17,7 @@ import {
 } from "@mui/material";
 import { alpha, useTheme } from "@mui/material/styles";
 import { useEffect, useMemo, useState } from "react";
-import { getLeases, getProperties, getTenants, getUnits, uploadDocument } from "../services/api";
+import { extractList, getLeases, getProperties, getTenants, getUnits, uploadDocument } from "../services/api";
 
 const documentTypes = [
   "lease_agreement",
@@ -69,10 +69,10 @@ function DocumentUpload({
           getTenants(),
           getLeases(),
         ]);
-        setProperties(propertiesRes.data || []);
-        setUnits(unitsRes.data || []);
-        setTenants(tenantsRes.data || []);
-        setLeases(leasesRes.data || []);
+        setProperties(extractList(propertiesRes));
+        setUnits(extractList(unitsRes));
+        setTenants(extractList(tenantsRes));
+        setLeases(extractList(leasesRes));
       } catch {
         setError("Unable to load upload options.");
       }

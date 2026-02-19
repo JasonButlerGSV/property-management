@@ -12,8 +12,16 @@ import {
  */
 export function extractList(data) {
   if (!data) return [];
-  if (Array.isArray(data)) return data;
-  if (data.results && Array.isArray(data.results)) return data.results;
+  const payload = data?.data !== undefined ? data.data : data;
+  if (Array.isArray(payload)) return payload;
+  if (payload && Array.isArray(payload.results)) return payload.results;
+  if (payload && typeof payload === "object") {
+    for (const key of Object.keys(payload)) {
+      if (key !== "errors" && Array.isArray(payload[key])) {
+        return payload[key];
+      }
+    }
+  }
   return [];
 }
 

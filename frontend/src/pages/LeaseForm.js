@@ -37,6 +37,7 @@ import { useTheme } from "@mui/material/styles";
 import {
   createLease,
   downloadDocument,
+  extractList,
   generateLeaseDocument,
   getLease,
   getProperties,
@@ -212,9 +213,9 @@ function LeaseForm() {
     const loadData = async () => {
       try {
         const [unitsRes, tenantsRes, propertiesRes] = await Promise.all([getUnits(), getTenants(), getProperties()]);
-        setUnits(unitsRes.data || []);
-        setTenants(tenantsRes.data || []);
-        setProperties(propertiesRes.data || []);
+        setUnits(extractList(unitsRes));
+        setTenants(extractList(tenantsRes));
+        setProperties(extractList(propertiesRes));
 
         if (isEditMode) {
           const leaseRes = await getLease(id);

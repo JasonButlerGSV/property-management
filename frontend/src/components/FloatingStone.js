@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-function FloatingStone({ onClick, hasPendingTasks = false }) {
+function FloatingStone({ onClick }) {
   const [hovered, setHovered] = useState(false);
 
   return (
@@ -41,23 +41,19 @@ function FloatingStone({ onClick, hasPendingTasks = false }) {
             filter: hovered ? "drop-shadow(0 3px 10px rgba(0,0,0,0.24))" : "drop-shadow(0 2px 8px rgba(0,0,0,0.2))",
           }}
         />
-        <text x="20" y="23" fill="#ffffff" fontFamily="sans-serif" fontWeight="600" fontSize="12" textAnchor="middle">
+        <text
+          x="20"
+          y="20"
+          fill="#ffffff"
+          fontFamily="Inter, sans-serif"
+          fontWeight="600"
+          fontSize="14"
+          textAnchor="middle"
+          dominantBaseline="central"
+        >
           /
         </text>
       </svg>
-      {hasPendingTasks ? (
-        <span
-          style={{
-            position: "absolute",
-            top: 2,
-            right: 2,
-            width: 6,
-            height: 6,
-            borderRadius: "50%",
-            background: "#ef4444",
-          }}
-        />
-      ) : null}
     </button>
   );
 }

@@ -2,7 +2,7 @@ import { Alert, Box, Button, FormControl, InputLabel, MenuItem, Paper, Select, T
 import { useTheme } from "@mui/material";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Bar, BarChart, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { getAccountingCashflow, getAccountingPnL, getProperties } from "../services/api";
+import { extractList, getAccountingCashflow, getAccountingPnL, getProperties } from "../services/api";
 import { useUser } from "../services/userContext";
 
 const formatCurrency = (value) =>
@@ -33,8 +33,8 @@ function FinancialReports() {
       ]);
 
       setReport(pnlRes.data || null);
-      setCashflow(Array.isArray(cashflowRes.data) ? cashflowRes.data : cashflowRes.data?.monthly || []);
-      setProperties(Array.isArray(propertiesRes.data) ? propertiesRes.data : propertiesRes.data?.results || []);
+      setCashflow(extractList(cashflowRes.data?.monthly ?? cashflowRes.data));
+      setProperties(extractList(propertiesRes));
     } catch {
       setError("Unable to load financial report.");
     }

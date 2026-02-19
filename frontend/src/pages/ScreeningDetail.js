@@ -15,7 +15,7 @@ import {
 } from "@mui/material";
 import { useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
-import { getLeases, getScreening } from "../services/api";
+import { extractList, getLeases, getScreening } from "../services/api";
 import { useUser } from "../services/userContext";
 import { alpha } from "@mui/material/styles";
 
@@ -76,7 +76,7 @@ function ScreeningDetail() {
         const screeningData = screeningRes.data;
         setScreening(screeningData);
         const leasesRes = await getLeases();
-        const lease = (leasesRes.data || []).find(
+        const lease = extractList(leasesRes).find(
           (item) => item.tenant === screeningData.tenant && item.is_active
         );
         setActiveLease(lease || null);

@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Alert,
@@ -23,6 +23,8 @@ import {
   Stack,
   Tab,
   Tabs,
+  ToggleButton,
+  ToggleButtonGroup,
   Table,
   TableBody,
   TableCell,
@@ -40,11 +42,9 @@ import CheckCircle from "@mui/icons-material/CheckCircle";
 import Close from "@mui/icons-material/Close";
 import Edit from "@mui/icons-material/Edit";
 import MoreVert from "@mui/icons-material/MoreVert";
-import Search from "@mui/icons-material/Search";
+import SearchOutlined from "@mui/icons-material/SearchOutlined";
 import Save from "@mui/icons-material/Save";
 import Visibility from "@mui/icons-material/Visibility";
-import ViewKanban from "@mui/icons-material/ViewKanban";
-import ViewList from "@mui/icons-material/ViewList";
 import {
   addLeadActivity,
   completeTour,
@@ -52,7 +52,6 @@ import {
   createLead,
   extractList,
   getLead,
-  getLeadSummary,
   getLeads,
   getProperties,
   getUnits,
@@ -62,26 +61,16 @@ import {
 } from "../services/api";
 import { useUser } from "../services/userContext";
 import PageHeader from "../components/PageHeader";
-import KPIDashboard from "../components/KPIDashboard";
 
 const ACCENT = "#7c3aed";
-const PM_PIPELINE_STEPS = [
-  { key: "new", label: "New", color: "#3b82f6" },
-  { key: "contacted", label: "Contacted", color: "#8b5cf6" },
-  { key: "tour_scheduled", label: "Tour Scheduled", color: "#fbbf24" },
-  { key: "tour_completed", label: "Tour Completed", color: "#f97316" },
-  { key: "applied", label: "Applied", color: "#06b6d4" },
-  { key: "leased", label: "Leased", color: "#27ca40" },
+const PIPELINE_STAGES = [
+  { key: "new", label: "New" },
+  { key: "contacted", label: "Contacted" },
+  { key: "touring", label: "Touring" },
+  { key: "applied", label: "Applied" },
+  { key: "leased", label: "Leased" },
+  { key: "lost", label: "Lost" },
 ];
-const FS_PIPELINE_STEPS = [
-  { key: "new", label: "New", color: "#3b82f6" },
-  { key: "contacted", label: "Contacted", color: "#8b5cf6" },
-  { key: "estimate_sent", label: "Estimate Sent", color: "#fbbf24" },
-  { key: "job_scheduled", label: "Job Scheduled", color: "#f97316" },
-  { key: "completed", label: "Completed", color: "#06b6d4" },
-  { key: "invoiced", label: "Invoiced", color: "#27ca40" },
-];
-export const PIPELINE_STEPS = PM_PIPELINE_STEPS;
 const PROGRESS_STEPS = [
   { key: "new", label: "New" },
   { key: "contacted", label: "Contacted" },
@@ -89,7 +78,6 @@ const PROGRESS_STEPS = [
   { key: "applied", label: "Applied" },
   { key: "leased", label: "Leased" },
 ];
-const STAGE_ORDER = ["new", "contacted", "tour_scheduled", "tour_completed", "applied", "leased"];
 const SOURCE_LABELS = {
   listing: "Listing",
   zillow: "Zillow",
@@ -100,7 +88,6 @@ const SOURCE_LABELS = {
   social: "Social",
   other: "Other",
 };
-const PRIORITY_LABELS = { hot: "Hot", warm: "Warm", cold: "Cold" };
 const DEFAULT_SOURCES = Object.keys(SOURCE_LABELS);
 const REASONS = [
   "Found another apartment",
@@ -118,22 +105,17 @@ const parseList = (response) => {
   return [];
 };
 
-const normalizeSummaryPayload = (payload) => {
-  if (payload && typeof payload === "object" && !Array.isArray(payload?.data) && payload.data && typeof payload.data === "object") {
-    return payload.data;
-  }
-  if (payload && typeof payload === "object" && !Array.isArray(payload)) {
-    return payload;
-  }
-  return {};
-};
-
-const toSummaryNumber = (value, fallback = 0) => {
-  const numeric = Number(value);
-  return Number.isFinite(numeric) ? numeric : fallback;
-};
-
 const normalize = (value) => (typeof value === "string" ? value.toLowerCase().trim() : `${value || ""}`);
+const normalizeStage = (stage) => {
+  const s = (stage || "").toLowerCase().trim();
+  if (["new", "inquiry", "inbound", ""].includes(s)) return "new";
+  if (["contacted", "follow_up", "follow-up", "followup", "reached_out", "responded"].includes(s)) return "contacted";
+  if (["touring", "tour_scheduled", "tour-scheduled", "tour_completed", "showing", "visited"].includes(s)) return "touring";
+  if (["applied", "application", "application_submitted", "screening", "approved"].includes(s)) return "applied";
+  if (["leased", "signed", "converted", "won", "closed"].includes(s)) return "leased";
+  if (["lost", "rejected", "declined", "unresponsive", "dead", "archived", "disqualified"].includes(s)) return "lost";
+  return "new";
+};
 const titleCase = (value = "") =>
   normalize(value)
     .split(" ")
@@ -153,13 +135,6 @@ const formatDate = (value) => {
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return "-";
   return parsed.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-};
-
-const formatMonthDay = (value) => {
-  if (!value) return "";
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return "";
-  return parsed.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 };
 
 const formatDateTime = (value) => {
@@ -258,15 +233,13 @@ const getPriorityColor = (priority = "cold") => {
   return { backgroundColor: "rgba(59,130,246,0.15)", color: "#3b82f6" };
 };
 
-const getStageColor = (stage = "new") => {
-  const bucket = PIPELINE_STEPS.find((item) => item.key === normalize(stage));
-  const color = bucket?.color || "#6b7280";
+const getStageColor = () => {
   return {
-    backgroundColor: "transparent",
+    backgroundColor: "rgba(255,255,255,0.04)",
     color: "rgba(255,255,255,0.82)",
-    border: `1px solid ${color}55`,
+    border: "1px solid rgba(255,255,255,0.12)",
     textTransform: "capitalize",
-    fontWeight: 600,
+    fontWeight: 500,
     fontSize: "0.67rem",
     height: 22,
   };
@@ -344,15 +317,15 @@ const getConversionHistory = (lead = null) => {
     .filter((entry) => entry.label && entry.date);
 };
 
-const getPriorityAccent = (priority = "cold") => {
+const getPriorityDotColor = (priority = "cold") => {
   const normalized = normalize(priority);
   if (normalized === "hot") return "#ef4444";
-  if (normalized === "warm") return "#f59e0b";
-  return "#64748b";
+  if (normalized === "warm") return "#fbbf24";
+  return "#cbd5e1";
 };
 
-const stageIndex = (stage = "new", steps = PIPELINE_STEPS) => {
-  const normalized = normalize(stage);
+const stageIndex = (stage = "new", steps = PIPELINE_STAGES) => {
+  const normalized = normalizeStage(stage);
   return (steps || []).findIndex((step) => step.key === normalized);
 };
 
@@ -363,13 +336,10 @@ function TabPanel({ value, index, children }) {
 
 function LeadCard({ lead, onClick }) {
   const source = normalize(lead.source || lead.source_name || "other");
-  const isOverdue = Boolean(lead.is_overdue);
-  const followUpDate = formatMonthDay(lead.next_follow_up);
-  const daysSinceActivity = Number.isFinite(Number(lead.days_since_activity))
-    ? Number(lead.days_since_activity)
-    : null;
   const priorityLabel = titleCase(lead.priority || "cold");
-  const priorityAccent = getPriorityAccent(lead.priority || "cold");
+  const priorityDot = getPriorityDotColor(lead.priority || "cold");
+  const propertyLabel = getLeadPropertyName(lead) || sourceLabel(source);
+  const unitLabel = getLeadUnitName(lead);
 
   return (
     <Box
@@ -377,58 +347,37 @@ function LeadCard({ lead, onClick }) {
       sx={{
         backgroundColor: "rgba(255,255,255,0.03)",
         border: "1px solid rgba(255,255,255,0.06)",
-        borderLeft: `3px solid ${priorityAccent}`,
-        borderRadius: "12px",
-        p: 2,
+        borderRadius: 1.5,
+        p: 1.2,
         cursor: "pointer",
-        "&:hover": { borderColor: "rgba(124,92,252,0.2)" },
+        "&:hover": { borderColor: "rgba(124,92,252,0.3)" },
         transition: "all 0.15s",
       }}
     >
-      <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", mb: 1 }}>
-        <Typography variant="body2" sx={{ fontWeight: 600, color: "#fff" }}>
-          {getLeadName(lead)}
-        </Typography>
-        <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.45)", fontSize: "0.66rem", letterSpacing: "0.02em" }}>
+      <Typography variant="body2" sx={{ fontWeight: 600, color: "#fff", fontSize: 13, lineHeight: 1.2 }}>
+        {getLeadName(lead)}
+      </Typography>
+      <Typography
+        variant="caption"
+        sx={{
+          color: "rgba(255,255,255,0.6)",
+          fontSize: 11,
+          display: "block",
+          mt: 0.35,
+          whiteSpace: "nowrap",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+        }}
+      >
+        {propertyLabel}
+        {unitLabel ? ` · ${unitLabel}` : ""}
+      </Typography>
+      <Box sx={{ display: "flex", alignItems: "center", gap: 0.8, mt: 0.8 }}>
+        <Box sx={{ width: 8, height: 8, borderRadius: "50%", backgroundColor: priorityDot }} />
+        <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.65)", fontSize: 11 }}>
           {priorityLabel}
         </Typography>
       </Box>
-      <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.4)" }}>
-        {getLeadPropertyName(lead) || "General inquiry"}
-        {getLeadUnitName(lead) ? ` · ${getLeadUnitName(lead)}` : ""}
-      </Typography>
-      <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mt: 1.5 }}>
-        <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.3)" }}>
-          {sourceLabel(source)}
-        </Typography>
-        <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.3)" }}>
-          {lead.days_in_pipeline || 0}d ago
-        </Typography>
-      </Box>
-      <Box sx={{ mt: 0.8 }}>
-        {isOverdue ? (
-          <Typography variant="caption" sx={{ color: "#f87171", fontWeight: 600 }}>
-            Follow-up overdue
-          </Typography>
-        ) : null}
-        {!isOverdue && followUpDate ? (
-          <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.45)" }}>
-            Follow-up: {followUpDate}
-          </Typography>
-        ) : null}
-        {!isOverdue && !followUpDate && daysSinceActivity > 5 ? (
-          <Typography variant="caption" sx={{ color: "#f59e0b", fontWeight: 500 }}>
-            No activity in {daysSinceActivity} days
-          </Typography>
-        ) : null}
-      </Box>
-      {lead.tour_date && normalize(lead.stage) === "tour_scheduled" ? (
-        <Box sx={{ mt: 1, p: 1, borderRadius: 1, backgroundColor: "rgba(251,191,36,0.08)" }}>
-          <Typography variant="caption" sx={{ color: "#fbbf24", fontWeight: 600 }}>
-            Tour: {formatDateTime(lead.tour_date)}
-          </Typography>
-        </Box>
-      ) : null}
     </Box>
   );
 }
@@ -436,23 +385,16 @@ function LeadCard({ lead, onClick }) {
 function Leads() {
   const navigate = useNavigate();
   const { isFS } = useUser();
-  const pipelineSteps = useMemo(() => {
-    const steps = isFS ? FS_PIPELINE_STEPS : PM_PIPELINE_STEPS;
-    return steps && steps.length ? steps : PM_PIPELINE_STEPS;
-  }, [isFS]);
   const [loading, setLoading] = useState(true);
-  const [loadingSummary, setLoadingSummary] = useState(true);
   const [error, setError] = useState("");
-  const [viewMode, setViewMode] = useState("pipeline");
+  const [viewMode, setViewMode] = useState("kanban");
   const [leads, setLeads] = useState([]);
-  const [summary, setSummary] = useState({});
   const [properties, setProperties] = useState([]);
   const [units, setUnits] = useState([]);
-  const [searchTerm, setSearchTerm] = useState("");
+  const [search, setSearch] = useState("");
   const [sourceFilter, setSourceFilter] = useState("all");
-  const [priorityFilter, setPriorityFilter] = useState("all");
+  const [tempFilter, setTempFilter] = useState("all");
   const [propertyFilter, setPropertyFilter] = useState("all");
-  const [overdueFilter, setOverdueFilter] = useState(false);
   const [selectedLead, setSelectedLead] = useState(null);
   const [activeTab, setActiveTab] = useState(0);
   const [selectedLoading, setSelectedLoading] = useState(false);
@@ -498,7 +440,6 @@ function Leads() {
     notes: "",
   });
   const [inFlight, setInFlight] = useState(false);
-  const [formLoading, setFormLoading] = useState(false);
 
   const leadSubtitle = isFS
     ? "Track inquiries and convert prospects to customers"
@@ -514,21 +455,7 @@ function Leads() {
     return ["all", ...Array.from(values)].map((value) => ({ value, label: value === "all" ? "All Sources" : sourceLabel(value) }));
   }, [leads]);
 
-  const propertyFilterOptions = useMemo(
-    () => {
-      if (!properties) return [];
-      return [
-      { value: "all", label: "All Properties" },
-      ...properties.map((property) => ({ value: toId(property.id), label: property.name })),
-      ];
-    },
-    [properties]
-  );
-
-  const loadSummary = useCallback(async () => {
-    const response = await getLeadSummary();
-    setSummary(normalizeSummaryPayload(response?.data));
-  }, []);
+  const sources = useMemo(() => sourceFilterOptions.filter((item) => item.value !== "all").map((item) => item.value), [sourceFilterOptions]);
 
   const loadBase = useCallback(async () => {
     const leadResponse = await getLeads();
@@ -540,29 +467,20 @@ function Leads() {
     ]);
     setProperties(parseList(propertyResponse));
     setUnits(parseList(unitResponse));
-
-    try {
-      await loadSummary();
-    } catch {
-      setSummary({});
-    }
-  }, [loadSummary]);
+  }, []);
 
   const loadAll = useCallback(async () => {
     try {
       setLoading(true);
-      setLoadingSummary(true);
       await loadBase();
       setError("");
     } catch {
       setLeads([]);
       setProperties([]);
       setUnits([]);
-      setSummary({});
       setError("Unable to load leads.");
     } finally {
       setLoading(false);
-      setLoadingSummary(false);
     }
   }, [loadBase]);
 
@@ -570,22 +488,21 @@ function Leads() {
     try {
       const response = await getLeads();
       setLeads(parseList(response));
-      await loadSummary();
     } catch {
       setError("Unable to refresh leads.");
     }
-  }, [loadSummary]);
+  }, []);
 
   const showSnackbar = useCallback((message, severity = "success") => {
     setSnackbar({ open: true, message, severity });
   }, []);
 
-  const closeLead = () => {
+  const closeLead = useCallback(() => {
     setSelectedLead(null);
     setIsEditingLead(false);
     setActivityMode("");
     setLeadForm({});
-  };
+  }, []);
 
   const openLead = useCallback(async (lead) => {
     setSelectedLead(lead);
@@ -617,7 +534,7 @@ function Leads() {
         desired_move_in_date: toLocalDate(payload.desired_move_in_date || payload.move_in_date),
         next_follow_up: toLocalDateTime(payload.next_follow_up),
         notes: payload.notes || "",
-        stage: normalize(payload.stage || "new"),
+        stage: normalizeStage(payload.stage || "new"),
         assigned_to: payload.assigned_to || "",
         lost_reason: payload.lost_reason || "",
       });
@@ -635,9 +552,9 @@ function Leads() {
 
   const filtered = useMemo(() => {
     if (!leads) return [];
-    const normalizedSearch = searchTerm.toLowerCase().trim();
+    const normalizedSearch = search.toLowerCase().trim();
     return leads.filter((lead) => {
-      const stage = normalize(lead.stage || "new");
+      const stage = normalizeStage(lead.stage || "new");
       const source = normalize(lead.source || lead.source_name || "other");
       const priority = normalize(lead.priority || "cold");
       const propertyId = toId(getLeadPropertyId(lead));
@@ -647,118 +564,49 @@ function Leads() {
       const property = getLeadPropertyName(lead).toLowerCase();
       const unit = getLeadUnitName(lead).toLowerCase();
       if (sourceFilter !== "all" && source !== sourceFilter) return false;
-      if (priorityFilter !== "all" && priority !== priorityFilter) return false;
+      if (tempFilter !== "all" && priority !== tempFilter) return false;
       if (propertyFilter !== "all" && propertyId !== propertyFilter) return false;
-      if (overdueFilter && !lead.is_overdue) return false;
       if (normalizedSearch) {
         const haystack = `${name} ${email} ${phone} ${property} ${unit} ${source} ${stage}`;
         if (!haystack.includes(normalizedSearch)) return false;
       }
       return true;
     });
-  }, [leads, searchTerm, sourceFilter, priorityFilter, propertyFilter, overdueFilter]);
+  }, [leads, search, sourceFilter, tempFilter, propertyFilter]);
 
   const grouped = useMemo(() => {
     if (!filtered) return {};
-    const buckets = pipelineSteps.reduce((acc, step) => {
+    const buckets = PIPELINE_STAGES.reduce((acc, step) => {
       acc[step.key] = [];
       return acc;
     }, {});
-    const fallbackStage = pipelineSteps[0]?.key || "new";
+    const fallbackStage = PIPELINE_STAGES[0]?.key || "new";
     filtered.forEach((lead) => {
-      const stage = normalize(lead.stage || "new");
+      const stage = normalizeStage(lead.stage || "new");
       if (buckets[stage]) buckets[stage].push(lead);
       else if (buckets[fallbackStage]) buckets[fallbackStage].push(lead);
     });
     return buckets;
-  }, [filtered, pipelineSteps]);
+  }, [filtered]);
 
-  const summaryCards = useMemo(() => {
-    if (!filtered) return {};
-    const newCount = filtered.filter((lead) => normalize(lead.stage) === "new").length;
-    const overdueCount = filtered.filter((lead) => lead.is_overdue).length;
-    const weekStart = new Date(new Date().setHours(0, 0, 0, 0)).getTime();
-    const weekEnd = weekStart + 7 * 24 * 60 * 60 * 1000;
-    const tours = filtered.filter((lead) => {
-      if (!lead.tour_date) return false;
-      const tour = new Date(lead.tour_date).getTime();
-      return tour >= weekStart && tour <= weekEnd;
-    }).length;
+  const newCount = useMemo(
+    () => filtered.filter((lead) => normalizeStage(lead.stage || "new") === "new").length,
+    [filtered]
+  );
+  const overdueCount = useMemo(() => filtered.filter((lead) => Boolean(lead.is_overdue)).length, [filtered]);
+  const conversionRate = useMemo(() => {
+    if (!filtered.length) return 0;
     const converted = filtered.filter((lead) => {
-      const stage = normalize(lead.stage);
+      const stage = normalizeStage(lead.stage || "new");
       return stage === "applied" || stage === "leased";
     }).length;
-    const conversionRate = filtered.length ? Math.round((converted / filtered.length) * 100) : 0;
-    const thirtyDayCutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
-    const leadsLast30Days = filtered.filter((lead) => {
-      const created = new Date(
-        lead.created_at || lead.created || lead.date_created || lead.inquiry_date || 0
-      ).getTime();
-      return Number.isFinite(created) && created >= thirtyDayCutoff;
-    });
-    const convertedLast30Days = leadsLast30Days.filter((lead) => {
-      const stage = normalize(lead.stage);
-      return stage === "applied" || stage === "leased";
-    }).length;
-    const conversionRate30d = leadsLast30Days.length
-      ? ((convertedLast30Days / leadsLast30Days.length) * 100).toFixed(1)
-      : "0.0";
-    const conversionDays = filtered
-      .map((lead) => Number(lead.days_to_convert || lead.days_in_pipeline))
-      .filter((value) => Number.isFinite(value));
-    const avgDays = conversionDays.length
-      ? (conversionDays.reduce((sum, value) => sum + value, 0) / conversionDays.length).toFixed(1)
-      : "0.0";
-    const responseDays = filtered
-      .map((lead) => {
-        const created = new Date(lead.created_at || lead.created || lead.date_created || 0).getTime();
-        const firstResponse = new Date(
-          lead.first_response_at ||
-            lead.first_contacted_at ||
-            lead.contacted_at ||
-            lead.last_contacted_at ||
-            0
-        ).getTime();
-        if (!Number.isFinite(created) || !Number.isFinite(firstResponse) || firstResponse < created) {
-          return null;
-        }
-        return (firstResponse - created) / (1000 * 60 * 60 * 24);
-      })
-      .filter((value) => value !== null);
-    const avgResponseDays = responseDays.length
-      ? (responseDays.reduce((sum, value) => sum + value, 0) / responseDays.length).toFixed(1)
-      : "0.0";
-    const totalValue = toSummaryNumber(summary.total_leads ?? summary.total, filtered.length);
-    const newCountValue = toSummaryNumber(summary.new_leads ?? summary.new, newCount);
-    const toursThisWeekValue = toSummaryNumber(
-      summary.tours_scheduled_this_week ?? summary.tours_this_week ?? summary.tours,
-      tours
-    );
-    const conversionRateValue = toSummaryNumber(summary.conversion_rate, conversionRate);
-    const conversionRate30dValue = toSummaryNumber(summary.conversion_rate_30d, Number(conversionRate30d));
-    const avgDaysToConvertValue = toSummaryNumber(summary.avg_days_to_convert, Number(avgDays));
-    const avgResponseDaysValue = toSummaryNumber(
-      summary.avg_response_days ?? summary.avg_response_time_days ?? summary.avg_days_to_first_response,
-      Number(avgResponseDays)
-    );
-    const overdueCountValue = toSummaryNumber(summary.overdue_count ?? summary.overdue, overdueCount);
-
-    return {
-      total: totalValue,
-      newCount: newCountValue,
-      toursThisWeek: toursThisWeekValue,
-      conversionRate: `${conversionRateValue}%`,
-      conversionRate30d: `${conversionRate30dValue}%`,
-      avgDaysToConvert: avgDaysToConvertValue,
-      avgResponseDays: avgResponseDaysValue,
-      overdueCount: overdueCountValue,
-    };
-  }, [filtered, summary]);
+    return Math.round((converted / filtered.length) * 100);
+  }, [filtered]);
 
   const progressIndex = useCallback((lead) => {
-    const stage = normalize(lead.stage);
-    return stageIndex(stage, pipelineSteps);
-  }, [pipelineSteps]);
+    const stage = normalizeStage(lead.stage);
+    return stageIndex(stage, PIPELINE_STAGES);
+  }, []);
 
   const onDragEnd = useCallback(async (result) => {
     const { source, destination, draggableId } = result || {};
@@ -777,12 +625,12 @@ function Leads() {
     try {
       await updateLead(leadId, { stage: newStage });
       await refreshLeads();
-      showSnackbar(`Lead moved to ${pipelineSteps.find((step) => step.key === newStage)?.label || newStage}`);
+      showSnackbar(`Lead moved to ${PIPELINE_STAGES.find((step) => step.key === newStage)?.label || newStage}`);
     } catch {
       await refreshLeads();
       showSnackbar("Failed to update lead stage.", "error");
     }
-  }, [pipelineSteps, refreshLeads, showSnackbar]);
+  }, [refreshLeads, showSnackbar]);
 
   const runAction = useCallback(
     async (key, fn, successMessage, failMessage = "Action failed") => {
@@ -804,7 +652,7 @@ function Leads() {
         setActionLoading("");
       }
     },
-    [refreshLeads, selectedLead]
+    [refreshLeads, selectedLead, showSnackbar]
   );
 
   const closeSnackbar = () => setSnackbar((state) => ({ ...state, open: false }));
@@ -980,7 +828,8 @@ function Leads() {
 
   const footerActions = useMemo(() => {
     if (!selectedLead) return [];
-    const stage = normalize(selectedLead?.stage);
+    const rawStage = normalize(selectedLead?.stage);
+    const stage = normalizeStage(selectedLead?.stage);
     const application = getApplicationRef(selectedLead);
     const list = [];
 
@@ -1004,7 +853,7 @@ function Leads() {
         onClick: () => openScheduleDialog(selectedLead),
         sx: { backgroundColor: "#fbbf24", color: "#000", textTransform: "none", "&:hover": { backgroundColor: "#d97706" } },
       });
-    } else if (stage === "tour_scheduled") {
+    } else if (stage === "touring") {
       list.push({
         key: "complete-tour",
         label: "Complete Tour",
@@ -1016,24 +865,25 @@ function Leads() {
           ),
         sx: { backgroundColor: "#27ca40", textTransform: "none", "&:hover": { backgroundColor: "#22c55e" } },
       });
+      if (rawStage !== "tour_scheduled") {
+        list.push({
+          key: "convert",
+          label: "Convert to Applicant",
+          onClick: () =>
+            runAction(
+              "convert",
+              () => convertLeadToApplication(selectedLead?.id),
+              "Lead converted to application."
+            ),
+          sx: { backgroundColor: ACCENT, textTransform: "none" },
+        });
+      }
       list.push({
         key: "reschedule",
         label: "Reschedule",
         onClick: () => openScheduleDialog(selectedLead),
         variant: "outlined",
         sx: { borderColor: ACCENT, color: ACCENT, textTransform: "none" },
-      });
-    } else if (stage === "tour_completed") {
-      list.push({
-        key: "convert",
-        label: "Convert to Applicant",
-        onClick: () =>
-          runAction(
-            "convert",
-            () => convertLeadToApplication(selectedLead?.id),
-            "Lead converted to application."
-          ),
-        sx: { backgroundColor: ACCENT, textTransform: "none" },
       });
     } else if (stage === "applied") {
       if (application?.id) {
@@ -1123,51 +973,18 @@ function Leads() {
         title="Leads"
         subtitle={leadSubtitle}
         actions={(
-          <>
-            <Box
-              sx={{
-                display: "flex",
-                borderRadius: "8px",
-                border: "1px solid rgba(255,255,255,0.1)",
-                overflow: "hidden",
-              }}
-            >
-              <IconButton
-                onClick={() => setViewMode("pipeline")}
-                sx={{
-                  borderRadius: 0,
-                  px: 1.5,
-                  backgroundColor: viewMode === "pipeline" ? "rgba(124,92,252,0.15)" : "transparent",
-                  color: viewMode === "pipeline" ? "#7C5CFC" : "rgba(255,255,255,0.4)",
-                }}
-              >
-                <ViewKanban />
-              </IconButton>
-              <IconButton
-                onClick={() => setViewMode("list")}
-                sx={{
-                  borderRadius: 0,
-                  px: 1.5,
-                  backgroundColor: viewMode === "list" ? "rgba(124,92,252,0.15)" : "transparent",
-                  color: viewMode === "list" ? "#7C5CFC" : "rgba(255,255,255,0.4)",
-                }}
-              >
-                <ViewList />
-              </IconButton>
-            </Box>
-            <Button
-              variant="contained"
-              startIcon={<Add />}
-              onClick={openAddLead}
-              sx={{
-                backgroundColor: "#7C5CFC",
-                textTransform: "none",
-                "&:hover": { backgroundColor: "#6B4FD8" },
-              }}
-            >
-              Add Lead
-            </Button>
-          </>
+          <Button
+            variant="contained"
+            startIcon={<Add />}
+            onClick={openAddLead}
+            sx={{
+              backgroundColor: "#7C5CFC",
+              textTransform: "none",
+              "&:hover": { backgroundColor: "#6B4FD8" },
+            }}
+          >
+            Add Lead
+          </Button>
         )}
       />
 
@@ -1177,102 +994,88 @@ function Leads() {
         </Box>
       ) : (
         <>
-          <KPIDashboard
-            items={[
-              { icon: ViewList, value: summaryCards.total, label: "Total Leads" },
-              { icon: Add, value: summaryCards.newCount, label: "New" },
-              { icon: CalendarMonth, value: summaryCards.toursThisWeek, label: "Tours This Week", color: "#ff9800" },
-              { icon: Close, value: summaryCards.overdueCount, label: "Overdue", color: "#f44336" },
-              { icon: CheckCircle, value: summaryCards.conversionRate30d, label: "Conversion (30d)", color: "#4caf50" },
-              { icon: CalendarMonth, value: `${summaryCards.avgResponseDays}d`, label: "Avg Response" },
-            ]}
-          />
+          <Box sx={{ display: "flex", gap: 3, alignItems: "center", mb: 2, color: "text.secondary", fontSize: "0.8rem" }}>
+            <span><strong>{filtered.length}</strong> leads</span>
+            <span>·</span>
+            <span><strong>{newCount}</strong> new</span>
+            <span>·</span>
+            <span><strong>{conversionRate}%</strong> conversion</span>
+            <span>·</span>
+            <span style={{ color: overdueCount > 0 ? "#ef4444" : "inherit" }}>
+              <strong>{overdueCount}</strong> overdue
+            </span>
+          </Box>
 
-          <Paper
-            sx={{
-              p: 2,
-              mb: 2,
-              backgroundColor: "rgba(255,255,255,0.03)",
-              border: "1px solid rgba(255,255,255,0.06)",
-            }}
-          >
-            <Box sx={{ display: "flex", gap: 2, alignItems: "center", flexWrap: "wrap" }}>
-              <TextField
+          <Box sx={{ display: "flex", gap: 1.5, mb: 2, alignItems: "center", flexWrap: "wrap" }}>
+            <TextField
+              size="small"
+              placeholder="Search leads..."
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              sx={{ minWidth: 220 }}
+              InputProps={{
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <SearchOutlined sx={{ mr: 0.5, fontSize: 18, color: "text.secondary" }} />
+                  </InputAdornment>
+                ),
+              }}
+            />
+            <TextField
+              select
+              size="small"
+              label="Temperature"
+              value={tempFilter}
+              onChange={(event) => setTempFilter(event.target.value)}
+              sx={{ minWidth: 130 }}
+            >
+              <MenuItem value="all">All</MenuItem>
+              <MenuItem value="hot">Hot</MenuItem>
+              <MenuItem value="warm">Warm</MenuItem>
+              <MenuItem value="cold">Cold</MenuItem>
+            </TextField>
+            <TextField
+              select
+              size="small"
+              label="Source"
+              value={sourceFilter}
+              onChange={(event) => setSourceFilter(event.target.value)}
+              sx={{ minWidth: 130 }}
+            >
+              <MenuItem value="all">All Sources</MenuItem>
+              {sources.map((source) => (
+                <MenuItem key={source} value={source}>
+                  {sourceLabel(source)}
+                </MenuItem>
+              ))}
+            </TextField>
+            <TextField
+              select
+              size="small"
+              label="Property"
+              value={propertyFilter}
+              onChange={(event) => setPropertyFilter(event.target.value)}
+              sx={{ minWidth: 150 }}
+            >
+              <MenuItem value="all">All Properties</MenuItem>
+              {properties.map((property) => (
+                <MenuItem key={property.id} value={toId(property.id)}>
+                  {property.name}
+                </MenuItem>
+              ))}
+            </TextField>
+            <Box sx={{ ml: "auto" }}>
+              <ToggleButtonGroup
                 size="small"
-                value={searchTerm}
-                onChange={(event) => setSearchTerm(event.target.value)}
-                placeholder="Search leads..."
-                InputProps={{
-                  startAdornment: (
-                    <InputAdornment position="start">
-                      <Search sx={{ color: "rgba(255,255,255,0.4)" }} />
-                    </InputAdornment>
-                  ),
-                }}
-                sx={{ minWidth: 220, maxWidth: 320, color: "#fff" }}
-              />
-              <FormControl size="small" sx={{ minWidth: 170 }}>
-                <Select
-                  value={sourceFilter}
-                  onChange={(event) => setSourceFilter(event.target.value)}
-                  sx={{ color: "#fff", ".MuiSelect-icon": { color: "#fff" } }}
-                >
-                  {sourceFilterOptions.map((source) => (
-                    <MenuItem key={source.value} value={source.value}>
-                      {source.label}
-                    </MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
-              <FormControl size="small" sx={{ minWidth: 190 }}>
-                <Select
-                  value={propertyFilter}
-                  onChange={(event) => setPropertyFilter(event.target.value)}
-                  sx={{ color: "#fff", ".MuiSelect-icon": { color: "#fff" } }}
-                >
-                  {propertyFilterOptions.map((property) => (
-                    <MenuItem key={property.value} value={property.value}>
-                      {property.label}
-                    </MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
-              <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
-                {["all", "hot", "warm", "cold"].map((priority) => {
-                  const isActive = priorityFilter === priority;
-                  return (
-                    <Chip
-                      key={priority}
-                      label={priority === "all" ? "All" : PRIORITY_LABELS[priority]}
-                      onClick={() => setPriorityFilter(priority)}
-                      sx={{
-                        backgroundColor: isActive ? "rgba(124,92,252,0.2)" : "rgba(255,255,255,0.06)",
-                        color: isActive ? "#fff" : getPriorityColor(priority).color,
-                        border:
-                          priority === "hot"
-                            ? "1px solid rgba(239,68,68,0.35)"
-                            : priority === "warm"
-                              ? "1px solid rgba(251,191,36,0.35)"
-                              : priority === "cold"
-                                ? "1px solid rgba(59,130,246,0.35)"
-                                : "1px solid rgba(255,255,255,0.15)",
-                      }}
-                    />
-                  );
-                })}
-                <Chip
-                  label="Overdue"
-                  onClick={() => setOverdueFilter((current) => !current)}
-                  sx={{
-                    backgroundColor: overdueFilter ? "rgba(239,68,68,0.2)" : "rgba(255,255,255,0.06)",
-                    color: overdueFilter ? "#fff" : "#ef4444",
-                    border: "1px solid rgba(239,68,68,0.35)",
-                    textTransform: "none",
-                  }}
-                />
-              </Box>
+                value={viewMode}
+                exclusive
+                onChange={(_event, value) => value && setViewMode(value)}
+              >
+                <ToggleButton value="kanban">Board</ToggleButton>
+                <ToggleButton value="table">Table</ToggleButton>
+              </ToggleButtonGroup>
             </Box>
-          </Paper>
+          </Box>
 
           {filtered.length === 0 ? (
             <Box
@@ -1294,35 +1097,41 @@ function Leads() {
                 Add Lead
               </Button>
             </Box>
-          ) : viewMode === "pipeline" ? (
+          ) : viewMode === "kanban" ? (
             <DragDropContext onDragEnd={onDragEnd}>
-              <Box sx={{ display: "flex", gap: 2, overflowX: "auto", pb: 2 }}>
-                {pipelineSteps.map((stage) => {
+              <Box
+                sx={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(6, 1fr)",
+                  gap: 1.5,
+                  minHeight: 400,
+                  overflow: "hidden",
+                }}
+              >
+                {PIPELINE_STAGES.map((stage) => {
                   const stageLeads = grouped[stage.key] || [];
                   return (
                     <Box
                       key={stage.key}
                       sx={{
-                        minWidth: 240,
-                        flex: "1 1 240px",
-                        maxWidth: 320,
-                        flexShrink: 0,
                         display: "flex",
                         flexDirection: "column",
+                        backgroundColor: (theme) =>
+                          theme.palette.mode === "dark" ? "rgba(255,255,255,0.02)" : "rgba(0,0,0,0.02)",
+                        borderRadius: 1.5,
+                        minHeight: 300,
+                        maxHeight: "calc(100vh - 280px)",
+                        overflow: "hidden",
                       }}
                     >
-                      <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 2, px: 1 }}>
-                        <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-                          <Typography variant="subtitle2" sx={{ fontWeight: 600, color: "#fff" }}>
-                            {stage.label}
-                          </Typography>
-                        </Box>
+                      <Box sx={{ p: 1.5, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                        <Typography variant="body2" fontWeight={600} color="text.secondary">
+                          {stage.label}
+                        </Typography>
                         <Chip
                           label={stageLeads.length}
                           size="small"
                           sx={{
-                            backgroundColor: "rgba(255,255,255,0.06)",
-                            color: "rgba(255,255,255,0.5)",
                             height: 20,
                             fontSize: "0.7rem",
                           }}
@@ -1334,17 +1143,14 @@ function Leads() {
                             ref={provided.innerRef}
                             {...provided.droppableProps}
                             sx={{
+                              flex: 1,
+                              overflowY: "auto",
+                              p: 0.75,
                               display: "flex",
                               flexDirection: "column",
-                              gap: 1.5,
-                              minHeight: 80,
-                              borderRadius: 2,
-                              border: snapshot.isDraggingOver
-                                ? "1px dashed rgba(124,92,252,0.4)"
-                                : "1px dashed transparent",
-                              backgroundColor: snapshot.isDraggingOver ? "rgba(124,92,252,0.04)" : "transparent",
-                              transition: "all 0.15s ease",
-                              p: snapshot.isDraggingOver ? 1 : 0,
+                              gap: 1,
+                              borderTop: "1px solid rgba(255,255,255,0.06)",
+                              backgroundColor: snapshot.isDraggingOver ? "rgba(124,92,252,0.08)" : "transparent",
                             }}
                           >
                             {stageLeads.map((lead, index) => (
@@ -1373,15 +1179,13 @@ function Leads() {
                             {stageLeads.length === 0 && !snapshot.isDraggingOver ? (
                               <Box
                                 sx={{
-                                  py: 4,
+                                  py: 2,
                                   textAlign: "center",
-                                  color: "rgba(255,255,255,0.2)",
-                                  fontSize: 12,
-                                  border: "1px dashed rgba(255,255,255,0.08)",
-                                  borderRadius: 2,
+                                  color: "rgba(255,255,255,0.35)",
+                                  fontSize: 11,
                                 }}
                               >
-                                Drag leads here
+                                No leads
                               </Box>
                             ) : null}
                             {provided.placeholder}
@@ -1467,21 +1271,24 @@ function Leads() {
                         <TableCell>
                           <Chip
                             size="small"
-                            label={toTitle(lead.stage || "new")}
-                            sx={stageChipStyles(lead.stage)}
+                            label={toTitle(normalizeStage(lead.stage || "new"))}
+                            sx={stageChipStyles(normalizeStage(lead.stage))}
                           />
                         </TableCell>
                         <TableCell>
-                          <Chip
-                            size="small"
-                            label={titleCase(lead.priority || "cold")}
-                            sx={{
-                              height: 18,
-                              fontSize: "0.65rem",
-                              fontWeight: 700,
-                              ...getPriorityColor(lead.priority),
-                            }}
-                          />
+                          <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
+                            <Box
+                              sx={{
+                                width: 8,
+                                height: 8,
+                                borderRadius: "50%",
+                                backgroundColor: getPriorityDotColor(lead.priority || "cold"),
+                              }}
+                            />
+                            <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.82)" }}>
+                              {titleCase(lead.priority || "cold")}
+                            </Typography>
+                          </Box>
                         </TableCell>
                         <TableCell>
                           <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.8)" }}>
@@ -1573,7 +1380,6 @@ function Leads() {
           },
         }}
       >
-      >
         <Box sx={{ display: "flex", flexDirection: "column", height: "100%" }}>
           {selectedLoading ? (
             <Box sx={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", p: 3 }}>
@@ -1605,9 +1411,9 @@ function Leads() {
                       </Typography>
                       <Box sx={{ display: "flex", gap: 1, mt: 1, alignItems: "center" }}>
                         <Chip
-                          label={toTitle(selectedLead?.stage || "new")}
+                          label={toTitle(normalizeStage(selectedLead?.stage || "new"))}
                           size="small"
-                          sx={stageChipStyles(selectedLead?.stage || "")}
+                          sx={stageChipStyles(normalizeStage(selectedLead?.stage || ""))}
                         />
                         <Chip
                           size="small"
@@ -2081,12 +1887,11 @@ function Leads() {
                               value={leadForm.stage || "new"}
                               onChange={(event) => setLeadForm((current) => ({ ...current, stage: event.target.value }))}
                             >
-                              {pipelineSteps.map((step) => (
+                              {PIPELINE_STAGES.map((step) => (
                                 <MenuItem key={step.key} value={step.key}>
                                   {step.label}
                                 </MenuItem>
                               ))}
-                              <MenuItem value="lost">Lost</MenuItem>
                             </Select>
                           </FormControl>
                           <FormControl fullWidth size="small">
@@ -2150,7 +1955,7 @@ function Leads() {
                           Move-in: {formatDate(selectedLead?.desired_move_in_date || selectedLead?.move_in_date || "")}
                         </Typography>
                         <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.75)" }}>
-                          Stage: {toTitle(selectedLead?.stage || "new")}
+                          Stage: {toTitle(normalizeStage(selectedLead?.stage || "new"))}
                         </Typography>
                         <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.75)" }}>
                           Notes: {selectedLead?.notes || "—"}

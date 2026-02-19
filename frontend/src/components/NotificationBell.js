@@ -11,6 +11,7 @@ import {
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
+  extractList,
   getNotifications,
   getUnreadNotificationsCount,
   markAllNotificationsRead,
@@ -60,7 +61,7 @@ function NotificationBell() {
   const loadNotifications = useCallback(async () => {
     try {
       const response = await getNotifications();
-      setNotifications(response.data || []);
+      setNotifications(extractList(response));
     } catch {
       setNotifications([]);
     }

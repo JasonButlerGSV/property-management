@@ -1129,7 +1129,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   const { isFS, isLandlord, isTenant, role, loading: userLoading } = useUser();
   const isLight = mode === "light";
   const dashboardTextColor = isLight ? "#111118" : C.text;
-  const dashboardMutedTextColor = isLight ? "#6b7280" : C.textSub;
+  const dashboardMutedTextColor = isLight ? "#555566" : C.textSub;
   const fsAccent = isFS ? FS_PRIMARY : C.purple;
   const agentCardAnimationStyle = isFS ? AGENT_CARD_ANIMATION_STYLE_FS : AGENT_CARD_ANIMATION_STYLE_PM;
   const dashboardConfig = useMemo(() => {
@@ -1775,7 +1775,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                           ? "#10B981"
                           : isPending
                             ? "#F59E0B"
-                          : "#6B6B80",
+                          : dashboardMutedTextColor,
                       }}
                     />
                     <span className="task-icon" style={{ color: config?.color || dashboardTextColor }}>
@@ -1785,7 +1785,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                     <Typography
                       className="task-summary"
                       sx={{
-                        color: isDone ? "#6B6B80" : "#B8B8CC",
+                        color: isDone ? dashboardMutedTextColor : isLight ? "#555566" : "#B8B8CC",
                         opacity: isDone ? 0.6 : 1,
                       }}
                       title={entry.summary}

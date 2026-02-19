@@ -111,18 +111,18 @@ const createAppTheme = (mode) => {
       warning: { main: "#f59e0b" },
       error: { main: "#ef4444" },
       background: {
-        default: isLight ? "#f5f5f7" : "#0a0a0a",
+        default: isLight ? "#f4f4f6" : "#0a0a0a",
         paper: isLight ? "#ffffff" : "#141414",
       },
       text: {
         primary: isLight ? "#111118" : "#e0e0e0",
         secondary: isLight ? "#555566" : "#6b7280",
       },
-      divider: isLight ? "#e0e0e4" : "rgba(255,255,255,0.06)",
+      divider: isLight ? "#d8d8dc" : "rgba(255,255,255,0.06)",
     },
     typography: {
       fontFamily: "Inter, Roboto, sans-serif",
-      htmlFontSize: 16,
+      htmlFontSize: 12,
       fontSize: 12,
       fontWeightRegular: 400,
       fontWeightMedium: 500,
@@ -175,7 +175,7 @@ const createAppTheme = (mode) => {
             backgroundImage: "none",
             boxShadow: isLight ? "0 0 0 rgba(0,0,0,0)" : "none",
             border: "1px solid",
-            borderColor: isLight ? "#e0e0e4" : "rgba(255,255,255,0.06)",
+            borderColor: isLight ? "#d8d8dc" : "rgba(255,255,255,0.06)",
             transition:
               "color 0.3s ease, background 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease",
           },
@@ -188,7 +188,7 @@ const createAppTheme = (mode) => {
             backgroundImage: "none",
             boxShadow: isLight ? "0 0 0 rgba(0,0,0,0)" : "none",
             border: "1px solid",
-            borderColor: isLight ? "#e0e0e4" : "rgba(255,255,255,0.06)",
+            borderColor: isLight ? "#d8d8dc" : "rgba(255,255,255,0.06)",
             transition:
               "color 0.3s ease, background 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease",
           },
@@ -218,14 +218,14 @@ const createAppTheme = (mode) => {
           root: {
             borderColor: isLight ? "rgba(0,0,0,0.06)" : "rgba(148,163,184,0.12)",
             fontSize: "0.8125rem",
-            padding: "6px 12px",
+            padding: "4px 8px",
           },
         },
       },
       MuiTableRow: {
         styleOverrides: {
           root: {
-            "&:hover": { backgroundColor: isLight ? "#f5f5f7" : "rgba(255,255,255,0.02)" },
+            "&:hover": { backgroundColor: isLight ? "#f4f4f6" : "rgba(255,255,255,0.02)" },
           },
         },
       },

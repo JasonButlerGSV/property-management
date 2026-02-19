@@ -15,7 +15,7 @@ import {
   Typography,
 } from "@mui/material";
 import Checkbox from "@mui/material/Checkbox";
-import { createUnit, getUnit, getUnits, updateUnit } from "../services/api";
+import { createUnit, extractList, getUnit, getUnits, updateUnit } from "../services/api";
 import { useUser } from "../services/userContext";
 
 const initialValues = {
@@ -122,7 +122,7 @@ function UnitForm() {
       if (!isEditMode) {
         try {
           const response = await getUnits();
-          setUnitCount((response.data || []).length);
+          setUnitCount(extractList(response).length);
         } catch {
           setUnitCount(0);
         }

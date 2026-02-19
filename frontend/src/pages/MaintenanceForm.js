@@ -15,6 +15,7 @@ import {
 } from "@mui/material";
 import {
   createMaintenanceRequest,
+  extractList,
   getMaintenanceRequest,
   getProperties,
   getTenants,
@@ -60,9 +61,9 @@ function MaintenanceForm() {
           getTenants(),
           getProperties(),
         ]);
-        setUnits(unitsRes.data || []);
-        setTenants(tenantsRes.data || []);
-        setProperties(propertiesRes.data || []);
+        setUnits(extractList(unitsRes));
+        setTenants(extractList(tenantsRes));
+        setProperties(extractList(propertiesRes));
         if (isEditMode) {
           const requestRes = await getMaintenanceRequest(id);
           const request = requestRes.data;

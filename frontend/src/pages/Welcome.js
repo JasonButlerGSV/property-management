@@ -18,7 +18,7 @@ import SEO from "../components/SEO";
 import { isSPDomain } from "../services/domainContext";
 import { useThemeMode } from "../services/themeContext";
 import { useUser } from "../services/userContext";
-import { getProperties } from "../services/api";
+import { extractList, getProperties } from "../services/api";
 
 const featureCards = [
   {
@@ -75,7 +75,7 @@ function Welcome() {
 
       try {
         const response = await getProperties();
-        const properties = Array.isArray(response?.data) ? response.data : [];
+        const properties = extractList(response);
         if (isActive && properties.length > 0) {
           navigate("/dashboard", { replace: true });
           return;

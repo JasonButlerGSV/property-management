@@ -3,7 +3,7 @@ import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import { Alert, Box, Button, Chip, FormControl, InputLabel, MenuItem, Paper, Select, Snackbar, TextField, Typography, useTheme } from "@mui/material";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { createScreening, getTenants, sendScreeningConsent } from "../services/api";
+import { createScreening, extractList, getTenants, sendScreeningConsent } from "../services/api";
 import { useUser } from "../services/userContext";
 import { alpha } from "@mui/material/styles";
 
@@ -24,7 +24,7 @@ function ScreeningRequest() {
     const loadTenants = async () => {
       try {
         const response = await getTenants();
-        setTenants(response.data || []);
+        setTenants(extractList(response));
       } catch {
         setSnackbar({
           open: true,

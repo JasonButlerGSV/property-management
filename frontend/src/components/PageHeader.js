@@ -21,7 +21,7 @@ function PageHeader({ title, subtitle, actions = null }) {
     <Box
       sx={{
         mt: 0,
-        mb: 2,
+        mb: 1.5,
         display: "flex",
         alignItems: { xs: "flex-start", sm: "center" },
         justifyContent: "space-between",

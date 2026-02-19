@@ -17,7 +17,7 @@ import {
   Typography,
 } from "@mui/material";
 import { useUser } from "../../services/userContext";
-import { getBankAccounts, importBankingCSV } from "../../services/api";
+import { extractList, getBankAccounts, importBankingCSV } from "../../services/api";
 
 const normalizeHeader = (value) =>
   String(value || "").trim().toLowerCase().replace(/[\s_-]+/g, "");
@@ -107,7 +107,7 @@ export default function CSVImport() {
   useEffect(() => {
     getBankAccounts()
       .then((response) => {
-        setBankAccounts(Array.isArray(response.data) ? response.data : []);
+        setBankAccounts(extractList(response));
       })
       .catch(() => {});
   }, []);
@@ -325,4 +325,3 @@ export default function CSVImport() {
     </Box>
   );
 }
-

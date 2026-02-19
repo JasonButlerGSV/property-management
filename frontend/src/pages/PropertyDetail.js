@@ -18,7 +18,7 @@ import {
 import EditIcon from "@mui/icons-material/Edit";
 import AddRoundedIcon from "@mui/icons-material/AddRounded";
 import CloudDownloadIcon from "@mui/icons-material/CloudDownload";
-import { downloadDocument, getDocuments, getProperty, getUnits } from "../services/api";
+import { downloadDocument, extractList, getDocuments, getProperty, getUnits } from "../services/api";
 
 function PropertyDetail() {
   const { id } = useParams();
@@ -43,9 +43,9 @@ function PropertyDetail() {
           getUnits({ property_id: id }),
         ]);
         setProperty(propertyRes.data);
-        setUnits(unitsRes.data || []);
+        setUnits(extractList(unitsRes));
         const docsRes = await getDocuments({ property_id: id });
-        setDocuments(docsRes.data || []);
+        setDocuments(extractList(docsRes));
       } catch (err) {
         setError("Unable to load property details.");
       } finally {

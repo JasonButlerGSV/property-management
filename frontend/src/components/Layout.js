@@ -24,11 +24,12 @@ import ShareOutlinedIcon from "@mui/icons-material/ShareOutlined";
 import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
 import HomeWorkOutlinedIcon from "@mui/icons-material/HomeWorkOutlined";
 import LightModeIcon from "@mui/icons-material/LightMode";
-import LogoutIcon from "@mui/icons-material/Logout";
+import LogoutOutlinedIcon from "@mui/icons-material/LogoutOutlined";
 import PaymentsOutlinedIcon from "@mui/icons-material/PaymentsOutlined";
 import GroupOutlinedIcon from "@mui/icons-material/GroupOutlined";
 import AssignmentTurnedInIcon from "@mui/icons-material/AssignmentTurnedIn";
 import ReceiptOutlinedIcon from "@mui/icons-material/ReceiptOutlined";
+import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 import StorefrontOutlinedIcon from "@mui/icons-material/StorefrontOutlined";
 import SwapHorizOutlinedIcon from "@mui/icons-material/SwapHorizOutlined";
 import VerifiedUserOutlinedIcon from "@mui/icons-material/VerifiedUserOutlined";
@@ -46,6 +47,8 @@ import {
   ListItemButton,
   ListItemIcon,
   ListItemText,
+  Menu,
+  MenuItem,
   Toolbar,
   Tooltip,
   useMediaQuery,
@@ -68,7 +71,7 @@ import verticalConfig from "../services/verticalConfig";
 import OnyxLogo from "./OnyxLogo";
 import FloatingStone from "./FloatingStone";
 
-const drawerWidth = 220;
+const drawerWidth = 190;
 const FS_NAV_ACTIVE_BG = "rgba(20,184,166,0.12)";
 const FS_NAV_ACTIVE_BORDER = "#14B8A6";
 
@@ -271,12 +274,12 @@ function Layout({ children }) {
   const sidebarColors = useMemo(
     () => ({
       background: isDark ? "#0d0d14" : "#ffffff",
-      textPrimary: isDark ? "#e5e7eb" : "#111118",
-      textSecondary: isDark ? "#878C9E" : "#555566",
-      sectionLabel: isDark ? "#6b7280" : "#9999a8",
-      border: isDark ? "rgba(255,255,255,0.06)" : "#e8e8ec",
-      hover: isDark ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.03)",
-      activeBackground: isDark ? "rgba(124,58,237,0.12)" : "rgba(124,58,237,0.08)",
+      textPrimary: isDark ? "#e8e8ec" : "#111118",
+      textSecondary: isDark ? "#888888" : "#444444",
+      sectionLabel: isDark ? "#666666" : "#888888",
+      border: isDark ? "rgba(255,255,255,0.06)" : "#e0e0e4",
+      hover: isDark ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.02)",
+      activeBackground: isDark ? "rgba(124,58,237,0.12)" : "rgba(124,58,237,0.06)",
       activeText: isDark ? "#c4b5fd" : "#7c3aed",
       muted: isDark ? "rgba(255,255,255,0.25)" : "rgba(17,17,24,0.45)",
     }),
@@ -361,11 +364,11 @@ function Layout({ children }) {
     }));
   };
 
-  const navItemSx = (active, accentColor = theme.palette.primary.main, useFSAccent = false) => ({
+  const navItemSx = (active, accentColor = sidebarColors.activeText, useFSAccent = false) => ({
     borderRadius: "8px",
-    minHeight: 38,
+    minHeight: 34,
     pl: "12px",
-    pr: "10px",
+    pr: "12px",
     py: "6px",
     mx: "6px",
     gap: "10px",
@@ -381,17 +384,17 @@ function Layout({ children }) {
     borderColor: active ? (useFSAccent ? FS_NAV_ACTIVE_BORDER : accentColor) : "transparent",
     "&:hover": {
       backgroundColor: sidebarColors.hover,
-      "& .MuiListItemIcon-root": { color: "text.primary" },
-      "& .MuiTypography-root": { color: "text.primary" },
+      "& .MuiListItemIcon-root": { color: sidebarColors.textPrimary },
+      "& .MuiTypography-root": { color: sidebarColors.textPrimary },
     },
     transition: "color 0.15s ease, background-color 0.15s ease",
   });
 
   const groupHeaderSx = {
-    minHeight: 38,
+    minHeight: 34,
     borderRadius: "6px",
     pl: "12px",
-    pr: "10px",
+    pr: "12px",
     py: "6px",
     mx: "6px",
     gap: "10px",
@@ -428,9 +431,9 @@ function Layout({ children }) {
     const isComingSoon = !!item.comingSoon;
     const disableComingSoonNav = isComingSoon && item.disableNavigation !== false;
     const active = isComingSoon && disableComingSoonNav ? false : isActive(item.path);
-    const activeColor = options.accentColor || theme.palette.primary.main;
+    const activeColor = options.accentColor || sidebarColors.activeText;
     const mutedColor = options.mutedColor || sidebarColors.muted;
-    const chipColor = options.accentColor || "#7C5CFC";
+    const chipColor = options.accentColor || sidebarColors.activeText;
 
     return (
       <ListItem key={item.path} disablePadding sx={{ px: 0, py: 0 }}>
@@ -462,7 +465,7 @@ function Layout({ children }) {
                 ? mutedColor
                 : isComingSoon
                 ? chipColor
-                : "text.secondary",
+                : sidebarColors.textSecondary,
               minWidth: 24,
               "& svg": { fontSize: 20 },
             }}
@@ -513,7 +516,7 @@ function Layout({ children }) {
 
   const renderNavItem = (item, options = {}) => {
     const active = isActive(item.path);
-    const activeColor = options.accentColor || theme.palette.primary.main;
+    const activeColor = options.accentColor || sidebarColors.activeText;
     return (
       <ListItem disablePadding sx={{ px: 0, py: 0 }}>
         <ListItemButton
@@ -524,7 +527,7 @@ function Layout({ children }) {
         >
           <ListItemIcon
             sx={{
-              color: active ? activeColor : "text.secondary",
+              color: active ? activeColor : sidebarColors.textSecondary,
               minWidth: 24,
               "& svg": { fontSize: 20 },
             }}
@@ -535,7 +538,7 @@ function Layout({ children }) {
             primary={item.label}
             primaryTypographyProps={{
               ...navTextTypographyProps,
-              color: active ? activeColor : "text.secondary",
+              color: active ? activeColor : sidebarColors.textSecondary,
             }}
           />
         </ListItemButton>
@@ -555,7 +558,7 @@ function Layout({ children }) {
         }} sx={navItemSx(active)}>
           <ListItemIcon
             sx={{
-              color: active ? "text.primary" : "text.secondary",
+              color: active ? sidebarColors.textPrimary : sidebarColors.textSecondary,
               minWidth: 24,
               "& svg": { fontSize: 20 },
             }}
@@ -566,7 +569,7 @@ function Layout({ children }) {
             primary={label}
             primaryTypographyProps={{
               ...navTextTypographyProps,
-              color: active ? "text.primary" : "text.secondary",
+              color: active ? sidebarColors.textPrimary : sidebarColors.textSecondary,
             }}
           />
         </ListItemButton>
@@ -606,12 +609,14 @@ function Layout({ children }) {
     ? "Tenant"
     : "Member";
   const firstName = (user?.first_name || "").trim();
-  const fullName = firstName ? `${firstName} ${user?.last_name || ""}`.trim() : user?.username || "User";
+  const fullName = firstName ? `${firstName} ${user?.last_name || ""}`.trim() : user?.username || user?.email || "User";
+  const userEmail = user?.email || "";
   const orgName = isVendor && !isFS
     ? `${vendorName ? `${vendorName} ` : ""}Vendor Portal`
     : organization?.name || "";
   const [mobileOpen, setMobileOpen] = useState(false);
-  const hasPendingTasks = pendingTasks.length > 0;
+  const [userMenuAnchorEl, setUserMenuAnchorEl] = useState(null);
+  const userMenuOpen = Boolean(userMenuAnchorEl);
 
   const loadPendingTasks = useCallback(async () => {
     if (!showCommandCenter) {
@@ -674,6 +679,8 @@ function Layout({ children }) {
   };
   const handleMobileMenuOpen = () => setMobileOpen(true);
   const handleMobileMenuClose = () => setMobileOpen(false);
+  const handleUserMenuOpen = (event) => setUserMenuAnchorEl(event.currentTarget);
+  const handleUserMenuClose = () => setUserMenuAnchorEl(null);
 
   useEffect(() => {
     if (isMobile) {
@@ -784,8 +791,7 @@ function Layout({ children }) {
           "& .MuiDrawer-paper": {
             width: drawerWidth,
             boxSizing: "border-box",
-            borderRight: "1px solid",
-            borderColor: sidebarColors.border,
+            borderRight: isDark ? "none" : "1px solid #e0e0e4",
             backgroundColor: sidebarColors.background,
             color: sidebarColors.textPrimary,
             transition: "background-color 0.3s ease, color 0.3s ease",
@@ -795,10 +801,10 @@ function Layout({ children }) {
         <Box sx={{ display: "flex", flexDirection: "column", height: "100%" }}>
           <Toolbar
             sx={{
-              minHeight: 52,
-              px: 1.8,
+              minHeight: 46,
+              px: 1.5,
               pt: "10px",
-              pb: 0.8,
+              pb: 0.6,
               flexDirection: "column",
               alignItems: "center",
               justifyContent: "center",
@@ -836,14 +842,23 @@ function Layout({ children }) {
                   variant={isFS ? "sp" : "pm"}
                   size="default"
                   showLabel
-                  textColor={isDark ? "#e8e8ec" : "#0a0a0f"}
-                  labelColor={isDark ? "#888888" : "#6b7280"}
-                  separatorColor={isDark ? "#3a3a48" : "#d4d4dc"}
+                  textColor={isDark ? "#e8e8ec" : "#111118"}
+                  labelColor={isDark ? "#888888" : "#666666"}
+                  separatorColor={isDark ? "#3a3a48" : "#d0d0d4"}
                 />
               </Box>
             </Tooltip>
             {orgName ? (
-              <Typography variant="caption" sx={{ color: "text.secondary", fontSize: 10, mt: 0.2, textAlign: "center", mb: 1.2 }}>
+              <Typography
+                variant="caption"
+                sx={{
+                  color: isDark ? "#555555" : "#888888",
+                  fontSize: 10,
+                  mt: 0.2,
+                  textAlign: "center",
+                  mb: 1.2,
+                }}
+              >
                 {orgName}
               </Typography>
             ) : null}
@@ -944,8 +959,15 @@ function Layout({ children }) {
             ) : null}
           </Box>
 
-          <Box sx={{ px: 1.4, py: 1, mt: "auto" }}>
-            <Divider sx={{ borderColor: sidebarColors.border, mx: "6px" }} />
+          <Box
+            sx={{
+              px: 1.4,
+              py: 1,
+              mt: "auto",
+              borderTop: isDark ? "1px solid rgba(255,255,255,0.06)" : "1px solid #e0e0e4",
+              color: sidebarColors.textSecondary,
+            }}
+          >
             <Box
               sx={{
                 mt: 1.2,
@@ -955,35 +977,71 @@ function Layout({ children }) {
                 gap: 1.2,
               }}
             >
-              <Avatar sx={{ width: 26, height: 26, bgcolor: "divider", fontSize: "0.75rem", color: "text.secondary" }}>
-                {(user?.first_name || user?.username || "U").slice(0, 1).toUpperCase()}
-              </Avatar>
+              <IconButton
+                size="small"
+                onClick={handleUserMenuOpen}
+                sx={{
+                  p: 0,
+                  color: sidebarColors.textSecondary,
+                }}
+              >
+                <Avatar sx={{ width: 28, height: 28, bgcolor: "divider", fontSize: "0.75rem", color: sidebarColors.textSecondary }}>
+                  {(user?.first_name || user?.email || user?.username || "U").slice(0, 1).toUpperCase()}
+                </Avatar>
+              </IconButton>
               <Box sx={{ flex: 1 }}>
                 <Typography variant="body2" sx={{ fontSize: 12, fontWeight: 500, color: sidebarColors.textPrimary, lineHeight: 1.1 }}>
                   {fullName}
                 </Typography>
               </Box>
-              <IconButton
-                aria-label="Logout"
-                onClick={() => {
-                  logout();
-                  clearUser();
-                  navigate("/login", { replace: true });
-                }}
-                size="small"
-                sx={{
-                  color: sidebarColors.sectionLabel,
-                  "&:hover": {
-                    color: sidebarColors.textPrimary,
-                    backgroundColor: "transparent",
-                  },
-                }}
-              >
-                <LogoutIcon fontSize="small" />
-              </IconButton>
             </Box>
             <Typography sx={{ fontSize: 10, color: sidebarColors.sectionLabel, mt: 0.5, pl: 2.6 }}>{userRoleText}</Typography>
           </Box>
+          <Menu
+            anchorEl={userMenuAnchorEl}
+            open={userMenuOpen}
+            onClose={handleUserMenuClose}
+            anchorOrigin={{ vertical: "top", horizontal: "left" }}
+            transformOrigin={{ vertical: "bottom", horizontal: "left" }}
+          >
+            <MenuItem disabled sx={{ opacity: 1 }}>
+              <Box sx={{ minWidth: 180 }}>
+                <Typography variant="body2" sx={{ fontWeight: 600, color: "text.primary" }}>
+                  {fullName}
+                </Typography>
+                {userEmail ? (
+                  <Typography variant="caption" color="text.secondary">
+                    {userEmail}
+                  </Typography>
+                ) : null}
+              </Box>
+            </MenuItem>
+            <Divider />
+            <MenuItem
+              onClick={() => {
+                handleUserMenuClose();
+                navigate("/settings");
+              }}
+            >
+              <ListItemIcon>
+                <SettingsOutlinedIcon fontSize="small" />
+              </ListItemIcon>
+              Settings
+            </MenuItem>
+            <MenuItem
+              onClick={() => {
+                handleUserMenuClose();
+                logout();
+                clearUser();
+                navigate("/login", { replace: true });
+              }}
+            >
+              <ListItemIcon>
+                <LogoutOutlinedIcon fontSize="small" />
+              </ListItemIcon>
+              Sign out
+            </MenuItem>
+          </Menu>
         </Box>
       </Drawer>
 
@@ -995,16 +1053,17 @@ function Layout({ children }) {
             flexDirection: "column",
             minWidth: 0,
             ml: { xs: 0, md: `${drawerWidth}px` },
+            backgroundColor: isDark ? "#0a0a10" : "#f4f4f6",
           }}
         >
         <Box
           sx={{
-            px: { xs: 2, md: 2 },
-            py: 1,
-            borderBottom: "1px solid",
-            borderColor: "divider",
-            bgcolor: isDark ? "rgba(13,13,20,0.7)" : "rgba(255,255,255,0.9)",
-            backdropFilter: "blur(6px)",
+            minHeight: 40,
+            px: { xs: 1.5, md: 2 },
+            py: 0.75,
+            borderBottom: isDark ? "1px solid rgba(255,255,255,0.06)" : "1px solid #e0e0e4",
+            backgroundColor: isDark ? "#0d0d14" : "#ffffff",
+            color: isDark ? "#e8e8ec" : "#111118",
             display: "flex",
             alignItems: { xs: "flex-start", md: "center" },
             justifyContent: "space-between",
@@ -1016,7 +1075,7 @@ function Layout({ children }) {
             sx={{
               fontSize: 15,
               fontWeight: 600,
-              color: "text.primary",
+              color: "inherit",
               flex: 1,
               minWidth: 0,
             }}
@@ -1060,15 +1119,12 @@ function Layout({ children }) {
               {isDark ? <LightModeIcon /> : <DarkModeIcon />}
             </IconButton>
             <NotificationBell />
-            <Avatar sx={{ width: 28, height: 28, bgcolor: "divider", fontSize: "0.75rem", color: "text.secondary" }}>
-              {(user?.first_name || user?.username || "U").slice(0, 1).toUpperCase()}
-            </Avatar>
           </Box>
           </Box>
           <Box sx={{ p: { xs: 2, md: 2 }, minWidth: 0 }}>{children}</Box>
         </Box>
 
-        {showCommandCenter ? <FloatingStone onClick={openCommandCenter} hasPendingTasks={hasPendingTasks} /> : null}
+        {showCommandCenter ? <FloatingStone onClick={openCommandCenter} /> : null}
 
         {showCommandCenter ? (
           <CommandCenter

@@ -26,6 +26,7 @@ import {
 import { useThemeMode } from "../services/themeContext";
 import { useUser } from "../services/userContext";
 import {
+  extractList,
   getOrgInvitations,
   getOrgMembers,
   getOrganization,
@@ -150,16 +151,16 @@ function OrgSettings() {
         ]);
 
       const organizationData = organizationResponse.data || null;
-      const membersData = membersResponse.data || [];
-      const invitationsData = invitationsResponse.data || [];
+      const membersData = extractList(membersResponse);
+      const invitationsData = extractList(invitationsResponse);
       const connectStatusData = connectResponse.data || null;
-      const unitsData = unitsResponse.data || [];
+      const unitsData = extractList(unitsResponse);
 
       setOrganization(organizationData);
-      setMembers(Array.isArray(membersData) ? membersData : []);
-      setInvitations(Array.isArray(invitationsData) ? invitationsData : []);
+      setMembers(membersData);
+      setInvitations(invitationsData);
       setConnectStatus(connectStatusData);
-      setUnitCount(Array.isArray(unitsData) ? unitsData.length : 0);
+      setUnitCount(unitsData.length);
 
       setOrganizationName(organizationData?.name || "");
       const owner = organizationData?.owner_detail || null;
@@ -196,7 +197,7 @@ function OrgSettings() {
 
   const refreshInvitations = async () => {
     const invitationsResponse = await getOrgInvitations();
-    setInvitations(Array.isArray(invitationsResponse.data) ? invitationsResponse.data : []);
+    setInvitations(extractList(invitationsResponse));
   };
 
   const refreshConnectStatus = async () => {
