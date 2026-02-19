@@ -195,6 +195,20 @@ class Command(BaseCommand):
                 )
             )
 
+        # Ensure demo-pm user points to the seed organization
+        from django.contrib.auth.models import User as AuthUser
+        demo_pm_user = AuthUser.objects.filter(username="demo-pm").first()
+        if demo_pm_user:
+            demo_pm_profile = UserProfile.objects.filter(user=demo_pm_user).first()
+            if demo_pm_profile and demo_pm_profile.organization_id != organization.id:
+                demo_pm_profile.organization = organization
+                demo_pm_profile.save(update_fields=["organization"])
+                self.stdout.write(f"Moved demo-pm to {organization.name}")
+
+        if not organization.onboarding_completed:
+            organization.onboarding_completed = True
+            organization.save(update_fields=["onboarding_completed"])
+
         self.stdout.write(self.style.SUCCESS("Seed complete. Run with: python manage.py seed_data"))
 
     def _clear_existing_data(self, organization):
