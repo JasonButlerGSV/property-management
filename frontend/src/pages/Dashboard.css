@@ -127,6 +127,11 @@
   padding: 5px 12px;
 }
 
+.dashboard-run-all.Mui-disabled {
+  opacity: 0.6;
+  color: #8b8ba0;
+}
+
 .run-all-arrow {
   font-size: 11px;
   color: var(--dashboard-accent-foreground);
@@ -812,12 +817,22 @@
   flex-direction: column;
   gap: 8px;
   transition: opacity 160ms ease, background-color 160ms ease;
+  cursor: pointer;
 }
 
 .dashboard-agent-card.offline {
   background: rgba(255, 255, 255, 0.01);
   border-color: rgba(255, 255, 255, 0.03);
   opacity: 0.5;
+}
+
+.dashboard-agent-card.selected {
+  border-color: var(--dashboard-accent-border-mid);
+  background: var(--dashboard-accent-bg-subtle);
+}
+
+.dashboard-agent-card.scanning {
+  border-color: var(--dashboard-accent-border-mid);
 }
 
 .dashboard-agent-card-top {
@@ -877,6 +892,11 @@
   height: 6px;
   border-radius: 50%;
   background: #10b981;
+}
+
+.agent-status-dot.pulse {
+  animation: pulse 1s ease-in-out infinite;
+  box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.12);
 }
 
 .dashboard-agent-channels {

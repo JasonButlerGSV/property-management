@@ -115,15 +115,19 @@ export const getSyndicationFeed = (params = {}) =>
 export const getSyndicationAnalytics = () => api.get("syndication/analytics/");
 
 export const agentChat = (message) => api.post("agent/chat/", { message });
+export const sendAgentChat = (message) => api.post("agent-chat/", { message });
 export const getAgentChatHistory = (limit = 50) =>
   api.get(`agent/chat/history/?limit=${limit}`);
 export const clearAgentChatHistory = () => api.delete("agent/chat/history/");
 export const getAgentSkills = () => api.get("agent/skills/");
 export const getAgentTasks = (params = {}) => api.get("agent/tasks/", { params });
+export const scanAgentTasks = (channel = "all") => api.post("agent-tasks/scan/", { channel });
 export const getAgentTaskDetail = (id) => api.get(`agent/tasks/${id}/`);
 export const approveAgentTask = (id) => api.post(`agent/tasks/${id}/approve/`);
 export const dismissAgentTask = (id) => api.post(`agent/tasks/${id}/dismiss/`);
 export const executeAgentTask = (id) => api.post(`agent/tasks/${id}/execute/`);
+export const executeTaskAction = (taskId, actionIndex) =>
+  api.post(`agent-tasks/${taskId}/execute-action/`, { action_index: actionIndex });
 export const provideAgentTaskInput = (id, input) =>
   api.post(`agent/tasks/${id}/provide-input/`, { input });
 export const getAgentTaskSummary = () => api.get("agent/tasks/summary/");

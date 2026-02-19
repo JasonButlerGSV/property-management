@@ -1,8 +1,9 @@
-﻿from django.conf import settings
-import openai
+import json
+import logging
 from datetime import timedelta
 
-from django.db.models import Count, Sum
+from django.conf import settings
+from django.db.models import Q, Sum
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
@@ -10,7 +11,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .agent_executors import execute_task
-from .agent_service import run_skill_scan
+from .agent_scanner import AgentScanner, channel_to_skill
+from .agent_skills import execute_skill, get_tool_definitions
 from .agent_utils import ensure_agent_skills
 from .mixins import resolve_request_organization
 from .models import (
@@ -21,6 +23,7 @@ from .models import (
     MaintenanceRequest,
     Payment,
     Property,
+    RentalApplication,
     RentLedgerEntry,
     Tenant,
     Unit,
@@ -28,8 +31,30 @@ from .models import (
 from .permissions import IsLandlord
 from .serializers import AgentChatMessageSerializer, AgentSkillSerializer, AgentTaskSerializer
 
-FALLBACK_CHAT_MESSAGE = "AI assistant is not configured. Add OPENAI_API_KEY to your environment to enable intelligent responses."
-OPENAI_FAILURE_MESSAGE = "I'm having trouble connecting right now. Please try again in a moment."
+logger = logging.getLogger(__name__)
+
+AI_NOT_CONFIGURED_MESSAGE = "AI processing is not configured. Tasks and scanning are still available."
+AI_FAILURE_MESSAGE = "I'm having trouble connecting right now. Please try again in a moment."
+
+ONYX_SYSTEM_PROMPT = """You are Onyx, an AI property management assistant. You help property managers run their business efficiently.
+
+You have access to tools that let you:
+- Look up property, tenant, lease, and financial data
+- Record payments and expenses
+- Send notices and messages to tenants
+- Generate rent charges and apply late fees
+- Manage maintenance requests and vendor assignments
+- Approve applications and send renewal offers
+
+Be concise and action-oriented. When a user asks you to do something, use the appropriate tool. When they ask a question, use the provided context and tool outputs to answer precisely.
+
+Current date: {today}
+Organization: {org_name}
+Portfolio: {property_count} properties, {unit_count} units, {tenant_count} tenants
+"""
+
+
+ACTIVE_TASK_STATUSES = ["pending", "awaiting_input", "approved", "executing"]
 
 
 def _parse_limit(request, default=50, max_limit=200):
@@ -42,15 +67,11 @@ def _parse_limit(request, default=50, max_limit=200):
     return min(limit, max_limit)
 
 
-def _money(value):
-    try:
-        amount = float(value or 0)
-        return f"${amount:,.2f}"
-    except (TypeError, ValueError):
-        return "$0.00"
-
-
 def _resolve_user_organization(request):
+    organization = resolve_request_organization(request)
+    if organization:
+        return organization
+
     user = getattr(request, "user", None)
     if not user or not getattr(user, "is_authenticated", False):
         return None
@@ -66,69 +87,55 @@ def _resolve_user_organization(request):
             if organization:
                 return organization
 
-    return resolve_request_organization(request)
+    return None
 
 
-def _build_org_context(organization):
-    properties = Property.objects.filter(organization=organization).order_by("name")
-    property_names = list(properties.values_list("name", flat=True))
-    total_properties = properties.count()
-
-    units = Unit.objects.filter(property__organization=organization)
-    total_units = units.count()
-
-    active_leases = Lease.objects.filter(unit__property__organization=organization, is_active=True)
-    occupied_units = active_leases.values("unit").distinct().count()
-    vacant_units = total_units - occupied_units
-
-    lease_data = []
-    for lease in active_leases.select_related("unit", "unit__property", "tenant"):
-        lease_data.append(
-            {
-                "tenant": f"{lease.tenant.first_name} {lease.tenant.last_name}" if lease.tenant else "Unknown",
-                "unit": f"{lease.unit.property.name} - {lease.unit.unit_number}" if lease.unit else "Unknown",
-                "rent": str(
-                    getattr(
-                        lease,
-                        "rent_amount",
-                        getattr(lease, "monthly_rent", ""),
-                    )
-                ),
-                "start": str(lease.start_date),
-                "end": str(lease.end_date),
-            }
-        )
-
-    total_monthly_rent = sum(float(getattr(lease, "rent_amount", lease.monthly_rent or 0) or 0) for lease in active_leases)
-
-    ninety_days = timezone.now().date() + timedelta(days=90)
-    expiring_leases = active_leases.filter(end_date__lte=ninety_days).count()
-
-    total_tenants = Tenant.objects.filter(organization=organization).count()
-
-    recent_payments = Payment.objects.filter(
-        lease__unit__property__organization=organization
-    ).order_by("-payment_date")[:10]
-    payment_summary = []
-    for payment in recent_payments:
-        payment_summary.append(
-            {
-                "amount": str(payment.amount),
-                "date": str(payment.payment_date),
-                "status": payment.status,
-                "tenant": f"{payment.lease.tenant.first_name} {payment.lease.tenant.last_name}"
-                if payment.lease and payment.lease.tenant
-                else "Unknown",
-            }
-        )
-
-    total_collected = (
-        Payment.objects.filter(
-            lease__unit__property__organization=organization,
-            status=Payment.STATUS_COMPLETED,
-        ).aggregate(total=Sum("amount")).get("total")
-        or 0
+def _latest_balances(organization, lease_ids):
+    if not lease_ids:
+        return {}
+    entries = (
+        RentLedgerEntry.objects.filter(organization=organization, lease_id__in=list(lease_ids))
+        .order_by("lease_id", "-date", "-created_at", "-id")
     )
+    by_lease = {}
+    for entry in entries:
+        if entry.lease_id not in by_lease:
+            by_lease[entry.lease_id] = entry
+    return by_lease
+
+
+def _build_context(organization):
+    property_count = Property.objects.filter(organization=organization).count()
+    unit_count = Unit.objects.filter(organization=organization).count()
+    tenant_count = Tenant.objects.filter(organization=organization).count()
+
+    active_leases = list(
+        Lease.objects.filter(organization=organization, is_active=True)
+        .select_related("tenant", "unit", "unit__property")
+    )
+    lease_ids = [lease.id for lease in active_leases]
+    balances = _latest_balances(organization, lease_ids)
+
+    overdue = []
+    for lease in active_leases:
+        balance = balances.get(lease.id)
+        amount = float(getattr(balance, "balance", 0) or 0)
+        if amount <= 0 or not lease.tenant:
+            continue
+        overdue.append(
+            {
+                "lease_id": lease.id,
+                "tenant_id": lease.tenant_id,
+                "tenant_name": f"{lease.tenant.first_name} {lease.tenant.last_name}".strip(),
+                "unit": (
+                    f"{lease.unit.property.name} Unit {lease.unit.unit_number}"
+                    if lease.unit and lease.unit.property
+                    else f"Lease {lease.id}"
+                ),
+                "amount_due": round(amount, 2),
+            }
+        )
+    overdue.sort(key=lambda row: row["amount_due"], reverse=True)
 
     open_maintenance = MaintenanceRequest.objects.filter(
         organization=organization,
@@ -138,72 +145,261 @@ def _build_org_context(organization):
             MaintenanceRequest.STATUS_IN_PROGRESS,
         ],
     ).count()
-    total_maintenance = MaintenanceRequest.objects.filter(
-        organization=organization
+    pending_applications = RentalApplication.objects.filter(
+        organization=organization,
+        status__in=[RentalApplication.STATUS_SUBMITTED, RentalApplication.STATUS_UNDER_REVIEW],
     ).count()
 
-    outstanding_entries = RentLedgerEntry.objects.filter(
-        lease__unit__property__organization=organization,
-        entry_type=RentLedgerEntry.TYPE_CHARGE,
-        balance__gt=0,
+    today = timezone.localdate()
+    upcoming_cutoff = today + timedelta(days=90)
+    expiring_soon = Lease.objects.filter(
+        organization=organization,
+        is_active=True,
+        end_date__gte=today,
+        end_date__lte=upcoming_cutoff,
+    ).count()
+
+    month_start = today.replace(day=1)
+    month_end = (
+        month_start.replace(year=month_start.year + 1, month=1, day=1) - timedelta(days=1)
+        if month_start.month == 12
+        else month_start.replace(month=month_start.month + 1, day=1) - timedelta(days=1)
     )
-    total_outstanding = sum(float(entry.balance or 0) for entry in outstanding_entries)
-
-    occupancy_rate = round((occupied_units / total_units) * 100) if total_units > 0 else 0
-    vacancy_rate = round((vacant_units / total_units) * 100) if total_units > 0 else 0
-
-    return (
-        f"You are Onyx, an AI property management assistant. You have access to real-time business data for this organization.\n\n"
-        "PORTFOLIO:\n"
-        f"- Properties: {total_properties} ({', '.join(property_names)})\n"
-        f"- Total units: {total_units}\n"
-        f"- Occupied: {occupied_units}, Vacant: {vacant_units}\n"
-        f"- Occupancy rate: {occupancy_rate}%\n"
-        f"- Vacancy rate: {vacancy_rate}%\n\n"
-        "LEASES:\n"
-        f"- Active leases: {active_leases.count()}\n"
-        f"- Total monthly rent: ${total_monthly_rent:,.2f}\n"
-        f"- Expiring in next 90 days: {expiring_leases}\n"
-        f"- Lease details: {lease_data}\n\n"
-        "FINANCIALS:\n"
-        f"- Total collected (all time): ${float(total_collected):,.2f}\n"
-        f"- Total outstanding rent: ${total_outstanding:,.2f}\n"
-        f"- Recent payments: {payment_summary}\n\n"
-        f"TENANTS: {total_tenants} total\n\n"
-        "MAINTENANCE:\n"
-        f"- Open requests: {open_maintenance}\n"
-        f"- Total requests: {total_maintenance}\n\n"
-        "Answer questions concisely and accurately using this data. When referring to tenants, units, or properties, "
-        "use their actual names. Keep responses brief — 1-3 sentences for simple questions, short paragraphs for "
-        "complex ones. If asked to take an action (send reminder, approve, etc.), explain what you would do but note "
-        "that action execution is coming soon."
+    month_collected = (
+        Payment.objects.filter(
+            organization=organization,
+            status=Payment.STATUS_COMPLETED,
+            payment_date__gte=month_start,
+            payment_date__lte=month_end,
+        ).aggregate(total=Sum("amount"))["total"]
+        or 0
     )
 
+    return {
+        "today": today.isoformat(),
+        "org_name": organization.name,
+        "property_count": property_count,
+        "unit_count": unit_count,
+        "tenant_count": tenant_count,
+        "open_maintenance": open_maintenance,
+        "pending_applications": pending_applications,
+        "expiring_leases_90_days": expiring_soon,
+        "month_collected": float(month_collected),
+        "overdue_count": len(overdue),
+        "top_overdue": overdue[:12],
+    }
 
-def _ask_onyx(organization, message):
-    if not settings.OPENAI_API_KEY:
-        return FALLBACK_CHAT_MESSAGE
 
-    system_prompt = _build_org_context(organization)
+def _anthropic_text(content_blocks):
+    text_parts = []
+    for block in content_blocks or []:
+        if getattr(block, "type", "") == "text":
+            text_parts.append(getattr(block, "text", ""))
+    return "\n".join([item for item in text_parts if item]).strip()
 
-    try:
-        client = openai.OpenAI(api_key=settings.OPENAI_API_KEY)
-        response = client.chat.completions.create(
-            model="gpt-4o-mini",
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": message},
-            ],
-            max_tokens=500,
-            temperature=0.7,
+
+def _serialize_anthropic_blocks(content_blocks):
+    serialized = []
+    for block in content_blocks or []:
+        block_type = getattr(block, "type", "")
+        if block_type == "text":
+            serialized.append({"type": "text", "text": getattr(block, "text", "")})
+        elif block_type == "tool_use":
+            serialized.append(
+                {
+                    "type": "tool_use",
+                    "id": getattr(block, "id", ""),
+                    "name": getattr(block, "name", ""),
+                    "input": getattr(block, "input", {}) or {},
+                }
+            )
+    return serialized
+
+
+def _summarize_tool_results(results):
+    lines = []
+    for result in results:
+        if result.get("success"):
+            payload = result.get("result") if isinstance(result.get("result"), dict) else {}
+            message = payload.get("message") or f"Executed {result.get('skill')}"
+            lines.append(f"{message}")
+        else:
+            lines.append(f"Could not execute {result.get('skill')}: {result.get('error')}")
+    return "\n".join(lines).strip()
+
+
+def _persist_scanned_tasks(organization, user, task_data_list, source="scan"):
+    ensure_agent_skills(organization)
+    created_tasks = []
+
+    for task_data in task_data_list:
+        if not isinstance(task_data, dict):
+            continue
+
+        channel = (task_data.get("channel") or "").strip().lower()
+        skill = channel_to_skill(organization, channel)
+        title = (task_data.get("title") or "Untitled task").strip()
+        if not title:
+            continue
+
+        description = (task_data.get("description") or "").strip()
+        priority = (task_data.get("priority") or "medium").strip().lower()
+        if priority not in {"low", "medium", "high", "urgent"}:
+            priority = "medium"
+        suggested_actions = task_data.get("suggested_actions") if isinstance(task_data.get("suggested_actions"), list) else []
+
+        proposed_action = {
+            "channel": channel,
+            "action": "scan_task",
+        }
+
+        existing = AgentTask.objects.filter(
+            organization=organization,
+            title=title,
+            skill=skill,
+            status__in=ACTIVE_TASK_STATUSES,
+        ).first()
+        if existing:
+            update_fields = []
+            if existing.description != description:
+                existing.description = description
+                update_fields.append("description")
+            if existing.priority != priority:
+                existing.priority = priority
+                update_fields.append("priority")
+            if existing.suggested_actions != suggested_actions:
+                existing.suggested_actions = suggested_actions
+                update_fields.append("suggested_actions")
+            if existing.proposed_action != proposed_action:
+                existing.proposed_action = proposed_action
+                update_fields.append("proposed_action")
+            if update_fields:
+                existing.save(update_fields=update_fields + ["updated_at"])
+            continue
+
+        created_tasks.append(
+            AgentTask.objects.create(
+                organization=organization,
+                skill=skill,
+                title=title,
+                description=description,
+                status="pending",
+                priority=priority,
+                proposed_action=proposed_action,
+                suggested_actions=suggested_actions,
+                created_by=user,
+                source=source,
+            )
         )
-        return (response.choices[0].message.content or "").strip()
-    except Exception:
-        return OPENAI_FAILURE_MESSAGE
+
+    return created_tasks
 
 
 class AgentChatView(APIView):
     permission_classes = [IsAuthenticated]
+
+    def _call_claude_with_tools(self, organization, user, user_message):
+        if not settings.ANTHROPIC_API_KEY:
+            return AI_NOT_CONFIGURED_MESSAGE, []
+
+        try:
+            import anthropic
+        except Exception:
+            return AI_NOT_CONFIGURED_MESSAGE, []
+
+        try:
+            client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
+            context = _build_context(organization)
+            system_prompt = ONYX_SYSTEM_PROMPT.format(
+                today=context["today"],
+                org_name=context["org_name"],
+                property_count=context["property_count"],
+                unit_count=context["unit_count"],
+                tenant_count=context["tenant_count"],
+            )
+            tools = get_tool_definitions()
+            first_response = client.messages.create(
+                model="claude-sonnet-4-20250514",
+                max_tokens=1200,
+                temperature=0.2,
+                system=system_prompt,
+                tools=tools,
+                messages=[
+                    {
+                        "role": "user",
+                        "content": (
+                            f"Context JSON:\n{json.dumps(context, default=str)}\n\n"
+                            f"User message:\n{user_message}"
+                        ),
+                    }
+                ],
+            )
+
+            first_content = list(first_response.content or [])
+            tool_calls = []
+            for block in first_content:
+                if getattr(block, "type", "") == "tool_use":
+                    tool_calls.append(
+                        {
+                            "id": getattr(block, "id", ""),
+                            "name": getattr(block, "name", ""),
+                            "input": getattr(block, "input", {}) or {},
+                        }
+                    )
+
+            if not tool_calls:
+                reply_text = _anthropic_text(first_content)
+                return reply_text or AI_FAILURE_MESSAGE, []
+
+            tool_results = []
+            tool_result_blocks = []
+            for tool_call in tool_calls:
+                result = execute_skill(
+                    tool_call["name"],
+                    tool_call.get("input", {}),
+                    organization,
+                    user,
+                )
+                tool_results.append(result)
+                tool_result_blocks.append(
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": tool_call["id"],
+                        "content": json.dumps(result, default=str),
+                    }
+                )
+
+            second_response = client.messages.create(
+                model="claude-sonnet-4-20250514",
+                max_tokens=1200,
+                temperature=0.2,
+                system=system_prompt,
+                tools=tools,
+                messages=[
+                    {
+                        "role": "user",
+                        "content": (
+                            f"Context JSON:\n{json.dumps(context, default=str)}\n\n"
+                            f"User message:\n{user_message}"
+                        ),
+                    },
+                    {
+                        "role": "assistant",
+                        "content": _serialize_anthropic_blocks(first_content),
+                    },
+                    {
+                        "role": "user",
+                        "content": tool_result_blocks,
+                    },
+                ],
+            )
+            final_text = _anthropic_text(second_response.content)
+            if not final_text:
+                final_text = _summarize_tool_results(tool_results)
+            return final_text or AI_FAILURE_MESSAGE, tool_results
+        except Exception:
+            logger.exception("Anthropic tool call failed")
+            return AI_FAILURE_MESSAGE, []
 
     def post(self, request):
         message = (request.data or {}).get("message", "").strip()
@@ -217,21 +413,33 @@ class AgentChatView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        reply = _ask_onyx(organization, message)
+        final_response, tool_results = self._call_claude_with_tools(organization, request.user, message)
 
-        AgentChatMessage.objects.create(organization=organization, user=request.user, role="user", content=message)
+        AgentChatMessage.objects.create(
+            organization=organization,
+            user=request.user,
+            role="user",
+            content=message,
+        )
         AgentChatMessage.objects.create(
             organization=organization,
             user=request.user,
             role="assistant",
-            content=reply,
+            content=final_response,
         )
 
-        if not reply:
-            reply = FALLBACK_CHAT_MESSAGE
-        return Response({"response": reply}, status=status.HTTP_200_OK)
+        return Response(
+            {
+                "message": final_response,
+                "response": final_response,
+                "tool_results": tool_results,
+            },
+            status=status.HTTP_200_OK,
+        )
+
 
 class AgentChatHistoryView(APIView):
+    permission_classes = [IsAuthenticated]
 
     def get(self, request):
         organization = resolve_request_organization(request)
@@ -278,20 +486,55 @@ class AgentTaskListView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        queryset = AgentTask.objects.select_related("skill").filter(
-            organization=organization
-        )
+        queryset = AgentTask.objects.select_related("skill").filter(organization=organization)
         status_filter = request.query_params.get("status")
         skill_type = request.query_params.get("skill_type")
+        channel = (request.query_params.get("channel") or "").strip().lower()
 
         if status_filter:
             queryset = queryset.filter(status=status_filter)
         if skill_type:
             queryset = queryset.filter(skill__skill_type=skill_type)
+        if channel:
+            queryset = queryset.filter(Q(skill__skill_type=channel) | Q(proposed_action__channel=channel))
 
         tasks = queryset.order_by("-created_at")
         serializer = AgentTaskSerializer(tasks, many=True)
         return Response({"results": serializer.data}, status=status.HTTP_200_OK)
+
+
+class AgentTaskScanView(APIView):
+    permission_classes = [IsAuthenticated, IsLandlord]
+
+    def post(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response(
+                {"detail": "Unable to resolve organization context."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        channel = (request.data or {}).get("channel", "all")
+        channel = str(channel).strip().lower() or "all"
+        scanner = AgentScanner(organization)
+
+        if channel == "all":
+            tasks = scanner.scan_all()
+        else:
+            scan_method = getattr(scanner, f"scan_{channel}", None)
+            if not callable(scan_method):
+                return Response({"error": "Unknown channel"}, status=status.HTTP_400_BAD_REQUEST)
+            tasks = scan_method()
+
+        created_tasks = _persist_scanned_tasks(organization, request.user, tasks, source="scan")
+        return Response(
+            {
+                "scanned": channel,
+                "new_tasks": len(created_tasks),
+                "total_tasks": len(tasks),
+            },
+            status=status.HTTP_200_OK,
+        )
 
 
 class AgentTaskDetailView(APIView):
@@ -365,6 +608,51 @@ class AgentTaskExecuteView(APIView):
         task.save(update_fields=["status", "result", "completed_at", "updated_at"])
 
         return Response(AgentTaskSerializer(task).data, status=status.HTTP_200_OK)
+
+
+class AgentTaskExecuteActionView(APIView):
+    permission_classes = [IsAuthenticated, IsLandlord]
+
+    def post(self, request, pk):
+        organization = resolve_request_organization(request)
+        task = AgentTask.objects.filter(id=pk, organization=organization).first()
+        if not task:
+            return Response({"detail": "Task not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        try:
+            action_index = int((request.data or {}).get("action_index", 0))
+        except (TypeError, ValueError):
+            return Response({"error": "action_index must be an integer."}, status=status.HTTP_400_BAD_REQUEST)
+
+        if action_index < 0 or action_index >= len(task.suggested_actions or []):
+            return Response({"error": "Invalid action_index."}, status=status.HTTP_400_BAD_REQUEST)
+
+        action = task.suggested_actions[action_index]
+        if not isinstance(action, dict):
+            return Response({"error": "Selected action is invalid."}, status=status.HTTP_400_BAD_REQUEST)
+
+        skill_name = action.get("skill")
+        params = action.get("params") if isinstance(action.get("params"), dict) else {}
+        result = execute_skill(skill_name, params, organization, request.user)
+
+        task.result = result
+        task.updated_at = timezone.now()
+        if result.get("success"):
+            task.status = "completed"
+            task.completed_at = timezone.now()
+            task.save(update_fields=["result", "status", "completed_at", "updated_at"])
+        else:
+            task.status = "failed"
+            task.save(update_fields=["result", "status", "updated_at"])
+
+        return Response(
+            {
+                "result": result,
+                "task_status": task.status,
+                "task": AgentTaskSerializer(task).data,
+            },
+            status=status.HTTP_200_OK if result.get("success") else status.HTTP_400_BAD_REQUEST,
+        )
 
 
 class AgentTaskProvideInputView(APIView):
@@ -460,14 +748,23 @@ class AgentSkillRunView(APIView):
         if not skill:
             return Response({"detail": "Skill not found."}, status=status.HTTP_404_NOT_FOUND)
 
-        reply, tasks = run_skill_scan(organization, request.user, skill.skill_type)
+        scanner = AgentScanner(organization)
+        scan_method = getattr(scanner, f"scan_{skill.skill_type}", None)
+        if not callable(scan_method):
+            return Response(
+                {"detail": f"No scanner implemented for skill type '{skill.skill_type}'."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        scanned_tasks = scan_method()
+        created_tasks = _persist_scanned_tasks(organization, request.user, scanned_tasks, source="scan")
+        reply = f"Scan complete for {skill.get_skill_type_display()}: {len(created_tasks)} new task(s) found."
         return Response(
             {
                 "reply": reply,
-                "tasks_created": AgentTaskSerializer(tasks, many=True).data,
-                "tasks_created_count": len(tasks),
+                "tasks_created": AgentTaskSerializer(created_tasks, many=True).data,
+                "tasks_created_count": len(created_tasks),
+                "total_tasks": len(scanned_tasks),
             },
             status=status.HTTP_200_OK,
         )
-
-

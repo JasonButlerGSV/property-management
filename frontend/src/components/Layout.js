@@ -775,6 +775,7 @@ function Layout({ children }) {
       openCommandCenter,
       pendingTasks,
       runCommandInCenter,
+      setCommandHistory,
       toggleCommandCenter,
     ]
   );

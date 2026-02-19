@@ -15,20 +15,16 @@ import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
 import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
 import { useNavigate } from "react-router-dom";
 import {
-  approveAgentTask,
-  dismissAgentTask,
-  executeAgentTask,
+  executeTaskAction,
   getInboxMessages,
-  getAgentSkills,
   getAgentTaskSummary,
   getAgentTasks,
   getMaintenanceRequests,
   getMyLease,
   getPaymentHistory,
-  provideAgentTaskInput,
-  runAgentSkill,
+  scanAgentTasks,
+  sendAgentChat,
 } from "../services/api";
-import { useCommandCenter } from "../services/commandCenterContext";
 import { useUser } from "../services/userContext";
 import "./Dashboard.css";
 
@@ -446,6 +442,7 @@ const SKILL_TO_CODE = {
   maintenance: "MNT",
   bookkeeping: "ACC",
   compliance: "CMP",
+  marketing: "MKT",
 };
 
 const CODE_TO_SKILL = {
@@ -521,12 +518,40 @@ const isPendingTaskStatus = (status) =>
 const isCompletedTask = (status) =>
   status === "completed" || status === "dismissed" || status === "failed";
 
-const buildSummaryFromSkillBucket = (bucket = {}) => ({
-  pending: Number(bucket.pending || 0),
-  awaitingInput: Number(bucket.awaiting_input || 0),
-  completed: Number(bucket.completed || 0),
-  failed: Number(bucket.failed || 0),
-});
+const PRIORITY_META = {
+  urgent: { label: "Urgent", color: "#EF4444", background: "rgba(239,68,68,0.12)" },
+  high: { label: "High", color: "#F59E0B", background: "rgba(245,158,11,0.12)" },
+  medium: { label: "Medium", color: "#8B8BA0", background: "rgba(139,139,160,0.16)" },
+  low: { label: "Low", color: "#6B7280", background: "rgba(107,114,128,0.16)" },
+};
+
+const getPriorityMeta = (priority) => PRIORITY_META[`${priority || "medium"}`.toLowerCase()] || PRIORITY_META.medium;
+
+const formatToolResultLine = (toolResult) => {
+  if (!toolResult || typeof toolResult !== "object") {
+    return "";
+  }
+
+  if (!toolResult.success) {
+    const skill = toolResult.skill || "action";
+    return `Could not execute ${skill}: ${toolResult.error || "Unknown error."}`;
+  }
+
+  const payload = toolResult.result && typeof toolResult.result === "object" ? toolResult.result : {};
+  if (payload.message) {
+    return `✓ ${payload.message}`;
+  }
+
+  if (toolResult.skill === "get_vacancy_rate") {
+    return `Vacancy rate: ${payload.vacancy_rate ?? 0}% (${payload.vacant_units ?? 0} / ${payload.total_units ?? 0} units vacant)`;
+  }
+
+  if (toolResult.skill === "get_revenue_summary") {
+    return `Revenue (${payload.month || "current"}): charged $${payload.rent_charged || "0.00"}, collected $${payload.collected || "0.00"}`;
+  }
+
+  return `✓ Executed ${toolResult.skill || "tool"}`;
+};
 
 const parseInlineBold = (text) => {
   const source = `${text || ""}`;
@@ -602,11 +627,17 @@ export function normalizeTasksToLogEntries(tasks, messages, filterKey) {
     if (entry.entryType === "system-message") return 0;
     if (entry.entryType === "agent-task") {
       if (isCompletedTask(entry.status)) return 4;
-      if (isPendingTaskStatus(entry.status) && entry.priority === "high") return 1;
-      if (isPendingTaskStatus(entry.status)) return 2;
+      if (isPendingTaskStatus(entry.status) && entry.priority === "urgent") return 1;
+      if (isPendingTaskStatus(entry.status) && entry.priority === "high") return 2;
+      if (isPendingTaskStatus(entry.status)) return 3;
       return 3;
     }
-    if (entry.entryType === "user-message" || entry.entryType === "agent-response") return 3;
+    if (
+      entry.entryType === "user-message" ||
+      entry.entryType === "agent-response" ||
+      entry.entryType === "thinking" ||
+      entry.entryType === "agent-thinking"
+    ) return 3;
     return 4;
   };
 
@@ -1087,7 +1118,6 @@ function TenantDashboard({ isFS = false }) {
 
 function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   const navigate = useNavigate();
-  const { openCommandCenter, runCommandInCenter } = useCommandCenter();
   const { isFS, isLandlord, isTenant, role, loading: userLoading } = useUser();
   const fsAccent = isFS ? FS_PRIMARY : C.purple;
   const agentCardAnimationStyle = isFS ? AGENT_CARD_ANIMATION_STYLE_FS : AGENT_CARD_ANIMATION_STYLE_PM;
@@ -1126,7 +1156,6 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   const suggestions = isFS ? FS_SUGGESTIONS : PM_SUGGESTIONS;
 
   const [tasks, setTasks] = useState([]);
-  const [skills, setSkills] = useState([]);
   const [summary, setSummary] = useState({
     pending: 0,
     awaiting_input: 0,
@@ -1186,28 +1215,39 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
       }
     };
   }, []);
+
   const normalizeTask = useCallback(
     (task) => {
       const normalizedStatus = normalizeTaskStatus(task?.status);
-      const agentType = resolveAgentType(task?.skill_name, task?.skill_type, displayConfig);
+      const channel = `${task?.channel || task?.skill_type || ""}`.toLowerCase();
+      const agentType = resolveAgentType(task?.skill_name, channel || task?.skill_type, displayConfig);
       const base = AGENT_LIBRARY[agentType] || AGENT_LIBRARY.ACC;
+      const suggestedActions = Array.isArray(task?.suggested_actions) ? task.suggested_actions : [];
+      const actionMessage = `${
+        task?.result?.result?.message ||
+        task?.result?.message ||
+        task?.result?.action ||
+        "No action text yet."
+      }`;
+      const actionTaken = normalizedStatus === "completed" && actionMessage
+        ? (actionMessage.startsWith("✓") ? actionMessage : `✓ ${actionMessage}`)
+        : actionMessage;
 
       return {
         ...task,
         id: task?.id ?? `${Math.random()}`,
         status: normalizedStatus,
         agentType,
+        channel,
         priority: `${task?.priority || "medium"}`.toLowerCase(),
         summary: task?.title || task?.description || "Untitled task",
         details: task?.description || task?.input_prompt || "No details yet.",
+        suggestedActions,
         suggestion:
           task?.result?.suggestion ||
           task?.proposed_action?.title ||
           "Validate the context and execute only after confirming dependent objects.",
-        actionTaken:
-          task?.result?.message ||
-          task?.result?.action ||
-          "No action text yet.",
+        actionTaken,
         createdAt: task?.created_at || task?.updated_at || new Date().toISOString(),
         updatedAt: task?.updated_at || task?.created_at || new Date().toISOString(),
         icon: base.icon,
@@ -1242,22 +1282,10 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     }
   }, [normalizeTask]);
 
-  const loadSkills = useCallback(async () => {
-    try {
-      const response = await getAgentSkills();
-      const list = parseList(response.data);
-      setSkills(list);
-      return list;
-    } catch (error) {
-      console.error("Failed to load skills", error);
-      return [];
-    }
-  }, []);
-
   const loadDashboardData = useCallback(async () => {
     setTaskLoading(true);
-    await Promise.all([loadTasks(), loadSkills()]);
-  }, [loadSkills, loadTasks]);
+    await loadTasks();
+  }, [loadTasks]);
 
   useEffect(() => {
     if (!isLandlord) return;
@@ -1303,134 +1331,194 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     );
   };
 
-  const completeTask = async (task) => {
+  const executeSuggestedAction = async (task, actionIndex) => {
     if (!task?.id) return;
     setBusy(task.id, true);
-    markTaskDoneLocal(task.id, "Completed via command action");
-    try {
-      await approveAgentTask(task.id);
-      await executeAgentTask(task.id);
-      await loadTasks();
-    } catch (error) {
-      console.error("Failed to run task", error);
-      await loadTasks();
-      setToastMessage("Task could not be run. Re-synced after fallback.");
-    } finally {
-      setBusy(task.id, false);
-    }
-  };
-
-  const completeTaskWithInput = async (task) => {
-    if (!task?.id) return;
-    setBusy(task.id, true);
-    markTaskDoneLocal(task.id, "Completed with manual input");
-    try {
-      await provideAgentTaskInput(task.id, {
-        input: "Executed from command center. Confirming completion.",
-      });
-      await executeAgentTask(task.id);
-      await loadTasks();
-    } catch (error) {
-      console.error("Failed to provide input", error);
-      await loadTasks();
-      setToastMessage("Could not send input + execute.");
-    } finally {
-      setBusy(task.id, false);
-    }
-  };
-
-  const dismissTask = async (task) => {
-    if (!task?.id) return;
-    setBusy(task.id, true);
-    markTaskDoneLocal(task.id, "Dismissed from command panel");
-    try {
-      await dismissAgentTask(task.id);
-      await loadTasks();
-    } catch (error) {
-      console.error("Failed to dismiss", error);
-      await loadTasks();
-      setToastMessage("Could not dismiss task.");
-    } finally {
-      setBusy(task.id, false);
-    }
-  };
-
-  const executePanelAction = (task, action) => {
     setExpandedTasks((prev) => ({ ...prev, [task.id]: false }));
-
-    if (action === "run") {
-      return completeTask(task);
+    try {
+      const response = await executeTaskAction(task.id, actionIndex);
+      const actionMessage =
+        response?.data?.result?.result?.message ||
+        response?.data?.result?.message ||
+        "Action executed.";
+      markTaskDoneLocal(task.id, `✓ ${actionMessage}`);
+      setToastMessage(`✓ ${actionMessage}`);
+      await loadTasks();
+    } catch (error) {
+      console.error("Failed to execute suggested action", error);
+      await loadTasks();
+      const detail =
+        error?.response?.data?.result?.error ||
+        error?.response?.data?.error ||
+        "Action failed. Please try again.";
+      setToastMessage(detail);
+    } finally {
+      setBusy(task.id, false);
     }
-
-    if (action === "input") {
-      return completeTaskWithInput(task);
-    }
-
-    return dismissTask(task);
   };
 
   const toggleTaskExpansion = (taskId) => {
     setExpandedTasks((prev) => ({ ...prev, [taskId]: !prev[taskId] }));
   };
 
+  const runChannelScan = useCallback(
+    async (code, options = {}) => {
+      const { showToast = true } = options;
+      const channel = CODE_TO_SKILL[code];
+      if (!channel) {
+        return null;
+      }
+
+      setChannelBusy((prev) => ({ ...prev, [code]: true }));
+      try {
+        const response = await scanAgentTasks(channel);
+        const now = new Date().toISOString();
+        setChannelScan((prev) => ({ ...prev, [code]: now }));
+        await loadTasks();
+        if (showToast) {
+          const count = Number(response?.data?.new_tasks || 0);
+          setToastMessage(`Scan complete: ${count} new task${count === 1 ? "" : "s"} found`);
+        }
+        return response?.data || null;
+      } catch (error) {
+        console.error(`Failed to scan channel ${code}`, error);
+        if (showToast) {
+          setToastMessage("Channel scan failed.");
+        }
+        return null;
+      } finally {
+        setChannelBusy((prev) => ({ ...prev, [code]: false }));
+      }
+    },
+    [loadTasks]
+  );
+
   const runAll = async () => {
     if (runAllLoading) return;
     setRunAllLoading(true);
     setToastMessage("");
 
+    const enabledCodes = activeAgentChannels
+      .map((channel) => channel.code)
+      .filter((code) => channelEnabled[code] !== false);
+    const busyMap = { ...channelBusy };
+    enabledCodes.forEach((code) => {
+      busyMap[code] = true;
+    });
+    setChannelBusy(busyMap);
+
     try {
-      const loadedSkills = skills.length ? skills : await loadSkills();
-      const byCode = {};
-      parseList(loadedSkills).forEach((skill) => {
-        const code = resolveAgentType(skill?.name, skill?.skill_type, displayConfig);
-        if (code && !byCode[code]) {
-          byCode[code] = skill;
-        }
-      });
-
-      const errors = [];
+      const response = await scanAgentTasks("all");
       const now = new Date().toISOString();
-
-      for (const code of dashboardConfig.runOrder) {
-        if (channelEnabled[code] === false) {
-          continue;
-        }
-
-        const skill = byCode[code];
-        if (!skill?.id) {
-          errors.push(code);
-          continue;
-        }
-
-        try {
-          await runAgentSkill(skill.id);
-          setChannelScan((prev) => ({ ...prev, [code]: now }));
-        } catch (error) {
-          console.error(`Failed to run ${code} scan`, error);
-          errors.push(code);
-        }
-      }
-
+      setChannelScan((prev) => {
+        const next = { ...prev };
+        enabledCodes.forEach((code) => {
+          next[code] = now;
+        });
+        return next;
+      });
       await loadTasks();
-      if (errors.length > 0) {
-        setToastMessage(`Scan attempted with issues: ${errors.join(", ")}`);
-      } else {
-        setToastMessage("All enabled channels scanned.");
-      }
+      const count = Number(response?.data?.new_tasks || 0);
+      setToastMessage(`Scan complete: ${count} new task${count === 1 ? "" : "s"} found`);
     } catch (error) {
       console.error("Failed run all", error);
       setToastMessage("Scan failed. Retry in a moment.");
     } finally {
+      setChannelBusy((prev) => {
+        const next = { ...prev };
+        enabledCodes.forEach((code) => {
+          next[code] = false;
+        });
+        return next;
+      });
       setRunAllLoading(false);
     }
   };
 
-  const onSendMessage = () => {
-    openCommandCenter();
+  const submitChatMessage = async (rawText = "") => {
+    const messageText = `${rawText || chatInput}`.trim();
+    if (!messageText || chatThinking) {
+      return;
+    }
+
+    const userMessageId = `user-${Date.now()}`;
+    const thinkingId = `thinking-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const createdAt = new Date().toISOString();
+
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: userMessageId,
+        entryType: "user-message",
+        createdAt,
+        text: messageText,
+      },
+      {
+        id: thinkingId,
+        entryType: "thinking",
+        createdAt: new Date().toISOString(),
+        text: "Onyx is thinking...",
+      },
+    ]);
+    setChatInput("");
+    setChatThinking(true);
+
+    try {
+      const response = await sendAgentChat(messageText);
+      const assistantText =
+        response?.data?.message ||
+        response?.data?.response ||
+        CHAT_ERROR_MESSAGE;
+      const toolResults = Array.isArray(response?.data?.tool_results) ? response.data.tool_results : [];
+      const toolLines = toolResults
+        .map((result) => formatToolResultLine(result))
+        .filter(Boolean);
+
+      const fullAssistantText = toolLines.length > 0
+        ? `${assistantText}\n${toolLines.join("\n")}`
+        : assistantText;
+
+      setMessages((prev) => [
+        ...prev.filter((entry) => entry.id !== thinkingId),
+        {
+          id: `assistant-${Date.now()}`,
+          entryType: "agent-response",
+          createdAt: new Date().toISOString(),
+          text: fullAssistantText,
+        },
+      ]);
+
+      if (toolResults.length > 0) {
+        await loadTasks();
+      }
+    } catch (error) {
+      console.error("Failed to send agent chat", error);
+      const failureText = error?.response?.data?.detail || CHAT_ERROR_MESSAGE;
+      setMessages((prev) => [
+        ...prev.filter((entry) => entry.id !== thinkingId),
+        {
+          id: `assistant-error-${Date.now()}`,
+          entryType: "agent-response",
+          createdAt: new Date().toISOString(),
+          text: failureText,
+        },
+      ]);
+    } finally {
+      setChatThinking(false);
+    }
   };
 
   const onSuggestion = (text) => {
-    runCommandInCenter(text);
+    const normalized = `${text || ""}`.trim();
+    if (!normalized) {
+      return;
+    }
+    if (normalized.toLowerCase() === "scan all agents") {
+      runAll();
+      return;
+    }
+    setChatInput(normalized);
+    submitChatMessage(normalized);
   };
 
   const onAgentChannelToggle = (code, checked) => {
@@ -1440,6 +1528,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     }));
 
     if (!checked) {
+      setChannelBusy((prev) => ({ ...prev, [code]: false }));
       setJustActivatedChannel((current) => (current === code ? null : current));
       return;
     }
@@ -1449,6 +1538,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     }
 
     setJustActivatedChannel(code);
+    runChannelScan(code, { showToast: false });
 
     activateTimerRef.current = setTimeout(() => {
       setJustActivatedChannel((current) => (current === code ? null : current));
@@ -1457,13 +1547,24 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   };
 
   const getChannelCounts = (code) => {
-    const skillType = CODE_TO_SKILL[code];
-    const bucket = skillType ? summary.by_skill?.[skillType] : null;
-    const parsed = buildSummaryFromSkillBucket(bucket);
+    const parsed = tasks.reduce(
+      (acc, task) => {
+        if (task.agentType !== code) {
+          return acc;
+        }
+        if (isPendingTaskStatus(task.status)) {
+          acc.pending += 1;
+        }
+        if (task.status === "failed") {
+          acc.failed += 1;
+        }
+        return acc;
+      },
+      { pending: 0, failed: 0 }
+    );
     return {
-      pending: parsed.pending + parsed.awaitingInput,
-      statusText:
-        parsed.failed > 0 ? `Failed ${parsed.failed}` : `Active ${parsed.pending + parsed.awaitingInput}`,
+      pending: parsed.pending,
+      statusText: parsed.failed > 0 ? `Failed ${parsed.failed}` : `Active ${parsed.pending}`,
     };
   };
 
@@ -1522,6 +1623,14 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
             </Box>
             <Box sx={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 0.5 }}>
               <Typography className="dashboard-pending-pill">{`${pendingCount} pending`}</Typography>
+              <Button
+                size="small"
+                className="dashboard-run-all"
+                onClick={runAll}
+                disabled={runAllLoading}
+              >
+                {runAllLoading ? "Scanning..." : "Scan all agents"}
+              </Button>
             </Box>
           </Box>
         </Box>
@@ -1585,7 +1694,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                       <span className="log-entry-time log-entry-time-user" style={CHAT_FEED_TIMESTAMP_STYLE}>
                         {formatTime(entry.createdAt)}
                       </span>
-                      <span className="log-entry-icon log-entry-user-icon">â–¸</span>
+                      <span className="log-entry-icon log-entry-user-icon">{">"}</span>
                       <Typography className="log-entry-text-user">{entry.text}</Typography>
                     </Box>
                   );
@@ -1613,8 +1722,9 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
               const isDone = isCompletedTask(entry.status);
               const IconComponent = entry.icon || IconBookkeeping;
               const config = displayConfig.find((item) => item.code === entry.agentType);
-              const isUrgent = isPending && entry.priority === "high";
-              const urgentColor = isUrgent ? "#EF4444" : fsAccent;
+              const priorityMeta = getPriorityMeta(entry.priority);
+              const suggestedActions = Array.isArray(entry.suggestedActions) ? entry.suggestedActions : [];
+              const taskBusy = Boolean(rowBusy[entry.id]);
 
                 return (
                   <Box
@@ -1666,58 +1776,45 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                       </Typography>
                     ) : (
                       <Box
-                        className={`task-status-badge ${isUrgent ? "urgent" : "input"}`}
+                        className="task-status-badge"
                         style={{
-                          background: isUrgent ? "rgba(239,68,68,0.12)" : "rgba(245,158,11,0.12)",
-                          color: isUrgent ? "#EF4444" : "#F59E0B",
+                          background: priorityMeta.background,
+                          color: priorityMeta.color,
                         }}
                       >
-                        {isUrgent ? "Urgent" : "Input Needed"}
+                        {priorityMeta.label}
                       </Box>
                     )}
                   </Box>
 
                   {expandedTasks[entry.id] && isPending ? (
-                    <Box className="task-context" style={{ borderLeft: `3px solid ${urgentColor}` }}>
-                      <Typography className="task-context-block">{entry.content || entry.summary}</Typography>
+                    <Box className="task-context" style={{ borderLeft: `3px solid ${priorityMeta.color}` }}>
+                      <Typography className="task-context-block">{entry.details || entry.content || entry.summary}</Typography>
                       <Box className="task-context-suggestion">
                         <IconSparkle size={11} />
                         <Typography className="task-context-text" sx={{ fontStyle: "italic" }}>
                           {entry.suggestion}
                         </Typography>
                       </Box>
-                      <Box className="task-context-actions">
-                        <Button
-                          className="context-action-primary"
-                          disabled={Boolean(rowBusy[entry.id])}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            executePanelAction(entry, "run");
-                          }}
-                        >
-                          Execute
-                        </Button>
-                        <Button
-                          className="context-action-outline"
-                          disabled={Boolean(rowBusy[entry.id])}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            executePanelAction(entry, "input");
-                          }}
-                        >
-                          Add Input
-                        </Button>
-                        <Button
-                          className="context-action-outline"
-                          disabled={Boolean(rowBusy[entry.id])}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            executePanelAction(entry, "dismiss");
-                          }}
-                        >
-                          Dismiss
-                        </Button>
-                      </Box>
+                      {suggestedActions.length > 0 ? (
+                        <Box className="task-context-actions">
+                          {suggestedActions.map((action, actionIndex) => (
+                            <Button
+                              key={`${entry.id}-action-${actionIndex}`}
+                              className={actionIndex === 0 ? "context-action-primary" : "context-action-outline"}
+                              disabled={taskBusy}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                executeSuggestedAction(entry, actionIndex);
+                              }}
+                            >
+                              {taskBusy ? "Running..." : action?.label || `Action ${actionIndex + 1}`}
+                            </Button>
+                          ))}
+                        </Box>
+                      ) : (
+                        <Typography className="task-context-text">No suggested actions available.</Typography>
+                      )}
                     </Box>
                   ) : null}
                 </Box>
@@ -1732,18 +1829,23 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
             <span className="dashboard-chat-input-wrap">
               <input
                 className="dashboard-chat-input"
-                value=""
+                value={chatInput}
                 placeholder="Ask Onyx anything or give a command..."
-                readOnly
-                onFocus={onSendMessage}
-                onClick={onSendMessage}
+                onChange={(event) => setChatInput(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.shiftKey) {
+                    event.preventDefault();
+                    submitChatMessage();
+                  }
+                }}
               />
             </span>
             <Button
-              className="dashboard-send-btn active"
-              onClick={onSendMessage}
+              className={`dashboard-send-btn ${chatInput.trim() && !chatThinking ? "active" : ""}`}
+              onClick={() => submitChatMessage()}
+              disabled={!chatInput.trim() || chatThinking}
             >
-              Open
+              {chatThinking ? "Thinking..." : "Send"}
             </Button>
           </Box>
           <Box className="dashboard-suggestion-chips">
@@ -1810,12 +1912,22 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
               const isEnabled = channelEnabled[channel.code];
               const scanValue = channelScan[channel.code];
               const isActivated = justActivatedChannel === channel.code;
+              const isScanning = Boolean(channelBusy[channel.code]);
+              const isSelected = taskFilter === channel.code;
+              const statusLabel = isEnabled
+                ? isScanning
+                  ? "Scanning now..."
+                  : scanValue
+                    ? `Last scan: ${formatRelativeTime(scanValue, relativeNow)}`
+                    : "Last scan: --"
+                : "Offline";
 
               return (
               <Box
                 key={channel.code}
-                className={`dashboard-agent-card ${isEnabled ? "" : "offline"} ${isActivated ? "agent-activate-flash" : ""}`}
+                className={`dashboard-agent-card ${isEnabled ? "" : "offline"} ${isActivated ? "agent-activate-flash" : ""} ${isScanning ? "scanning" : ""} ${isSelected ? "selected" : ""}`}
                 sx={{ transition: isActivated ? "border-color 220ms ease" : undefined }}
+                onClick={() => setTaskFilter((previous) => (previous === channel.code ? "all" : channel.code))}
               >
                 <Box className="dashboard-agent-card-top">
                   <span className="dashboard-agent-card-icon" style={{ color: channel.color || fsAccent }}>
@@ -1837,14 +1949,11 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                 </Box>
                 <Typography className="agent-card-summary">{channel.summary}</Typography>
                 <Box className="agent-card-status">
-                  <span className="agent-status-dot" style={{ backgroundColor: isEnabled ? C.green : C.textSub }} />
-                  <Typography>
-                    {isEnabled
-                      ? scanValue
-                        ? `Last scan: ${formatTime(scanValue)}`
-                        : "Last scan: --"
-                      : "Offline"}
-                  </Typography>
+                  <span
+                    className={`agent-status-dot ${isEnabled ? "pulse" : ""}`}
+                    style={{ backgroundColor: isEnabled ? C.green : C.textSub }}
+                  />
+                  <Typography>{statusLabel}</Typography>
                 </Box>
               </Box>
             );

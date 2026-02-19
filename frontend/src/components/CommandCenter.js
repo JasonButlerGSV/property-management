@@ -255,11 +255,6 @@ export default function CommandCenter({
   const [taskRows, setTaskRows] = useState([]);
   const inputRef = useRef(null);
   const messageListRef = useRef(null);
-  const pendingTasksRef = useRef(taskRows);
-
-  useEffect(() => {
-    pendingTasksRef.current = taskRows;
-  }, [taskRows]);
 
   useEffect(() => {
     if (!open) return;
@@ -303,20 +298,6 @@ export default function CommandCenter({
     }
     return normalized;
   }, [onPendingTasksChange, onRefreshPendingTasks]);
-
-  useEffect(() => {
-    if (!open || !queuedCommand || isProcessing) return;
-    setInputValue(queuedCommand);
-    const timer = setTimeout(() => {
-      void (async () => {
-        await handleSend(queuedCommand);
-        if (typeof onConsumeQueuedCommand === "function") {
-          onConsumeQueuedCommand();
-        }
-      })();
-    }, 60);
-    return () => clearTimeout(timer);
-  }, [open, queuedCommand, isProcessing, onConsumeQueuedCommand]);
 
   const appendHistory = useCallback(
     (entry) => {
@@ -441,6 +422,20 @@ export default function CommandCenter({
     [appendHistory, inputValue, isProcessing, syncPendingTasks]
   );
 
+  useEffect(() => {
+    if (!open || !queuedCommand || isProcessing) return;
+    setInputValue(queuedCommand);
+    const timer = setTimeout(() => {
+      void (async () => {
+        await handleSend(queuedCommand);
+        if (typeof onConsumeQueuedCommand === "function") {
+          onConsumeQueuedCommand();
+        }
+      })();
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [open, queuedCommand, isProcessing, handleSend, onConsumeQueuedCommand]);
+
   const quickActions = useMemo(() => buildQuickActions(taskRows), [taskRows]);
   const pendingCount = taskRows.length;
   const hasConversation = Array.isArray(commandHistory) && commandHistory.length > 0;
@@ -458,6 +453,14 @@ export default function CommandCenter({
           "0%": { transform: "translate3d(-2%, -1%, 0) scale(1)" },
           "50%": { transform: "translate3d(1%, 2%, 0) scale(1.03)" },
           "100%": { transform: "translate3d(-1%, 1%, 0) scale(1.01)" },
+        },
+        "@keyframes commandPanelIn": {
+          "0%": { opacity: 0, transform: "scale(0.97)" },
+          "100%": { opacity: 1, transform: "scale(1)" },
+        },
+        "@keyframes commandPanelOut": {
+          "0%": { opacity: 1, transform: "scale(1)" },
+          "100%": { opacity: 0, transform: "scale(0.985)" },
         },
       }}
     >
@@ -502,6 +505,7 @@ export default function CommandCenter({
               py: { xs: 1.5, md: 2.1 },
               transform: "scale(1)",
               transition: "transform 200ms ease, opacity 200ms ease",
+              animation: open ? "commandPanelIn 200ms ease-out" : "commandPanelOut 150ms ease-in",
               maxHeight: { xs: "82vh", md: "75vh" },
               overflow: "hidden",
               display: "flex",
@@ -785,4 +789,3 @@ export default function CommandCenter({
     </Modal>
   );
 }
-
