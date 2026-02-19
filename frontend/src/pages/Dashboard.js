@@ -1,4 +1,4 @@
-﻿
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Box,
@@ -539,7 +539,7 @@ const formatToolResultLine = (toolResult) => {
 
   const payload = toolResult.result && typeof toolResult.result === "object" ? toolResult.result : {};
   if (payload.message) {
-    return `✓ ${payload.message}`;
+    return `? ${payload.message}`;
   }
 
   if (toolResult.skill === "get_vacancy_rate") {
@@ -550,7 +550,7 @@ const formatToolResultLine = (toolResult) => {
     return `Revenue (${payload.month || "current"}): charged $${payload.rent_charged || "0.00"}, collected $${payload.collected || "0.00"}`;
   }
 
-  return `✓ Executed ${toolResult.skill || "tool"}`;
+  return `? Executed ${toolResult.skill || "tool"}`;
 };
 
 const parseInlineBold = (text) => {
@@ -1187,6 +1187,20 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     MKT: true,
   });
   const [justActivatedChannel, setJustActivatedChannel] = useState(null);
+  const [channelBusy, setChannelBusy] = useState({});
+  const [chatInput, setChatInput] = useState("");
+  const [chatThinking, setChatThinking] = useState(false);
+  const [chatMessages, setChatMessages] = useState([]);
+  const formatRelativeTime = (ts, now) => {
+    if (!ts) return "--";
+    const diff = Math.floor((now - new Date(ts).getTime()) / 1000);
+    if (diff < 60) return "just now";
+    if (diff < 3600) return `${Math.floor(diff / 60)} min ago`;
+    if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+    return `${Math.floor(diff / 86400)}d ago`;
+  };
+  const CHAT_ERROR_MESSAGE = "Sorry, I couldn't process that command. Please try again.";
+  const [relativeNow, setRelativeNow] = useState(Date.now());
   const activateTimerRef = useRef(null);
   const activeAgentChannels = useMemo(
     () => {
@@ -1230,7 +1244,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
         "No action text yet."
       }`;
       const actionTaken = normalizedStatus === "completed" && actionMessage
-        ? (actionMessage.startsWith("✓") ? actionMessage : `✓ ${actionMessage}`)
+        ? (actionMessage.startsWith("?") ? actionMessage : `? ${actionMessage}`)
         : actionMessage;
 
       return {
@@ -1341,8 +1355,8 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
         response?.data?.result?.result?.message ||
         response?.data?.result?.message ||
         "Action executed.";
-      markTaskDoneLocal(task.id, `✓ ${actionMessage}`);
-      setToastMessage(`✓ ${actionMessage}`);
+      markTaskDoneLocal(task.id, `? ${actionMessage}`);
+      setToastMessage(`? ${actionMessage}`);
       await loadTasks();
     } catch (error) {
       console.error("Failed to execute suggested action", error);
@@ -1445,7 +1459,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     const thinkingId = `thinking-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const createdAt = new Date().toISOString();
 
-    setMessages((prev) => [
+    setChatMessages((prev) => [
       ...prev,
       {
         id: userMessageId,
@@ -1478,7 +1492,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
         ? `${assistantText}\n${toolLines.join("\n")}`
         : assistantText;
 
-      setMessages((prev) => [
+      setChatMessages((prev) => [
         ...prev.filter((entry) => entry.id !== thinkingId),
         {
           id: `assistant-${Date.now()}`,
@@ -1494,7 +1508,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     } catch (error) {
       console.error("Failed to send agent chat", error);
       const failureText = error?.response?.data?.detail || CHAT_ERROR_MESSAGE;
-      setMessages((prev) => [
+      setChatMessages((prev) => [
         ...prev.filter((entry) => entry.id !== thinkingId),
         {
           id: `assistant-error-${Date.now()}`,
