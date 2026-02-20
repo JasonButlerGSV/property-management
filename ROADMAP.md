@@ -74,6 +74,72 @@
 - [x] SP-specific quick action buttons (New Job, New Estimate, New Customer, Schedule, Dispatch, Pricebook)
 - [x] SP-specific command suggestions
 
+### AI Command Center & Agent System
+
+- [x] AI-powered command center with natural language chat (slash key shortcut)
+- [x] Dual LLM support: Anthropic Claude (primary) with OpenAI GPT-4.1-mini fallback
+- [x] Tool-calling agent architecture (skills execute real backend actions)
+- [x] 6 default agent channels: Collections, Leasing, Maintenance, Bookkeeping, Compliance, Marketing
+- [x] Agent profile CRUD with custom channel, icon color, description, skill selection
+- [x] Automated property scanning with configurable frequency (1-60 min intervals)
+- [x] AI-enhanced scanning (LLM rewrites scan results with contextual analysis)
+- [x] Channel-filtered skills in agent builder
+- [x] Skills library: send_notice, apply_late_fee, record_payment, get_overdue_tenants, approve_application, send_renewal_offer, assign_vendor, get_revenue_summary, generate_rent_charges, get_property_summary, get_vacancy_rate, send_message, email_tenants
+- [x] Agent task management (pending/in_progress/completed/dismissed)
+- [x] Task summary dashboard with per-channel breakdowns
+- [x] Custom skill backend model (template-based: send_email, generate_document, schedule_followup, update_status, log_note, send_sms)
+
+### Billing & Monetization
+
+- [x] Three-tier pricing model: Basic (free), Pro ($49/user/mo), Enterprise ($99/user/mo)
+- [x] Stripe subscription checkout session integration
+- [x] Stripe webhook handler (checkout.session.completed, subscription.updated, subscription.deleted, invoice.payment_failed)
+- [x] Stripe customer portal integration for subscription management
+- [x] Plan enforcement: unit limits, staff user limits, AI token budgets
+- [x] AI usage tracking model (AIUsageLog) with per-org token consumption
+- [x] AI usage summary API endpoint with monthly/daily/provider breakdowns
+- [x] ACH bank payment support for rent payments (us_bank_account via Stripe)
+
+### Admin & Settings
+
+- [x] Settings & Admin panel with 5 tabs: Organization, Billing & Plan, Team Members, AI & Agents, Data & Security
+- [x] Organization profile management (company name, property types, portfolio size)
+- [x] Plan upgrade/downgrade UI with 3-column plan comparison cards
+- [x] Team member management with role assignment and removal
+- [x] AI usage dashboard with token budget progress bars
+- [x] Role-based access control: Admin, Manager, Accountant, Maintenance, Read-only, Tenant, Vendor
+- [x] Permission classes: IsManagerOrAbove, IsAccountantOrAbove, IsMaintenanceStaff, CanAccessAccounting, IsNotReadOnly
+- [x] Module gating: accounting suite hidden for non-Enterprise plans, upgrade page for restricted features
+- [x] Plan limit enforcement on unit creation and user invitation
+
+### Registration & Onboarding
+
+- [x] Enhanced registration: company name, phone, property types (multi-select), portfolio size range, referral source
+- [x] Email verification flow via Resend with verification page
+- [x] Terms of Service and Privacy Policy pages (Onyx Systems LLC)
+- [x] Registration requires ToS/Privacy acceptance checkbox
+- [x] Onboarding wizard with "Import existing data" vs "Start fresh" choice
+- [x] CSV data import wizard for properties, tenants, leases, payments (with column mapping and preview)
+- [x] Password reset flow (forgot password + reset via email token)
+
+### Platform Hardening
+
+- [x] Light mode as default theme
+- [x] Theme-aware styling across all pages (Dashboard, Listings, Applications, Screenings, Leases, Tenants, Maintenance, Templates, Documents, Vendors, Messages, Accounting, Payments, Command Center)
+- [x] Sentry error monitoring integration (backend + frontend, env-var gated)
+- [x] API rate limiting on AI chat and scan endpoints
+- [x] Global API error handling with toast notifications
+- [x] Loading states (spinners) on key list pages
+- [x] SEO meta tags, Open Graph, Twitter cards
+- [x] Legal footer: © 2026 Onyx Systems LLC
+- [x] JWT HMAC key length warning noted (needs SECRET_KEY update for production)
+
+### Marketing & Listings
+
+- [x] Leads management with Kanban board
+- [x] Listing syndication framework
+- [x] Bills & Vendors management (bills tracking, vendor directory, work orders)
+
 ### In-progress (this cycle)
 
 - [ ] Replace Field Services placeholder screens with connected backend-backed CRUD flows
@@ -163,7 +229,24 @@
 
 ---
 
+## Phase 7: Immediate Priorities (Pre-Launch)
+
+- [ ] Create Stripe products and prices in Stripe Dashboard (Pro monthly/yearly, Enterprise monthly/yearly)
+- [ ] Register Stripe webhook endpoint in Stripe Dashboard and set STRIPE_WEBHOOK_SECRET
+- [ ] Configure production Resend API key in Railway
+- [ ] End-to-end production testing of signup -> verify -> onboarding -> first value flow
+- [ ] Landing page redesign for paid ad conversion
+- [ ] Update SECRET_KEY to 32+ byte key for production JWT security
+- [ ] Set up Sentry project and configure SENTRY_DSN in Railway for both backend and frontend
+- [ ] Seed data review: ensure demo account showcases all features effectively
+
+---
+
 ## Phase 2: SP Polish & Production Readiness 🔄
+
+### PM/Platform items moved to completed
+- [x] Fix Chart of Accounts tree display
+- [x] Bank account model and manual bank account management UI
 
 ### SP UI Polish (In Progress)
 - [ ] Schedule page: Fix calendar data rendering (jobs not appearing on Day/Week/Month views)
@@ -189,6 +272,7 @@
 ## Phase 3: Advanced Accounting Features
 
 ### Recurring & Automation
+- [x] Recurring transaction model with templates (model exists, scheduler pending)
 - [x] Recurring transaction scheduler (auto-create monthly expenses like mortgage, insurance)
 - [x] Late fee automation (auto-apply from LateFeeRule, create journal entries)
 - [x] Rent charge automation (auto-create monthly rent receivables)
@@ -225,11 +309,11 @@
 - [x] Auto-pay enrollment (recurring Stripe charges)
 
 ### Communication
-- [x] Configure Resend SMTP integration defaults and verification/reset mail flows
+- [x] Configure Resend email integration (done)
 - [ ] Complete Resend production sender hardening (domain verification + DNS monitoring)
 - [ ] SMS notifications (Twilio)
 - [ ] Tenant onboarding email sequence
-- [x] Rent reminder email automation command (3 days before, day of, overdue)
+- [x] Rent reminder emails (notification system wired)
 - [ ] Scheduler wiring/monitoring for rent reminder command in all environments
 
 ---

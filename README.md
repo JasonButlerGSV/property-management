@@ -43,10 +43,15 @@ Primary references for onboarding and planning:
   - `TransactionImport`, `ImportedTransaction`, `ClassificationRule`
   - `BankReconciliation`, `ReconciliationMatch`
   - `Lead`, `LeadActivity`, `AgentSkill`, `AgentTask`, `AgentChatMessage`
+  - `AgentProfile`, `AgentTask`, `AgentConversation`, `AIUsageLog`, `CustomSkill` (agent system models in `backend/properties/models.py`)
 - `backend/properties/serializers.py`
   - Domain serializers + read-only computed fields + validation for public screening/lease forms
 - `backend/properties/views.py`
   - Main API controllers using DRF viewsets and APIViews
+- `backend/properties/agent_views.py`
+  - Agent chat endpoint, scanning, task management, and skills execution
+- `backend/properties/agent_skills.py`
+  - Agent skills registry for tool-call execution
 - `backend/properties/mixins.py`
   - `OrganizationQuerySetMixin` for org-scoped queryset filtering
   - `resolve_request_organization` helper
@@ -159,6 +164,11 @@ Protected/admin endpoints are under `/api/` (JWT required unless noted), served 
 | Period + recurring | `/api/accounting/periods/`, `/api/accounting/periods/{id}/lock/`, `/api/accounting/periods/{id}/unlock/`, `/api/accounting/recurring/`, `/api/accounting/recurring/{id}/run/` | CRUD + POST | Landlord | Period lock checks and recurring template run |
 | Vendor ops | `/api/vendors/`, `/api/work-orders/`, `/api/vendor-invoices/`, `/api/vendor-portal/work-orders/`, `/api/vendor-portal/invoices/`, `/api/vendor-portal/dashboard/` | CRUD + action routes | Landlord, vendor | Vendor onboarding, assignment, invoicing, and portal execution |
 | Leads & tasks | `/api/leads/`, `/api/leads/{id}/schedule_tour/`, `/api/agent/tasks/{id}/approve/`, `/api/agent/tasks/{id}/execute/` | CRUD / action routes | Landlord | Lead conversion and AI task orchestration |
+| AI Agents | `/api/agent/chat/`, `/api/agent/tasks/`, `/api/agent/tasks/summary/`, `/api/agent-profiles/`, `/api/agent/scan-all/`, `/api/skills-library/` | GET / POST / PATCH / DELETE | JWT | Agent chat, task CRUD, scanning, profiles |
+| Billing | `/api/plans/`, `/api/billing/checkout/`, `/api/billing/portal/`, `/api/billing/webhook/` | GET / POST | JWT / Public (webhook) | Stripe subscription billing |
+| AI Usage | `/api/ai-usage/summary/` | GET | Landlord | Token consumption tracking |
+| Import | `/api/import/preview/`, `/api/import/confirm/` | POST | OrgAdmin | CSV data import wizard |
+| Custom Skills | `/api/custom-skills/` | CRUD | Landlord | Template-based custom agent skills |
 | Operations | `/api/expenses/`, `/api/accounting/late-fee-rules/`, `/api/maintenance-requests/`, `/api/messages/`, `/api/notifications/`, `/api/documents/` | CRUD / action routes | JWT | Operational/supporting modules |
 | Syndication | `/api/syndication/`, `/api/syndication/{id}/activate/`, `/api/syndication/{id}/pause/`, `/api/syndication/bulk-publish/`, `/api/syndication/feed/`, `/api/syndication/analytics/` | GET / POST / PATCH | JWT | Internal listing syndication management, feed publishing, and analytics |
 | SP customers | `/api/fs/customers/`, `/api/fs/customers/{id}/`, `/api/fs/customers/{id}/summary/` | CRUD + action routes | JWT | SP customer registry with source and type attributes |
@@ -347,7 +357,20 @@ Draft JE only
   -> set status=voided
 ```
 
-### 5) SP Work Order lifecycle
+### 5) Agent chat with tool execution
+
+```text
+User
+  -> POST /api/agent/chat/ (message + conversation_id)
+  -> Anthropic Claude (primary) or OpenAI GPT-4.1-mini (fallback)
+  -> LLM may request tool calls (e.g. get_overdue_tenants, send_notice)
+  -> agent_skills.py executes tool against real DB
+  -> Tool result returned to LLM for final response
+  -> AIUsageLog record created (tokens, cost, provider)
+  -> Response + conversation persisted
+```
+
+### 6) SP Work Order lifecycle
 
 ```text
 Created
@@ -358,7 +381,7 @@ Created
 Optional: Cancelled, On Hold
 ```
 
-### 6) SP Estimate flow
+### 7) SP Estimate flow
 
 ```text
 Draft
@@ -367,7 +390,7 @@ Draft
   -> Converted to Work Order
 ```
 
-### 7) SP Review flow
+### 8) SP Review flow
 
 ```text
 New review ingested
@@ -378,7 +401,7 @@ New review ingested
   -> status: flagged
 ```
 
-### 8) SP Campaign flow
+### 9) SP Campaign flow
 
 ```text
 Draft
@@ -388,7 +411,7 @@ Draft
   -> tracks: sent_count, opened_count, clicked_count
 ```
 
-### 9) Dashboard agent feed workflow
+### 10) Dashboard agent feed workflow
 
 ```text
 Dashboard user types command / reviews feed
@@ -398,7 +421,7 @@ Dashboard user types command / reviews feed
   -> optional api.previewAgentTask(taskId) for inline preview before execution
 ```
 
-### 10) Reporting from posted lines
+### 11) Reporting from posted lines
 
 ```text
 JournalEntry(status=posted)
@@ -412,7 +435,7 @@ JournalEntry(status=posted)
   -> running balances use account.normal_balance
 ```
 
-### 11) Org request context flow
+### 12) Org request context flow
 
 ```text
 Request
@@ -508,6 +531,12 @@ Backend expects env vars in `backend/.env`:
 - `SECRET_KEY`, `DEBUG`, `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`
 - `DATABASE_URL` (defaults to sqlite if unset)
 - `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`
+- `STRIPE_PRO_MONTHLY_PRICE_ID`, `STRIPE_PRO_YEARLY_PRICE_ID`, `STRIPE_ENT_MONTHLY_PRICE_ID`, `STRIPE_ENT_YEARLY_PRICE_ID`
+- `STRIPE_WEBHOOK_SECRET`
+- `ANTHROPIC_API_KEY` (primary LLM for agent chat)
+- `OPENAI_API_KEY` (fallback LLM for agent chat)
+- `SENTRY_DSN` (optional, backend)
+- `RESEND_API_KEY` (for transactional emails)
 - email settings: `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`
 - default SMTP host is `smtp.resend.com` when `EMAIL_HOST` is unset
 - optional `EMAIL_BACKEND` override
@@ -516,9 +545,21 @@ Frontend expects:
 
 - `REACT_APP_API_URL` (base API URL)
 - `REACT_APP_STRIPE_PUBLISHABLE_KEY`
+- `REACT_APP_SENTRY_DSN` (optional, frontend)
 - `frontend/src/services/domainContext.js` expects host-domain detection for PM/SP routing
 
 Both `onyx-pm.com` and `onyx-sp.com` point at the same frontend deployment; routing is resolved by host at runtime.
+
+## Pricing Model
+
+| Plan | Price | Units | Staff Users | AI Tokens/mo | Accounting Suite |
+|------|-------|-------|-------------|--------------|-----------------|
+| Basic | Free | 10 | 3 | Unlimited | No |
+| Pro | $49/user/mo | Unlimited | Unlimited | 500K (+ $0.01/1K overage) | No |
+| Enterprise | $99/user/mo | Unlimited | Unlimited | 2M (+ $0.008/1K overage) | Yes |
+
+All plans include payment processing with convenience fees and tenant screening ($35/check).
+"User" counts staff logins only (Admin, Manager, Accountant, Maintenance, Read-only). Tenant and vendor logins are free.
 
 ## Color Schemes
 
