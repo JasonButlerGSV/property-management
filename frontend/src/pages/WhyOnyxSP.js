@@ -253,7 +253,7 @@ export default function WhyOnyxSP() {
                       Payment Processing
                     </Typography>
                     <Typography variant="body2" sx={{ color: "#fff" }}>
-                      2.9% + 30¢
+                      2.9% + 30�
                     </Typography>
                   </Box>
                   <Box

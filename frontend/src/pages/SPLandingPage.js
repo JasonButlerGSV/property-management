@@ -1,5 +1,6 @@
 ﻿import { useState, useEffect, useRef, useCallback } from "react";
 import { Link } from "react-router-dom";
+import PublicNavBar from "../components/PublicNavBar";
 
 const P = "#14B8A6";
 const P_D = "#0D9488";
@@ -141,7 +142,7 @@ function HeroLogoAnimation({ isVisible }) {
 
 // --- SLOT MACHINE TEXT -------------------------------------------------
 function SlotText({ isVisible }) {
-  const products = ["PM", "HC", "NP", "POS"];
+  const products = ["SP", "HC", "NP", "POS"];
   const [currentIndex, setCurrentIndex] = useState(0);
   const [phase, setPhase] = useState("idle");
   const intervalRef = useRef(null);
@@ -161,7 +162,7 @@ function SlotText({ isVisible }) {
     return () => clearTimeout(intervalRef.current);
   }, [isVisible, phase]);
 
-  const display = phase === "landed" ? "AI" : products[currentIndex] || "PM";
+  const display = phase === "landed" ? "SP" : products[currentIndex] || "SP";
 
   return (
     <div style={{ width: 56, height: 42, overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center",
@@ -392,7 +393,7 @@ function InteractiveCommandCenter({ isVisible }) {
           </div>)}
         <div style={{ padding: "10px 22px", borderTop: `1px solid ${G[100]}`, display: "flex", gap: 8 }}>
           <div style={{ position: "relative", flex: 1 }}>
-            <span style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", fontSize: 13, color: G[400], pointerEvents: "none" }}>⌘</span>
+            <span style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", fontSize: 13, color: G[400], pointerEvents: "none" }}>?</span>
             <input ref={inputRef} type="text" value={inputVal} onChange={(e) => { setInputVal(e.target.value); setHasInteracted(true); }} onKeyDown={handleKeyDown}
               placeholder="Ask Onyx anything or give a command..." style={{ width: "100%", padding: "9px 14px 9px 30px", borderRadius: 8, border: `1px solid ${G[200]}`, fontSize: 13, color: G[800], background: G[50], outline: "none", fontFamily: "'Satoshi','DM Sans',sans-serif", transition: "border-color 0.15s" }}
               onFocus={(e) => e.target.style.borderColor = P} onBlur={(e) => e.target.style.borderColor = G[200]} />
@@ -478,9 +479,9 @@ function FeatureMini({ type }) {
   if (type === "estimates") return (
     <div style={box}>
       <div style={{ padding: "8px 12px", borderBottom: `1px solid ${G[100]}`, fontWeight: 600, fontSize: 12, color: G[900] }}>Estimate Pipeline</div>
-      {[{ id: "#2042", t: "Draft → Sent", s: "In Review", sc: BLUE },
-        { id: "#2041", t: "Sent → Approved", s: "Approved", sc: P },
-        { id: "#2040", t: "Approved → Converted", s: "Converted", sc: GREEN }].map((r, i) => (
+      {[{ id: "#2042", t: "Draft ? Sent", s: "In Review", sc: BLUE },
+        { id: "#2041", t: "Sent ? Approved", s: "Approved", sc: P },
+        { id: "#2040", t: "Approved ? Converted", s: "Converted", sc: GREEN }].map((r, i) => (
         <div key={i} style={{ padding: "6px 12px", borderBottom: `1px solid ${G[50]}`, display: "flex", alignItems: "center", gap: 8, fontSize: 11 }}>
           <span style={{ color: G[400], fontFamily: "monospace", fontSize: 10 }}>{r.id}</span>
           <span style={{ color: G[700], flex: 1, fontWeight: 500 }}>{r.t}</span>
@@ -525,20 +526,8 @@ function FeatureMini({ type }) {
   return null;
 }
 
-// --- NAV LOGO ----------------------------------------------------------
-function NavLogo() {
-  const [playCount, setPlayCount] = useState(0);
-  return (
-    <div style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer" }} onMouseEnter={() => setPlayCount(c => c + 1)}>
-      <GemAccordion key={playCount} size="nav" autoPlay={true} delay={0} variant="purple" />
-      <span style={{ fontWeight: 800, fontSize: 18, color: G[900], letterSpacing: "-0.04em" }}>onyx <span style={{ fontWeight: 400, color: G[300] }}>|</span> <span style={{ fontWeight: 500, color: G[500], fontSize: 16 }}>SP</span></span>
-    </div>
-  );
-}
-
 // --- MAIN PAGE ---------------------------------------------------------
 export default function SPLandingPage() {
-  const [scrollY, setScrollY] = useState(0);
   const [heroRef, heroVis] = useInView(0.05);
   const [statsRef, statsVis] = useInView(0.3);
   const [featRef, featVis] = useInView(0.08);
@@ -546,8 +535,6 @@ export default function SPLandingPage() {
   const [priceRef, priceVis] = useInView(0.1);
   const [whyRef, whyVis] = useInView(0.1);
   const [ctaRef, ctaVis] = useInView(0.1);
-
-  useEffect(() => { const h = () => setScrollY(window.scrollY); window.addEventListener("scroll", h, { passive: true }); return () => window.removeEventListener("scroll", h); }, []);
 
   const s1 = useCounter(10000, 1800, statsVis);
   const s2 = useCounter(997, 1600, statsVis);
@@ -578,24 +565,7 @@ export default function SPLandingPage() {
         input::placeholder{color:${G[400]};font-family:'Satoshi','DM Sans',sans-serif}
       `}</style>
 
-      {/* NAV */}
-      <nav style={{ position: "fixed", top: 0, left: 0, right: 0, zIndex: 100, padding: "0 40px", height: 64, display: "flex", alignItems: "center", justifyContent: "space-between",
-        background: scrollY > 20 ? "rgba(255,255,255,0.92)" : "transparent", backdropFilter: scrollY > 20 ? "blur(16px) saturate(180%)" : "none",
-        borderBottom: scrollY > 20 ? `1px solid ${G[100]}` : "1px solid transparent", transition: "all 0.35s cubic-bezier(0.16,1,0.3,1)" }}>
-        <NavLogo />
-        <div style={{ display: "flex", alignItems: "center", gap: 32 }}>
-          <Link to="/features/listings" style={{ fontSize: 14, color: G[600], textDecoration: "none", fontWeight: 500, transition: "color 0.15s" }}
-            onMouseEnter={(e) => e.target.style.color = G[900]} onMouseLeave={(e) => e.target.style.color = G[600]}>Features</Link>
-          <a href="#pricing" style={{ fontSize: 14, color: G[600], textDecoration: "none", fontWeight: 500, transition: "color 0.15s" }}
-            onMouseEnter={(e) => e.target.style.color = G[900]} onMouseLeave={(e) => e.target.style.color = G[600]}>Pricing</a>
-          <Link to="/why-onyx" style={{ fontSize: 14, color: G[600], textDecoration: "none", fontWeight: 500, transition: "color 0.15s" }}
-            onMouseEnter={(e) => e.target.style.color = G[900]} onMouseLeave={(e) => e.target.style.color = G[600]}>Why Onyx?</Link>
-           <Link to="/login?vertical=sp" style={{ fontSize: 14, color: G[700], textDecoration: "none", fontWeight: 600 }}>Log In</Link>
-          <Link to="/register?vertical=sp" style={{ fontSize: 14, color: "#fff", textDecoration: "none", fontWeight: 600, background: G[950], padding: "9px 22px", borderRadius: 8, boxShadow: "0 1px 3px rgba(0,0,0,0.12)", transition: "all 0.2s" }}
-            onMouseEnter={(e) => { e.target.style.transform = "translateY(-1px)"; e.target.style.boxShadow = "0 4px 12px rgba(0,0,0,0.15)"; }}
-            onMouseLeave={(e) => { e.target.style.transform = "translateY(0)"; e.target.style.boxShadow = "0 1px 3px rgba(0,0,0,0.12)"; }}>Get Started Free</Link>
-        </div>
-      </nav>
+      <PublicNavBar />
 
       {/* HERO */}
       <section ref={heroRef} style={{ paddingTop: 140, position: "relative", overflow: "hidden" }}>
@@ -620,7 +590,7 @@ export default function SPLandingPage() {
             <a href="https://demo.onyx-pm.com" target="_blank" rel="noopener noreferrer" style={{ fontSize: 16, color: P, textDecoration: "none", fontWeight: 600, padding: "14px 28px", borderRadius: 10, border: `1px solid ${P}30`, background: P_50, transition: "all 0.15s", display: "flex", alignItems: "center", gap: 8 }}
               onMouseEnter={(e) => { e.currentTarget.style.background = P_L; e.currentTarget.style.borderColor = `${P}50`; }}
               onMouseLeave={(e) => { e.currentTarget.style.background = P_50; e.currentTarget.style.borderColor = `${P}30`; }}>
-              <span style={{ fontSize: 18 }}>▶</span> Try the demo</a>
+              <span style={{ fontSize: 18 }}>?</span> Try the demo</a>
           </div>
           <p style={{ fontSize: 13, color: G[400], marginTop: 14, ...a(heroVis, 0.3) }}>Free up to 10 technicians · No credit card required</p>
         </div>
@@ -728,7 +698,7 @@ export default function SPLandingPage() {
                   <span style={{ fontSize: 13, fontWeight: 600, color: G[800] }}>Latest Review</span>
                   <span style={{ fontSize: 12, fontWeight: 700, color: AMBER, background: `${AMBER}12`, padding: "2px 10px", borderRadius: 8 }}>Needs Reply</span>
                 </div>
-                {[{ l: "Source", v: "Google Review", c: BLUE }, { l: "Rating", v: "★★★☆☆", c: AMBER }, { l: "Suggested Reply", v: "Ready", c: GREEN }].map((r, i) => (
+                {[{ l: "Source", v: "Google Review", c: BLUE }, { l: "Rating", v: "?????", c: AMBER }, { l: "Suggested Reply", v: "Ready", c: GREEN }].map((r, i) => (
                   <div key={i} style={{ display: "flex", justifyContent: "space-between", padding: "5px 0", borderTop: i > 0 ? `1px solid ${G[100]}` : "none" }}>
                     <span style={{ fontSize: 12, color: G[500] }}>{r.l}</span>
                     <span style={{ fontSize: 12, fontWeight: 600, color: r.c }}>{r.v}</span>
@@ -769,7 +739,7 @@ export default function SPLandingPage() {
                 </div>
                 {plan.items.map((item, j) => (
                   <div key={j} style={{ display: "flex", alignItems: "center", gap: 10, padding: "7px 0", fontSize: 14, color: plan.pop ? G[300] : G[600] }}>
-                    <span style={{ color: plan.pop ? P_L : P, fontSize: 13, fontWeight: 700 }}>✓</span> {item}
+                    <span style={{ color: plan.pop ? P_L : P, fontSize: 13, fontWeight: 700 }}>?</span> {item}
                   </div>))}
                 <button style={{ width: "100%", marginTop: 28, padding: "12px", borderRadius: 10, border: plan.pop ? "none" : `1px solid ${G[200]}`,
                   background: plan.pop ? "#fff" : "transparent", color: plan.pop ? G[950] : G[700], fontSize: 15, fontWeight: 700, cursor: "pointer", transition: "all 0.2s" }}>{plan.cta}</button>
@@ -830,57 +800,16 @@ export default function SPLandingPage() {
             <Link to="/register?vertical=sp" style={{ display: "inline-block", fontSize: 16, color: "#fff", textDecoration: "none", fontWeight: 700, background: G[950], padding: "14px 36px", borderRadius: 10, boxShadow: "0 4px 16px rgba(0,0,0,0.1)", transition: "all 0.2s" }}
               onMouseEnter={(e) => e.target.style.transform = "translateY(-2px)"} onMouseLeave={(e) => e.target.style.transform = "translateY(0)"}>Get Started Free</Link>
             <a href="https://demo.onyx-pm.com" target="_blank" rel="noopener noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 16, color: P, textDecoration: "none", fontWeight: 600, padding: "14px 28px", borderRadius: 10, border: `1px solid ${P}30`, background: P_50 }}>
-              <span style={{ fontSize: 18 }}>▶</span> Try the demo</a>
+              <span style={{ fontSize: 18 }}>?</span> Try the demo</a>
           </div>
         </div>
       </section>
 
       {/* FOOTER */}
-      <footer style={{ padding: "56px 40px 36px", borderTop: `1px solid ${G[100]}`, maxWidth: 1100, margin: "0 auto" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 36 }}>
-          <div>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
-              <div style={{ width: 20, height: 20, background: P, borderRadius: 4, transform: "rotate(45deg)" }} />
-              <span style={{ fontWeight: 800, fontSize: 16, color: G[900] }}>onyx <span style={{ fontWeight: 400, color: G[300] }}>|</span> <span style={{ fontWeight: 500, color: G[500] }}>SP</span></span>
-            </div>
-            <p style={{ fontSize: 14, color: G[500], maxWidth: 260, lineHeight: 1.6 }}>AI-native software for modern service businesses.</p>
-          </div>
-          <div style={{ display: "flex", gap: 48 }}>
-            {[{
-              t: "Product", links: [
-                { label: "Features", to: "/features/listings" },
-                { label: "Pricing", to: "/#pricing" },
-                { label: "Changelog", to: "/blog" },
-                { label: "Roadmap", to: "/about" },
-              ],
-            }, {
-              t: "Company", links: [
-                { label: "About", to: "/about" },
-                { label: "Blog", to: "/blog" },
-                { label: "Contact", to: "/about" },
-              ],
-            }, {
-              t: "Legal", links: [
-                { label: "Terms", to: "/terms" },
-                { label: "Privacy", to: "/privacy" },
-                { label: "Security", to: "/privacy" },
-              ],
-            }].map((col, i) => (
-              <div key={i}>
-                <div style={{ fontSize: 12, fontWeight: 700, color: G[900], marginBottom: 14, textTransform: "uppercase", letterSpacing: "0.06em" }}>{col.t}</div>
-                {col.links.map((link, j) => (
-                  <Link key={j} to={link.to} style={{ display: "block", fontSize: 14, color: G[500], textDecoration: "none", marginBottom: 10, transition: "color 0.15s" }}
-                    onMouseEnter={(e) => e.target.style.color = G[900]} onMouseLeave={(e) => e.target.style.color = G[500]}>{link.label}</Link>))}
-              </div>))}
-          </div>
-        </div>
-        <div style={{ borderTop: `1px solid ${G[100]}`, paddingTop: 24, display: "flex", justifyContent: "space-between", fontSize: 13, color: G[400] }}>
-          <span>© 2026 Onyx Systems LLC</span>
-          <span>Built in Knoxville, TN</span>
-        </div>
-      </footer>
+            <PublicFooter />
     </div>
   );
 }
+
 
 

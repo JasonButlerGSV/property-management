@@ -208,9 +208,9 @@ const getSortValueForPreset = (field, direction) => {
 const getCustomerType = (customer) => normalize(customer.type || customer.customer_type || "");
 
 const formatDate = (value) => {
-  if (!value) return "—";
+  if (!value) return "�";
   const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return "—";
+  if (Number.isNaN(parsed.getTime())) return "�";
   return new Intl.DateTimeFormat("en-US", {
     month: "short",
     day: "numeric",
@@ -219,9 +219,9 @@ const formatDate = (value) => {
 };
 
 const formatDateTime = (value) => {
-  if (!value) return "—";
+  if (!value) return "�";
   const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return "—";
+  if (Number.isNaN(parsed.getTime())) return "�";
   return new Intl.DateTimeFormat("en-US", {
     month: "short",
     day: "numeric",
@@ -916,7 +916,7 @@ function FSCustomers() {
             </Typography>
           </Stack>
           <Typography sx={{ mt: 1, fontSize: 24, color: "text.primary", fontWeight: 700 }}>
-            {stats.avgJobValue === null ? "—" : formatCurrency(stats.avgJobValue)}
+            {stats.avgJobValue === null ? "�" : formatCurrency(stats.avgJobValue)}
           </Typography>
         </Paper>
       </Stack>
@@ -1073,11 +1073,11 @@ function FSCustomers() {
                   const customerId = asId(customer.id);
                   const count = customer._jobCount;
                   const lastService = customer._lastService;
-                  const companyName = customer._companyName || "—";
+                  const companyName = customer._companyName || "�";
                   const showCompany = normalize(companyName) !== normalize(customer._displayName);
                   const phoneValue = formatPhone(customer.phone);
                   const emailValue = String(customer.email || "").trim();
-                  const cityState = customer._cityState || "—";
+                  const cityState = customer._cityState || "�";
                   const inactiveByRules = customer._jobCount === 0 && customer._hasNoService;
 
                   return (
@@ -1114,7 +1114,7 @@ function FSCustomers() {
                       </TableCell>
                        <TableCell>
                          <Typography color="text.secondary" sx={{ fontSize: "0.875rem" }}>
-                           {showCompany ? companyName : "—"}
+                           {showCompany ? companyName : "�"}
                          </Typography>
                        </TableCell>
                       <TableCell sx={{ minWidth: 190 }}>
@@ -1130,10 +1130,10 @@ function FSCustomers() {
                             </Link>
                           </Tooltip>
                         ) : (
-                          <Typography color="text.secondary">—</Typography>
+                          <Typography color="text.secondary">�</Typography>
                         )}
                       </TableCell>
-                      <TableCell>{phoneValue || "—"}</TableCell>
+                      <TableCell>{phoneValue || "�"}</TableCell>
                       <Tooltip title={customer._fullAddress || cityState}>
                         <TableCell>
                           <Typography noWrap sx={{ maxWidth: 160 }}>
@@ -1158,7 +1158,7 @@ function FSCustomers() {
                           </Link>
                         ) : (
                           <Typography variant="body2" color="text.disabled">
-                            —
+                            �
                           </Typography>
                         )}
                       </TableCell>

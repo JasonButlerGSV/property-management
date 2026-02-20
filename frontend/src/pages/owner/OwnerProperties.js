@@ -32,7 +32,7 @@ const formatDate = (value) =>
         day: "numeric",
         year: "numeric",
       })
-    : "—";
+    : "�";
 
 function OwnerProperties() {
   const [loading, setLoading] = useState(true);
@@ -111,7 +111,7 @@ function OwnerProperties() {
                 ) : null}
                 {(propertyItem.units || []).map((unitItem) => (
                   <TableRow key={unitItem.id}>
-                    <TableCell>{unitItem.number || "—"}</TableCell>
+                    <TableCell>{unitItem.number || "�"}</TableCell>
                     <TableCell>{unitItem.tenant_name || "Vacant"}</TableCell>
                     <TableCell align="right">{formatCurrency(unitItem.rent_amount)}</TableCell>
                     <TableCell>{formatDate(unitItem.lease_start)}</TableCell>

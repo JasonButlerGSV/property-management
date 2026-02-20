@@ -510,7 +510,7 @@ export default function AiAgent() {
                           alignItems: "center",
                         }}
                       >
-                        ✓ Created {message.tasksCreatedCount}{" "}
+                        ? Created {message.tasksCreatedCount}{" "}
                         <Link to="/dashboard" style={{ color: "#7C5CFC" }}>
                           tasks
                         </Link>{" "}

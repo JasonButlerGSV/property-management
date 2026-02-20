@@ -373,7 +373,7 @@ function LeadCard({ lead, onClick }) {
         }}
       >
         {propertyLabel}
-        {unitLabel ? ` · ${unitLabel}` : ""}
+        {unitLabel ? ` � ${unitLabel}` : ""}
       </Typography>
       <Box sx={{ display: "flex", alignItems: "center", gap: 0.8, mt: 0.8 }}>
         <Box sx={{ width: 8, height: 8, borderRadius: "50%", backgroundColor: priorityDot }} />
@@ -999,11 +999,11 @@ function Leads() {
         <>
           <Box sx={{ display: "flex", gap: 3, alignItems: "center", mb: 2, color: "text.secondary", fontSize: "0.8rem" }}>
             <span><strong>{filtered.length}</strong> leads</span>
-            <span>·</span>
+            <span>�</span>
             <span><strong>{newCount}</strong> new</span>
-            <span>·</span>
+            <span>�</span>
             <span><strong>{conversionRate}%</strong> conversion</span>
-            <span>·</span>
+            <span>�</span>
             <span style={{ color: overdueCount > 0 ? "#ef4444" : "inherit" }}>
               <strong>{overdueCount}</strong> overdue
             </span>
@@ -1281,7 +1281,7 @@ function Leads() {
                         <TableCell>
                           <Typography variant="body2" sx={{ color: "text.primary" }}>
                             {propertyLabel}
-                            {unitLabel ? ` · ${unitLabel}` : ""}
+                            {unitLabel ? ` � ${unitLabel}` : ""}
                           </Typography>
                         </TableCell>
                         <TableCell>
@@ -1308,7 +1308,7 @@ function Leads() {
                         </TableCell>
                         <TableCell>
                           <Typography variant="body2" sx={{ color: "text.primary" }}>
-                            {lead.tour_date ? formatDateTime(lead.tour_date) : "—"}
+                            {lead.tour_date ? formatDateTime(lead.tour_date) : "�"}
                           </Typography>
                         </TableCell>
                         <TableCell>
@@ -1319,7 +1319,7 @@ function Leads() {
                               fontWeight: isFollowUpOverdue ? 600 : 400,
                             }}
                           >
-                            {lead.next_follow_up ? formatDateTime(lead.next_follow_up) : "—"}
+                            {lead.next_follow_up ? formatDateTime(lead.next_follow_up) : "�"}
                           </Typography>
                         </TableCell>
                         <TableCell>
@@ -1524,7 +1524,7 @@ function Leads() {
                     </Typography>
                     <Typography variant="body2" sx={{ color: "text.primary", mt: 0.5 }}>
                       {getLeadPropertyName(selectedLead) || "General"}
-                      {getLeadUnitName(selectedLead) ? ` · ${getLeadUnitName(selectedLead)}` : ""}
+                      {getLeadUnitName(selectedLead) ? ` � ${getLeadUnitName(selectedLead)}` : ""}
                     </Typography>
                   </Paper>
                   <Paper sx={{ flex: 1, backgroundColor: "background.paper", border: "1px solid", borderColor: "divider", p: 1.2 }}>
@@ -1534,7 +1534,7 @@ function Leads() {
                     <Typography variant="body2" sx={{ color: "text.primary", mt: 0.5 }}>
                       {selectedLead?.budget_min || selectedLead?.budget_max
                         ? `${currency(selectedLead?.budget_min || 0)} - ${currency(selectedLead?.budget_max || 0)}`
-                        : "—"}
+                        : "�"}
                     </Typography>
                   </Paper>
                   <Paper sx={{ flex: 1, backgroundColor: "background.paper", border: "1px solid", borderColor: "divider", p: 1.2 }}>
@@ -1958,10 +1958,10 @@ function Leads() {
                         </Typography>
                         <Typography variant="body2" sx={{ color: "text.secondary" }}>
                           Property: {getLeadPropertyName(selectedLead) || "General"}{" "}
-                          {getLeadUnitName(selectedLead) ? `· ${getLeadUnitName(selectedLead)}` : ""}
+                          {getLeadUnitName(selectedLead) ? `� ${getLeadUnitName(selectedLead)}` : ""}
                         </Typography>
                         <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                          Bedrooms needed: {selectedLead?.bedrooms_needed || "—"}
+                          Bedrooms needed: {selectedLead?.bedrooms_needed || "�"}
                         </Typography>
                         <Typography variant="body2" sx={{ color: "text.secondary" }}>
                           Budget: {selectedLead?.budget_min || selectedLead?.budget_max
@@ -1975,7 +1975,7 @@ function Leads() {
                           Stage: {toTitle(normalizeStage(selectedLead?.stage || "new"))}
                         </Typography>
                         <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                          Notes: {selectedLead?.notes || "—"}
+                          Notes: {selectedLead?.notes || "�"}
                         </Typography>
                         {selectedLead?.lost_reason ? (
                           <Typography variant="body2" sx={{ color: "text.secondary" }}>

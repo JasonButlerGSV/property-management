@@ -629,7 +629,7 @@ function PaymentHistoryTab({ reloadKey }) {
         }}
       >
         <Typography color="text.secondary" variant="body2">
-          Showing {count ? (page - 1) * PAGE_SIZE + 1 : 0} –
+          Showing {count ? (page - 1) * PAGE_SIZE + 1 : 0} �
           {Math.min(page * PAGE_SIZE, count)} of {count}
         </Typography>
         <Stack direction="row" spacing={1} alignItems="center">

@@ -72,23 +72,23 @@ const featureCards = [
 const faqItems = [
   {
     q: "How does Onyx PM pricing work?",
-    a: "Onyx PM is free to use — no monthly subscription fees, no setup costs. You only pay when you process a rent payment through Stripe (standard processing fees apply) or run a tenant screening report. If you need advanced features like full double-entry accounting, bank reconciliation, and multi-entity support, you can upgrade to our Enterprise plan.",
+    a: "Onyx PM is free to use � no monthly subscription fees, no setup costs. You only pay when you process a rent payment through Stripe (standard processing fees apply) or run a tenant screening report. If you need advanced features like full double-entry accounting, bank reconciliation, and multi-entity support, you can upgrade to our Enterprise plan.",
   },
   {
     q: "Is my data secure?",
-    a: "Onyx PM is a modern, multi-tenant SaaS application hosted on secure cloud infrastructure. Each organization's data is fully isolated at the application layer. All connections are encrypted via TLS, and sensitive credentials are never stored in plaintext. Payment processing is handled entirely by Stripe — we never see or store your tenants' card numbers.",
+    a: "Onyx PM is a modern, multi-tenant SaaS application hosted on secure cloud infrastructure. Each organization's data is fully isolated at the application layer. All connections are encrypted via TLS, and sensitive credentials are never stored in plaintext. Payment processing is handled entirely by Stripe � we never see or store your tenants' card numbers.",
   },
   {
     q: "What can tenants do on the platform?",
-    a: "Tenants get their own portal where they can pay rent online (including auto-pay enrollment), view their lease details and documents, submit and track maintenance requests in real time, and message their landlord directly. They can also sign leases and submit rental applications through secure, tokenized links — no account required.",
+    a: "Tenants get their own portal where they can pay rent online (including auto-pay enrollment), view their lease details and documents, submit and track maintenance requests in real time, and message their landlord directly. They can also sign leases and submit rental applications through secure, tokenized links � no account required.",
   },
   {
     q: "How does rent collection work?",
-    a: "Tenants pay rent online through Stripe from their tenant portal. You can also enable auto-pay so tenants are charged automatically each month on a day they choose. Every payment is automatically recorded in your books — Onyx PM creates the ledger entries, updates balances, and applies late fees based on rules you set.",
+    a: "Tenants pay rent online through Stripe from their tenant portal. You can also enable auto-pay so tenants are charged automatically each month on a day they choose. Every payment is automatically recorded in your books � Onyx PM creates the ledger entries, updates balances, and applies late fees based on rules you set.",
   },
   {
     q: "What's the AI assistant?",
-    a: "Every Onyx PM account comes with Onyx AI — a built-in assistant that knows your entire portfolio. Ask it questions like \"who's behind on rent?\" or \"which leases expire soon?\" and it answers instantly using your real data. You can also run automated scans for collections, leasing, maintenance, bookkeeping, and compliance — Onyx AI creates a task for each finding and waits for your approval before taking action.",
+    a: "Every Onyx PM account comes with Onyx AI � a built-in assistant that knows your entire portfolio. Ask it questions like \"who's behind on rent?\" or \"which leases expire soon?\" and it answers instantly using your real data. You can also run automated scans for collections, leasing, maintenance, bookkeeping, and compliance � Onyx AI creates a task for each finding and waits for your approval before taking action.",
   },
 ];
 
@@ -570,10 +570,10 @@ function MarketingMockup() {
         ))}
       </Box>
       {[
-        { unit: "Unit 101 · Downtown Loft", rent: "$1,800/mo", status: "Listed", views: "128" },
-        { unit: "Unit 204 · Harbor View", rent: "$2,200/mo", status: "Pending", views: "94" },
-        { unit: "Unit 305 · Sunset Studio", rent: "$1,250/mo", status: "Draft", views: "56" },
-        { unit: "Unit 112 · Park Place", rent: "$2,000/mo", status: "Listed", views: "71" },
+        { unit: "Unit 101 � Downtown Loft", rent: "$1,800/mo", status: "Listed", views: "128" },
+        { unit: "Unit 204 � Harbor View", rent: "$2,200/mo", status: "Pending", views: "94" },
+        { unit: "Unit 305 � Sunset Studio", rent: "$1,250/mo", status: "Draft", views: "56" },
+        { unit: "Unit 112 � Park Place", rent: "$2,000/mo", status: "Listed", views: "71" },
       ].map((listing, i) => (
         <Box
           key={i}
@@ -634,10 +634,10 @@ function LeasingMockup() {
         ))}
       </Box>
       {[
-        "Sarah Chen · Harbor View 2BR · Applied 2 days ago",
-        "James Wilson · Downtown Loft · Screening in progress",
-        "Maria Garcia · Sunset Studio · Approved, pending lease",
-        "Alex Kim · Park Place 3BR · Lease sent for signing",
+        "Sarah Chen � Harbor View 2BR � Applied 2 days ago",
+        "James Wilson � Downtown Loft � Screening in progress",
+        "Maria Garcia � Sunset Studio � Approved, pending lease",
+        "Alex Kim � Park Place 3BR � Lease sent for signing",
       ].map((item, i) => (
         <Box
           key={i}
@@ -675,7 +675,7 @@ function AccountingMockup() {
     <Box sx={{ width: "100%", height: "100%", p: 3, display: "flex", flexDirection: "column", gap: 2 }}>
       <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <Typography variant="subtitle2" sx={{ color: "rgba(255,255,255,0.5)" }}>
-          Accounting · Transactions
+          Accounting � Transactions
         </Typography>
         <Box sx={{ display: "flex", gap: 1 }}>
           <Chip
@@ -761,7 +761,7 @@ function MaintenanceMockup() {
         >
           <Box>
             <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.5)", fontWeight: 600 }}>
-              {req.unit} · {req.issue}
+              {req.unit} � {req.issue}
             </Typography>
           </Box>
           <Box sx={{ display: "flex", gap: 1, alignItems: "center" }}>

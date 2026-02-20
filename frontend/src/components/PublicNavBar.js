@@ -30,6 +30,7 @@ export default function PublicNavBar() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileFeaturesOpen, setMobileFeaturesOpen] = useState(false);
   const [featuresMenuOpen, setFeaturesMenuOpen] = useState(false);
+  const [isScrolled, setIsScrolled] = useState(false);
   const isSP = isSPDomain();
   const ctaColor = isSP ? "#14B8A6" : "#6347f5";
   const ctaHoverColor = isSP ? "#0D9488" : "#5539d9";
@@ -37,9 +38,33 @@ export default function PublicNavBar() {
   const featureDropdownGlow = isSP ? `0 0 12px ${ctaColor}cc` : "0 0 12px rgba(124, 92, 252, 0.8)";
   const featureDropdownShadow = isSP ? `0 0 0 1px rgba(20, 184, 166, 0.15)` : "0 0 0 1px rgba(124, 92, 252, 0.15)";
   const ctaText = isSP ? "Register" : "Get Started Free";
-  const brandText = isSP ? "ONYX SP" : "ONYX PM";
+  const logoVariant = isSP ? "sp" : "ai";
+  const brandText = isSP ? "Onyx SP" : "Onyx AI";
   const theme = useMuiTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("md"));
+  const isDarkMode = theme.palette.mode === "dark";
+  const logoTextColor = isDarkMode ? "#e8e8ec" : "#0a0a0f";
+  const logoStoneColor = isSP ? "#14B8A6" : isDarkMode ? "#7c3aed" : "#000000";
+  const logoBadgeColor = isSP ? "#14B8A6" : "#9CA3AF";
+  const logoSeparatorColor = isSP ? "#14B8A6" : "#9CA3AF";
+  const navbarBg = isScrolled ? (isDarkMode ? "rgba(10, 10, 15, 0.96)" : "#ffffff") : "transparent";
+  const navbarBorder = isScrolled ? (isDarkMode ? "1px solid rgba(255,255,255,0.08)" : "1px solid #e5e7eb") : "none";
+  const navbarShadow = isScrolled ? (isDarkMode ? "0 12px 24px rgba(0,0,0,0.35)" : "0 12px 24px rgba(15, 23, 42, 0.08)") : "none";
+  const navbarBackdrop = isScrolled ? "blur(20px)" : "none";
+  const navTextColor = theme.palette.text.secondary;
+  const navTextHoverColor = theme.palette.text.primary;
+  const iconColor = theme.palette.text.primary;
+  const featureDropdownBg = isDarkMode ? "rgba(10, 10, 15, 0.95)" : "rgba(255, 255, 255, 0.98)";
+  const featureDropdownBorder = isDarkMode ? "1px solid rgba(255, 255, 255, 0.06)" : `1px solid ${theme.palette.divider}`;
+  const featureDropdownTextColor = isDarkMode ? "#fff" : theme.palette.text.primary;
+  const featureDropdownTextSecondary = theme.palette.text.secondary;
+  const featureDropdownShadowColor = isDarkMode ? "rgba(255,255,255,0.2)" : "rgba(15,23,42,0.2)";
+  const drawerPaperBg = isDarkMode ? "rgb(10, 10, 10)" : "#ffffff";
+  const drawerTextColor = theme.palette.text.primary;
+  const drawerHoverTextColor = isDarkMode ? "#fff" : theme.palette.text.primary;
+  const drawerHoverBg = isDarkMode ? "rgba(255,255,255,0.04)" : "rgba(15,23,42,0.06)";
+  const drawerSecondaryTextColor = isDarkMode ? "#cfd3dc" : theme.palette.text.secondary;
+  const drawerMetaTextColor = isDarkMode ? "rgba(255,255,255,0.7)" : "rgba(15,23,42,0.7)";
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -48,11 +73,26 @@ export default function PublicNavBar() {
     setMobileFeaturesOpen(false);
   }, [location.pathname, location.search]);
 
+  useEffect(() => {
+    const updateNavState = () => setIsScrolled(typeof window !== "undefined" && window.scrollY > 20);
+    updateNavState();
+    window.addEventListener("scroll", updateNavState);
+    return () => window.removeEventListener("scroll", updateNavState);
+  }, []);
+
   const navLinks = [
-    { label: "Why Onyx?", href: "/why-onyx" },
+    { label: "Why Onyx?", href: "#features" },
     { label: "Pricing", href: "#pricing" },
     { label: "FAQ", href: "#faq" },
   ].filter((link) => !(isSP && link.label === "Browse Listings"));
+
+  const handleFeaturesClick = () => {
+    if (location.pathname === "/") {
+      document.getElementById("features")?.scrollIntoView({ behavior: "smooth" });
+    } else {
+      navigate("/#features");
+    }
+  };
 
   const handlePricingClick = () => {
     if (location.pathname === "/") {
@@ -89,10 +129,12 @@ export default function PublicNavBar() {
           left: 0,
           right: 0,
           zIndex: 1100,
-          backgroundColor: "rgba(10, 10, 15, 0.85)",
-          backdropFilter: "blur(20px)",
-          WebkitBackdropFilter: "blur(20px)",
-          borderBottom: "1px solid rgba(255, 255, 255, 0.06)",
+          backgroundColor: navbarBg,
+          backdropFilter: navbarBackdrop,
+          WebkitBackdropFilter: navbarBackdrop,
+          borderBottom: navbarBorder,
+          boxShadow: navbarShadow,
+          transition: "background-color 220ms ease, border-color 220ms ease, box-shadow 220ms ease, backdrop-filter 220ms ease",
           height: "64px",
           display: "flex",
           alignItems: "center",
@@ -107,14 +149,18 @@ export default function PublicNavBar() {
               sx={{ textDecoration: "none", display: "flex", alignItems: "center", cursor: "pointer", color: "inherit" }}
             >
               <OnyxLogo
-                variant={isSP ? "sp" : "pm"}
+                variant={logoVariant}
                 size={isMobile ? "small" : "default"}
                 showLabel
                 title={brandText}
+                textColor={logoTextColor}
+                stoneColor={logoStoneColor}
+              labelColor={logoBadgeColor}
+              separatorColor={logoSeparatorColor}
               />
             </MuiLink>
             {isMobile ? (
-              <IconButton onClick={() => setMobileMenuOpen(true)} sx={{ color: "#fff" }} aria-label="Open menu">
+              <IconButton onClick={() => setMobileMenuOpen(true)} sx={{ color: iconColor }} aria-label="Open menu">
                 <MenuIcon />
               </IconButton>
             ) : (
@@ -130,11 +176,11 @@ export default function PublicNavBar() {
                     size="small"
                     onClick={() => setFeaturesMenuOpen((open) => !open)}
                     sx={{
-                      color: "#878C9E",
+                      color: navTextColor,
                       minWidth: "auto",
                       textTransform: "none",
                       fontSize: 13,
-                      "&:hover": { color: "#fff" },
+                      "&:hover": { color: navTextHoverColor },
                     }}
                   >
                     Features
@@ -148,14 +194,16 @@ export default function PublicNavBar() {
                         left: "50%",
                         transform: "translateX(-50%)",
                         width: "880px",
-                        backgroundColor: "rgba(10, 10, 15, 0.95)",
+                        backgroundColor: featureDropdownBg,
                         backdropFilter: "blur(20px)",
                         WebkitBackdropFilter: "blur(20px)",
                         borderTop: "none",
-                        border: "1px solid rgba(255, 255, 255, 0.06)",
+                        border: featureDropdownBorder,
                         borderTopColor: "transparent",
                         borderRadius: "0 0 12px 12px",
-                        boxShadow: "0 12px 32px rgba(0, 0, 0, 0.5)",
+                          boxShadow: isDarkMode
+                            ? "0 12px 32px rgba(0, 0, 0, 0.5)"
+                            : `0 12px 32px ${featureDropdownShadowColor}`,
                         p: "20px",
                         display: "grid",
                         gridTemplateColumns: "repeat(2, 1fr)",
@@ -173,8 +221,8 @@ export default function PublicNavBar() {
                               handleNavClick(item.route, event);
                             }}
                             sx={{
-                              textDecoration: "none",
-                              color: "#fff",
+                               textDecoration: "none",
+                               color: featureDropdownTextColor,
                               borderRadius: "8px",
                               p: "14px 16px",
                               display: "flex",
@@ -193,26 +241,29 @@ export default function PublicNavBar() {
                           >
                             <Icon
                               className="feature-dropdown-icon"
-                              sx={{
-                                color: featureDropdownIconColor,
-                                fontSize: 36,
+                                sx={{
+                                  color: featureDropdownIconColor,
+                                  fontSize: 36,
                                 mt: "2px",
                                 flexShrink: 0,
                                 filter: `drop-shadow(0 0 8px rgba(${isSP ? "20, 184, 166" : "124, 92, 252"}, 0.6))`,
                               }}
                             />
                             <Box sx={{ minWidth: 0 }}>
-                              <Typography variant="body1" sx={{ fontWeight: 600, color: "#fff", lineHeight: 1.3 }}>
+                              <Typography
+                                variant="body1"
+                                sx={{ fontWeight: 600, color: featureDropdownTextColor, lineHeight: 1.3 }}
+                              >
                                 {item.title}
                               </Typography>
                               <Typography
                                 variant="body2"
-                                sx={{
-                                  mt: "2px",
-                                  color: "text.secondary",
-                                  lineHeight: 1.4,
-                                }}
-                              >
+                                 sx={{
+                                   mt: "2px",
+                                   color: featureDropdownTextSecondary,
+                                   lineHeight: 1.4,
+                                 }}
+                                >
                                 {item.description}
                               </Typography>
                             </Box>
@@ -225,6 +276,7 @@ export default function PublicNavBar() {
                 {navLinks.map((link) => {
                   const isPricing = link.label === "Pricing";
                   const isFaq = link.label === "FAQ";
+                  const isFeatures = link.label === "Why Onyx?";
                   const linkPath = link.href;
 
                   return (
@@ -233,16 +285,18 @@ export default function PublicNavBar() {
                       href={isPricing ? "#pricing" : isFaq ? "#faq" : undefined}
                       component={isPricing || isFaq ? "button" : "button"}
                       onClick={
-                        isPricing
-                          ? handlePricingClick
-                          : isFaq
-                          ? handleFaqClick
-                          : (event) => handleNavClick(linkPath, event)
-                      }
-                      underline="none"
-                      sx={{ fontSize: 13, color: "#878C9E", "&:hover": { color: "#fff" } }}
+                    isPricing
+                      ? handlePricingClick
+                      : isFaq
+                      ? handleFaqClick
+                      : isFeatures
+                      ? handleFeaturesClick
+                      : (event) => handleNavClick(linkPath, event)
+                    }
+                    underline="none"
+                    sx={{ fontSize: 13, color: navTextColor, "&:hover": { color: navTextHoverColor } }}
                     >
-                      {link.label}
+                    {link.label}
                     </MuiLink>
                   );
                 })}
@@ -251,10 +305,13 @@ export default function PublicNavBar() {
                   to="/login"
                   size="small"
                   sx={{
-                    color: isSP ? ctaColor : "#fff",
-                    borderColor: isSP ? `${ctaColor}66` : "transparent",
+                    color: isSP ? ctaColor : navTextColor,
+                    borderColor: isSP ? `${ctaColor}66` : theme.palette.text.secondary,
                     fontWeight: 500,
-                    "&:hover": { color: isSP ? ctaHoverColor : "#fff", borderColor: isSP ? ctaHoverColor : "transparent" },
+                    "&:hover": {
+                      color: isSP ? ctaHoverColor : navTextHoverColor,
+                      borderColor: isSP ? ctaHoverColor : navTextHoverColor,
+                    },
                   }}
                 >
                   Login
@@ -266,8 +323,10 @@ export default function PublicNavBar() {
                   variant="contained"
                   sx={{
                     px: 1.8,
-                    backgroundColor: ctaColor,
-                    "&:hover": { backgroundColor: ctaHoverColor },
+                    backgroundColor: "#111",
+                    color: "#fff",
+                    border: "none",
+                    "&:hover": { backgroundColor: "#333" },
                   }}
                 >
                   {ctaText}
@@ -282,22 +341,35 @@ export default function PublicNavBar() {
         anchor="right"
         open={mobileMenuOpen}
         onClose={() => setMobileMenuOpen(false)}
-        PaperProps={{ sx: { width: { xs: "85vw", sm: 250 }, maxWidth: 300, background: "#0a0a0a", p: 1.2, color: "#fff" } }}
+        PaperProps={{
+          sx: {
+            width: { xs: "85vw", sm: 250 },
+            maxWidth: 300,
+            background: drawerPaperBg,
+            p: 1.2,
+            color: drawerTextColor,
+            borderLeft: isDarkMode ? "1px solid rgba(255,255,255,0.08)" : `1px solid ${theme.palette.divider}`,
+          },
+        }}
       >
         <Box sx={{ display: "flex", justifyContent: "flex-end", px: 0.6, mb: 1 }}>
-          <IconButton onClick={() => setMobileMenuOpen(false)} sx={{ color: "#fff" }}>
+          <IconButton onClick={() => setMobileMenuOpen(false)} sx={{ color: drawerTextColor }}>
             <CloseIcon />
           </IconButton>
         </Box>
         <List>
           <ListItemButton
             onClick={() => setMobileFeaturesOpen((open) => !open)}
-            sx={{ borderRadius: 1, color: "#fff", "&:hover": { color: "#fff", backgroundColor: "rgba(255,255,255,0.04)" } }}
+            sx={{
+              borderRadius: 1,
+              color: drawerTextColor,
+              "&:hover": { color: drawerHoverTextColor, backgroundColor: drawerHoverBg },
+            }}
           >
-            <ListItemText primary="Features" primaryTypographyProps={{ fontSize: 14, color: "#fff" }} />
+            <ListItemText primary="Features" primaryTypographyProps={{ fontSize: 14, color: drawerTextColor }} />
             <ExpandMoreIcon
               sx={{
-                color: "#878C9E",
+                color: navTextColor,
                 transition: "transform 0.2s ease",
                 transform: mobileFeaturesOpen ? "rotate(180deg)" : "rotate(0deg)",
               }}
@@ -314,22 +386,29 @@ export default function PublicNavBar() {
                     setMobileFeaturesOpen(false);
                     handleNavClick(item.route);
                   }}
-                  sx={{ borderRadius: 1, ml: 2, mt: 0.4, color: "#878C9E", "&:hover": { color: "#fff" } }}
-                >
+                   sx={{
+                     borderRadius: 1,
+                     ml: 2,
+                     mt: 0.4,
+                     color: drawerSecondaryTextColor,
+                     "&:hover": { color: drawerHoverTextColor },
+                   }}
+                 >
                   <ListItemText
                     primary={item.title}
                     secondary={item.description}
-                    primaryTypographyProps={{ fontSize: 14, color: "#e5e7eb" }}
-                    secondaryTypographyProps={{ fontSize: 11, color: "#6b7280" }}
+                    primaryTypographyProps={{ fontSize: 14, color: drawerTextColor }}
+                    secondaryTypographyProps={{ fontSize: 11, color: drawerMetaTextColor }}
                   />
                 </ListItemButton>
-              ))}
+                ))}
             </List>
           </Collapse>
           {navLinks.map((link) => {
             const isPricing = link.label === "Pricing";
             const isFaq = link.label === "FAQ";
-            const isSectionLink = isPricing || isFaq;
+            const isFeatures = link.label === "Why Onyx?";
+            const isSectionLink = isPricing || isFaq || isFeatures;
 
             return (
                 <ListItemButton
@@ -342,13 +421,15 @@ export default function PublicNavBar() {
                         handlePricingClick();
                       } else if (isFaq) {
                         handleFaqClick();
+                      } else if (isFeatures) {
+                        handleFeaturesClick();
                       }
                     } else {
                       handleNavClick(link.href);
                     }
                   }}
-                  sx={{ borderRadius: 1, color: "#878C9E", "&:hover": { color: "#fff" } }}
-                >
+                   sx={{ borderRadius: 1, color: drawerTextColor, "&:hover": { color: drawerHoverTextColor } }}
+                 >
                 <ListItemText primary={link.label} />
               </ListItemButton>
             );
@@ -358,7 +439,7 @@ export default function PublicNavBar() {
             component={Link}
             to="/login"
             onClick={() => setMobileMenuOpen(false)}
-            sx={{ borderRadius: 1, color: "#fff" }}
+            sx={{ borderRadius: 1, color: drawerTextColor }}
           >
             <ListItemText primary="Login" />
           </ListItemButton>
@@ -366,7 +447,7 @@ export default function PublicNavBar() {
             component={Link}
             to="/register"
             onClick={() => setMobileMenuOpen(false)}
-            sx={{ borderRadius: 1, color: "#fff" }}
+            sx={{ borderRadius: 1, color: drawerTextColor }}
           >
             <ListItemText primary={ctaText} />
           </ListItemButton>

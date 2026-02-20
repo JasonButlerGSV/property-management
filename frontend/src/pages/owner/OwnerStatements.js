@@ -28,7 +28,7 @@ const formatDate = (value) =>
         day: "numeric",
         year: "numeric",
       })
-    : "—";
+    : "�";
 
 function OwnerStatements() {
   const [loading, setLoading] = useState(true);

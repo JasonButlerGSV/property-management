@@ -177,10 +177,10 @@ const getPropertyUnit = (request) => {
     request?.unit_detail?.property?.name ||
     "";
 
-  if (propertyName && unitNumber) return `${propertyName} · ${unitNumber}`;
+  if (propertyName && unitNumber) return `${propertyName} � ${unitNumber}`;
   if (propertyName) return propertyName;
   if (unitNumber) return unitNumber;
-  return "—";
+  return "�";
 };
 
 const getStatusLabel = (status = "") =>
@@ -926,7 +926,7 @@ function MaintenanceList() {
                   </TableCell>
                 ) : null}
                 <TableCell sx={tableHeaderCellSx}>Request</TableCell>
-                <TableCell sx={tableHeaderCellSx}>Property · Unit</TableCell>
+                <TableCell sx={tableHeaderCellSx}>Property � Unit</TableCell>
                 <TableCell sx={tableHeaderCellSx}>Priority</TableCell>
                 <TableCell sx={tableHeaderCellSx}>Status</TableCell>
                 <TableCell sx={tableHeaderCellSx}>Assigned Vendor</TableCell>
@@ -1250,7 +1250,7 @@ function MaintenanceList() {
                 {selectedRequest.description || "No description provided."}
               </Typography>
               <Typography variant="caption" sx={{ color: "text.secondary", display: "block", mb: 0.8 }}>
-                Property · Unit
+                Property � Unit
               </Typography>
               <Typography sx={{ mb: 2.2, color: "text.primary" }}>
                 {getPropertyUnit(selectedRequest)}
@@ -1362,7 +1362,7 @@ function MaintenanceList() {
                     Scheduled: {formatDate(order.scheduled_date)}
                   </Typography>
                   <Typography sx={{ color: "text.secondary", fontSize: 12 }}>
-                    Estimated cost: {order.estimated_cost ? `$${order.estimated_cost}` : "—"}
+                    Estimated cost: {order.estimated_cost ? `$${order.estimated_cost}` : "�"}
                   </Typography>
                 </Paper>
               );
@@ -1421,7 +1421,7 @@ function MaintenanceList() {
                         </Typography>
                         {entry.date ? (
                           <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                            {formatDate(entry.date)} · {formatRelativeDate(entry.date)}
+                            {formatDate(entry.date)} � {formatRelativeDate(entry.date)}
                           </Typography>
                         ) : (
                           <Typography variant="caption" sx={{ color: "text.disabled" }}>

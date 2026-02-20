@@ -212,7 +212,7 @@ export default function FeaturePageTemplate({ feature }) {
           Ready to streamline your property management?
         </Typography>
         <Typography variant="body1" sx={{ mt: 1, color: mutedText }}>
-          Get started for free — no credit card required.
+          Get started for free � no credit card required.
         </Typography>
         <Button component={Link} to="/register" variant="contained" sx={{ ...ctaButtonSx, mt: 3 }}>
           Get Started Free

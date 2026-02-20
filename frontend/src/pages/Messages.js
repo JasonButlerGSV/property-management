@@ -190,7 +190,7 @@ const getThreadPropertyUnit = (thread) => {
     last?.recipient_tenant_detail?.unit_number ||
     "";
   if (propertyName && unitNumber) {
-    return `${propertyName} · Unit ${unitNumber}`;
+    return `${propertyName} � Unit ${unitNumber}`;
   }
   if (propertyName) {
     return propertyName;
@@ -257,7 +257,7 @@ function Messages() {
     }
     if (option.type === "tenant") {
       const emailPart = option.email ? ` ${option.email}` : "";
-      return `${option.name}${emailPart} · ${option.unit || "Unit N/A"}`;
+      return `${option.name}${emailPart} � ${option.unit || "Unit N/A"}`;
     }
     const emailPart = option.email ? ` ${option.email}` : "";
     return `${option.name}${emailPart}`;
@@ -1022,7 +1022,7 @@ function Messages() {
                                       letterSpacing: "0.02em",
                                     }}
                                   >
-                                    {message.is_read ? "✓✓" : "✓"}
+                                    {message.is_read ? "??" : "?"}
                                   </Typography>
                                 ) : null}
                               </Box>
@@ -1216,7 +1216,7 @@ function Messages() {
                       <Typography sx={{ fontSize: 13 }}>{option.name}</Typography>
                       <Typography sx={{ fontSize: 11, color: "text.secondary" }}>
                         {option.type === "tenant"
-                          ? `${option.email || "No email"} · ${option.unit || "Unit N/A"}`
+                          ? `${option.email || "No email"} � ${option.unit || "Unit N/A"}`
                           : option.email || "No email"}
                       </Typography>
                     </Box>

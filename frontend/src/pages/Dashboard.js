@@ -2869,7 +2869,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                     aria-label={`Select ${color} color`}
                     disabled={Boolean(editingAgent?.is_default)}
                   >
-                    {selected ? <span className="agent-color-check">✓</span> : null}
+                    {selected ? <span className="agent-color-check">?</span> : null}
                   </button>
                 );
               })}

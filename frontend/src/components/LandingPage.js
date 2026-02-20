@@ -1,4 +1,16 @@
 import { useState, useEffect, useRef, useCallback } from "react";
+import { Link } from "react-router-dom";
+import AssignmentOutlinedIcon from "@mui/icons-material/AssignmentOutlined";
+import ChevronRightIcon from "@mui/icons-material/ChevronRight";
+import CreditCardIcon from "@mui/icons-material/CreditCard";
+import BuildIcon from "@mui/icons-material/Build";
+import DescriptionIcon from "@mui/icons-material/Description";
+import HomeWorkIcon from "@mui/icons-material/HomeWork";
+import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
+import PaymentIcon from "@mui/icons-material/Payment";
+import VerifiedUserIcon from "@mui/icons-material/VerifiedUser";
+import PublicFooter from "./PublicFooter";
+import PublicNavBar from "./PublicNavBar";
 
 const P = "#7C3AED";
 const P_D = "#6D28D9";
@@ -15,7 +27,7 @@ const AMBER = "#F59E0B";
 const BLUE = "#3B82F6";
 const TEAL = "#14B8A6";
 
-// ─── Hooks ─────────────────────────────────────────────────────────────
+// --- Hooks -------------------------------------------------------------
 function useInView(threshold = 0.15) {
   const ref = useRef(null);
   const [inView, setInView] = useState(false);
@@ -29,7 +41,7 @@ function useInView(threshold = 0.15) {
   return [ref, inView];
 }
 
-// ─── ONYX GEM SVG (with inner bevel) ──────────────────────────────────
+// --- ONYX GEM SVG (with inner bevel) ----------------------------------
 function OnyxGem({ size = 20, color = G[950], bevelOpacity = 0.18, style = {} }) {
   return (
     <svg width={size} height={size} viewBox="0 0 56 56" fill="none" style={{ flexShrink: 0, ...style }}>
@@ -40,7 +52,7 @@ function OnyxGem({ size = 20, color = G[950], bevelOpacity = 0.18, style = {} })
   );
 }
 
-// ─── GEM ACCORDION ANIMATION ───────────────────────────────────────────
+// --- GEM ACCORDION ANIMATION -------------------------------------------
 function GemAccordion({ size = "hero", autoPlay = true, delay = 0, variant = "purple" }) {
   const [playing, setPlaying] = useState(false);
   const hasPlayed = useRef(false);
@@ -111,7 +123,7 @@ function GemAccordion({ size = "hero", autoPlay = true, delay = 0, variant = "pu
   );
 }
 
-// ─── HERO LOGO ANIMATION ───────────────────────────────────────────────
+// --- HERO LOGO ANIMATION -----------------------------------------------
 function HeroLogoAnimation({ isVisible }) {
   const [textPhase, setTextPhase] = useState(0);
   useEffect(() => {
@@ -140,9 +152,9 @@ function HeroLogoAnimation({ isVisible }) {
   );
 }
 
-// ─── SLOT MACHINE TEXT ─────────────────────────────────────────────────
+// --- SLOT MACHINE TEXT -------------------------------------------------
 function SlotText({ isVisible }) {
-  const sequence = ["AI", "SP", "HC", "POS", "NP", "AI", "SP", "HC", "POS", "NP", "AI", "SP", "HC", "NP", "PM"];
+  const sequence = ["PM", "SP", "HC", "POS", "NP", "PM", "SP", "HC", "POS", "NP", "PM", "SP", "HC", "NP", "PM"];
   const containerRef = useRef(null);
 
   useEffect(() => {
@@ -160,7 +172,7 @@ function SlotText({ isVisible }) {
       el.appendChild(span);
     }
 
-    render("AI", false);
+    render("PM", false);
     let i = 0;
     function tick() {
       if (cancelled) return;
@@ -203,9 +215,9 @@ function SlotText({ isVisible }) {
   );
 }
 
-// ─── Demo response engine ──────────────────────────────────────────────
+// --- Demo response engine ----------------------------------------------
 const DEMO_RESPONSES = {
-  "vacancy": { channel: "Leasing", color: BLUE, text: "Your portfolio vacancy rate is **8.3%** — 5 of 60 units are currently vacant. That's down from 11.7% last month. Three of the vacant units have active applications in screening.",
+  "vacancy": { channel: "Leasing", color: BLUE, text: "Your portfolio vacancy rate is **8.3%** - 5 of 60 units are currently vacant. That's down from 11.7% last month. Three of the vacant units have active applications in screening.",
     data: [{ label: "Total Units", value: "60" }, { label: "Occupied", value: "55" }, { label: "Vacant", value: "5" }, { label: "Vacancy Rate", value: "8.3%" }] },
   "overdue": { channel: "Collections", color: AMBER, text: "Found **3 overdue tenants** across your portfolio:",
     table: [{ tenant: "Ava Taylor", unit: "Sunset Villas 103", amount: "$2,100", days: "5 days" }, { tenant: "James Wright", unit: "Riverside 102", amount: "$1,850", days: "3 days" }, { tenant: "Lisa Wang", unit: "Harbor View 201", amount: "$1,400", days: "1 day" }],
@@ -234,7 +246,7 @@ function matchCommand(input) {
   return DEMO_RESPONSES.default;
 }
 
-// ─── Sidebar ───────────────────────────────────────────────────────────
+// --- Sidebar -----------------------------------------------------------
 function Sidebar() {
   const DashIcon = () => (<svg width="14" height="14" viewBox="0 0 16 16" fill="none"><rect x="1" y="1" width="6" height="6" rx="1.5" stroke="currentColor" strokeWidth="1.5"/><rect x="9" y="1" width="6" height="6" rx="1.5" stroke="currentColor" strokeWidth="1.5"/><rect x="1" y="9" width="6" height="6" rx="1.5" stroke="currentColor" strokeWidth="1.5"/><rect x="9" y="9" width="6" height="6" rx="1.5" stroke="currentColor" strokeWidth="1.5"/></svg>);
   const MegaphoneIcon = () => (<svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M13 2L6 5H3a1 1 0 00-1 1v2a1 1 0 001 1h3l7 3V2z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"/><path d="M6 9v3.5a1 1 0 001 1h1" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/></svg>);
@@ -252,13 +264,15 @@ function Sidebar() {
     <div style={{ width: 190, background: "#fff", borderRight: `1px solid ${G[200]}`, display: "flex", flexDirection: "column", padding: "16px 12px", flexShrink: 0 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 22, paddingLeft: 4 }}>
         <div style={{ width: 18, height: 18, flexShrink: 0 }}><OnyxGem size={18} color={P} bevelOpacity={0.22} /></div>
-        <span style={{ fontWeight: 700, fontSize: 14, color: G[900], letterSpacing: "-0.02em" }}>onyx <span style={{ fontWeight: 400, color: G[400] }}>|</span> <span style={{ fontWeight: 400, color: G[500], fontSize: 13 }}>AI</span></span>
+  <span style={{ fontWeight: 700, fontSize: 14, color: G[900], letterSpacing: "-0.02em" }}>onyx <span style={{ fontWeight: 400, color: G[400] }}>|</span> <span style={{ fontWeight: 400, color: G[500], fontSize: 13 }}>PM</span></span>
       </div>
       {items.map((item, i) => (
         <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, padding: "7px 12px", borderRadius: 7, marginBottom: 1,
           background: item.active ? P_L : "transparent", color: item.active ? P : G[600], fontSize: 13, fontWeight: item.active ? 600 : 400 }}>
           <span style={{ fontSize: 13, opacity: 0.8, display: "flex", alignItems: "center" }}>{item.icon}</span><span>{item.label}</span>
-          {item.sub && <span style={{ marginLeft: "auto", fontSize: 10, color: G[400] }}>›</span>}
+           {item.sub && <span style={{ marginLeft: "auto", fontSize: 10, color: G[400], display: "flex", alignItems: "center" }}>
+            <ChevronRightIcon sx={{ fontSize: 12 }} />
+          </span>}
         </div>
       ))}
       <div style={{ marginTop: "auto", padding: "10px", borderTop: `1px solid ${G[100]}` }}>
@@ -328,7 +342,7 @@ function AgentResponse({ response, onAction }) {
     </div>
   );
 }
-// ─── INTERACTIVE COMMAND CENTER ────────────────────────────────────────
+// --- INTERACTIVE COMMAND CENTER ----------------------------------------
 function InteractiveCommandCenter({ isVisible }) {
   const [messages, setMessages] = useState([]);
   const [inputVal, setInputVal] = useState("");
@@ -339,11 +353,11 @@ function InteractiveCommandCenter({ isVisible }) {
   const inputRef = useRef(null);
 
   const initialFeed = [
-    { time: "2:14 PM", ch: "Collections", color: AMBER, msg: "Tenant Ava Taylor is 5 days overdue — send reminder?", badge: "Urgent", bc: RED },
-    { time: "1:48 PM", ch: "Leasing", color: BLUE, msg: "Lead Maya Lopez completed tour — schedule follow-up?", badge: "Input Needed", bc: AMBER },
-    { time: "12:30 PM", ch: "Maintenance", color: GREEN, msg: "Work order #1042 completed — approve vendor invoice?", badge: "Input Needed", bc: AMBER },
+    { time: "2:14 PM", ch: "Collections", color: AMBER, msg: "Tenant Ava Taylor is 5 days overdue - send reminder?", badge: "Urgent", bc: RED },
+    { time: "1:48 PM", ch: "Leasing", color: BLUE, msg: "Lead Maya Lopez completed tour - schedule follow-up?", badge: "Input Needed", bc: AMBER },
+    { time: "12:30 PM", ch: "Maintenance", color: GREEN, msg: "Work order #1042 completed - approve vendor invoice?", badge: "Input Needed", bc: AMBER },
     { time: "11:15 AM", ch: "Bookkeeping", color: P, msg: "3 imported transactions need classification review", badge: "Review", bc: BLUE },
-    { time: "10:00 AM", ch: "Compliance", color: TEAL, msg: "Lease expiring in 30 days — Unit 204, Harbor View", badge: "Upcoming", bc: G[500] },
+    { time: "10:00 AM", ch: "Compliance", color: TEAL, msg: "Lease expiring in 30 days - Unit 204, Harbor View", badge: "Upcoming", bc: G[500] },
   ];
   const suggestions = ["What's my vacancy rate?", "Show overdue tenants", "Revenue summary", "Run maintenance report", "Send lease renewals"];
 
@@ -374,7 +388,7 @@ function InteractiveCommandCenter({ isVisible }) {
         "Send Offers": { channel: "Leasing", color: BLUE, text: "Renewal offers sent to all 4 tenants. Each offer includes a 3% rent increase per your default settings. I'll track responses and notify you." },
         "Send Now": { channel: "Collections", color: AMBER, text: "Late payment notice sent to Ava Taylor at Sunset Villas Unit 103. Email delivered successfully. I'll flag when payment is received." },
         "Assign": { channel: "Maintenance", color: GREEN, text: "Assigned the urgent AC repair at Unit 105 to CoolAir HVAC. They've been notified and typically respond within 2 hours." } };
-      setMessages((prev) => [...prev, { type: "agent", response: r[action] || { channel: "Onyx AI", color: P, text: `Got it — "${action}" confirmed. Action completed.` } }]);
+      setMessages((prev) => [...prev, { type: "agent", response: r[action] || { channel: "Onyx AI", color: P, text: `Got it - "${action}" confirmed. Action completed.` } }]);
     }, 600 + Math.random() * 800);
   };
 
@@ -397,7 +411,7 @@ function InteractiveCommandCenter({ isVisible }) {
           </div>
         </div>
         <div ref={feedRef} style={{ flex: 1, overflow: "auto", scrollBehavior: "smooth" }}>
-          <div style={{ padding: "8px 22px", fontSize: 11, color: G[400] }}>☆ System connected. Command center is ready for input.</div>
+          <div style={{ padding: "8px 22px", fontSize: 11, color: G[400] }}>{"\u2022"} System connected. Command center is ready for input.</div>
           {initialFeed.map((t, i) => (
             <div key={`init-${i}`} style={{ display: "flex", alignItems: "center", padding: "9px 22px", gap: 12, borderBottom: `1px solid ${G[50]}`, background: i === 0 ? P_50 : "transparent",
               opacity: isVisible ? 1 : 0, transform: isVisible ? "translateX(0)" : "translateX(12px)", transition: `all 0.5s cubic-bezier(0.16,1,0.3,1) ${0.3 + i * 0.08}s` }}>
@@ -407,7 +421,7 @@ function InteractiveCommandCenter({ isVisible }) {
               <span style={{ fontSize: 11, color: G[700], flex: 1 }}>{t.msg}</span>
               <span style={{ fontSize: 9, fontWeight: 600, padding: "2px 9px", borderRadius: 20, color: "#fff", background: t.bc, flexShrink: 0 }}>{t.badge}</span>
             </div>))}
-          {messages.length > 0 && (<div style={{ borderTop: `1px solid ${G[200]}`, marginTop: 4 }}><div style={{ padding: "8px 22px", fontSize: 10, color: P, fontWeight: 600, letterSpacing: "0.04em", textTransform: "uppercase" }}>✦ Live Demo</div></div>)}
+          {messages.length > 0 && (<div style={{ borderTop: `1px solid ${G[200]}`, marginTop: 4 }}><div style={{ padding: "8px 22px", fontSize: 10, color: P, fontWeight: 600, letterSpacing: "0.04em", textTransform: "uppercase" }}>LIVE DEMO</div></div>)}
           {messages.map((msg, i) => (
             <div key={i} style={{ padding: "8px 22px", display: "flex", justifyContent: msg.type === "user" ? "flex-end" : "flex-start", animation: "message-in 0.35s cubic-bezier(0.16,1,0.3,1)" }}>
               {msg.type === "user" ? <div style={{ padding: "9px 16px", borderRadius: 12, fontSize: 13, background: G[950], color: "#fff", maxWidth: "70%" }}>{msg.text}</div>
@@ -425,7 +439,7 @@ function InteractiveCommandCenter({ isVisible }) {
           </div>)}
         <div style={{ padding: "10px 22px", borderTop: `1px solid ${G[100]}`, display: "flex", gap: 8 }}>
           <div style={{ position: "relative", flex: 1 }}>
-            <span style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", fontSize: 13, color: G[400], pointerEvents: "none" }}>☆</span>
+            <span style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", fontSize: 13, color: G[400], pointerEvents: "none" }}>{"\u279C"}</span>
             <input ref={inputRef} type="text" value={inputVal} onChange={(e) => { setInputVal(e.target.value); setHasInteracted(true); }} onKeyDown={handleKeyDown}
               placeholder="Ask Onyx anything or give a command..." style={{ width: "100%", padding: "9px 14px 9px 30px", borderRadius: 8, border: `1px solid ${G[200]}`, fontSize: 13, color: G[800], background: G[50], outline: "none", fontFamily: "'Satoshi','DM Sans',sans-serif", transition: "border-color 0.15s" }}
               onFocus={(e) => e.target.style.borderColor = P} onBlur={(e) => e.target.style.borderColor = G[200]} />
@@ -448,7 +462,7 @@ function InteractiveCommandCenter({ isVisible }) {
   );
 }
 
-// ─── UNIQUE FEATURE MOCKUPS ────────────────────────────────────────────
+// --- UNIQUE FEATURE MOCKUPS --------------------------------------------
 function FeatureMini({ type }) {
   const box = { fontFamily: "'Satoshi','DM Sans',sans-serif", fontSize: 12, background: "#fff", borderRadius: 10, border: `1px solid ${G[200]}`, overflow: "hidden", boxShadow: "0 2px 8px rgba(0,0,0,0.04)" };
 
@@ -511,9 +525,9 @@ function FeatureMini({ type }) {
   if (type === "operations") return (
     <div style={box}>
       <div style={{ padding: "8px 12px", borderBottom: `1px solid ${G[100]}`, fontWeight: 600, fontSize: 12, color: G[900] }}>Work Orders</div>
-      {[{ id: "#1042", t: "Leaking faucet — Unit 201", s: "In Progress", sc: BLUE },
-        { id: "#1041", t: "AC not cooling — Unit 105", s: "Assigned", sc: P },
-        { id: "#1040", t: "Broken door latch — Unit 302", s: "Open", sc: AMBER }].map((r, i) => (
+      {[{ id: "#1042", t: "Leaking faucet - Unit 201", s: "In Progress", sc: BLUE },
+        { id: "#1041", t: "AC not cooling - Unit 105", s: "Assigned", sc: P },
+        { id: "#1040", t: "Broken door latch - Unit 302", s: "Open", sc: AMBER }].map((r, i) => (
         <div key={i} style={{ padding: "6px 12px", borderBottom: `1px solid ${G[50]}`, display: "flex", alignItems: "center", gap: 8, fontSize: 11 }}>
           <span style={{ color: G[400], fontFamily: "monospace", fontSize: 10 }}>{r.id}</span>
           <span style={{ color: G[700], flex: 1, fontWeight: 500 }}>{r.t}</span>
@@ -558,7 +572,7 @@ function FeatureMini({ type }) {
   return null;
 }
 
-// ─── TRANSLUCENT CASCADE BACKGROUND ───────────────────────────────────
+// --- TRANSLUCENT CASCADE BACKGROUND -----------------------------------
 function CascadeBackground({ accent = "#7C3AED" }) {
   const tiles = [
     // Top-right cascade (loosely overlapping)
@@ -628,19 +642,9 @@ function CascadeBackground({ accent = "#7C3AED" }) {
   );
 }
 
-// ─── NAV LOGO ──────────────────────────────────────────────────────────
-function NavLogo() {
-  const [playCount, setPlayCount] = useState(0);
-  return (
-    <div style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer" }} onMouseEnter={() => setPlayCount(c => c + 1)}>
-      <GemAccordion key={playCount} size="nav" autoPlay={true} delay={0} variant="dark" />
-      <span style={{ fontWeight: 800, fontSize: 18, color: G[900], letterSpacing: "-0.04em" }}>onyx <span style={{ fontWeight: 400, color: G[300] }}>|</span> <span style={{ fontWeight: 500, color: G[500], fontSize: 16 }}>AI</span></span>
-    </div>
-  );
-}
-// ─── MAIN PAGE ─────────────────────────────────────────────────────────
+// --- NAV LOGO ----------------------------------------------------------
+// --- MAIN PAGE ---------------------------------------------------------
 export default function OnyxLanding() {
-  const [scrollY, setScrollY] = useState(0);
   const [heroRef, heroVis] = useInView(0.05);
   const [featRef, featVis] = useInView(0.08);
   const [agentsRef, agentsVis] = useInView(0.12);
@@ -648,8 +652,6 @@ export default function OnyxLanding() {
   const [priceRef, priceVis] = useInView(0.1);
   const [whyRef, whyVis] = useInView(0.1);
   const [ctaRef, ctaVis] = useInView(0.1);
-
-  useEffect(() => { const h = () => setScrollY(window.scrollY); window.addEventListener("scroll", h, { passive: true }); return () => window.removeEventListener("scroll", h); }, []);
 
   const a = (vis, d = 0) => ({ opacity: vis ? 1 : 0, transform: vis ? "translateY(0)" : "translateY(28px)", transition: `all 0.7s cubic-bezier(0.16,1,0.3,1) ${d}s` });
 
@@ -661,11 +663,11 @@ export default function OnyxLanding() {
   const FeatIconChart = () => (<svg width="20" height="20" viewBox="0 0 20 20" fill="none"><rect x="2" y="10" width="3" height="7" rx="0.5" stroke="#7C3AED" strokeWidth="1.3"/><rect x="7" y="6" width="3" height="11" rx="0.5" stroke="#7C3AED" strokeWidth="1.3"/><rect x="12" y="3" width="3" height="14" rx="0.5" stroke="#7C3AED" strokeWidth="1.3"/></svg>);
 
   const features = [
-    { icon: <FeatIconBolt />, title: "AI Command Center", desc: "Talk to your portfolio in plain English. Onyx surfaces what needs attention and takes action when you say go — reminders, notices, payments, reports.", mockup: "command-center" },
+    { icon: <FeatIconBolt />, title: "AI Command Center", desc: "Talk to your portfolio in plain English. Onyx surfaces what needs attention and takes action when you say go - reminders, notices, payments, reports.", mockup: "command-center" },
     { icon: <FeatIconAntenna />, title: "Listings", desc: "Toggle a unit to listed and Onyx generates a public listing page with photos, details, and an application link. Track leads and tours from one place.", mockup: "listing-automation" },
     { icon: <FeatIconClipboard />, title: "Leasing", desc: "Applications, screening, document generation, and e-signatures in one guided pipeline. From first inquiry to signed lease without switching tools.", mockup: "leasing" },
     { icon: <FeatIconWrench />, title: "Operations", desc: "Tenants submit maintenance requests, you assign vendors, track work orders, and approve invoices. Everyone stays in the loop automatically.", mockup: "operations" },
-    { icon: <FeatIconCoin />, title: "Accounting", desc: "Real double-entry books. Chart of accounts, journal entries, and bank reconciliation — not a spreadsheet with a fancy skin.", mockup: "accounting" },
+    { icon: <FeatIconCoin />, title: "Accounting", desc: "Real double-entry books. Chart of accounts, journal entries, and bank reconciliation - not a spreadsheet with a fancy skin.", mockup: "accounting" },
     { icon: <FeatIconChart />, title: "Reports", desc: "P&L, balance sheet, trial balance, rent roll, cash flow, tax summary, and owner statements. All generated from your real books.", mockup: "reports" },
   ];
 
@@ -686,58 +688,43 @@ export default function OnyxLanding() {
 
       <CascadeBackground accent={P} />
 
-      {/* NAV */}
-      <nav style={{ position: "fixed", top: 0, left: 0, right: 0, zIndex: 100, padding: "0 40px", height: 64, display: "flex", alignItems: "center", justifyContent: "space-between",
-        background: scrollY > 20 ? "rgba(255,255,255,0.92)" : "transparent", backdropFilter: scrollY > 20 ? "blur(16px) saturate(180%)" : "none",
-        borderBottom: scrollY > 20 ? `1px solid ${G[100]}` : "1px solid transparent", transition: "all 0.35s cubic-bezier(0.16,1,0.3,1)" }}>
-        <NavLogo />
-        <div style={{ display: "flex", alignItems: "center", gap: 32 }}>
-          {[
-            { label: "Features", href: "#features" },
-            { label: "Pricing", href: "#pricing" },
-            { label: "Why Onyx?", href: "#why-onyx" },
-          ].map((item) => (
-            <a key={item.label} href={item.href} style={{ fontSize: 14, color: G[600], textDecoration: "none", fontWeight: 500, transition: "color 0.15s" }}
-              onMouseEnter={(e) => e.target.style.color = G[900]} onMouseLeave={(e) => e.target.style.color = G[600]}>{item.label}</a>))}
-          <a href="/login" style={{ fontSize: 14, color: G[700], textDecoration: "none", fontWeight: 600 }}>Log In</a>
-          <a href="/register" style={{ fontSize: 14, color: "#fff", textDecoration: "none", fontWeight: 600, background: G[950], padding: "9px 22px", borderRadius: 8, boxShadow: "0 1px 3px rgba(0,0,0,0.12)", transition: "all 0.2s" }}
-            onMouseEnter={(e) => { e.target.style.transform = "translateY(-1px)"; e.target.style.boxShadow = "0 4px 12px rgba(0,0,0,0.15)"; }}
-            onMouseLeave={(e) => { e.target.style.transform = "translateY(0)"; e.target.style.boxShadow = "0 1px 3px rgba(0,0,0,0.12)"; }}>Get Started Free</a>
-        </div>
-      </nav>
+      <PublicNavBar />
 
       {/* HERO */}
       <section ref={heroRef} style={{ paddingTop: 140, position: "relative", overflow: "hidden" }}>
         <div style={{ position: "absolute", top: -120, right: -100, width: 600, height: 600, background: `radial-gradient(ellipse at 70% 30%, ${P}06 0%, transparent 60%)`, pointerEvents: "none" }} />
         <div style={{ position: "absolute", inset: 0, opacity: 0.018, backgroundImage: `linear-gradient(${G[400]} 1px, transparent 1px), linear-gradient(90deg, ${G[400]} 1px, transparent 1px)`, backgroundSize: "64px 64px", pointerEvents: "none" }} />
         <div style={{ position: "relative", maxWidth: 720, margin: "0 auto", textAlign: "center", padding: "0 24px" }}>
-          <div style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "6px 16px 6px 10px", borderRadius: 24, border: `1px solid ${G[200]}`, background: "#fff", fontSize: 13, color: G[600], marginBottom: 28, boxShadow: "0 1px 3px rgba(0,0,0,0.04)", ...a(heroVis, 0) }}>
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "6px 16px 6px 10px", borderRadius: 24, border: "1px solid rgba(124, 92, 252, 0.12)", background: "rgba(124, 92, 252, 0.06)", backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)", fontSize: 13, color: G[600], marginBottom: 28, boxShadow: "0 4px 16px rgba(124, 92, 252, 0.06)", ...a(heroVis, 0) }}>
             <span style={{ background: P, color: "#fff", fontSize: 10, fontWeight: 700, padding: "2px 8px", borderRadius: 12 }}>NEW</span>
             AI-native property management
           </div>
           <div style={{ ...a(heroVis, 0.06) }}><HeroLogoAnimation isVisible={heroVis} /></div>
-          <h1 style={{ fontSize: 48, fontWeight: 800, lineHeight: 1.15, color: G[950], letterSpacing: "-0.04em", marginTop: -8, ...a(heroVis, 0.08) }}>
-            The AI Command Center for<br /><span style={{ background: `linear-gradient(135deg, ${P} 0%, ${P_D} 100%)`, WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>modern property managers</span>
-          </h1>
-          <p style={{ fontSize: 18, color: G[500], lineHeight: 1.65, maxWidth: 560, margin: "20px auto 36px", ...a(heroVis, 0.16) }}>
-            Agent orchestration, listing, leasing, maintenance operations, and accounting from a single pane of glass.
-          </p>
+            <h1 style={{ fontSize: 48, fontWeight: 800, lineHeight: 1.15, color: G[950], letterSpacing: "-0.04em", marginTop: -8, ...a(heroVis, 0.08) }}>
+             AI Command Center for<br /><span style={{ background: `linear-gradient(135deg, ${P} 0%, ${P_D} 100%)`, WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>modern property managers</span>
+            </h1>
+            <p style={{ fontSize: 18, color: G[500], lineHeight: 1.65, maxWidth: 560, margin: "20px auto 36px", ...a(heroVis, 0.16) }}>
+            Agent orchestration, listing, leasing, maintenance, and accounting from a single pane of glass.
+            </p>
           <div style={{ display: "flex", gap: 12, justifyContent: "center", ...a(heroVis, 0.24) }}>
-            <a href="/register" style={{ fontSize: 16, color: "#fff", textDecoration: "none", fontWeight: 700, background: G[950], padding: "14px 32px", borderRadius: 10, boxShadow: "0 4px 16px rgba(0,0,0,0.08)", transition: "all 0.2s" }}
+            <Link to="/register" style={{ fontSize: 16, color: "#fff", textDecoration: "none", fontWeight: 700, background: G[950], padding: "14px 32px", borderRadius: 10, boxShadow: "0 4px 16px rgba(0,0,0,0.08)", transition: "all 0.2s" }}
               onMouseEnter={(e) => { e.target.style.transform = "translateY(-2px)"; e.target.style.boxShadow = "0 4px 20px rgba(0,0,0,0.15)"; }}
-              onMouseLeave={(e) => { e.target.style.transform = "translateY(0)"; e.target.style.boxShadow = "0 4px 16px rgba(0,0,0,0.08)"; }}>Get Started — It's Free</a>
+              onMouseLeave={(e) => { e.target.style.transform = "translateY(0)"; e.target.style.boxShadow = "0 4px 16px rgba(0,0,0,0.08)"; }}>Get Started - It's Free</Link>
             <a href="https://demo.onyx-pm.com" target="_blank" rel="noopener noreferrer" style={{ fontSize: 16, color: P, textDecoration: "none", fontWeight: 600, padding: "14px 28px", borderRadius: 10, border: `1px solid ${P}30`, background: P_50, transition: "all 0.15s", display: "flex", alignItems: "center", gap: 8 }}
               onMouseEnter={(e) => { e.currentTarget.style.background = P_L; e.currentTarget.style.borderColor = `${P}50`; }}
               onMouseLeave={(e) => { e.currentTarget.style.background = P_50; e.currentTarget.style.borderColor = `${P}30`; }}>
-              <span style={{ fontSize: 18 }}>▶</span> Try the demo</a>
+              <span style={{ fontSize: 18 }}>{'\u25B6'}</span> Try the demo</a>
           </div>
-          <p style={{ fontSize: 13, color: G[400], marginTop: 14, ...a(heroVis, 0.3) }}>Free up to 10 units · No credit card required</p>
+            <p style={{ fontSize: 13, color: G[400], marginTop: 14, ...a(heroVis, 0.3) }}>Free up to 10 units {"\u00B7"} No credit card required</p>
         </div>
         {/* Interactive demo */}
         <div style={{ maxWidth: 1060, margin: "48px auto 0", padding: "0 40px", ...a(heroVis, 0.32) }}>
           <div style={{ textAlign: "center", marginBottom: 12, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
             <div style={{ width: 20, height: 1, background: G[300] }} />
-            <span style={{ fontSize: 12, fontWeight: 600, color: G[500], letterSpacing: "0.04em", textTransform: "uppercase" }}>↓ Interactive demo — try typing a command below</span>
+            <span style={{ fontSize: 12, fontWeight: 600, color: G[500], letterSpacing: "0.04em", textTransform: "uppercase" }}>
+              <KeyboardArrowDownIcon sx={{ fontSize: 14, opacity: 0.85, marginRight: 6, position: "relative", top: 1 }} />
+              Interactive demo - try typing a command below
+            </span>
             <div style={{ width: 20, height: 1, background: G[300] }} />
           </div>
           <div style={{ borderRadius: 16, overflow: "hidden", border: `1px solid ${G[200]}`, boxShadow: "0 20px 80px rgba(0,0,0,0.08), 0 4px 16px rgba(0,0,0,0.04), 0 0 0 1px rgba(0,0,0,0.02)" }}>
@@ -764,7 +751,7 @@ export default function OnyxLanding() {
           <div style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 600, color: P, letterSpacing: "0.06em", textTransform: "uppercase", marginBottom: 12 }}>
             <div style={{ width: 20, height: 1, background: P }} /> Platform <div style={{ width: 20, height: 1, background: P }} /></div>
           <h2 style={{ fontSize: 42, fontWeight: 800, letterSpacing: "-0.04em", marginBottom: 14, color: G[950] }}>One platform, every workflow</h2>
-          <p style={{ fontSize: 17, color: G[500], maxWidth: 520, margin: "0 auto" }}>Listings, leasing, operations, accounting, and reporting — integrated and designed to work together.</p>
+          <p style={{ fontSize: 17, color: G[500], maxWidth: 520, margin: "0 auto" }}>Listings, leasing, operations, accounting, and reporting - integrated and designed to work together.</p>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 16, ...a(featVis, 0.12) }}>
           {features.map((f, i) => (
@@ -786,18 +773,18 @@ export default function OnyxLanding() {
             <div style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 600, color: P, letterSpacing: "0.06em", textTransform: "uppercase", marginBottom: 12 }}>
               <div style={{ width: 20, height: 1, background: P }} /> Agent Channels <div style={{ width: 20, height: 1, background: P }} /></div>
             <h2 style={{ fontSize: 36, fontWeight: 800, letterSpacing: "-0.035em", color: G[950], marginBottom: 12 }}>Your AI workforce, configured your way</h2>
-            <p style={{ fontSize: 17, color: G[500], maxWidth: 580, margin: "0 auto" }}>Each agent runs independently — scanning your portfolio, surfacing tasks, and waiting for your approval before acting. Add new agents or customize existing ones with skills.</p>
+            <p style={{ fontSize: 17, color: G[500], maxWidth: 580, margin: "0 auto" }}>Each agent runs independently - scanning your portfolio, surfacing tasks, and waiting for your approval before acting. Add new agents or customize existing ones with skills.</p>
           </div>
 
           {/* Agent grid mockup */}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 16, marginBottom: 40 }}>
             {[
-              { name: "Collections Agent", icon: "⚡", desc: "Review late payment follow-ups and collection flow.", tasks: 8, active: true },
-              { name: "Leasing Agent", icon: "📋", desc: "Review lease changes and tenant onboarding tasks.", tasks: 14, active: true },
-              { name: "Maintenance Agent", icon: "🔧", desc: "Prioritize maintenance requests and repairs.", tasks: 4, active: true },
-              { name: "Bookkeeping Agent", icon: "💰", desc: "Review bookkeeping and ledger completion tasks.", tasks: 1, active: true },
-              { name: "Compliance Agent", icon: "🛡️", desc: "Monitor compliance checks and required updates.", tasks: 24, active: false },
-              { name: "Marketing Agent", icon: "📡", desc: "Track outreach, campaign and promotion tasks.", tasks: 7, active: true },
+              { name: "Collections Agent", icon: <CreditCardIcon sx={{ fontSize: 15 }} />, desc: "Review late payment follow-ups and collection flow.", tasks: 8, active: true },
+              { name: "Leasing Agent", icon: <AssignmentOutlinedIcon sx={{ fontSize: 15 }} />, desc: "Review lease changes and tenant onboarding tasks.", tasks: 14, active: true },
+              { name: "Maintenance Agent", icon: <BuildIcon sx={{ fontSize: 15 }} />, desc: "Prioritize maintenance requests and repairs.", tasks: 4, active: true },
+              { name: "Bookkeeping Agent", icon: <DescriptionIcon sx={{ fontSize: 15 }} />, desc: "Review bookkeeping and ledger completion tasks.", tasks: 1, active: true },
+              { name: "Compliance Agent", icon: <VerifiedUserIcon sx={{ fontSize: 15 }} />, desc: "Monitor compliance checks and required updates.", tasks: 24, active: false },
+              { name: "Marketing Agent", icon: <HomeWorkIcon sx={{ fontSize: 15 }} />, desc: "Track outreach, campaign and promotion tasks.", tasks: 7, active: true },
             ].map((agent, i) => (
               <div key={i} style={{ padding: "20px 20px 18px", borderRadius: 14, border: `1px solid ${G[200]}`, background: "#fff", boxShadow: "0 1px 4px rgba(0,0,0,0.03)", position: "relative" }}>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
@@ -877,17 +864,19 @@ export default function OnyxLanding() {
             {/* Payment Processing */}
             <div style={{ padding: "32px 28px", borderRadius: 16, background: "#fff", border: `1px solid ${G[200]}`, boxShadow: "0 2px 8px rgba(0,0,0,0.03)" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 20 }}>
-                <div style={{ width: 48, height: 48, borderRadius: 12, background: `linear-gradient(135deg, ${GREEN}15, ${TEAL}15)`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22, border: `1px solid ${GREEN}20` }}>💳</div>
+                <div style={{ width: 48, height: 48, borderRadius: 12, background: `linear-gradient(135deg, ${GREEN}15, ${TEAL}15)`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22, border: `1px solid ${GREEN}20` }}>
+                  <PaymentIcon sx={{ color: TEAL, fontSize: 22 }} />
+                </div>
                 <div>
                   <h3 style={{ fontSize: 18, fontWeight: 700, color: G[900], letterSpacing: "-0.02em" }}>Payment Processing</h3>
                   <p style={{ fontSize: 13, color: G[500] }}>Powered by Stripe</p>
                 </div>
               </div>
               <p style={{ fontSize: 14, color: G[600], lineHeight: 1.65, marginBottom: 20 }}>
-                Tenants pay rent online with ACH or card. Set up autopay for hands-off collection. Every payment automatically posts to your ledger as a journal entry — no manual bookkeeping.
+                Tenants pay rent online with ACH or card. Set up autopay for hands-off collection. Every payment automatically posts to your ledger as a journal entry - no manual bookkeeping.
               </p>
               <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
-                {[{ l: "ACH Transfer", v: "0.8%", sub: "capped at $5" }, { l: "Card Payment", v: "2.9% + 30¢", sub: "per transaction" }].map((p, i) => (
+                {[{ l: "ACH Transfer", v: "0.8%", sub: "capped at $5" }, { l: "Card Payment", v: "2.9% + 30" + "\u00A2", sub: "per transaction" }].map((p, i) => (
                   <div key={i} style={{ flex: 1, padding: "12px 14px", borderRadius: 10, background: G[50], border: `1px solid ${G[100]}` }}>
                     <div style={{ fontSize: 10, color: G[400], marginBottom: 4, textTransform: "uppercase", letterSpacing: "0.04em", fontWeight: 600 }}>{p.l}</div>
                     <div style={{ fontSize: 20, fontWeight: 700, color: G[900] }}>{p.v}</div>
@@ -903,14 +892,16 @@ export default function OnyxLanding() {
             {/* Tenant Screening */}
             <div style={{ padding: "32px 28px", borderRadius: 16, background: "#fff", border: `1px solid ${G[200]}`, boxShadow: "0 2px 8px rgba(0,0,0,0.03)" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 20 }}>
-                <div style={{ width: 48, height: 48, borderRadius: 12, background: `linear-gradient(135deg, ${BLUE}15, ${P}15)`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22, border: `1px solid ${BLUE}20` }}>🔍</div>
+                <div style={{ width: 48, height: 48, borderRadius: 12, background: `linear-gradient(135deg, ${BLUE}15, ${P}15)`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22, border: `1px solid ${BLUE}20` }}>
+                  <DescriptionIcon sx={{ color: P, fontSize: 22 }} />
+                </div>
                 <div>
                   <h3 style={{ fontSize: 18, fontWeight: 700, color: G[900], letterSpacing: "-0.02em" }}>Tenant Screening</h3>
                   <p style={{ fontSize: 13, color: G[500] }}>Built into the leasing pipeline</p>
                 </div>
               </div>
               <p style={{ fontSize: 14, color: G[600], lineHeight: 1.65, marginBottom: 20 }}>
-                Run credit, criminal, and eviction checks without leaving Onyx. Tenants receive a secure consent link, complete the form, and results flow directly into the application — ready for your review.
+                Run credit, criminal, and eviction checks without leaving Onyx. Tenants receive a secure consent link, complete the form, and results flow directly into the application - ready for your review.
               </p>
               <div style={{ padding: "16px", borderRadius: 10, background: G[50], border: `1px solid ${G[100]}`, marginBottom: 16 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
@@ -957,7 +948,7 @@ export default function OnyxLanding() {
                 </div>
                 {plan.items.map((item, j) => (
                   <div key={j} style={{ display: "flex", alignItems: "center", gap: 10, padding: "7px 0", fontSize: 14, color: plan.pop ? G[300] : G[600] }}>
-                    <span style={{ color: plan.pop ? P_L : P, fontSize: 13, fontWeight: 700 }}>✓</span> {item}
+                    <span style={{ color: plan.pop ? P_L : P, fontSize: 13, fontWeight: 700 }}>{"\u2713"}</span> {item}
                   </div>))}
                 <button style={{ width: "100%", marginTop: 28, padding: "12px", borderRadius: 10, border: plan.pop ? "none" : `1px solid ${G[200]}`,
                   background: plan.pop ? "#fff" : "transparent", color: plan.pop ? G[950] : G[700], fontSize: 15, fontWeight: 700, cursor: "pointer", transition: "all 0.2s" }}>{plan.cta}</button>
@@ -975,11 +966,11 @@ export default function OnyxLanding() {
               <div style={{ width: 20, height: 1, background: P }} /> Why Onyx</div>
             <h2 style={{ fontSize: 38, fontWeight: 800, letterSpacing: "-0.04em", color: G[950], marginBottom: 20, lineHeight: 1.15 }}>Built for how you actually work</h2>
             <p style={{ fontSize: 16, color: G[500], lineHeight: 1.7, marginBottom: 32 }}>
-              We built Onyx for landlords who want one tool that handles everything — without the complexity of enterprise software or the limitations of a spreadsheet.
+              We built Onyx for landlords who want one tool that handles everything - without the complexity of enterprise software or the limitations of a spreadsheet.
             </p>
-            {[{ t: "AI that handles the busywork", d: "Agents scan your portfolio daily, surface what needs attention, and take action when you approve — from sending notices to recording payments." },
+            {[{ t: "AI that handles the busywork", d: "Agents scan your portfolio daily, surface what needs attention, and take action when you approve - from sending notices to recording payments." },
               { t: "Accounting you can trust", d: "Real double-entry books with journal entries, chart of accounts, and bank reconciliation. Your CPA will thank you." },
-              { t: "Everything in one place", d: "Leasing, payments, maintenance, documents, and reporting — all integrated so nothing slips through the cracks." },
+              { t: "Everything in one place", d: "Leasing, payments, maintenance, documents, and reporting - all integrated so nothing slips through the cracks." },
             ].map((item, i) => (
               <div key={i} style={{ marginBottom: 20 }}>
                 <h3 style={{ fontSize: 15, fontWeight: 700, color: G[900], marginBottom: 4 }}>{item.t}</h3>
@@ -990,7 +981,7 @@ export default function OnyxLanding() {
             <div style={{ fontSize: 12, fontWeight: 600, color: G[700], marginBottom: 16, display: "flex", alignItems: "center", gap: 8 }}>
               <div style={{ width: 8, height: 8, borderRadius: "50%", background: GREEN }} /> Agent Chat</div>
             {[{ role: "user", msg: "What's my vacancy rate?" },
-              { role: "agent", msg: "Your vacancy rate is 8.3% — 5 of 60 units vacant. Down from 11.7% last month. Three vacants have active applications in screening." },
+              { role: "agent", msg: "Your vacancy rate is 8.3% - 5 of 60 units vacant. Down from 11.7% last month. Three vacants have active applications in screening." },
               { role: "user", msg: "Send a late notice to Unit 302" },
               { role: "agent", msg: "Drafted a notice for Sarah Chen at Unit 302. Balance overdue: $2,100.", action: true },
             ].map((msg, i) => (
@@ -1015,43 +1006,20 @@ export default function OnyxLanding() {
           <h2 style={{ fontSize: 42, fontWeight: 800, letterSpacing: "-0.04em", color: G[950], marginBottom: 14 }}>Ready to try it?</h2>
           <p style={{ fontSize: 17, color: G[500], marginBottom: 36 }}>Free for up to 10 units. Set up in under 5 minutes.</p>
           <div style={{ display: "flex", gap: 12, justifyContent: "center" }}>
-            <a href="/register" style={{ display: "inline-block", fontSize: 16, color: "#fff", textDecoration: "none", fontWeight: 700, background: G[950], padding: "14px 36px", borderRadius: 10, boxShadow: "0 4px 16px rgba(0,0,0,0.1)", transition: "all 0.2s" }}
-              onMouseEnter={(e) => e.target.style.transform = "translateY(-2px)"} onMouseLeave={(e) => e.target.style.transform = "translateY(0)"}>Get Started Free</a>
+            <Link to="/register" style={{ display: "inline-block", fontSize: 16, color: "#fff", textDecoration: "none", fontWeight: 700, background: G[950], padding: "14px 36px", borderRadius: 10, boxShadow: "0 4px 16px rgba(0,0,0,0.1)", transition: "all 0.2s" }}
+              onMouseEnter={(e) => e.target.style.transform = "translateY(-2px)"} onMouseLeave={(e) => e.target.style.transform = "translateY(0)"}>Get Started Free</Link>
             <a href="https://demo.onyx-pm.com" target="_blank" rel="noopener noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 16, color: P, textDecoration: "none", fontWeight: 600, padding: "14px 28px", borderRadius: 10, border: `1px solid ${P}30`, background: P_50 }}>
-              <span style={{ fontSize: 18 }}>▶</span> Try the demo</a>
+              <span style={{ fontSize: 18 }}>{'\u25B6'}</span> Try the demo</a>
           </div>
         </div>
       </section>
 
       {/* FOOTER */}
-      <footer style={{ padding: "56px 40px 36px", borderTop: `1px solid ${G[100]}`, maxWidth: 1100, margin: "0 auto" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 36 }}>
-          <div>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
-              <OnyxGem size={20} color={G[950]} bevelOpacity={0.18} />
-              <span style={{ fontWeight: 800, fontSize: 16, color: G[900] }}>onyx <span style={{ fontWeight: 400, color: G[300] }}>|</span> <span style={{ fontWeight: 500, color: G[500] }}>AI</span></span>
-            </div>
-            <p style={{ fontSize: 14, color: G[500], maxWidth: 260, lineHeight: 1.6 }}>AI-native property management for modern landlords.</p>
-          </div>
-          <div style={{ display: "flex", gap: 48 }}>
-            {[{ t: "Product", links: [{ label: "Features", href: "#features" }, { label: "Pricing", href: "#pricing" }, { label: "Changelog", href: "#" }, { label: "Roadmap", href: "#" }] },
-              { t: "Company", links: [{ label: "About", href: "#" }, { label: "Blog", href: "#" }, { label: "Contact", href: "#" }] },
-              { t: "Legal", links: [{ label: "Terms", href: "/terms" }, { label: "Privacy", href: "/privacy" }, { label: "Security", href: "#" }] }].map((col, i) => (
-              <div key={i}>
-                <div style={{ fontSize: 12, fontWeight: 700, color: G[900], marginBottom: 14, textTransform: "uppercase", letterSpacing: "0.06em" }}>{col.t}</div>
-                {col.links.map((link, j) => (
-                  <a key={j} href={link.href} style={{ display: "block", fontSize: 14, color: G[500], textDecoration: "none", marginBottom: 10, transition: "color 0.15s" }}
-                    onMouseEnter={(e) => e.target.style.color = G[900]} onMouseLeave={(e) => e.target.style.color = G[500]}>{link.label}</a>))}
-              </div>))}
-          </div>
-        </div>
-        <div style={{ borderTop: `1px solid ${G[100]}`, paddingTop: 24, display: "flex", justifyContent: "space-between", fontSize: 13, color: G[400] }}>
-          <span>© 2026 Onyx Systems LLC</span>
-          <span>Built in Knoxville, TN</span>
-        </div>
-      </footer>
+            <PublicFooter />
     </div>
   );
 }
+
+
 
 

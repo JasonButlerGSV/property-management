@@ -2255,7 +2255,7 @@ const [periods, setPeriods] = useState([]);
           <TableCell sx={{ pl: `${rowIndent}px` }}>
             <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1 }}>
               <Typography sx={rowStyle}>
-                {`${accountCode ? `${accountCode} · ` : ""}${account.name || ""}`}
+                {`${accountCode ? `${accountCode} ? ` : ""}${account.name || ""}`}
               </Typography>
               <IconButton
                 size="small"
@@ -3990,7 +3990,7 @@ const [periods, setPeriods] = useState([]);
             >
               {reconciliationAccounts.map((account) => (
                 <MenuItem key={account.id} value={String(account.id)}>
-                  {account.account_code ? `${account.account_code} Â· ` : ""}
+                  {account.account_code ? `${account.account_code} � ` : ""}
                   {account.name}
                 </MenuItem>
               ))}
@@ -4794,7 +4794,7 @@ const [periods, setPeriods] = useState([]);
               <Box sx={{ display: "grid", gap: 0.5, mb: 0.5 }}>
                 {recurringQuickPresets.map((preset) => (
                   <Typography key={preset.label} variant="body2" sx={{ color: "text.secondary" }}>
-                    {`${preset.label}: ${preset.debit_account_name} â†’ ${preset.credit_account_name}`}
+                    {`${preset.label}: ${preset.debit_account_name} ? ${preset.credit_account_name}`}
                   </Typography>
                 ))}
               </Box>
@@ -4929,7 +4929,7 @@ const [periods, setPeriods] = useState([]);
                       {recurringQuickPresets.map((preset) => (
                         <li key={preset.label}>
                           <Typography variant="body2">
-                            {preset.label} ({preset.frequency}): {preset.debit_account_name} â†’ {preset.credit_account_name}
+                            {preset.label} ({preset.frequency}): {preset.debit_account_name} ? {preset.credit_account_name}
                           </Typography>
                         </li>
                       ))}

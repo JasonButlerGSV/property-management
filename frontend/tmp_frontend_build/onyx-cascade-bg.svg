@@ -1,0 +1,159 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 900" width="1440" height="900">
+  <defs>
+    <linearGradient id="gPurple" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7C3AED" stop-opacity="0.22"/>
+      <stop offset="50%" stop-color="#7C3AED" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#7C3AED" stop-opacity="0.05"/>
+    </linearGradient>
+    <linearGradient id="gPurpleMed" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7C3AED" stop-opacity="0.15"/>
+      <stop offset="50%" stop-color="#7C3AED" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#7C3AED" stop-opacity="0.03"/>
+    </linearGradient>
+    <linearGradient id="gPurpleLight" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7C3AED" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#7C3AED" stop-opacity="0.03"/>
+    </linearGradient>
+    <linearGradient id="gViolet" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#6D28D9" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#8B5CF6" stop-opacity="0.06"/>
+    </linearGradient>
+    <linearGradient id="gVioletLight" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#6D28D9" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#8B5CF6" stop-opacity="0.03"/>
+    </linearGradient>
+    <linearGradient id="gLavender" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#A78BFA" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#C4B5FD" stop-opacity="0.05"/>
+    </linearGradient>
+    <linearGradient id="gLavenderLight" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#A78BFA" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#C4B5FD" stop-opacity="0.03"/>
+    </linearGradient>
+    <linearGradient id="gSlate" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#1F2937" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#374151" stop-opacity="0.04"/>
+    </linearGradient>
+    <linearGradient id="gSlateLight" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1F2937" stop-opacity="0.07"/>
+      <stop offset="100%" stop-color="#374151" stop-opacity="0.02"/>
+    </linearGradient>
+    <linearGradient id="gGray" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#6B7280" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#9CA3AF" stop-opacity="0.03"/>
+    </linearGradient>
+    <linearGradient id="gFrost" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#EDE9FE" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#F5F3FF" stop-opacity="0.08"/>
+    </linearGradient>
+    <linearGradient id="gFrostLight" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#EDE9FE" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#F5F3FF" stop-opacity="0.05"/>
+    </linearGradient>
+    <linearGradient id="gAmethyst" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#9B59B6" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#8E44AD" stop-opacity="0.04"/>
+    </linearGradient>
+    <linearGradient id="gIndigo" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4F46E5" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#6366F1" stop-opacity="0.04"/>
+    </linearGradient>
+
+    <!-- Stroke styles -->
+    <linearGradient id="edgePurple" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7C3AED" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#7C3AED" stop-opacity="0.05"/>
+    </linearGradient>
+    <linearGradient id="edgeGray" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#6B7280" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#6B7280" stop-opacity="0.03"/>
+    </linearGradient>
+    <linearGradient id="edgeFrost" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#A78BFA" stop-opacity="0.15"/>
+      <stop offset="100%" stop-color="#C4B5FD" stop-opacity="0.04"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1440" height="900" fill="#FFFFFF"/>
+
+  <!-- ═══ TOP-RIGHT PRIMARY CASCADE ═══ -->
+  <g>
+    <!-- XL anchor -->
+    <rect x="940" y="-60" width="200" height="200" rx="14" transform="rotate(45, 1040, 40)" fill="url(#gPurple)" stroke="url(#edgePurple)" stroke-width="1"/>
+    <!-- Large overlap -->
+    <rect x="1060" y="20" width="160" height="160" rx="12" transform="rotate(45, 1140, 100)" fill="url(#gViolet)" stroke="url(#edgePurple)" stroke-width="1"/>
+    <!-- Medium left -->
+    <rect x="870" y="50" width="120" height="120" rx="10" transform="rotate(45, 930, 110)" fill="url(#gLavender)" stroke="url(#edgeFrost)" stroke-width="0.8"/>
+    <!-- Small accent -->
+    <rect x="1000" y="130" width="85" height="85" rx="8" transform="rotate(45, 1042, 172)" fill="url(#gFrost)" stroke="url(#edgePurple)" stroke-width="0.7"/>
+    <!-- Dark medium -->
+    <rect x="1150" y="140" width="130" height="130" rx="10" transform="rotate(45, 1215, 205)" fill="url(#gSlate)" stroke="url(#edgeGray)" stroke-width="0.8"/>
+    <!-- Tiny gem -->
+    <rect x="1200" y="-20" width="70" height="70" rx="7" transform="rotate(45, 1235, 15)" fill="url(#gFrost)" stroke="url(#edgePurple)" stroke-width="0.6"/>
+    <!-- Far right column -->
+    <rect x="1280" y="60" width="140" height="140" rx="10" transform="rotate(45, 1350, 130)" fill="url(#gPurpleMed)" stroke="url(#edgePurple)" stroke-width="0.8"/>
+    <rect x="1340" y="180" width="90" height="90" rx="8" transform="rotate(45, 1385, 225)" fill="url(#gAmethyst)" stroke="url(#edgePurple)" stroke-width="0.6"/>
+    <rect x="1300" y="-30" width="55" height="55" rx="6" transform="rotate(45, 1327, -2)" fill="url(#gIndigo)" stroke="url(#edgePurple)" stroke-width="0.5"/>
+    <!-- Stacking small tiles -->
+    <rect x="920" y="170" width="65" height="65" rx="7" transform="rotate(45, 952, 202)" fill="url(#gVioletLight)" stroke="url(#edgePurple)" stroke-width="0.5"/>
+    <rect x="1080" y="240" width="75" height="75" rx="7" transform="rotate(45, 1117, 277)" fill="url(#gPurpleLight)" stroke="url(#edgePurple)" stroke-width="0.5"/>
+    <!-- Tiny sparkle -->
+    <rect x="1180" y="280" width="45" height="45" rx="5" transform="rotate(45, 1202, 302)" fill="url(#gLavenderLight)" stroke="url(#edgeFrost)" stroke-width="0.4"/>
+    <rect x="840" y="-10" width="50" height="50" rx="5" transform="rotate(45, 865, 15)" fill="url(#gGray)" stroke="url(#edgeGray)" stroke-width="0.4"/>
+  </g>
+
+  <!-- ═══ BOTTOM-LEFT CASCADE ═══ -->
+  <g>
+    <!-- Large base -->
+    <rect x="-60" y="480" width="180" height="180" rx="13" transform="rotate(45, 30, 570)" fill="url(#gPurple)" stroke="url(#edgePurple)" stroke-width="1"/>
+    <!-- Overlap right -->
+    <rect x="50" y="560" width="140" height="140" rx="10" transform="rotate(45, 120, 630)" fill="url(#gViolet)" stroke="url(#edgePurple)" stroke-width="0.8"/>
+    <!-- Below left -->
+    <rect x="-30" y="640" width="110" height="110" rx="9" transform="rotate(45, 25, 695)" fill="url(#gFrost)" stroke="url(#edgeFrost)" stroke-width="0.7"/>
+    <!-- Stack right -->
+    <rect x="140" y="650" width="100" height="100" rx="8" transform="rotate(45, 190, 700)" fill="url(#gLavender)" stroke="url(#edgePurple)" stroke-width="0.7"/>
+    <!-- Small dark -->
+    <rect x="120" y="500" width="70" height="70" rx="7" transform="rotate(45, 155, 535)" fill="url(#gSlate)" stroke="url(#edgeGray)" stroke-width="0.5"/>
+    <!-- Tiny accents -->
+    <rect x="200" y="580" width="55" height="55" rx="6" transform="rotate(45, 227, 607)" fill="url(#gPurpleMed)" stroke="url(#edgePurple)" stroke-width="0.5"/>
+    <rect x="-70" y="770" width="80" height="80" rx="7" transform="rotate(45, -30, 810)" fill="url(#gGray)" stroke="url(#edgeGray)" stroke-width="0.5"/>
+    <rect x="80" y="750" width="60" height="60" rx="6" transform="rotate(45, 110, 780)" fill="url(#gAmethyst)" stroke="url(#edgePurple)" stroke-width="0.4"/>
+    <rect x="230" y="720" width="50" height="50" rx="5" transform="rotate(45, 255, 745)" fill="url(#gIndigo)" stroke="url(#edgePurple)" stroke-width="0.4"/>
+  </g>
+
+  <!-- ═══ TOP-LEFT SCATTER ═══ -->
+  <g>
+    <rect x="140" y="-40" width="90" height="90" rx="8" transform="rotate(45, 185, 5)" fill="url(#gPurpleLight)" stroke="url(#edgePurple)" stroke-width="0.5"/>
+    <rect x="240" y="30" width="55" height="55" rx="6" transform="rotate(45, 267, 57)" fill="url(#gFrostLight)" stroke="url(#edgeFrost)" stroke-width="0.4"/>
+    <rect x="60" y="60" width="65" height="65" rx="6" transform="rotate(45, 92, 92)" fill="url(#gGray)" stroke="url(#edgeGray)" stroke-width="0.4"/>
+    <rect x="310" y="-20" width="40" height="40" rx="4" transform="rotate(45, 330, 0)" fill="url(#gVioletLight)" stroke="url(#edgePurple)" stroke-width="0.3"/>
+  </g>
+
+  <!-- ═══ MID-RIGHT SCATTER ═══ -->
+  <g>
+    <rect x="1220" y="400" width="110" height="110" rx="9" transform="rotate(45, 1275, 455)" fill="url(#gLavender)" stroke="url(#edgePurple)" stroke-width="0.7"/>
+    <rect x="1310" y="460" width="75" height="75" rx="7" transform="rotate(45, 1347, 497)" fill="url(#gPurpleMed)" stroke="url(#edgePurple)" stroke-width="0.5"/>
+    <rect x="1180" y="500" width="55" height="55" rx="6" transform="rotate(45, 1207, 527)" fill="url(#gSlateLight)" stroke="url(#edgeGray)" stroke-width="0.4"/>
+    <rect x="1360" y="360" width="60" height="60" rx="6" transform="rotate(45, 1390, 390)" fill="url(#gFrostLight)" stroke="url(#edgeFrost)" stroke-width="0.4"/>
+  </g>
+
+  <!-- ═══ BOTTOM-RIGHT SCATTER ═══ -->
+  <g>
+    <rect x="1060" y="680" width="140" height="140" rx="10" transform="rotate(45, 1130, 750)" fill="url(#gFrost)" stroke="url(#edgePurple)" stroke-width="0.8"/>
+    <rect x="1180" y="740" width="100" height="100" rx="8" transform="rotate(45, 1230, 790)" fill="url(#gViolet)" stroke="url(#edgePurple)" stroke-width="0.6"/>
+    <rect x="1280" y="680" width="70" height="70" rx="7" transform="rotate(45, 1315, 715)" fill="url(#gAmethyst)" stroke="url(#edgePurple)" stroke-width="0.5"/>
+    <rect x="1100" y="800" width="60" height="60" rx="6" transform="rotate(45, 1130, 830)" fill="url(#gPurpleLight)" stroke="url(#edgePurple)" stroke-width="0.4"/>
+    <rect x="1260" y="820" width="50" height="50" rx="5" transform="rotate(45, 1285, 845)" fill="url(#gIndigo)" stroke="url(#edgePurple)" stroke-width="0.4"/>
+  </g>
+
+  <!-- ═══ CENTER FIELD FLOATERS ═══ -->
+  <g>
+    <rect x="380" y="200" width="50" height="50" rx="5" transform="rotate(45, 405, 225)" fill="url(#gPurpleLight)" stroke="url(#edgePurple)" stroke-width="0.4"/>
+    <rect x="500" y="700" width="65" height="65" rx="6" transform="rotate(45, 532, 732)" fill="url(#gVioletLight)" stroke="url(#edgePurple)" stroke-width="0.4"/>
+    <rect x="350" y="780" width="80" height="80" rx="7" transform="rotate(45, 390, 820)" fill="url(#gLavenderLight)" stroke="url(#edgeFrost)" stroke-width="0.5"/>
+    <rect x="680" y="800" width="45" height="45" rx="5" transform="rotate(45, 702, 822)" fill="url(#gGray)" stroke="url(#edgeGray)" stroke-width="0.3"/>
+    <rect x="450" y="100" width="35" height="35" rx="4" transform="rotate(45, 467, 117)" fill="url(#gFrostLight)" stroke="url(#edgeFrost)" stroke-width="0.3"/>
+    <rect x="300" y="500" width="40" height="40" rx="4" transform="rotate(45, 320, 520)" fill="url(#gSlateLight)" stroke="url(#edgeGray)" stroke-width="0.3"/>
+  </g>
+</svg>

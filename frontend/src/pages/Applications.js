@@ -132,7 +132,7 @@ function getUnitMeta(application) {
 
 function unitLabel(application) {
   const { propertyName, unitNumber } = getUnitMeta(application);
-  if (propertyName && unitNumber) return `${propertyName} · Unit ${unitNumber}`;
+  if (propertyName && unitNumber) return `${propertyName} � Unit ${unitNumber}`;
   if (propertyName) return propertyName;
   if (unitNumber) return `Unit ${unitNumber}`;
   return "-";
@@ -163,9 +163,9 @@ function ratioMeta(monthlyIncome, rentAmount) {
   const rent = Number(rentAmount || 0);
   if (!income || !rent) return { value: null, color: "text.secondary", text: "0x rent" };
   const ratio = income / rent;
-  if (ratio >= 3) return { value: ratio, color: "#27ca40", text: `${ratio.toFixed(1)}x rent ✓` };
+  if (ratio >= 3) return { value: ratio, color: "#27ca40", text: `${ratio.toFixed(1)}x rent ?` };
   if (ratio >= 2) return { value: ratio, color: "#fbbf24", text: `${ratio.toFixed(1)}x rent` };
-  return { value: ratio, color: "#ef4444", text: `${ratio.toFixed(1)}x rent ⚠` };
+  return { value: ratio, color: "#ef4444", text: `${ratio.toFixed(1)}x rent ?` };
 }
 
 const tableHeaderSx = {
@@ -476,7 +476,7 @@ function Applications() {
           entry.reason_for_leaving,
         ]
           .filter(Boolean)
-          .join(" · ");
+          .join(" � ");
         list.push({ title: entryTitle, description: entryDesc || "Residence details provided." });
       });
     }
@@ -489,7 +489,7 @@ function Applications() {
           application.current_landlord_phone,
         ]
           .filter(Boolean)
-          .join(" · "),
+          .join(" � "),
       });
     }
 
@@ -526,13 +526,13 @@ function Applications() {
           title: reference.name || reference.reference_name || `Reference ${index + 1}`,
           description: [reference.relationship || reference.reference_relationship, reference.phone || reference.reference_phone]
             .filter(Boolean)
-            .join(" · "),
+            .join(" � "),
         });
       });
     } else if (application.reference_name || application.reference_phone || application.reference_relationship) {
       list.push({
         title: application.reference_name || "Reference",
-        description: [application.reference_relationship, application.reference_phone].filter(Boolean).join(" · "),
+        description: [application.reference_relationship, application.reference_phone].filter(Boolean).join(" � "),
       });
     }
 

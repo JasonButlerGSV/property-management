@@ -882,7 +882,7 @@ function PaymentsList() {
       source?.category_detail?.name ||
       selectedPayment.journal_entry?.debit_account_name ||
       "Cash";
-    return "Debit: " + categoryName + " (" + categoryCode + ") — " + formatMoney(selectedPayment.amount);
+    return "Debit: " + categoryName + " (" + categoryCode + ") � " + formatMoney(selectedPayment.amount);
   }, [selectedPayment, drawerEntryTransaction]);
 
   const creditLine = useMemo(() => {
@@ -898,7 +898,7 @@ function PaymentsList() {
       source?.category_detail?.name ||
       selectedPayment.journal_entry?.credit_account_name ||
       "Rental Income";
-    return "Credit: " + categoryName + " (" + categoryCode + ") — " + formatMoney(selectedPayment.amount);
+    return "Credit: " + categoryName + " (" + categoryCode + ") � " + formatMoney(selectedPayment.amount);
   }, [selectedPayment, drawerEntryTransaction]);
 
   return (
@@ -1083,7 +1083,7 @@ function PaymentsList() {
                   fontSize: "0.6rem",
                 }}
               >
-                {month.total > 0 ? `${(month.total / 1000).toFixed(1)}k` : "—"}
+                {month.total > 0 ? `${(month.total / 1000).toFixed(1)}k` : "�"}
               </Typography>
               <Box
                 sx={{
@@ -1190,7 +1190,7 @@ function PaymentsList() {
                     letterSpacing: "0.05em",
                   }}
                 >
-                  Property · Unit
+                  Property � Unit
                 </TableCell>
                 <TableCell
                   sx={{

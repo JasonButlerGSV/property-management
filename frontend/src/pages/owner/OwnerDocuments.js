@@ -22,7 +22,7 @@ const formatDate = (value) =>
         day: "numeric",
         year: "numeric",
       })
-    : "—";
+    : "�";
 
 function OwnerDocuments() {
   const [loading, setLoading] = useState(true);
@@ -113,7 +113,7 @@ function OwnerDocuments() {
                     (documentItem.lease_detail?.unit_detail?.unit_number
                       ? `Unit ${documentItem.lease_detail.unit_detail.unit_number}`
                       : null) ||
-                    "—"}
+                    "�"}
                 </TableCell>
                 <TableCell>{formatDate(documentItem.created_at)}</TableCell>
                 <TableCell align="right">

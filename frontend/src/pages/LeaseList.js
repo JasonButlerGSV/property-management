@@ -263,7 +263,7 @@ function expirationMeta(lease) {
   const status = resolveLeaseStatus(lease);
   const endDate = parseDate(lease.end_date);
   if (!endDate || !["active", "pending_signature", "draft"].includes(status)) {
-    return { label: status === "active" ? "—" : "—", color: MUTED };
+    return { label: status === "active" ? "�" : "�", color: MUTED };
   }
 
   const days = parseDaysUntil(lease.end_date);
@@ -721,7 +721,7 @@ function LeaseList() {
     }
     if (lease.tenant_signature) return "Awaiting landlord signature.";
     if (lease.signature_status === "sent" || lease.signature_status === "viewed") {
-      return `Awaiting tenant signature — sent ${formatDate(lease.updated_at)}`;
+      return `Awaiting tenant signature � sent ${formatDate(lease.updated_at)}`;
     }
     if (lease.lease_document) return "Lease document generated; awaiting tenant signing.";
     return "Draft lease not yet generated.";
@@ -822,7 +822,7 @@ function LeaseList() {
       setActionLoading(`sign-${lease.id}`);
       await landlordSignLease(lease.id, { signature });
       await loadData();
-      showSnackbar("Lease signed by landlord — now active");
+      showSnackbar("Lease signed by landlord � now active");
     } catch {
       showSnackbar("Unable to sign lease as landlord", "error");
     } finally {
@@ -1075,9 +1075,9 @@ function LeaseList() {
         ? { text: "Sent for tenant signing", date: selectedLease.updated_at }
         : null,
       selectedLease.tenant_signature ? { text: "Tenant signed", date: selectedLease.tenant_signed_date } : null,
-      selectedLease.landlord_signature ? { text: "Landlord signed — lease active", date: selectedLease.landlord_signed_date } : null,
+      selectedLease.landlord_signature ? { text: "Landlord signed � lease active", date: selectedLease.landlord_signed_date } : null,
       ...selectedLeasePayments.slice(0, 2).map((payment) => ({
-        text: `Payment received — ${formatCurrency(payment.amount)}`,
+        text: `Payment received � ${formatCurrency(payment.amount)}`,
         date: payment.payment_date,
       })),
       selectedLease._status === "active" && isExpiringSoon(selectedLease, 30)
@@ -1339,7 +1339,7 @@ function LeaseList() {
                         sx={{ color: "text.secondary" }}
                       />
                    </TableCell>
-                   <TableCell sx={tableHeaderSx}>Property · Unit</TableCell>
+                   <TableCell sx={tableHeaderSx}>Property � Unit</TableCell>
                    <TableCell sx={tableHeaderSx}>Tenant</TableCell>
                    <TableCell sx={{ ...tableHeaderSx, display: { xs: "none", md: "table-cell" } }}>Term</TableCell>
                    <TableCell sx={tableHeaderSx}>Rent</TableCell>
@@ -1400,10 +1400,10 @@ function LeaseList() {
                       </TableCell>
                       <TableCell sx={{ display: { xs: "none", md: "table-cell" } }}>
                           <Typography variant="body2" sx={{ color: "text.primary", fontWeight: 600 }}>
-                            {formatMonthYear(lease.start_date)}  —  {formatMonthYear(lease.end_date)}
+                            {formatMonthYear(lease.start_date)}  �  {formatMonthYear(lease.end_date)}
                           </Typography>
                           <Typography variant="caption" sx={{ color: MUTED }}>
-                            {term || "—"}
+                            {term || "�"}
                           </Typography>
                         </TableCell>
                       <TableCell>
@@ -1640,7 +1640,7 @@ function LeaseList() {
                     { label: "End Date", value: formatDate(selectedLease.end_date) },
                     {
                       label: "Lease Term",
-                      value: monthDiff(selectedLease.start_date, selectedLease.end_date) || "â€”",
+                      value: monthDiff(selectedLease.start_date, selectedLease.end_date) || "—",
                     },
                     { label: "Created", value: formatDate(selectedLease.created_at) },
                     { label: "Status", value: selectedLease._statusMeta.label },

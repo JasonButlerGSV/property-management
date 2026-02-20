@@ -180,7 +180,7 @@ function ListingPublic() {
               Listing not found
             </Alert>
             <MuiLink component={Link} to="/browse-listings" sx={{ color: "#4f46e5", fontWeight: 600 }}>
-              ← Back to listings
+              ? Back to listings
             </MuiLink>
           </Container>
           <PublicFooter />
@@ -222,7 +222,7 @@ function ListingPublic() {
               <MuiLink component={Link} to="/" sx={{ color: SECONDARY_TEXT, textDecoration: "underline" }}>
                 Home
               </MuiLink>
-              <span aria-hidden="true">→</span>
+              <span aria-hidden="true">?</span>
               <MuiLink
                 component={Link}
                 to="/browse-listings"
@@ -230,7 +230,7 @@ function ListingPublic() {
               >
                 Browse Listings
               </MuiLink>
-              <span aria-hidden="true">→</span>
+              <span aria-hidden="true">?</span>
               <span style={{ color: PRIMARY_TEXT }}>{addressLine || listingTitle}</span>
             </Box>
 
@@ -434,7 +434,7 @@ function ListingPublic() {
                     Apply Now
                   </Button>
                   <Typography sx={{ mt: 1.2, textAlign: "center", color: "#9ca3af", fontSize: "0.8rem" }}>
-                    Free to apply · Takes about 10 minutes
+                    Free to apply � Takes about 10 minutes
                   </Typography>
                 </Box>
               </Grid>

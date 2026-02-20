@@ -34,7 +34,7 @@ function ListingCard({ listing }) {
   const unitLabel = listing.unit_number ? `Unit ${listing.unit_number}` : "";
   const title = listing.listing_title || `${propertyName}${unitLabel ? ` - ${unitLabel}` : ""}`;
   const address = listing.full_address || propertyName || "Listing";
-  const details = `${listing.bedrooms ?? "—"} br - ${listing.bathrooms ?? "—"} ba - ${listing.square_feet ?? "—"} sqft`;
+  const details = `${listing.bedrooms ?? "�"} br - ${listing.bathrooms ?? "�"} ba - ${listing.square_feet ?? "�"} sqft`;
   const listingUrl = `/listing/${listing.listing_slug}`;
 
   return (
@@ -191,7 +191,7 @@ function ListingsIndex() {
           >
             Home
           </Box>
-          <span aria-hidden="true">→</span>
+          <span aria-hidden="true">?</span>
           <Box component="span" sx={{ color: PRIMARY_TEXT }}>Browse Listings</Box>
         </Box>
 

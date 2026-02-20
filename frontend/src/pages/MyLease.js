@@ -232,7 +232,7 @@ function MyLease() {
 
                 <Typography sx={{ mt: 1.6, color: "text.secondary", fontSize: 12 }}>Lease Term</Typography>
                 <Typography sx={{ fontWeight: 600 }}>
-                  {formatDate(lease.start_date)} — {formatDate(lease.end_date)}
+                  {formatDate(lease.start_date)} � {formatDate(lease.end_date)}
                 </Typography>
                 <Typography sx={{ color: "text.secondary", fontSize: 12, mt: 0.2 }}>
                   {lease.days_remaining} days remaining

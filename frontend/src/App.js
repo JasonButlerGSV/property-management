@@ -73,12 +73,13 @@ import AccountingFeature from "./pages/features/AccountingFeature";
 import PaymentsFeature from "./pages/features/PaymentsFeature";
 import ScreeningFeature from "./pages/features/ScreeningFeature";
 import MaintenanceFeature from "./pages/features/MaintenanceFeature";
-import About from "./pages/About";
+import AboutPage from "./pages/AboutPage";
 import Blog from "./pages/Blog";
 import Careers from "./pages/Careers";
 import BlogPost from "./pages/BlogPost";
 import WhyOnyx from "./pages/WhyOnyx";
 import WhyOnyxSP from "./pages/WhyOnyxSP";
+import ContactPage from "./pages/ContactPage";
 import FSDashboard from "./pages/fs/FSDashboard";
 import FSCustomers from "./pages/fs/Customers";
 import FSTechnicians from "./pages/fs/Technicians";
@@ -101,6 +102,7 @@ import { isSPDomain } from "./services/domainContext";
 import { ThemeModeProvider, useThemeMode } from "./services/themeContext";
 
 const SPLandingPage = React.lazy(() => import("./components/SPLandingPage"));
+const SPAboutPage = React.lazy(() => import("./pages/SPAboutPage"));
 const SPRegisterPage = React.lazy(() => import("./pages/SPRegisterPage"));
 const TermsOfService = React.lazy(() => import("./pages/TermsOfService"));
 const PrivacyPolicy = React.lazy(() => import("./pages/PrivacyPolicy"));
@@ -376,6 +378,7 @@ function AppContent() {
                   element={showSPDomain ? <SPLandingPage /> : <OnyxLanding />}
                 />
                 <Route path="/sp" element={<SPLandingPage />} />
+                <Route path="/sp/about" element={<SPAboutPage />} />
                 <Route path="/login" element={<Login />} />
                 <Route path="/forgot-password" element={<ForgotPassword />} />
                 <Route path="/reset-password/:uid/:token" element={<ResetPassword />} />
@@ -393,8 +396,10 @@ function AppContent() {
                 <Route path="/features/payments" element={<PaymentsFeature />} />
                 <Route path="/features/screening" element={<ScreeningFeature />} />
                 <Route path="/features/maintenance" element={<MaintenanceFeature />} />
-                <Route path="/about" element={<About />} />
+                <Route path="/about" element={showSPDomain ? <SPAboutPage /> : <AboutPage />} />
                 <Route path="/blog" element={<Blog />} />
+                <Route path="/contact" element={<ContactPage />} />
+                <Route path="/security" element={<PrivacyPolicy />} />
                 <Route path="/blog/:slug" element={<BlogPost />} />
                 <Route path="/careers" element={<Careers />} />
                 <Route path="/why-onyx" element={showSPDomain ? <WhyOnyxSP /> : <WhyOnyx />} />

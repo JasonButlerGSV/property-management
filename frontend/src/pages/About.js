@@ -1,5 +1,7 @@
 ﻿import React, { useEffect } from "react";
 import { Link } from "react-router-dom";
+import PublicFooter from "../components/PublicFooter";
+import PublicNavBar from "../components/PublicNavBar";
 
 const P = "#7C3AED";
 const P_50 = "#F5F3FF";
@@ -12,34 +14,6 @@ const G = {
   900: "#111827",
   950: "#030712",
 };
-
-const footerColumns = [
-  {
-    title: "Product",
-    links: [
-      { label: "Features", to: "/features/listings" },
-      { label: "Pricing", to: "/#pricing" },
-      { label: "Changelog", to: "/blog" },
-      { label: "Roadmap", to: "/about" },
-    ],
-  },
-  {
-    title: "Company",
-    links: [
-      { label: "About", to: "/about" },
-      { label: "Blog", to: "/blog" },
-      { label: "Contact", to: "/about" },
-    ],
-  },
-  {
-    title: "Legal",
-    links: [
-      { label: "Terms", to: "/terms" },
-      { label: "Privacy", to: "/privacy" },
-      { label: "Security", to: "/privacy" },
-    ],
-  },
-];
 
 const roadmap = [
   "Plaid bank integration - connect accounts and auto-import transactions",
@@ -72,61 +46,7 @@ export default function About() {
 
   return (
     <div style={{ background: "#FFFFFF", minHeight: "100vh", color: G[900], fontFamily: "'Satoshi', 'DM Sans', sans-serif" }}>
-      <nav
-        style={{
-          position: "fixed",
-          top: 0,
-          left: 0,
-          right: 0,
-          zIndex: 100,
-          height: 64,
-          padding: "0 40px",
-          background: "#FFFFFF",
-          borderBottom: `1px solid ${G[200]}`,
-          backdropFilter: "blur(12px)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-        }}
-      >
-        <Link to="/" style={{ display: "flex", alignItems: "center", gap: 8, textDecoration: "none" }}>
-          <div style={{ width: 20, height: 20, background: P, borderRadius: 4, transform: "rotate(45deg)" }} />
-          <span style={{ fontWeight: 800, fontSize: 16, color: G[900] }}>
-            onyx <span style={{ fontWeight: 400, color: G[300] }}>|</span>{" "}
-            <span style={{ fontWeight: 500, color: G[500] }}>AI</span>
-          </span>
-        </Link>
-
-        <div style={{ display: "flex", alignItems: "center", gap: 32 }}>
-          <Link to="/features/listings" style={{ fontSize: 14, color: G[500], textDecoration: "none", fontWeight: 500 }}>
-            Features
-          </Link>
-          <Link to="/#pricing" style={{ fontSize: 14, color: G[500], textDecoration: "none", fontWeight: 500 }}>
-            Pricing
-          </Link>
-          <Link to="/why-onyx" style={{ fontSize: 14, color: G[500], textDecoration: "none", fontWeight: 500 }}>
-            Why Onyx?
-          </Link>
-          <Link to="/login" style={{ fontSize: 14, color: G[900], textDecoration: "none", fontWeight: 600 }}>
-            Log In
-          </Link>
-          <Link
-            to="/register"
-            style={{
-              fontSize: 14,
-              color: "#FFFFFF",
-              textDecoration: "none",
-              fontWeight: 600,
-              background: G[950],
-              padding: "9px 22px",
-              borderRadius: 8,
-              boxShadow: "0 1px 3px rgba(0,0,0,0.12)",
-            }}
-          >
-            Get Started Free
-          </Link>
-        </div>
-      </nav>
+      <PublicNavBar />
 
       <main style={{ paddingTop: 112 }}>
         <section style={{ maxWidth: 1100, margin: "0 auto", padding: "40px 40px 24px", textAlign: "center" }}>
@@ -276,50 +196,8 @@ export default function About() {
         </section>
       </main>
 
-      <footer style={{ padding: "56px 40px 36px", borderTop: `1px solid ${G[200]}`, maxWidth: 1100, margin: "0 auto" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 36, gap: 24, flexWrap: "wrap" }}>
-          <div>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
-              <div style={{ width: 20, height: 20, background: P, borderRadius: 4, transform: "rotate(45deg)" }} />
-              <span style={{ fontWeight: 800, fontSize: 16, color: G[900] }}>
-                onyx <span style={{ fontWeight: 400, color: G[300] }}>|</span> <span style={{ fontWeight: 500, color: G[500] }}>AI</span>
-              </span>
-            </div>
-            <p style={{ fontSize: 14, color: G[500], maxWidth: 260, lineHeight: 1.6, margin: 0 }}>
-              AI-native property management for modern landlords.
-            </p>
-          </div>
-
-          <div style={{ display: "flex", gap: 48, flexWrap: "wrap" }}>
-            {footerColumns.map((column) => (
-              <div key={column.title}>
-                <div
-                  style={{
-                    fontSize: 12,
-                    fontWeight: 700,
-                    color: G[900],
-                    marginBottom: 14,
-                    textTransform: "uppercase",
-                    letterSpacing: "0.06em",
-                  }}
-                >
-                  {column.title}
-                </div>
-                {column.links.map((link) => (
-                  <Link key={link.label} to={link.to} style={{ display: "block", fontSize: 14, color: G[500], textDecoration: "none", marginBottom: 10 }}>
-                    {link.label}
-                  </Link>
-                ))}
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div style={{ borderTop: `1px solid ${G[200]}`, paddingTop: 24, display: "flex", justifyContent: "space-between", fontSize: 13, color: G[400] }}>
-          <span>(c) 2026 Onyx Systems LLC</span>
-          <span>Built in Knoxville, TN</span>
-        </div>
-      </footer>
+            <PublicFooter />
     </div>
   );
 }
+
