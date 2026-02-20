@@ -1096,6 +1096,38 @@ function Layout({ children }) {
             >
               {userRoleText}
             </Typography>
+            <Box sx={{ mt: 0.9, pl: "calc(28px + 9.6px)" }}>
+              <Typography sx={{ fontSize: "10px", color: "text.secondary", lineHeight: 1.25 }}>
+                {"\u00A9 2026 Onyx Systems LLC"}
+              </Typography>
+              <Box sx={{ mt: 0.2, display: "flex", alignItems: "center", gap: 0.6 }}>
+                <Box
+                  component={Link}
+                  to="/terms"
+                  sx={{
+                    fontSize: "10px",
+                    color: "text.secondary",
+                    textDecoration: "none",
+                    "&:hover": { color: "text.primary", textDecoration: "underline" },
+                  }}
+                >
+                  Terms
+                </Box>
+                <Typography sx={{ fontSize: "10px", color: "text.secondary" }}>|</Typography>
+                <Box
+                  component={Link}
+                  to="/privacy"
+                  sx={{
+                    fontSize: "10px",
+                    color: "text.secondary",
+                    textDecoration: "none",
+                    "&:hover": { color: "text.primary", textDecoration: "underline" },
+                  }}
+                >
+                  Privacy
+                </Box>
+              </Box>
+            </Box>
           </Box>
           <Menu
             anchorEl={userMenuAnchorEl}
@@ -1266,3 +1298,4 @@ function Layout({ children }) {
 }
 
 export default Layout;
+

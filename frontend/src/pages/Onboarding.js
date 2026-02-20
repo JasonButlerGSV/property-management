@@ -13,11 +13,14 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
+import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
+import CloudUploadRoundedIcon from "@mui/icons-material/CloudUploadRounded";
 import { useThemeMode } from "../services/themeContext";
 import { createProperty, createTenant, createUnit, updateOrganization } from "../services/api";
 import SEO from "../components/SEO";
 
 const ONBOARDING_STEPS = [
+  "Getting started",
   "Add your first property",
   "Add your first unit",
   "Optional - add tenant",
@@ -103,7 +106,7 @@ function Onboarding() {
   const accent = mode === "dark" ? "#14B8A6" : "#7C5CFC";
 
   const validateStep = () => {
-    if (step === 0) {
+    if (step === 1) {
       const errors = {};
       if (!propertyForm.name.trim()) {
         errors.name = "Property name is required.";
@@ -128,7 +131,7 @@ function Onboarding() {
       return Object.keys(errors).length === 0;
     }
 
-    if (step === 1) {
+    if (step === 2) {
       const errors = {};
       if (!unitForm.unitNumber.trim()) {
         errors.unitNumber = "Unit number is required.";
@@ -158,7 +161,7 @@ function Onboarding() {
       return Object.keys(errors).length === 0;
     }
 
-    if (step === 2) {
+    if (step === 3) {
       const errors = {};
       if (!tenantForm.firstName.trim()) {
         errors.firstName = "First name is required.";
@@ -182,6 +185,10 @@ function Onboarding() {
   };
 
   const handleNext = async () => {
+    if (step < 1 || step > 3) {
+      return;
+    }
+
     setErrorMessage("");
     setStatusMessage("");
 
@@ -192,7 +199,7 @@ function Onboarding() {
     setLoading(true);
 
     try {
-      if (step === 0) {
+      if (step === 1) {
         const response = await createProperty({
           name: propertyForm.name.trim(),
           address_line1: propertyForm.address.trim(),
@@ -206,11 +213,11 @@ function Onboarding() {
         setStatusMessage(
           "Great. Your property was created. Add the first unit to finish the setup."
         );
-        setStep(1);
+        setStep(2);
         return;
       }
 
-      if (step === 1) {
+      if (step === 2) {
         if (!property?.id) {
           setErrorMessage("Property was not found. Go back and create it again.");
           return;
@@ -227,20 +234,22 @@ function Onboarding() {
 
         setUnit(response?.data || null);
         setStatusMessage("Great. Your unit was added.");
-        setStep(2);
+        setStep(3);
         return;
       }
 
-      const response = await createTenant({
-        first_name: tenantForm.firstName.trim(),
-        last_name: tenantForm.lastName.trim(),
-        email: tenantForm.email.trim(),
-        phone: tenantForm.phone.trim(),
-      });
+      if (step === 3) {
+        const response = await createTenant({
+          first_name: tenantForm.firstName.trim(),
+          last_name: tenantForm.lastName.trim(),
+          email: tenantForm.email.trim(),
+          phone: tenantForm.phone.trim(),
+        });
 
-      setTenant(response?.data || null);
-      setStatusMessage("Tenant added. Setup is complete.");
-      setStep(3);
+        setTenant(response?.data || null);
+        setStatusMessage("Tenant added. Setup is complete.");
+        setStep(4);
+      }
     } catch (error) {
       setErrorMessage(parseErrorMessage(error));
     } finally {
@@ -263,7 +272,7 @@ function Onboarding() {
     setValidationErrors({});
     setErrorMessage("");
     setStatusMessage("You can add tenants from the Tenant page later.");
-    setStep(3);
+    setStep(4);
   };
 
   const handleStartOver = () => {
@@ -331,29 +340,6 @@ function Onboarding() {
           This quick setup walks you through your first property, one unit, and an optional first tenant.
         </Typography>
 
-        {step === 0 ? (
-          <Paper
-            variant="outlined"
-            sx={{
-              p: 1.2,
-              mb: 1.5,
-              borderRadius: 1.2,
-              borderColor: "divider",
-              bgcolor: "background.default",
-            }}
-          >
-            <Typography sx={{ fontSize: 13, color: "text.secondary", mb: 1 }}>
-              Choose setup method
-            </Typography>
-            <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
-              <Button variant="contained">Add manually</Button>
-              <Button variant="outlined" onClick={() => navigate("/import")}>
-                Import existing data
-              </Button>
-            </Box>
-          </Paper>
-        ) : null}
-
         <Stepper activeStep={step} alternativeLabel sx={{ mb: 2 }}>
           {ONBOARDING_STEPS.map((label) => (
             <Step key={label}>
@@ -375,6 +361,76 @@ function Onboarding() {
         ) : null}
 
         {step === 0 ? (
+          <Box sx={{ display: "grid", gap: 1.2 }}>
+            <Typography sx={{ fontWeight: 600, fontSize: 18 }}>
+              How would you like to get started?
+            </Typography>
+            <Box
+              sx={{
+                display: "grid",
+                gap: 1.2,
+                gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" },
+              }}
+            >
+              <Paper
+                variant="outlined"
+                sx={{
+                  p: 1.5,
+                  borderRadius: 1.2,
+                  borderColor: "divider",
+                  display: "grid",
+                  gap: 1,
+                }}
+              >
+                <CloudUploadRoundedIcon sx={{ color: accent }} />
+                <Typography sx={{ fontWeight: 600 }}>Import existing data</Typography>
+                <Typography sx={{ color: "text.secondary", fontSize: 14 }}>
+                  Already using another property management system? Import your properties,
+                  tenants, and leases from a CSV file.
+                </Typography>
+                <Box>
+                  <Button variant="outlined" onClick={() => navigate("/import")}>
+                    Import Data
+                  </Button>
+                </Box>
+              </Paper>
+              <Paper
+                variant="outlined"
+                sx={{
+                  p: 1.5,
+                  borderRadius: 1.2,
+                  borderColor: "divider",
+                  display: "grid",
+                  gap: 1,
+                }}
+              >
+                <AutoAwesomeRoundedIcon sx={{ color: accent }} />
+                <Typography sx={{ fontWeight: 600 }}>Start fresh</Typography>
+                <Typography sx={{ color: "text.secondary", fontSize: 14 }}>
+                  Set up your first property manually. We'll walk you through it step by step.
+                </Typography>
+                <Box>
+                  <Button variant="contained" onClick={() => setStep(1)}>
+                    Continue
+                  </Button>
+                </Box>
+              </Paper>
+            </Box>
+            <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
+              <Button
+                variant="text"
+                size="small"
+                onClick={handleFinish}
+                disabled={loading}
+                sx={{ textTransform: "none", color: "text.secondary" }}
+              >
+                {loading ? <CircularProgress size={16} /> : "Skip setup for now \u2192"}
+              </Button>
+            </Box>
+          </Box>
+        ) : null}
+
+        {step === 1 ? (
           <Box sx={{ display: "grid", gap: 1.2 }}>
             <TextField
               label="Property name"
@@ -480,7 +536,7 @@ function Onboarding() {
           </Box>
         ) : null}
 
-        {step === 1 ? (
+        {step === 2 ? (
           <Box sx={{ display: "grid", gap: 1.2 }}>
             <Typography sx={{ color: "text.secondary", fontSize: 13 }}>
               Property selected: {property?.name || "your property"}
@@ -565,7 +621,7 @@ function Onboarding() {
           </Box>
         ) : null}
 
-        {step === 2 ? (
+        {step === 3 ? (
           <Box sx={{ display: "grid", gap: 1.2 }}>
             <Typography sx={{ color: "text.secondary", fontSize: 13 }}>
               Add a tenant now, or skip for a faster first login.
@@ -639,7 +695,7 @@ function Onboarding() {
           </Box>
         ) : null}
 
-        {step === 3 ? (
+        {step === 4 ? (
           <Box sx={{ display: "grid", gap: 1.2 }}>
             <Box
               sx={{

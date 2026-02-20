@@ -1,10 +1,15 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link as RouterLink } from "react-router-dom";
 import { useThemeMode } from "../services/themeContext";
 import {
   Alert,
   Box,
   Button,
+  Checkbox,
+  FormControl,
+  FormControlLabel,
+  FormHelperText,
+  Link,
   MenuItem,
   Paper,
   TextField,
@@ -72,10 +77,13 @@ function Register() {
   const [registeredEmail, setRegisteredEmail] = useState("");
   const [resending, setResending] = useState(false);
   const [resendMessage, setResendMessage] = useState("");
+  const [agreeToLegal, setAgreeToLegal] = useState(false);
+  const [agreementError, setAgreementError] = useState("");
 
   const handleSubmit = async (event) => {
     event.preventDefault();
     setError("");
+    setAgreementError("");
 
     const required = [
       "username",
@@ -100,6 +108,10 @@ function Register() {
 
     if (values.password !== values.confirm_password) {
       setError("Passwords do not match.");
+      return;
+    }
+    if (!agreeToLegal) {
+      setAgreementError("You must agree to the Terms of Service and Privacy Policy");
       return;
     }
 
@@ -198,7 +210,7 @@ function Register() {
               {resendMessage}
             </Alert>
           ) : null}
-          <Button component={Link} to="/login" variant="text" size="small">
+          <Button component={RouterLink} to="/login" variant="text" size="small">
             Back to login
           </Button>
         </Paper>
@@ -236,7 +248,7 @@ function Register() {
         }}
       >
         <Box sx={{ mb: 1.8 }}>
-          <Link
+          <RouterLink
             to="/"
             style={{
               color: mode === "dark" ? theme.palette.text.secondary : "#6b7280",
@@ -246,7 +258,7 @@ function Register() {
             }}
           >
             {"\u2190"} Back to home
-          </Link>
+          </RouterLink>
         </Box>
         <Box sx={{ mb: 2 }}>
           <OnyxLogo
@@ -467,6 +479,48 @@ function Register() {
             />
           </Box>
         </Box>
+        <FormControl error={Boolean(agreementError)} sx={{ mt: 1.5 }}>
+          <FormControlLabel
+            control={
+              <Checkbox
+                size="small"
+                required
+                checked={agreeToLegal}
+                onChange={(event) => {
+                  setAgreeToLegal(event.target.checked);
+                  if (event.target.checked) {
+                    setAgreementError("");
+                  }
+                }}
+              />
+            }
+            label={
+              <Typography sx={{ fontSize: 12, color: "text.secondary" }}>
+                I agree to the{" "}
+                <Link
+                  component={RouterLink}
+                  to="/terms"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  sx={{ color: accent, fontWeight: 500, textDecoration: "none", "&:hover": { textDecoration: "underline" } }}
+                >
+                  Terms of Service
+                </Link>{" "}
+                and{" "}
+                <Link
+                  component={RouterLink}
+                  to="/privacy"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  sx={{ color: accent, fontWeight: 500, textDecoration: "none", "&:hover": { textDecoration: "underline" } }}
+                >
+                  Privacy Policy
+                </Link>
+              </Typography>
+            }
+          />
+          {agreementError ? <FormHelperText>{agreementError}</FormHelperText> : null}
+        </FormControl>
         <Button
           type="submit"
           variant="contained"
@@ -479,9 +533,9 @@ function Register() {
         </Button>
         <Typography sx={{ textAlign: "center", mt: 1.5, fontSize: 12, color: "text.secondary" }}>
           Already have an account?{" "}
-          <Link to="/login" style={{ color: accent, fontWeight: 500 }}>
+          <RouterLink to="/login" style={{ color: accent, fontWeight: 500 }}>
             Sign In
-          </Link>
+          </RouterLink>
         </Typography>
       </Paper>
     </Box>

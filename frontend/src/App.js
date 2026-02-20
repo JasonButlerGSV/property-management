@@ -101,6 +101,8 @@ import { ThemeModeProvider, useThemeMode } from "./services/themeContext";
 
 const SPLandingPage = React.lazy(() => import("./pages/SPLandingPage"));
 const SPRegisterPage = React.lazy(() => import("./pages/SPRegisterPage"));
+const TermsOfService = React.lazy(() => import("./pages/TermsOfService"));
+const PrivacyPolicy = React.lazy(() => import("./pages/PrivacyPolicy"));
 
 const createAppTheme = (mode) => {
   const isLight = mode === "light";
@@ -359,6 +361,8 @@ function AppContent() {
                 <Route path="/forgot-password" element={<ForgotPassword />} />
                 <Route path="/reset-password/:uid/:token" element={<ResetPassword />} />
                 <Route path="/register" element={showSPDomain ? <SPRegisterPage /> : <Register />} />
+                <Route path="/terms" element={<TermsOfService />} />
+                <Route path="/privacy" element={<PrivacyPolicy />} />
                 <Route path="/verify-email/:token" element={<VerifyEmail />} />
                 <Route path="/vendor/register/:token" element={<VendorRegister />} />
                 <Route path="/listing/:slug" element={<ListingPublic />} />
