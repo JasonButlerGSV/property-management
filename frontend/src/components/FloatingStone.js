@@ -12,14 +12,22 @@ function FloatingStone({ onClick }) {
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       style={{
+        all: "unset",
         position: "fixed",
         bottom: 24,
         right: 24,
         width: 40,
         height: 40,
         padding: 0,
-        border: "none",
-        background: "transparent",
+        margin: 0,
+        border: 0,
+        outline: "none",
+        background: "none",
+        backgroundColor: "transparent",
+        boxShadow: "none",
+        borderRadius: 0,
+        appearance: "none",
+        WebkitAppearance: "none",
         cursor: "pointer",
         zIndex: 1200,
         display: "grid",
@@ -28,7 +36,7 @@ function FloatingStone({ onClick }) {
         transition: "transform 0.15s ease",
       }}
     >
-      <svg width="40" height="40" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+      <svg width="40" height="40" viewBox="0 0 40 40" fill="none" aria-hidden="true" style={{ background: "transparent" }}>
         <rect
           x="8"
           y="8"

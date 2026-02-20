@@ -45,7 +45,7 @@ function ListingCard({ listing }) {
         height: "100%",
         border: "1px solid",
         borderColor: BORDER_COLOR,
-        bgcolor: "background.paper",
+        backgroundColor: "background.paper",
         color: PRIMARY_TEXT,
         borderRadius: 2,
         overflow: "hidden",
@@ -55,9 +55,9 @@ function ListingCard({ listing }) {
         justifyContent: "space-between",
         transition: "all 0.2s ease",
         "&:hover": {
-          borderColor: "#059669",
+          borderColor: "primary.main",
           transform: "translateY(-2px)",
-          boxShadow: "0 8px 24px rgba(0,0,0,0.1)",
+          boxShadow: (theme) => theme.shadows[3],
         },
       }}
     >
@@ -97,23 +97,27 @@ function ListingCard({ listing }) {
             {title}
           </Typography>
           <Typography sx={{ fontSize: 13, color: SECONDARY_TEXT, mb: 0.6 }}>{address}</Typography>
-          <Typography sx={{ fontWeight: 700, fontSize: 18, color: "#4f46e5", mb: 0.9 }}>
+          <Typography sx={{ fontWeight: 700, fontSize: 18, color: PRIMARY_TEXT, mb: 0.9 }}>
             {formatCurrency(listing.rent_amount)} / month
           </Typography>
           <Typography sx={{ fontSize: 12, color: SECONDARY_TEXT, mb: 0.8 }}>{details}</Typography>
           <Button
             fullWidth
-            variant="contained"
+            variant="outlined"
             component="span"
             sx={{
               mt: 1.4,
-              backgroundColor: "#059669",
-              color: "common.white",
+              backgroundColor: "background.paper",
+              borderColor: BORDER_COLOR,
+              color: PRIMARY_TEXT,
               textTransform: "none",
               borderRadius: "10px",
               fontWeight: 600,
               py: 1.05,
-              "&:hover": { backgroundColor: "#047857" },
+              "&:hover": {
+                backgroundColor: "action.hover",
+                borderColor: SECONDARY_TEXT,
+              },
             }}
           >
             View Listing
@@ -210,7 +214,7 @@ function ListingsIndex() {
                   backgroundColor: "background.paper",
                   borderRadius: "10px",
                   "& fieldset": { borderColor: BORDER_COLOR },
-                  "&:hover fieldset": { borderColor: "#d1d5db" },
+                  "&:hover fieldset": { borderColor: SECONDARY_TEXT },
                 },
                 "& .MuiInputBase-input": { color: PRIMARY_TEXT },
               }}
@@ -229,7 +233,7 @@ function ListingsIndex() {
                   backgroundColor: "background.paper",
                   borderRadius: "10px",
                   "& fieldset": { borderColor: BORDER_COLOR },
-                  "&:hover fieldset": { borderColor: "#d1d5db" },
+                  "&:hover fieldset": { borderColor: SECONDARY_TEXT },
                 },
                 "& .MuiInputBase-input": { color: PRIMARY_TEXT },
               }}
@@ -248,7 +252,7 @@ function ListingsIndex() {
                   backgroundColor: "background.paper",
                   borderRadius: "10px",
                   "& fieldset": { borderColor: BORDER_COLOR },
-                  "&:hover fieldset": { borderColor: "#d1d5db" },
+                  "&:hover fieldset": { borderColor: SECONDARY_TEXT },
                 },
                 "& .MuiInputBase-input": { color: PRIMARY_TEXT },
               }}

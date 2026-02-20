@@ -864,7 +864,12 @@ function MaintenanceList() {
 
       {loading ? (
         <Box sx={{ minHeight: "38vh", display: "flex", alignItems: "center", justifyContent: "center" }}>
-          <CircularProgress size={30} />
+          <Box sx={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 1.2 }}>
+            <CircularProgress size={30} />
+            <Typography variant="body2" sx={{ color: "text.secondary" }}>
+              Loading...
+            </Typography>
+          </Box>
         </Box>
       ) : null}
 

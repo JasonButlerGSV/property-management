@@ -6,6 +6,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.db.models import Q, Sum
 from django.utils import timezone
+from django_ratelimit.core import is_ratelimited
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -38,6 +39,7 @@ logger = logging.getLogger(__name__)
 
 AI_NOT_CONFIGURED_MESSAGE = "AI processing is not configured. Tasks and scanning are still available."
 AI_FAILURE_MESSAGE = "I'm having trouble connecting right now. Please try again in a moment."
+AI_RATE_LIMIT_MESSAGE = "Rate limit exceeded. Please wait a moment before trying again."
 
 ONYX_SYSTEM_PROMPT = """You are Onyx, an AI property management assistant. You help property managers run their business efficiently.
 
@@ -66,6 +68,24 @@ SCAN_INTERVAL_SECONDS = {
     "daily": 86400,
     "weekly": 604800,
 }
+
+
+def _rate_limit_exceeded_response():
+    return Response(
+        {"error": AI_RATE_LIMIT_MESSAGE},
+        status=status.HTTP_429_TOO_MANY_REQUESTS,
+    )
+
+
+def _is_user_rate_limited(request, *, group, rate, method="POST"):
+    return is_ratelimited(
+        request=request,
+        group=group,
+        key="user",
+        rate=rate,
+        method=method,
+        increment=True,
+    )
 
 
 def _parse_limit(request, default=50, max_limit=200):
@@ -923,6 +943,9 @@ class AgentChatView(APIView):
             return AI_FAILURE_MESSAGE, []
 
     def post(self, request):
+        if _is_user_rate_limited(request, group="agent_chat_post", rate="30/m"):
+            return _rate_limit_exceeded_response()
+
         message = (request.data or {}).get("message", "").strip()
         if not message:
             return Response({"detail": "message is required."}, status=status.HTTP_400_BAD_REQUEST)
@@ -1041,6 +1064,24 @@ class AgentTaskScanView(APIView):
 
         channel = (request.data or {}).get("channel", "all")
         channel = str(channel).strip().lower() or "all"
+        if channel == "all" and _is_user_rate_limited(
+            request,
+            group="agent_scan_all_post",
+            rate="10/m",
+        ):
+            return _rate_limit_exceeded_response()
+
+        ai_map = _resolve_channel_ai_map(organization)
+        is_ai_enhanced_scan = (
+            bool(ai_map.values()) if channel == "all" else bool(ai_map.get(channel, False))
+        )
+        if is_ai_enhanced_scan and _is_user_rate_limited(
+            request,
+            group="agent_scan_ai_enhanced_post",
+            rate="10/m",
+        ):
+            return _rate_limit_exceeded_response()
+
         scanner = AgentScanner(organization)
 
         if channel == "all":
@@ -1280,6 +1321,14 @@ class AgentSkillRunView(APIView):
         skill = AgentSkill.objects.filter(id=pk, organization=organization).first()
         if not skill:
             return Response({"detail": "Skill not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        ai_map = _resolve_channel_ai_map(organization)
+        if ai_map.get((skill.skill_type or "").strip().lower(), False) and _is_user_rate_limited(
+            request,
+            group="agent_scan_ai_enhanced_post",
+            rate="10/m",
+        ):
+            return _rate_limit_exceeded_response()
 
         scanner = AgentScanner(organization)
         scan_method = getattr(scanner, f"scan_{skill.skill_type}", None)

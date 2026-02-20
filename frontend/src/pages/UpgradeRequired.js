@@ -1,15 +1,15 @@
 import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
 import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutline";
 import { Box, Button, Paper, Stack, Typography, useTheme } from "@mui/material";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 
 const ACCOUNTING_FEATURES = [
   "Double-entry bookkeeping",
   "Chart of Accounts",
-  "Journal entries",
-  "P&L and Balance Sheet reports",
-  "Owner statements",
-  "Tax reports",
+  "P&L and Balance Sheet",
+  "Owner Statements",
+  "Tax Reports",
+  "Bank Reconciliation",
 ];
 
 function UpgradeRequired() {
@@ -93,16 +93,15 @@ function UpgradeRequired() {
             boxShadow: "none",
           }}
         >
-          Upgrade to Enterprise
+          Upgrade to Enterprise {"\u2014"} $99/user/mo
         </Button>
         <Box sx={{ mt: 1.2 }}>
           <Button
-            component={Link}
-            to="/features/accounting"
+            onClick={() => navigate(-1)}
             variant="text"
             sx={{ color: "primary.main", fontWeight: 500 }}
           >
-            Learn more
+            Go Back
           </Button>
         </Box>
       </Paper>

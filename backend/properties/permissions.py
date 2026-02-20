@@ -2,7 +2,7 @@ from django.core.exceptions import ObjectDoesNotExist
 from rest_framework.permissions import SAFE_METHODS, BasePermission
 
 from .mixins import resolve_request_organization
-from .models import Organization, UserProfile
+from .models import UserProfile
 
 
 def _authenticated_profile(request):
@@ -199,11 +199,4 @@ class CanAccessAccounting(BasePermission):
         if not profile:
             return False
         normalized_role = _normalized_role(profile)
-        if normalized_role not in {UserProfile.ROLE_ADMIN, UserProfile.ROLE_ACCOUNTANT}:
-            return False
-
-        organization = resolve_request_organization(request)
-        if not organization or profile.organization_id != organization.id:
-            return False
-
-        return str(getattr(organization, "plan", "") or "").strip().lower() == Organization.PLAN_ENTERPRISE
+        return normalized_role in {UserProfile.ROLE_ADMIN, "manager", UserProfile.ROLE_ACCOUNTANT}

@@ -1,6 +1,7 @@
 {
-  "short_name": "Onyx",
-  "name": "Onyx - Property Management",
+  "short_name": "Onyx PM",
+  "name": "Onyx PM",
+  "description": "AI-Powered Property Management",
   "icons": [
     {
       "src": "favicon.ico",
@@ -20,6 +21,6 @@
   ],
   "start_url": ".",
   "display": "standalone",
-  "theme_color": "#000000",
-  "background_color": "#ffffff"
+  "theme_color": "#7c3aed",
+  "background_color": "#f4f4f6"
 }

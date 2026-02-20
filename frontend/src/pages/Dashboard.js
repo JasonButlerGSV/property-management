@@ -1493,7 +1493,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   const [expandedTasks, setExpandedTasks] = useState({});
   const [toastMessage, setToastMessage] = useState("");
   const [agentProfiles, setAgentProfiles] = useState([]);
-  const [profilesLoading, setProfilesLoading] = useState(false);
+  const [profilesLoading, setProfilesLoading] = useState(true);
   const [channelScan, setChannelScan] = useState({});
   const [justActivatedChannel, setJustActivatedChannel] = useState(null);
   const [channelBusy, setChannelBusy] = useState({});
@@ -2315,14 +2315,34 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
 
   if (userLoading) {
     return (
-      <Box className="dashboard-loading-state">
+      <Box
+        className="dashboard-loading-state"
+        sx={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 1.2 }}
+      >
         <CircularProgress size={20} sx={{ color: fsAccent }} />
+        <Typography variant="body2" sx={{ color: dashboardMutedTextColor }}>
+          Loading...
+        </Typography>
       </Box>
     );
   }
 
   if (!isLandlord && (isTenant || role === "tenant")) {
     return <TenantDashboard isFS={isFS} />;
+  }
+
+  if (isLandlord && (taskLoading || profilesLoading) && !tasks.length && !agentProfiles.length) {
+    return (
+      <Box
+        className="dashboard-loading-state"
+        sx={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 1.2 }}
+      >
+        <CircularProgress size={20} sx={{ color: fsAccent }} />
+        <Typography variant="body2" sx={{ color: dashboardMutedTextColor }}>
+          Loading...
+        </Typography>
+      </Box>
+    );
   }
 
   return (

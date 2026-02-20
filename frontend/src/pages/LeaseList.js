@@ -1091,7 +1091,12 @@ function LeaseList() {
   if (loading) {
     return (
       <Box sx={{ minHeight: "100vh", backgroundColor: "background.default", color: "text.primary", display: "grid", placeItems: "center" }}>
-        <CircularProgress sx={{ color: ACCENT }} />
+        <Box sx={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 1.2 }}>
+          <CircularProgress sx={{ color: ACCENT }} />
+          <Typography variant="body2" sx={{ color: "text.secondary" }}>
+            Loading...
+          </Typography>
+        </Box>
       </Box>
     );
   }

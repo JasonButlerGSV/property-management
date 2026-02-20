@@ -33,6 +33,7 @@ const api = axios.create({
 
 let isRefreshing = false;
 let failedQueue = [];
+const API_ERROR_EVENT = "api-error";
 
 const processQueue = (error, token = null) => {
   failedQueue.forEach((pending) => {
@@ -43,6 +44,23 @@ const processQueue = (error, token = null) => {
     }
   });
   failedQueue = [];
+};
+
+const emitApiError = (message, severity = "error") => {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(
+    new CustomEvent(API_ERROR_EVENT, {
+      detail: { message, severity },
+    })
+  );
+};
+
+const redirectToLogin = () => {
+  if (typeof window === "undefined") return;
+  const onLoginPage = window.location.pathname.startsWith("/login");
+  if (!onLoginPage) {
+    window.location.assign("/login");
+  }
 };
 
 api.interceptors.request.use(
@@ -59,14 +77,36 @@ api.interceptors.request.use(
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
-    const originalRequest = error.config;
+    const originalRequest = error?.config;
+    const status = error?.response?.status;
 
-    if (!originalRequest || error.response?.status !== 401 || originalRequest._retry) {
+    if (error?.code === "ERR_CANCELED") {
+      return Promise.reject(error);
+    }
+
+    if (!error.response) {
+      emitApiError("Unable to connect to server. Check your connection.");
+      return Promise.reject(error);
+    }
+
+    if (status !== 401) {
+      if (status === 403) {
+        emitApiError("You don't have permission to perform this action", "warning");
+      } else if (status >= 500) {
+        emitApiError("Something went wrong. Please try again.");
+      }
+      return Promise.reject(error);
+    }
+
+    if (!originalRequest || originalRequest._retry) {
+      logout();
+      redirectToLogin();
       return Promise.reject(error);
     }
 
     if (!getRefreshToken()) {
       logout();
+      redirectToLogin();
       return Promise.reject(error);
     }
 
@@ -78,7 +118,11 @@ api.interceptors.response.use(
           originalRequest.headers.Authorization = `Bearer ${token}`;
           return api(originalRequest);
         })
-        .catch((queueError) => Promise.reject(queueError));
+        .catch((queueError) => {
+          logout();
+          redirectToLogin();
+          return Promise.reject(queueError);
+        });
     }
 
     originalRequest._retry = true;
@@ -92,6 +136,7 @@ api.interceptors.response.use(
     } catch (refreshError) {
       processQueue(refreshError, null);
       logout();
+      redirectToLogin();
       return Promise.reject(refreshError);
     } finally {
       isRefreshing = false;

@@ -115,13 +115,15 @@ function ListingCard({ listing, onCopy, onSyndicate }) {
         height: "100%",
         display: "flex",
         flexDirection: "column",
-        backgroundColor: "rgba(255,255,255,0.03)",
-        border: "1px solid rgba(255,255,255,0.06)",
+        backgroundColor: (theme) => (theme.palette.mode === "dark" ? "#1a1a2e" : "#ffffff"),
+        border: (theme) =>
+          theme.palette.mode === "dark" ? "1px solid rgba(255,255,255,0.06)" : "1px solid rgba(15,23,42,0.08)",
         borderRadius: "16px",
         overflow: "hidden",
         transition: "all 0.2s",
         "&:hover": {
-          border: "1px solid rgba(124,92,252,0.2)",
+          border: (theme) =>
+            theme.palette.mode === "dark" ? "1px solid rgba(124,92,252,0.2)" : "1px solid rgba(124,92,252,0.35)",
           transform: "translateY(-2px)",
           boxShadow: "0 8px 24px rgba(0,0,0,0.3)",
         },
@@ -160,9 +162,28 @@ function ListingCard({ listing, onCopy, onSyndicate }) {
             borderRadius: "6px",
             fontWeight: 600,
             fontSize: "0.64rem",
-            bgcolor: listing?.is_listed ? "rgba(39, 202, 64, 0.25)" : "rgba(255,255,255,0.14)",
-            color: "#fff",
-            border: listing?.is_listed ? "1px solid rgba(39, 202, 64, 0.55)" : "1px solid rgba(255,255,255,0.3)",
+            bgcolor: (theme) =>
+              listing?.is_listed
+                ? theme.palette.mode === "dark"
+                  ? "rgba(39, 202, 64, 0.25)"
+                  : "rgba(34,197,94,0.14)"
+                : theme.palette.mode === "dark"
+                ? "rgba(255,255,255,0.14)"
+                : "rgba(15,23,42,0.06)",
+            color: (theme) =>
+              listing?.is_listed
+                ? theme.palette.mode === "dark"
+                  ? "#86efac"
+                  : "#15803d"
+                : theme.palette.text.primary,
+            border: (theme) =>
+              listing?.is_listed
+                ? theme.palette.mode === "dark"
+                  ? "1px solid rgba(39, 202, 64, 0.55)"
+                  : "1px solid rgba(21,128,61,0.35)"
+                : theme.palette.mode === "dark"
+                ? "1px solid rgba(255,255,255,0.3)"
+                : "1px solid rgba(15,23,42,0.12)",
           }}
         />
         <Chip
@@ -178,9 +199,10 @@ function ListingCard({ listing, onCopy, onSyndicate }) {
             px: 1.2,
             fontWeight: 700,
             fontSize: "0.78rem",
-            color: "#fff",
-            bgcolor: "rgba(12,12,18,0.76)",
-            border: "1px solid rgba(255,255,255,0.14)",
+            color: "text.primary",
+            bgcolor: (theme) => (theme.palette.mode === "dark" ? "rgba(12,12,18,0.76)" : "rgba(255,255,255,0.94)"),
+            border: (theme) =>
+              theme.palette.mode === "dark" ? "1px solid rgba(255,255,255,0.14)" : "1px solid rgba(15,23,42,0.12)",
             backdropFilter: "blur(4px)",
           }}
         />
@@ -238,19 +260,19 @@ function ListingCard({ listing, onCopy, onSyndicate }) {
       </Box>
 
       <Box sx={{ p: 2.5, display: "flex", flexDirection: "column", flex: 1 }}>
-        <Typography variant="h6" sx={{ color: "#fff", fontWeight: 700, fontSize: "1.05rem", lineHeight: 1.25 }}>
+        <Typography variant="h6" sx={{ color: "text.primary", fontWeight: 700, fontSize: "1.05rem", lineHeight: 1.25 }}>
           {propertyName}
         </Typography>
-        <Typography sx={{ mt: 0.35, color: "rgba(255,255,255,0.78)", fontSize: "0.84rem", fontWeight: 500 }}>
+        <Typography sx={{ mt: 0.35, color: "text.secondary", fontSize: "0.84rem", fontWeight: 500 }}>
           {unitLabel}
         </Typography>
-        <Typography sx={{ mt: 0.3, color: "rgba(255,255,255,0.58)", fontSize: "0.82rem" }}>
+        <Typography sx={{ mt: 0.3, color: "text.secondary", fontSize: "0.82rem" }}>
           {address || "Address unavailable"}
         </Typography>
-        <Typography sx={{ mt: 1, color: "rgba(255,255,255,0.55)", fontSize: "0.84rem" }}>
+        <Typography sx={{ mt: 1, color: "text.secondary", fontSize: "0.84rem" }}>
           {specs.length > 0 ? specs.join(" · ") : "Specs coming soon"}
         </Typography>
-        <Typography sx={{ mt: 2, color: "rgba(255,255,255,0.45)", fontSize: "0.74rem", display: "flex", alignItems: "center", gap: 1 }}>
+        <Typography sx={{ mt: 2, color: "text.secondary", fontSize: "0.74rem", display: "flex", alignItems: "center", gap: 1 }}>
           {daysListed !== null ? (
             <>
               <CalendarTodayIcon sx={{ fontSize: 15 }} />
@@ -284,7 +306,7 @@ function ListingCard({ listing, onCopy, onSyndicate }) {
               component={Link}
               to={editPath}
               aria-label="Edit unit"
-              sx={{ color: "rgba(255,255,255,0.75)" }}
+              sx={{ color: "text.secondary" }}
             >
               <EditIcon fontSize="small" />
             </IconButton>
@@ -293,7 +315,7 @@ function ListingCard({ listing, onCopy, onSyndicate }) {
                 size="small"
                 onClick={copyToClipboard}
                 aria-label="Copy public link"
-                sx={{ color: "rgba(255,255,255,0.75)" }}
+                sx={{ color: "text.secondary" }}
               >
                 <ContentCopyIcon fontSize="small" />
               </IconButton>

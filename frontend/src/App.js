@@ -1,4 +1,5 @@
 import React, { Suspense } from "react";
+import * as Sentry from "@sentry/react";
 import {
   BrowserRouter,
   Navigate,
@@ -7,7 +8,7 @@ import {
   Routes,
   useLocation,
 } from "react-router-dom";
-import { Box, CircularProgress } from "@mui/material";
+import { Box, Button, CircularProgress, Typography } from "@mui/material";
 import { CssBaseline, ThemeProvider, createTheme } from "@mui/material";
 import "./App.css";
 import Layout from "./components/Layout";
@@ -323,9 +324,8 @@ function OrgAdminRoute({ children }) {
   return children;
 }
 
-function EnterpriseAccountingRoute({ children }) {
+function EnterpriseRoute({ children }) {
   const { organization, user, loading } = useUser();
-  const location = useLocation();
 
   if (loading) {
     return (
@@ -335,10 +335,17 @@ function EnterpriseAccountingRoute({ children }) {
     );
   }
 
-  const planRaw = organization?.plan || user?.organization?.plan || "";
-  const lowerPlan = String(planRaw).trim().toLowerCase();
+  const planRaw =
+    organization?.plan_name ||
+    organization?.plan?.name ||
+    organization?.plan ||
+    user?.organization?.plan_name ||
+    user?.organization?.plan?.name ||
+    user?.organization?.plan ||
+    "";
+  const lowerPlan = String(planRaw || "").trim().toLowerCase();
   if (lowerPlan !== "enterprise") {
-    return <Navigate to="/upgrade" replace state={{ from: location }} />;
+    return <UpgradeRequired />;
   }
   return children;
 }
@@ -462,45 +469,73 @@ function AppContent() {
                 <Route
                   path="/accounting"
                   element={
-                    <EnterpriseAccountingRoute>
+                    <EnterpriseRoute>
                       <Accounting />
-                    </EnterpriseAccountingRoute>
+                    </EnterpriseRoute>
                   }
                 />
-                <Route path="/banking" element={<BankAccounts />} />
-                <Route path="/banking/transactions" element={<BankTransactions />} />
-                <Route path="/banking/import" element={<Navigate to="/accounting" replace />} />
-                <Route path="/banking/rules" element={<Navigate to="/accounting" replace />} />
+                <Route
+                  path="/banking"
+                  element={
+                    <EnterpriseRoute>
+                      <BankAccounts />
+                    </EnterpriseRoute>
+                  }
+                />
+                <Route
+                  path="/banking/transactions"
+                  element={
+                    <EnterpriseRoute>
+                      <BankTransactions />
+                    </EnterpriseRoute>
+                  }
+                />
+                <Route
+                  path="/banking/import"
+                  element={
+                    <EnterpriseRoute>
+                      <Navigate to="/accounting" replace />
+                    </EnterpriseRoute>
+                  }
+                />
+                <Route
+                  path="/banking/rules"
+                  element={
+                    <EnterpriseRoute>
+                      <Navigate to="/accounting" replace />
+                    </EnterpriseRoute>
+                  }
+                />
                 <Route
                   path="/accounting/ledger/:leaseId"
                   element={
-                    <EnterpriseAccountingRoute>
+                    <EnterpriseRoute>
                       <RentLedger />
-                    </EnterpriseAccountingRoute>
+                    </EnterpriseRoute>
                   }
                 />
                 <Route
                   path="/accounting/expenses/new"
                   element={
-                    <EnterpriseAccountingRoute>
+                    <EnterpriseRoute>
                       <ExpenseForm />
-                    </EnterpriseAccountingRoute>
+                    </EnterpriseRoute>
                   }
                 />
                 <Route
                   path="/accounting/expenses/:id/edit"
                   element={
-                    <EnterpriseAccountingRoute>
+                    <EnterpriseRoute>
                       <ExpenseForm />
-                    </EnterpriseAccountingRoute>
+                    </EnterpriseRoute>
                   }
                 />
                 <Route
                   path="/accounting/reports"
                   element={
-                    <EnterpriseAccountingRoute>
+                    <EnterpriseRoute>
                       <FinancialReports />
-                    </EnterpriseAccountingRoute>
+                    </EnterpriseRoute>
                   }
                 />
                 <Route path="/pay-rent" element={<PayRent />} />
@@ -531,11 +566,36 @@ function AppContent() {
   );
 }
 
+function SentryFallback() {
+  return (
+    <Box
+      sx={{
+        minHeight: "100vh",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 2,
+        px: 2,
+      }}
+    >
+      <Typography variant="h6" align="center">
+        Something went wrong. Please refresh the page.
+      </Typography>
+      <Button variant="contained" onClick={() => window.location.reload()}>
+        Refresh
+      </Button>
+    </Box>
+  );
+}
+
 function App() {
   return (
     <ThemeModeProvider>
       <HelmetProvider>
-        <AppContent />
+        <Sentry.ErrorBoundary fallback={<SentryFallback />}>
+          <AppContent />
+        </Sentry.ErrorBoundary>
       </HelmetProvider>
     </ThemeModeProvider>
   );

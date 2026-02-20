@@ -40,7 +40,11 @@ import {
   getUnits,
   updateUnit,
 } from "../services/api";
+import { useUser } from "../services/userContext";
 
+const BASIC_UNIT_LIMIT = 10;
+const BASIC_UNITS_BANNER_THRESHOLD = 8;
+const BASIC_UNITS_BANNER_STORAGE_KEY = "property-basic-unit-limit-banner-dismissed";
 
 function formatCurrency(value) {
   const amount = Number.parseFloat(value);
@@ -130,6 +134,7 @@ function occupancyColor(occupancyPct) {
 }
 
 function PropertyList() {
+  const { organization, user } = useUser();
   const [properties, setProperties] = useState([]);
   const [units, setUnits] = useState([]);
   const [leases, setLeases] = useState([]);
@@ -147,7 +152,10 @@ function PropertyList() {
   const [drawerMode, setDrawerMode] = useState("units");
 
   const [snackbar, setSnackbar] = useState({ open: false, message: "", severity: "success" });
-
+  const [basicUnitsBannerDismissed, setBasicUnitsBannerDismissed] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return window.sessionStorage.getItem(BASIC_UNITS_BANNER_STORAGE_KEY) === "1";
+  });
   const [editUnitOpen, setEditUnitOpen] = useState(false);
   const [editUnitSaving, setEditUnitSaving] = useState(false);
   const [editUnitData, setEditUnitData] = useState({
@@ -334,6 +342,19 @@ function PropertyList() {
   const occupiedUnits = units.filter(isUnitOccupied).length;
   const totalUnits = units.length;
   const vacantUnits = Math.max(totalUnits - occupiedUnits, 0);
+  const planRaw =
+    organization?.plan_name ||
+    organization?.plan?.name ||
+    organization?.plan ||
+    user?.organization?.plan_name ||
+    user?.organization?.plan?.name ||
+    user?.organization?.plan ||
+    "";
+  const lowerPlan = String(planRaw || "").trim().toLowerCase();
+  const shouldShowBasicUnitsBanner =
+    lowerPlan === "basic" &&
+    totalUnits >= BASIC_UNITS_BANNER_THRESHOLD &&
+    !basicUnitsBannerDismissed;
   const portfolioRevenue = units
     .filter(isUnitOccupied)
     .reduce((sum, unit) => sum + Number.parseFloat(unit?.rent_amount || 0), 0);
@@ -378,6 +399,13 @@ function PropertyList() {
   const handleCloseSnackbar = (_, reason) => {
     if (reason === "clickaway") return;
     setSnackbar((prev) => ({ ...prev, open: false }));
+  };
+
+  const dismissBasicUnitsBanner = () => {
+    setBasicUnitsBannerDismissed(true);
+    if (typeof window !== "undefined") {
+      window.sessionStorage.setItem(BASIC_UNITS_BANNER_STORAGE_KEY, "1");
+    }
   };
 
   const openDrawerForProperty = (property) => {
@@ -574,7 +602,12 @@ function PropertyList() {
   if (loading) {
     return (
       <Box sx={{ minHeight: "70vh", display: "grid", placeItems: "center" }}>
-        <CircularProgress />
+        <Box sx={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 1.2 }}>
+          <CircularProgress />
+          <Typography variant="body2" sx={{ color: "text.secondary" }}>
+            Loading...
+          </Typography>
+        </Box>
       </Box>
     );
   }
@@ -609,6 +642,51 @@ function PropertyList() {
         </Button>
       </Box>
 
+      {shouldShowBasicUnitsBanner ? (
+        <Box
+          sx={{
+            mb: 2.2,
+            px: 1.2,
+            py: 0.9,
+            borderRadius: "10px",
+            border: "1px solid rgba(124,58,237,0.32)",
+            backgroundColor: "rgba(124,58,237,0.12)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 0.8,
+            flexWrap: "wrap",
+          }}
+        >
+          <Typography sx={{ color: "#c4b5fd", fontSize: 12.5 }}>
+            You're using {totalUnits} of {BASIC_UNIT_LIMIT} units on the Basic plan. Upgrade to Pro for unlimited
+            units.
+          </Typography>
+          <Box sx={{ display: "flex", alignItems: "center", gap: 0.25, ml: "auto" }}>
+            <Button
+              size="small"
+              onClick={() => navigate("/settings?tab=billing")}
+              sx={{
+                color: "#a78bfa",
+                fontWeight: 600,
+                textTransform: "none",
+                minWidth: "auto",
+                px: 0.8,
+              }}
+            >
+              Upgrade
+            </Button>
+            <IconButton
+              size="small"
+              onClick={dismissBasicUnitsBanner}
+              sx={{ color: "#c4b5fd", p: 0.4 }}
+              aria-label="Dismiss unit plan banner"
+            >
+              <CloseIcon sx={{ fontSize: 16 }} />
+            </IconButton>
+          </Box>
+        </Box>
+      ) : null}
       {error ? (
         <Alert severity="error" sx={{ mb: 3 }}>
           {error}
@@ -1401,3 +1479,4 @@ function PropertyList() {
 }
 
 export default PropertyList;
+

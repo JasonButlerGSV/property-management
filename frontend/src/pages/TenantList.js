@@ -681,8 +681,13 @@ export default function TenantList() {
       />
 
       {loading ? (
-        <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
-          <CircularProgress sx={{ color: '#7C5CFC' }} />
+        <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', py: 8 }}>
+          <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1.2 }}>
+            <CircularProgress sx={{ color: '#7C5CFC' }} />
+            <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+              Loading...
+            </Typography>
+          </Box>
         </Box>
       ) : filteredTenants.length === 0 ? (
         <Box sx={{ textAlign: 'center', py: 8 }}>

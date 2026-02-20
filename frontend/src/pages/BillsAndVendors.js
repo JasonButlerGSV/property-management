@@ -18,6 +18,7 @@ import {
   Grid,
   IconButton,
   InputAdornment,
+  InputLabel,
   Menu,
   MenuItem,
   Paper,
@@ -1123,11 +1124,16 @@ function BillsAndVendors() {
   }
 
   const selectedVendorIsActive = (vendor) => normalize(vendor?.is_active ?? vendor?.active ?? true) !== "false";
+  const billTableHeaderSx = {
+    color: "text.secondary",
+    fontWeight: 600,
+    backgroundColor: (theme) => (theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)"),
+  };
 
   return (
     <Box>
       <PageHeader
-        title="Bills & Vendors"
+        title="Bills"
         subtitle="Track open bills and outstanding payables."
         actions={(
           <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", justifyContent: { xs: "flex-start", sm: "flex-end" } }}>
@@ -1135,7 +1141,7 @@ function BillsAndVendors() {
               variant="outlined"
               component={RouterLink}
               to="/vendors"
-              sx={{ borderColor: "rgba(255,255,255,0.2)", color: "rgba(255,255,255,0.88)" }}
+              sx={{ borderColor: "primary.main", color: "primary.main" }}
             >
               Go to Vendors
             </Button>
@@ -1200,40 +1206,40 @@ function BillsAndVendors() {
                 ),
               }}
             />
-            <TextField
-              fullWidth
-              size="small"
-              label="Vendor"
-              value={billFilters.vendorId}
-              onChange={(event) => setBillFilters((prev) => ({ ...prev, vendorId: event.target.value }))}
-              select
-              SelectProps={{ native: true }}
-              sx={{ minWidth: 200 }}
-            >
-              <option value="">All Vendors</option>
-              {vendors.map((vendor) => (
-                <option key={vendor.id} value={vendor.id}>
-                  {vendor.name}
-                </option>
-              ))}
-            </TextField>
-            <TextField
-              fullWidth
-              size="small"
-              label="Property"
-              value={billFilters.propertyId}
-              onChange={(event) => setBillFilters((prev) => ({ ...prev, propertyId: event.target.value }))}
-              select
-              SelectProps={{ native: true }}
-              sx={{ minWidth: 200 }}
-            >
-              <option value="">All Properties</option>
-              {properties.map((property) => (
-                <option key={property.id} value={property.id}>
-                  {property.name}
-                </option>
-              ))}
-            </TextField>
+            <FormControl fullWidth size="small" sx={{ minWidth: 180 }}>
+              <InputLabel id="bills-vendor-filter-label" shrink>Vendor</InputLabel>
+              <Select
+                labelId="bills-vendor-filter-label"
+                label="Vendor"
+                displayEmpty
+                value={billFilters.vendorId}
+                onChange={(event) => setBillFilters((prev) => ({ ...prev, vendorId: event.target.value }))}
+              >
+                <MenuItem value="">All Vendors</MenuItem>
+                {vendors.map((vendor) => (
+                  <MenuItem key={vendor.id} value={String(vendor.id)}>
+                    {vendor.name}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+            <FormControl fullWidth size="small" sx={{ minWidth: 180 }}>
+              <InputLabel id="bills-property-filter-label" shrink>Property</InputLabel>
+              <Select
+                labelId="bills-property-filter-label"
+                label="Property"
+                displayEmpty
+                value={billFilters.propertyId}
+                onChange={(event) => setBillFilters((prev) => ({ ...prev, propertyId: event.target.value }))}
+              >
+                <MenuItem value="">All Properties</MenuItem>
+                {properties.map((property) => (
+                  <MenuItem key={property.id} value={String(property.id)}>
+                    {property.name}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
           </Stack>
           <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", rowGap: 1 }}>
             {BILL_FILTER_OPTIONS.map((status) => (
@@ -1256,25 +1262,25 @@ function BillsAndVendors() {
           <Table stickyHeader size="small">
             <TableHead>
               <TableRow>
-                <TableCell sx={{ color: "rgba(255,255,255,0.65)", backgroundColor: "rgba(255,255,255,0.04)" }}>
+                <TableCell sx={billTableHeaderSx}>
                   Vendor
                 </TableCell>
-                <TableCell sx={{ color: "rgba(255,255,255,0.65)", backgroundColor: "rgba(255,255,255,0.04)" }}>
+                <TableCell sx={billTableHeaderSx}>
                   Description
                 </TableCell>
-                <TableCell sx={{ color: "rgba(255,255,255,0.65)", backgroundColor: "rgba(255,255,255,0.04)" }}>
+                <TableCell sx={billTableHeaderSx}>
                   Property
                 </TableCell>
-                <TableCell sx={{ color: "rgba(255,255,255,0.65)", backgroundColor: "rgba(255,255,255,0.04)" }}>
+                <TableCell sx={billTableHeaderSx}>
                   Amount
                 </TableCell>
-                <TableCell sx={{ color: "rgba(255,255,255,0.65)", backgroundColor: "rgba(255,255,255,0.04)" }}>
+                <TableCell sx={billTableHeaderSx}>
                   Due Date
                 </TableCell>
-                <TableCell sx={{ color: "rgba(255,255,255,0.65)", backgroundColor: "rgba(255,255,255,0.04)" }}>
+                <TableCell sx={billTableHeaderSx}>
                   Status
                 </TableCell>
-                <TableCell sx={{ color: "rgba(255,255,255,0.65)", backgroundColor: "rgba(255,255,255,0.04)" }}>
+                <TableCell sx={billTableHeaderSx}>
                   Actions
                 </TableCell>
               </TableRow>

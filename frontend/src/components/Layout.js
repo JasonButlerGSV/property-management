@@ -35,6 +35,7 @@ import SwapHorizOutlinedIcon from "@mui/icons-material/SwapHorizOutlined";
 import VerifiedUserOutlinedIcon from "@mui/icons-material/VerifiedUserOutlined";
 import ContentCopyOutlinedIcon from "@mui/icons-material/ContentCopyOutlined";
 import {
+  Alert,
   Avatar,
   Chip,
   Box,
@@ -49,6 +50,7 @@ import {
   ListItemText,
   Menu,
   MenuItem,
+  Snackbar,
   Toolbar,
   Tooltip,
   useMediaQuery,
@@ -74,6 +76,28 @@ import FloatingStone from "./FloatingStone";
 const drawerWidth = 190;
 const FS_NAV_ACTIVE_BG = "rgba(20,184,166,0.12)";
 const FS_NAV_ACTIVE_BORDER = "#14B8A6";
+const ACCOUNTING_FINANCE_LABELS = new Set([
+  "accounting",
+  "chart of accounts",
+  "journal entries",
+  "reports",
+  "bank accounts",
+  "transactions",
+]);
+
+const isAccountingSuiteFinanceItem = (item) => {
+  const path = String(item?.path || "")
+    .split("?")[0]
+    .toLowerCase();
+  const label = String(item?.label || "").trim().toLowerCase();
+  if (path.startsWith("/accounting") || path.startsWith("/banking")) return true;
+  return ACCOUNTING_FINANCE_LABELS.has(label);
+};
+
+const buildFinanceItemsForPlan = (items, hasEnterpriseAccounting) => {
+  if (hasEnterpriseAccounting) return items;
+  return items.filter((item) => !isAccountingSuiteFinanceItem(item));
+};
 
 const topNavItems = [{ label: "Dashboard", path: "/dashboard", icon: <DashboardOutlinedIcon /> }];
 
@@ -303,11 +327,7 @@ function Layout({ children }) {
         if (group.key !== "finance") return group;
         return {
           ...group,
-          items: group.items.map((item) =>
-            item.label === "Accounting"
-              ? { ...item, path: hasEnterpriseAccounting ? "/accounting" : "/upgrade" }
-              : item
-          ),
+          items: buildFinanceItemsForPlan(group.items, hasEnterpriseAccounting),
         };
       }),
     [hasEnterpriseAccounting]
@@ -318,11 +338,7 @@ function Layout({ children }) {
         if (group.key !== "finance") return group;
         return {
           ...group,
-          items: group.items.map((item) =>
-            item.label === "Accounting"
-              ? { ...item, path: hasEnterpriseAccounting ? "/accounting" : "/upgrade" }
-              : item
-          ),
+          items: buildFinanceItemsForPlan(group.items, hasEnterpriseAccounting),
         };
       }),
     [hasEnterpriseAccounting]
@@ -513,6 +529,7 @@ function Layout({ children }) {
 
   const renderGroupNavItem = (item, options = {}) => {
     const isComingSoon = !!item.comingSoon;
+    const hasCustomBadge = Boolean(item.badgeLabel);
     const disableComingSoonNav = isComingSoon && item.disableNavigation !== false;
     const active = isComingSoon && disableComingSoonNav ? false : isActive(item.path);
     const activeColor = options.accentColor || sidebarColors.activeText;
@@ -571,10 +588,30 @@ function Layout({ children }) {
                     : sidebarColors.textSecondary,
                     fontWeight: active ? 500 : 400,
                   }}
-                >
+                 >
                   {item.label}
                 </Typography>
-                {isComingSoon && (
+                {hasCustomBadge ? (
+                  <Chip
+                    size="small"
+                    label={item.badgeLabel}
+                    sx={{
+                      ml: 1,
+                      height: 16,
+                      borderRadius: "999px",
+                      "& .MuiChip-label": {
+                        px: 0.75,
+                        fontSize: "0.55rem",
+                        fontWeight: 500,
+                      },
+                      backgroundColor: isDark
+                        ? "rgba(124,58,237,0.24)"
+                        : "rgba(124,58,237,0.12)",
+                      color: isDark ? "#c4b5fd" : "#7c3aed",
+                    }}
+                  />
+                ) : null}
+                {isComingSoon && !hasCustomBadge ? (
                   <Chip
                     size="small"
                     label="Soon"
@@ -589,7 +626,7 @@ function Layout({ children }) {
                       color: chipColor,
                     }}
                   />
-                )}
+                ) : null}
               </Box>
             }
           />
@@ -707,6 +744,11 @@ function Layout({ children }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [userMenuAnchorEl, setUserMenuAnchorEl] = useState(null);
   const userMenuOpen = Boolean(userMenuAnchorEl);
+  const [apiErrorToast, setApiErrorToast] = useState({
+    open: false,
+    message: "",
+    severity: "error",
+  });
 
   const loadPendingTasks = useCallback(async () => {
     if (!showCommandCenter) {
@@ -771,12 +813,33 @@ function Layout({ children }) {
   const handleMobileMenuClose = () => setMobileOpen(false);
   const handleUserMenuOpen = (event) => setUserMenuAnchorEl(event.currentTarget);
   const handleUserMenuClose = () => setUserMenuAnchorEl(null);
+  const handleCloseApiErrorToast = (_, reason) => {
+    if (reason === "clickaway") return;
+    setApiErrorToast((current) => ({ ...current, open: false }));
+  };
 
   useEffect(() => {
     if (isMobile) {
       setMobileOpen(false);
     }
   }, [isMobile, location.pathname, location.search]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    const handleApiError = (event) => {
+      const detail = event?.detail || {};
+      setApiErrorToast({
+        open: true,
+        message: detail.message || "Something went wrong. Please try again.",
+        severity: detail.severity || "error",
+      });
+    };
+
+    window.addEventListener("api-error", handleApiError);
+    return () => {
+      window.removeEventListener("api-error", handleApiError);
+    };
+  }, []);
 
   useEffect(() => {
     if (!showCommandCenter) {
@@ -1292,6 +1355,22 @@ function Layout({ children }) {
             onPendingTasksChange={setPendingTasks}
           />
         ) : null}
+
+        <Snackbar
+          open={apiErrorToast.open}
+          autoHideDuration={5000}
+          onClose={handleCloseApiErrorToast}
+          anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
+        >
+          <Alert
+            onClose={handleCloseApiErrorToast}
+            severity={apiErrorToast.severity || "error"}
+            variant="filled"
+            sx={{ width: "100%" }}
+          >
+            {apiErrorToast.message}
+          </Alert>
+        </Snackbar>
       </Box>
     </CommandCenterContext.Provider>
   );

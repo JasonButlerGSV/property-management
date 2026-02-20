@@ -962,13 +962,30 @@ function PaymentsList() {
                 size="small"
                 sx={{
                   borderRadius: 12,
-                  backgroundColor: active ? "#7C5CFC" : "rgba(255,255,255,0.03)",
-                  color: active ? "#fff" : "rgba(255,255,255,0.7)",
-                  border: active ? "none" : "1px solid rgba(255,255,255,0.16)",
+                  backgroundColor: (theme) =>
+                    active
+                      ? "#7C5CFC"
+                      : theme.palette.mode === "dark"
+                      ? "rgba(255,255,255,0.03)"
+                      : "rgba(0,0,0,0.04)",
+                  color: (theme) => (active ? "#fff" : theme.palette.text.secondary),
+                  border: (theme) =>
+                    active
+                      ? "none"
+                      : `1px solid ${
+                          theme.palette.mode === "dark" ? "rgba(255,255,255,0.16)" : "rgba(0,0,0,0.14)"
+                        }`,
                   textTransform: "none",
                   fontWeight: 600,
                   cursor: "pointer",
-                  "&:hover": { backgroundColor: active ? "#6d4de8" : "rgba(255,255,255,0.06)" },
+                  "&:hover": {
+                    backgroundColor: (theme) =>
+                      active
+                        ? "#6d4de8"
+                        : theme.palette.mode === "dark"
+                        ? "rgba(255,255,255,0.06)"
+                        : "rgba(0,0,0,0.08)",
+                  },
                 }}
               />
             );
@@ -1011,11 +1028,13 @@ function PaymentsList() {
           p: 2,
           mb: 3,
           borderRadius: 2,
-          border: "1px solid rgba(255,255,255,0.06)",
-          backgroundColor: "rgba(255,255,255,0.01)",
+          border: (theme) =>
+            theme.palette.mode === "dark" ? "1px solid rgba(255,255,255,0.06)" : "1px solid rgba(0,0,0,0.08)",
+          backgroundColor: (theme) =>
+            theme.palette.mode === "dark" ? "rgba(255,255,255,0.01)" : "rgba(0,0,0,0.01)",
         }}
       >
-        <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.6)", mb: 1.5, display: "block" }}>
+        <Typography variant="caption" sx={{ color: "text.primary", mb: 1.5, display: "block" }}>
           Collections (Last 6 months)
         </Typography>
         <Box
@@ -1039,7 +1058,8 @@ function PaymentsList() {
                   left: 8,
                   right: 8,
                   top: `${100 - ratio}%`,
-                  borderTop: "1px solid rgba(255,255,255,0.08)",
+                  borderTop: (theme) =>
+                    theme.palette.mode === "dark" ? "1px solid rgba(255,255,255,0.08)" : "1px solid rgba(0,0,0,0.08)",
                   pointerEvents: "none",
                 }}
               />
@@ -1058,7 +1078,7 @@ function PaymentsList() {
               <Typography
                 variant="caption"
                 sx={{
-                  color: "rgba(255,255,255,0.4)",
+                  color: "text.primary",
                   mb: 0.5,
                   fontSize: "0.6rem",
                 }}
@@ -1073,7 +1093,12 @@ function PaymentsList() {
                   backgroundColor: index === monthlyTotals.length - 1 ? "#7C5CFC" : "rgba(124,92,252,0.3)",
                   borderRadius: "4px 4px 0 0",
                   transition: "height 0.3s",
-                  borderTop: month.total > 0 ? "1px solid rgba(124,92,252,0.35)" : "1px solid rgba(255,255,255,0.18)",
+                  borderTop: (theme) =>
+                    month.total > 0
+                      ? "1px solid rgba(124,92,252,0.35)"
+                      : theme.palette.mode === "dark"
+                      ? "1px solid rgba(255,255,255,0.18)"
+                      : "1px solid rgba(0,0,0,0.18)",
                   backgroundImage:
                     month.total > 0
                       ? "linear-gradient(180deg, rgba(255,255,255,0.08), rgba(255,255,255,0))"
@@ -1083,7 +1108,7 @@ function PaymentsList() {
               <Typography
                 variant="caption"
                 sx={{
-                  color: "rgba(255,255,255,0.3)",
+                  color: "text.primary",
                   mt: 0.5,
                   fontSize: "0.6rem",
                 }}
@@ -1097,7 +1122,12 @@ function PaymentsList() {
 
       {loading ? (
         <Box sx={{ display: "flex", justifyContent: "center", alignItems: "center", py: 12 }}>
-          <CircularProgress sx={{ color: "#7c5cfc" }} />
+          <Box sx={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 1.2 }}>
+            <CircularProgress sx={{ color: "#7c5cfc" }} />
+            <Typography variant="body2" sx={{ color: "text.secondary" }}>
+              Loading...
+            </Typography>
+          </Box>
         </Box>
       ) : filteredPayments.length === 0 ? (
         <Box sx={{ textAlign: "center", py: 12 }}>
@@ -1122,19 +1152,26 @@ function PaymentsList() {
         <TableContainer
           component={Paper}
           sx={{
-            border: "1px solid rgba(255,255,255,0.08)",
+            border: (theme) =>
+              theme.palette.mode === "dark" ? "1px solid rgba(255,255,255,0.08)" : "1px solid rgba(0,0,0,0.08)",
             borderRadius: 2,
             overflowX: "auto",
             overflowY: "hidden",
-            backgroundColor: "rgba(255,255,255,0.01)",
+            backgroundColor: (theme) =>
+              theme.palette.mode === "dark" ? "rgba(255,255,255,0.01)" : "rgba(0,0,0,0.01)",
           }}
         >
           <Table>
             <TableHead>
-              <TableRow sx={{ backgroundColor: "rgba(255,255,255,0.03)" }}>
+              <TableRow
+                sx={{
+                  backgroundColor: (theme) =>
+                    theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
+                }}
+              >
                 <TableCell
                   sx={{
-                    color: "rgba(255,255,255,0.5)",
+                    color: "text.secondary",
                     fontWeight: 600,
                     textTransform: "uppercase",
                     fontSize: "0.7rem",
@@ -1146,7 +1183,7 @@ function PaymentsList() {
                 <TableCell
                   sx={{
                     display: { xs: "none", md: "table-cell" },
-                    color: "rgba(255,255,255,0.5)",
+                    color: "text.secondary",
                     fontWeight: 600,
                     textTransform: "uppercase",
                     fontSize: "0.7rem",
@@ -1157,7 +1194,7 @@ function PaymentsList() {
                 </TableCell>
                 <TableCell
                   sx={{
-                    color: "rgba(255,255,255,0.5)",
+                    color: "text.secondary",
                     fontWeight: 600,
                     textTransform: "uppercase",
                     fontSize: "0.7rem",
@@ -1169,7 +1206,7 @@ function PaymentsList() {
                 <TableCell
                   sx={{
                     display: { xs: "none", md: "table-cell" },
-                    color: "rgba(255,255,255,0.5)",
+                    color: "text.secondary",
                     fontWeight: 600,
                     textTransform: "uppercase",
                     fontSize: "0.7rem",
@@ -1180,7 +1217,7 @@ function PaymentsList() {
                 </TableCell>
                 <TableCell
                   sx={{
-                    color: "rgba(255,255,255,0.5)",
+                    color: "text.secondary",
                     fontWeight: 600,
                     textTransform: "uppercase",
                     fontSize: "0.7rem",
@@ -1192,7 +1229,7 @@ function PaymentsList() {
                 <TableCell
                   align="right"
                   sx={{
-                    color: "rgba(255,255,255,0.5)",
+                    color: "text.secondary",
                     fontWeight: 600,
                     textTransform: "uppercase",
                     fontSize: "0.7rem",
@@ -1219,8 +1256,12 @@ function PaymentsList() {
                     onClick={() => openDrawer(payment)}
                     sx={{
                       cursor: "pointer",
-                      "&:hover": { backgroundColor: "rgba(255,255,255,0.02)" },
-                      borderBottom: "1px solid rgba(255,255,255,0.04)",
+                      "&:hover": {
+                        backgroundColor: (theme) =>
+                          theme.palette.mode === "dark" ? "rgba(255,255,255,0.02)" : "rgba(0,0,0,0.03)",
+                      },
+                      borderBottom: (theme) =>
+                        theme.palette.mode === "dark" ? "1px solid rgba(255,255,255,0.04)" : "1px solid rgba(0,0,0,0.06)",
                     }}
                   >
                     <TableCell>
@@ -1244,13 +1285,13 @@ function PaymentsList() {
                         <Box>
                           <Typography
                             variant="body2"
-                            sx={{ color: "#fff", fontWeight: 700, lineHeight: 1.2 }}
+                            sx={{ color: "text.primary", fontWeight: 700, lineHeight: 1.2 }}
                           >
                             {tenant?.name || "N/A"}
                           </Typography>
                           <Typography
                             variant="caption"
-                            sx={{ color: "rgba(255,255,255,0.5)", display: { xs: "none", md: "block" } }}
+                            sx={{ color: "text.secondary", display: { xs: "none", md: "block" } }}
                           >
                             {tenant?.email || "-"}
                           </Typography>
@@ -1259,31 +1300,31 @@ function PaymentsList() {
                     </TableCell>
 
                     <TableCell sx={{ display: { xs: "none", md: "table-cell" } }}>
-                      <Typography variant="body2" sx={{ color: "#fff", fontWeight: 600 }}>
+                      <Typography variant="body2" sx={{ color: "text.primary", fontWeight: 600 }}>
                         {propertyName}
                       </Typography>
-                      <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.5)" }}>
+                      <Typography variant="caption" sx={{ color: "text.secondary" }}>
                         Unit {unitNumber}
                       </Typography>
                     </TableCell>
 
                     <TableCell>
-                      <Typography variant="h6" sx={{ color: "#fff", fontWeight: 700 }}>
+                      <Typography variant="h6" sx={{ color: "text.primary", fontWeight: 700 }}>
                         {formatMoney(payment.amount)}
                       </Typography>
                       <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, mt: 0.4 }}>
-                        <Box sx={{ color: "rgba(255,255,255,0.6)" }}>{method.icon}</Box>
-                        <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.6)" }}>
+                        <Box sx={{ color: "text.secondary" }}>{method.icon}</Box>
+                        <Typography variant="caption" sx={{ color: "text.secondary" }}>
                           {method.label}
                         </Typography>
                       </Box>
                     </TableCell>
 
                     <TableCell sx={{ display: { xs: "none", md: "table-cell" } }}>
-                      <Typography variant="body2" sx={{ color: "#fff", fontWeight: 600 }}>
+                      <Typography variant="body2" sx={{ color: "text.primary", fontWeight: 600 }}>
                         {formatDate(paymentDate)}
                       </Typography>
-                      <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.5)" }}>
+                      <Typography variant="caption" sx={{ color: "text.secondary" }}>
                         {relativeTime(paymentDate)}
                       </Typography>
                     </TableCell>
@@ -1306,14 +1347,14 @@ function PaymentsList() {
                         <IconButton
                           size="small"
                           onClick={() => openDrawer(payment)}
-                          sx={{ color: "rgba(255,255,255,0.7)" }}
+                          sx={{ color: "text.secondary" }}
                         >
                           <Receipt />
                         </IconButton>
                         <IconButton
                           size="small"
                           onClick={(event) => openMenu(event, payment)}
-                          sx={{ color: "rgba(255,255,255,0.7)" }}
+                          sx={{ color: "text.secondary" }}
                         >
                           <MoreVert />
                         </IconButton>
