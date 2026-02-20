@@ -32,21 +32,21 @@ export default function PublicNavBar() {
   const [featuresMenuOpen, setFeaturesMenuOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
   const isSP = isSPDomain();
-  const ctaColor = isSP ? "#14B8A6" : "#6347f5";
-  const ctaHoverColor = isSP ? "#0D9488" : "#5539d9";
-  const featureDropdownIconColor = isSP ? ctaColor : "#7c5cfc";
-  const featureDropdownGlow = isSP ? `0 0 12px ${ctaColor}cc` : "0 0 12px rgba(124, 92, 252, 0.8)";
-  const featureDropdownShadow = isSP ? `0 0 0 1px rgba(20, 184, 166, 0.15)` : "0 0 0 1px rgba(124, 92, 252, 0.15)";
-  const ctaText = isSP ? "Register" : "Get Started Free";
-  const logoVariant = isSP ? "sp" : "ai";
-  const brandText = isSP ? "Onyx SP" : "Onyx AI";
+  const loginPath = isSP ? "/login?vertical=sp" : "/login";
+  const registerPath = isSP ? "/register?vertical=sp" : "/register";
+  const ctaText = "Get Started Free";
+  const logoVariant = "ai";
+  const brandText = "onyx | AI";
   const theme = useMuiTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("md"));
   const isDarkMode = theme.palette.mode === "dark";
-  const logoTextColor = isDarkMode ? "#e8e8ec" : "#0a0a0f";
-  const logoStoneColor = isSP ? "#14B8A6" : isDarkMode ? "#7c3aed" : "#000000";
-  const logoBadgeColor = isSP ? "#14B8A6" : "#9CA3AF";
-  const logoSeparatorColor = isSP ? "#14B8A6" : "#9CA3AF";
+  const logoTextColor = "#0a0a0f";
+  const logoStoneColor = "#000000";
+  const logoBadgeColor = "#9CA3AF";
+  const logoSeparatorColor = "#9CA3AF";
+  const featureDropdownIconColor = "#7c5cfc";
+  const featureDropdownGlow = "0 0 12px rgba(124, 92, 252, 0.8)";
+  const featureDropdownShadow = "0 0 0 1px rgba(124, 92, 252, 0.15)";
   const navbarBg = isScrolled ? (isDarkMode ? "rgba(10, 10, 15, 0.96)" : "#ffffff") : "transparent";
   const navbarBorder = isScrolled ? (isDarkMode ? "1px solid rgba(255,255,255,0.08)" : "1px solid #e5e7eb") : "none";
   const navbarShadow = isScrolled ? (isDarkMode ? "0 12px 24px rgba(0,0,0,0.35)" : "0 12px 24px rgba(15, 23, 42, 0.08)") : "none";
@@ -84,7 +84,7 @@ export default function PublicNavBar() {
     { label: "Why Onyx?", href: "#features" },
     { label: "Pricing", href: "#pricing" },
     { label: "FAQ", href: "#faq" },
-  ].filter((link) => !(isSP && link.label === "Browse Listings"));
+  ];
 
   const handleFeaturesClick = () => {
     if (location.pathname === "/") {
@@ -246,9 +246,9 @@ export default function PublicNavBar() {
                                   fontSize: 36,
                                 mt: "2px",
                                 flexShrink: 0,
-                                filter: `drop-shadow(0 0 8px rgba(${isSP ? "20, 184, 166" : "124, 92, 252"}, 0.6))`,
-                              }}
-                            />
+                                  filter: "drop-shadow(0 0 8px rgba(124, 92, 252, 0.6))",
+                                }}
+                              />
                             <Box sx={{ minWidth: 0 }}>
                               <Typography
                                 variant="body1"
@@ -302,15 +302,13 @@ export default function PublicNavBar() {
                 })}
                 <Button
                   component={Link}
-                  to="/login"
+                  to={loginPath}
                   size="small"
                   sx={{
-                    color: isSP ? ctaColor : navTextColor,
-                    borderColor: isSP ? `${ctaColor}66` : theme.palette.text.secondary,
+                    color: navTextColor,
                     fontWeight: 500,
                     "&:hover": {
-                      color: isSP ? ctaHoverColor : navTextHoverColor,
-                      borderColor: isSP ? ctaHoverColor : navTextHoverColor,
+                      color: navTextHoverColor,
                     },
                   }}
                 >
@@ -318,7 +316,7 @@ export default function PublicNavBar() {
                 </Button>
                 <Button
                   component={Link}
-                  to="/register"
+                  to={registerPath}
                   size="small"
                   variant="contained"
                   sx={{
@@ -437,7 +435,7 @@ export default function PublicNavBar() {
           <Divider sx={{ my: 1 }} />
           <ListItemButton
             component={Link}
-            to="/login"
+            to={loginPath}
             onClick={() => setMobileMenuOpen(false)}
             sx={{ borderRadius: 1, color: drawerTextColor }}
           >
@@ -445,7 +443,7 @@ export default function PublicNavBar() {
           </ListItemButton>
           <ListItemButton
             component={Link}
-            to="/register"
+            to={registerPath}
             onClick={() => setMobileMenuOpen(false)}
             sx={{ borderRadius: 1, color: drawerTextColor }}
           >
