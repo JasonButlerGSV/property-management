@@ -1,6 +1,7 @@
 import json
 import logging
 from datetime import timedelta
+from decimal import Decimal
 
 from django.conf import settings
 from django.db.models import Q, Sum
@@ -16,6 +17,7 @@ from .agent_skills import execute_skill, get_tool_definitions
 from .agent_utils import ensure_agent_skills
 from .mixins import resolve_request_organization
 from .models import (
+    AIUsageLog,
     AgentChatMessage,
     AgentProfile,
     AgentSkill,
@@ -237,6 +239,91 @@ def _summarize_tool_results(results):
     return "\n".join(lines).strip()
 
 
+def _safe_usage_int(usage, key):
+    value = getattr(usage, key, None)
+    if value is None and isinstance(usage, dict):
+        value = usage.get(key)
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _organization_ai_over_budget(organization):
+    if not organization:
+        return False
+    try:
+        ai_token_budget = int(getattr(organization, "ai_token_budget", 0) or 0)
+        ai_tokens_used = int(getattr(organization, "ai_tokens_used", 0) or 0)
+    except (TypeError, ValueError):
+        return False
+    return ai_token_budget > 0 and ai_tokens_used > ai_token_budget
+
+
+def _log_ai_usage(organization, user, provider, model, feature, response):
+    try:
+        if not organization or response is None:
+            return False
+
+        provider_name = str(provider or "").strip().lower()
+        model_name = str(model or "").strip()
+        feature_name = str(feature or "").strip()
+        usage = getattr(response, "usage", None)
+        if usage is None and isinstance(response, dict):
+            usage = response.get("usage")
+
+        input_tokens = 0
+        output_tokens = 0
+        if provider_name == AIUsageLog.PROVIDER_ANTHROPIC:
+            input_tokens = _safe_usage_int(usage, "input_tokens")
+            output_tokens = _safe_usage_int(usage, "output_tokens")
+        elif provider_name == AIUsageLog.PROVIDER_OPENAI:
+            input_tokens = _safe_usage_int(usage, "prompt_tokens")
+            output_tokens = _safe_usage_int(usage, "completion_tokens")
+
+        total_tokens = _safe_usage_int(usage, "total_tokens")
+        if total_tokens <= 0:
+            total_tokens = input_tokens + output_tokens
+
+        input_rate = Decimal("0")
+        output_rate = Decimal("0")
+        if provider_name == AIUsageLog.PROVIDER_ANTHROPIC and model_name.startswith("claude-sonnet"):
+            input_rate = Decimal("3")
+            output_rate = Decimal("15")
+        elif provider_name == AIUsageLog.PROVIDER_OPENAI and model_name == "gpt-4.1-mini":
+            input_rate = Decimal("0.40")
+            output_rate = Decimal("1.60")
+
+        estimated_cost_usd = (
+            (Decimal(input_tokens) * input_rate) + (Decimal(output_tokens) * output_rate)
+        ) / Decimal("1000000")
+
+        AIUsageLog.objects.create(
+            organization=organization,
+            user=user,
+            provider=provider_name,
+            model=model_name,
+            feature=feature_name,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            total_tokens=total_tokens,
+            estimated_cost_usd=estimated_cost_usd,
+        )
+        if total_tokens > 0:
+            organization.ai_tokens_used = int(getattr(organization, "ai_tokens_used", 0) or 0) + int(
+                total_tokens
+            )
+            update_fields = ["ai_tokens_used", "updated_at"]
+            if not getattr(organization, "ai_token_reset_date", None):
+                organization.ai_token_reset_date = timezone.localdate() + timedelta(days=30)
+                update_fields.append("ai_token_reset_date")
+            organization.save(update_fields=update_fields)
+        return _organization_ai_over_budget(organization)
+    except Exception:
+        logger.exception("Failed to log AI token usage.")
+        return False
+
+
 def _persist_scanned_tasks(organization, user, task_data_list, source="scan"):
     ensure_agent_skills(organization)
     created_tasks = []
@@ -381,7 +468,7 @@ def _openai_message_text(content):
     return ""
 
 
-def _ai_enhance_scan_results(organization, channel, raw_tasks):
+def _ai_enhance_scan_results(organization, channel, raw_tasks, user=None):
     if not isinstance(raw_tasks, list) or not raw_tasks:
         return raw_tasks
 
@@ -411,6 +498,14 @@ def _ai_enhance_scan_results(organization, channel, raw_tasks):
                 system="You are an AI property management assistant.",
                 messages=[{"role": "user", "content": prompt}],
             )
+            _log_ai_usage(
+                organization,
+                user,
+                "anthropic",
+                "claude-sonnet-4-20250514",
+                "scan_enhance",
+                response,
+            )
             enhanced_tasks = _extract_json_array(_anthropic_text(response.content))
             return _merge_enhanced_tasks(raw_tasks, enhanced_tasks)
         except Exception:
@@ -429,6 +524,14 @@ def _ai_enhance_scan_results(organization, channel, raw_tasks):
                     {"role": "system", "content": "You are an AI property management assistant."},
                     {"role": "user", "content": prompt},
                 ],
+            )
+            _log_ai_usage(
+                organization,
+                user,
+                "openai",
+                "gpt-4.1-mini",
+                "scan_enhance",
+                response,
             )
             text = _openai_message_text(getattr(response.choices[0].message, "content", None))
             enhanced_tasks = _extract_json_array(text)
@@ -450,17 +553,17 @@ def _resolve_channel_ai_map(organization):
     return channel_ai_map
 
 
-def _apply_ai_enhancement_by_channel(organization, channel, raw_tasks):
+def _apply_ai_enhancement_by_channel(organization, channel, raw_tasks, user=None):
     if not isinstance(raw_tasks, list) or not raw_tasks:
         return raw_tasks
 
     ai_map = _resolve_channel_ai_map(organization)
     if not ai_map.get((channel or "").strip().lower(), False):
         return raw_tasks
-    return _ai_enhance_scan_results(organization, channel, raw_tasks)
+    return _ai_enhance_scan_results(organization, channel, raw_tasks, user=user)
 
 
-def _apply_ai_enhancement_to_all_channels(organization, raw_tasks):
+def _apply_ai_enhancement_to_all_channels(organization, raw_tasks, user=None):
     if not isinstance(raw_tasks, list) or not raw_tasks:
         return raw_tasks
 
@@ -479,7 +582,12 @@ def _apply_ai_enhancement_to_all_channels(organization, raw_tasks):
         if not ai_map.get(channel_name, False):
             continue
         channel_raw_tasks = [raw_tasks[idx] for idx in indexes]
-        channel_enhanced_tasks = _ai_enhance_scan_results(organization, channel_name, channel_raw_tasks)
+        channel_enhanced_tasks = _ai_enhance_scan_results(
+            organization,
+            channel_name,
+            channel_raw_tasks,
+            user=user,
+        )
         if not isinstance(channel_enhanced_tasks, list):
             continue
         for local_index, original_index in enumerate(indexes):
@@ -520,7 +628,12 @@ def _run_due_profile_scans(organization, user):
         if channel_scanned is None:
             try:
                 scanned_tasks = scan_method()
-                scanned_tasks = _apply_ai_enhancement_by_channel(organization, channel, scanned_tasks)
+                scanned_tasks = _apply_ai_enhancement_by_channel(
+                    organization,
+                    channel,
+                    scanned_tasks,
+                    user=user,
+                )
                 _persist_scanned_tasks(organization, user, scanned_tasks, source="scan")
                 scanned_channels[channel] = True
                 channel_scanned = True
@@ -571,6 +684,14 @@ class AgentChatView(APIView):
                             "content": user_content,
                         }
                     ],
+                )
+                _log_ai_usage(
+                    organization,
+                    user,
+                    "anthropic",
+                    "claude-sonnet-4-20250514",
+                    "chat",
+                    first_response,
                 )
 
                 first_content = list(first_response.content or [])
@@ -627,6 +748,14 @@ class AgentChatView(APIView):
                             "content": tool_result_blocks,
                         },
                     ],
+                )
+                _log_ai_usage(
+                    organization,
+                    user,
+                    "anthropic",
+                    "claude-sonnet-4-20250514",
+                    "chat",
+                    second_response,
                 )
                 final_text = _anthropic_text(second_response.content)
                 if not final_text:
@@ -688,6 +817,14 @@ class AgentChatView(APIView):
                 ],
                 tools=openai_tools,
                 tool_choice="auto",
+            )
+            _log_ai_usage(
+                organization,
+                user,
+                "openai",
+                "gpt-4.1-mini",
+                "chat",
+                first_response,
             )
 
             first_message = first_response.choices[0].message
@@ -769,6 +906,14 @@ class AgentChatView(APIView):
                 tools=openai_tools,
                 tool_choice="auto",
             )
+            _log_ai_usage(
+                organization,
+                user,
+                "openai",
+                "gpt-4.1-mini",
+                "chat",
+                second_response,
+            )
             final_text = _openai_text(getattr(second_response.choices[0].message, "content", None))
             if not final_text:
                 final_text = _summarize_tool_results(tool_results)
@@ -790,6 +935,7 @@ class AgentChatView(APIView):
             )
 
         final_response, tool_results = self._call_llm_with_tools(organization, request.user, message)
+        ai_budget_warning = _organization_ai_over_budget(organization)
 
         AgentChatMessage.objects.create(
             organization=organization,
@@ -809,6 +955,7 @@ class AgentChatView(APIView):
                 "message": final_response,
                 "response": final_response,
                 "tool_results": tool_results,
+                "ai_budget_warning": ai_budget_warning,
             },
             status=status.HTTP_200_OK,
         )
@@ -898,15 +1045,16 @@ class AgentTaskScanView(APIView):
 
         if channel == "all":
             tasks = scanner.scan_all()
-            tasks = _apply_ai_enhancement_to_all_channels(organization, tasks)
+            tasks = _apply_ai_enhancement_to_all_channels(organization, tasks, user=request.user)
         else:
             scan_method = getattr(scanner, f"scan_{channel}", None)
             if not callable(scan_method):
                 return Response({"error": "Unknown channel"}, status=status.HTTP_400_BAD_REQUEST)
             tasks = scan_method()
-            tasks = _apply_ai_enhancement_by_channel(organization, channel, tasks)
+            tasks = _apply_ai_enhancement_by_channel(organization, channel, tasks, user=request.user)
 
         created_tasks = _persist_scanned_tasks(organization, request.user, tasks, source="scan")
+        ai_budget_warning = _organization_ai_over_budget(organization)
         if channel == "all":
             AgentProfile.objects.filter(organization=organization, is_active=True).update(
                 last_scanned_at=timezone.now()
@@ -916,6 +1064,7 @@ class AgentTaskScanView(APIView):
                 "scanned": channel,
                 "new_tasks": len(created_tasks),
                 "total_tasks": len(tasks),
+                "ai_budget_warning": ai_budget_warning,
             },
             status=status.HTTP_200_OK,
         )
@@ -1141,15 +1290,22 @@ class AgentSkillRunView(APIView):
             )
 
         scanned_tasks = scan_method()
-        scanned_tasks = _apply_ai_enhancement_by_channel(organization, skill.skill_type, scanned_tasks)
+        scanned_tasks = _apply_ai_enhancement_by_channel(
+            organization,
+            skill.skill_type,
+            scanned_tasks,
+            user=request.user,
+        )
         created_tasks = _persist_scanned_tasks(organization, request.user, scanned_tasks, source="scan")
         reply = f"Scan complete for {skill.get_skill_type_display()}: {len(created_tasks)} new task(s) found."
+        ai_budget_warning = _organization_ai_over_budget(organization)
         return Response(
             {
                 "reply": reply,
                 "tasks_created": AgentTaskSerializer(created_tasks, many=True).data,
                 "tasks_created_count": len(created_tasks),
                 "total_tasks": len(scanned_tasks),
+                "ai_budget_warning": ai_budget_warning,
             },
             status=status.HTTP_200_OK,
         )

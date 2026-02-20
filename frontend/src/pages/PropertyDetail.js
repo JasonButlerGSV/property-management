@@ -19,11 +19,13 @@ import EditIcon from "@mui/icons-material/Edit";
 import AddRoundedIcon from "@mui/icons-material/AddRounded";
 import CloudDownloadIcon from "@mui/icons-material/CloudDownload";
 import { downloadDocument, extractList, getDocuments, getProperty, getUnits } from "../services/api";
+import { useUser } from "../services/userContext";
 
 function PropertyDetail() {
   const { id } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
+  const { organization, user } = useUser();
   const [property, setProperty] = useState(null);
   const [units, setUnits] = useState([]);
   const [documents, setDocuments] = useState([]);
@@ -34,6 +36,20 @@ function PropertyDetail() {
     message: "",
     severity: "success",
   });
+  const [showUnitLimitPrompt, setShowUnitLimitPrompt] = useState(false);
+
+  const planRaw = organization?.plan || user?.organization?.plan || "";
+  const lowerPlan = String(planRaw).trim().toLowerCase();
+  const isBasicPlan = lowerPlan === "basic" || lowerPlan === "free" || lowerPlan === "starter";
+  const atBasicUnitLimit = isBasicPlan && units.length >= 10;
+
+  const handleAddUnitClick = () => {
+    if (atBasicUnitLimit) {
+      setShowUnitLimitPrompt(true);
+      return;
+    }
+    navigate(`/properties/${id}/units/new`);
+  };
 
   useEffect(() => {
     const loadPropertyDetail = async () => {
@@ -98,10 +114,9 @@ function PropertyDetail() {
                 Edit Property
               </Button>
               <Button
-                component={Link}
-                to={`/properties/${id}/units/new`}
                 variant="outlined"
                 size="small"
+                onClick={handleAddUnitClick}
                 sx={{ borderColor: "divider", color: "text.secondary", "&:hover": { borderColor: "primary.main", color: "primary.main", backgroundColor: "action.hover" } }}
               >
                 <AddRoundedIcon sx={{ mr: 0.6, fontSize: 16 }} />
@@ -109,6 +124,25 @@ function PropertyDetail() {
               </Button>
             </Stack>
           </Box>
+
+          {showUnitLimitPrompt ? (
+            <Alert
+              onClose={() => setShowUnitLimitPrompt(false)}
+              sx={{
+                mb: 1.2,
+                bgcolor: (theme) => theme.palette.mode === "dark" ? "rgba(124,58,237,0.2)" : "rgba(124,58,237,0.1)",
+                color: "primary.main",
+                border: "1px solid",
+                borderColor: (theme) => theme.palette.mode === "dark" ? "rgba(124,58,237,0.35)" : "rgba(124,58,237,0.25)",
+                "& .MuiAlert-icon": { color: "primary.main" },
+              }}
+            >
+              You've reached the 10-unit limit on the Basic plan.{" "}
+              <Link to="/settings?tab=billing" style={{ color: "inherit", fontWeight: 600, textDecoration: "underline" }}>
+                Upgrade to Pro &rarr;
+              </Link>
+            </Alert>
+          ) : null}
 
           <Paper sx={{ p: 2, mb: 1.2, bgcolor: "background.paper" }}>
             <Typography variant="body1" sx={{ mb: 1 }}>

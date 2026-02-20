@@ -73,6 +73,7 @@ const getApiErrorMessage = (err, fallback) =>
 
 export default function BankAccounts() {
   const { role } = useUser();
+  const canAccessBanking = role === "admin" || role === "accountant";
   const [accounts, setAccounts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -223,11 +224,11 @@ export default function BankAccounts() {
     }
   };
 
-  if (role !== "admin") {
+  if (!canAccessBanking) {
     return (
       <Paper sx={{ p: 2 }}>
         <Typography variant="body2" color="text.secondary">
-          Banking is available to landlord accounts only.
+          Banking is available to admin and accountant accounts only.
         </Typography>
       </Paper>
     );

@@ -89,6 +89,7 @@ const parseCSVPreview = (text) => {
 
 export default function CSVImport() {
   const { role } = useUser();
+  const canAccessBanking = role === "admin" || role === "accountant";
   const [file, setFile] = useState(null);
   const [headers, setHeaders] = useState([]);
   const [previewRows, setPreviewRows] = useState([]);
@@ -173,11 +174,11 @@ export default function CSVImport() {
     }
   };
 
-  if (role !== "admin") {
+  if (!canAccessBanking) {
     return (
       <Paper sx={{ p: 2 }}>
         <Typography variant="body2" color="text.secondary">
-          Banking is available to landlord accounts only.
+          Banking is available to admin and accountant accounts only.
         </Typography>
       </Paper>
     );

@@ -56,6 +56,7 @@ const statusChipColor = (status) => {
 export default function BankTransactions() {
   const navigate = useNavigate();
   const { role } = useUser();
+  const canAccessBanking = role === "admin" || role === "accountant";
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
@@ -226,11 +227,11 @@ export default function BankTransactions() {
     }
   };
 
-  if (role !== "admin") {
+  if (!canAccessBanking) {
     return (
       <Paper sx={{ p: 2 }}>
         <Typography variant="body2" color="text.secondary">
-          Banking is available to landlord accounts only.
+          Banking is available to admin and accountant accounts only.
         </Typography>
       </Paper>
     );

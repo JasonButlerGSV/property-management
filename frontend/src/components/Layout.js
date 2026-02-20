@@ -191,9 +191,6 @@ const FS_FINANCE_GROUP = {
 
 const FS_TOP_NAV_ITEMS = [{ label: "Dashboard", path: "/fs/dashboard", icon: <DashboardOutlinedIcon /> }];
 
-const propertyManagementGroups = [MARKETING_GROUP, LEASING_GROUP, PM_OPERATIONS_GROUP, FINANCE_MODULE_GROUP];
-const fieldServiceGroups = [FS_MARKETING_GROUP, FS_SALES_GROUP, FS_OPERATIONS_GROUP, FS_FINANCE_GROUP];
-
 const getSectionTitle = (pathname, isFS = false) => {
   if (pathname.startsWith("/vendor-portal")) return "Vendor Portal";
   if (pathname.startsWith("/fs/dashboard")) return "Dashboard";
@@ -210,6 +207,7 @@ const getSectionTitle = (pathname, isFS = false) => {
   if (pathname.startsWith("/fs/technicians")) return "Technicians";
   if (pathname.startsWith("/fs/bills")) return "Bills & Vendors";
   if (pathname.startsWith("/accounting")) return "Finance";
+  if (pathname.startsWith("/upgrade")) return "Finance";
   if (pathname.startsWith("/banking")) return "Finance";
   if (pathname.startsWith("/payments")) return "Finance";
   if (pathname.startsWith("/owner/dashboard")) return "Owner Dashboard";
@@ -267,6 +265,7 @@ function Layout({ children }) {
     isVendor,
     isLandlord,
     isFS,
+    isReadOnly,
   } = useUser();
   const isDark = mode === "dark";
   const theme = useTheme();
@@ -289,6 +288,59 @@ function Layout({ children }) {
   const verticalSettings = verticalConfig[vertical] || verticalConfig.property_management;
   const isTenant = role === "tenant";
   const isOwner = role === "owner";
+  const isAdminRole = role === "admin";
+  const isManagerRole = role === "manager";
+  const isAccountantRole = role === "accountant";
+  const isMaintenanceRole = role === "maintenance";
+  const isReadOnlyRole = role === "readonly" || Boolean(isReadOnly);
+  const planRaw = organization?.plan_name || organization?.plan?.name || organization?.plan || user?.organization?.plan_name || user?.organization?.plan?.name || user?.organization?.plan;
+  const normalizedPlan = `${planRaw || ""}`.trim();
+  const lowerPlan = normalizedPlan.toLowerCase();
+  const hasEnterpriseAccounting = lowerPlan === "enterprise";
+  const propertyManagementGroupsForPlan = useMemo(
+    () =>
+      [MARKETING_GROUP, LEASING_GROUP, PM_OPERATIONS_GROUP, FINANCE_MODULE_GROUP].map((group) => {
+        if (group.key !== "finance") return group;
+        return {
+          ...group,
+          items: group.items.map((item) =>
+            item.label === "Accounting"
+              ? { ...item, path: hasEnterpriseAccounting ? "/accounting" : "/upgrade" }
+              : item
+          ),
+        };
+      }),
+    [hasEnterpriseAccounting]
+  );
+  const fieldServiceGroupsForPlan = useMemo(
+    () =>
+      [FS_MARKETING_GROUP, FS_SALES_GROUP, FS_OPERATIONS_GROUP, FS_FINANCE_GROUP].map((group) => {
+        if (group.key !== "finance") return group;
+        return {
+          ...group,
+          items: group.items.map((item) =>
+            item.label === "Accounting"
+              ? { ...item, path: hasEnterpriseAccounting ? "/accounting" : "/upgrade" }
+              : item
+          ),
+        };
+      }),
+    [hasEnterpriseAccounting]
+  );
+  const pmFinanceOnlyGroups = useMemo(
+    () => propertyManagementGroupsForPlan.filter((group) => group.key === "finance"),
+    [propertyManagementGroupsForPlan]
+  );
+  const pmMaintenanceOnlyGroups = useMemo(() => {
+    const operationsGroup = propertyManagementGroupsForPlan.find((group) => group.key === "operations");
+    if (!operationsGroup) return [];
+    return [
+      {
+        ...operationsGroup,
+        items: operationsGroup.items.filter((item) => ["/maintenance", "/vendors"].includes(item.path)),
+      },
+    ];
+  }, [propertyManagementGroupsForPlan]);
   const sidebarNavigation = useMemo(() => {
     if (isOwner) {
       return {
@@ -305,7 +357,7 @@ function Layout({ children }) {
     if (isFS) {
       return {
         topNavigationItems: FS_TOP_NAV_ITEMS,
-        groups: fieldServiceGroups,
+        groups: fieldServiceGroupsForPlan,
       };
     }
     if (isVendor) {
@@ -314,11 +366,43 @@ function Layout({ children }) {
         groups: [],
       };
     }
+    if (isAccountantRole) {
+      return {
+        topNavigationItems: [topNavItems[0]],
+        groups: pmFinanceOnlyGroups,
+      };
+    }
+    if (isMaintenanceRole) {
+      return {
+        topNavigationItems: [topNavItems[0]],
+        groups: pmMaintenanceOnlyGroups,
+      };
+    }
+    if (isReadOnlyRole || isAdminRole || isManagerRole) {
+      return {
+        topNavigationItems: [topNavItems[0]],
+        groups: propertyManagementGroupsForPlan,
+      };
+    }
     return {
       topNavigationItems: [topNavItems[0]],
-      groups: propertyManagementGroups,
+      groups: [],
     };
-  }, [isOwner, isTenant, isVendor, isFS]);
+  }, [
+    fieldServiceGroupsForPlan,
+    isAccountantRole,
+    isAdminRole,
+    isFS,
+    isMaintenanceRole,
+    isManagerRole,
+    isOwner,
+    isReadOnlyRole,
+    isTenant,
+    isVendor,
+    pmFinanceOnlyGroups,
+    pmMaintenanceOnlyGroups,
+    propertyManagementGroupsForPlan,
+  ]);
   const topNavigationAccentColor = isFS ? verticalSettings.accentColor : null;
   const fsNavActiveColor = isFS ? verticalSettings.accentColor : null;
   const sidebarGroups = useMemo(
@@ -578,11 +662,9 @@ function Layout({ children }) {
   };
 
   const vendorName = user?.vendor_profile?.name || user?.vendor_profile?.vendor_name || "";
-  const planRaw = user?.organization?.plan_name || user?.organization?.plan?.name || user?.organization?.plan;
-  const normalizedPlan = `${planRaw || ""}`.trim();
-  const lowerPlan = normalizedPlan.toLowerCase();
   const planLabels = {
     free: "Free",
+    basic: "Basic",
     starter: "Starter",
     pro: "Pro",
     enterprise: "Enterprise",
@@ -591,22 +673,30 @@ function Layout({ children }) {
     ? planLabels[lowerPlan] || normalizedPlan.charAt(0).toUpperCase() + normalizedPlan.slice(1)
     : "";
   const isOrgAdmin = Boolean(user?.is_org_admin);
-  const isLandlordRole = Boolean(user?.is_landlord) || Boolean(user?.isLandlord) || role === "admin";
+  const isLandlordRole = Boolean(user?.is_landlord) || Boolean(user?.isLandlord) || role === "admin" || role === "manager";
   const isTenantRole = Boolean(user?.is_tenant) || Boolean(user?.isTenant) || role === "tenant";
+  const canAccessSettings =
+    !isVendor && !isTenant && (isFS || ["admin", "manager", "readonly"].includes(role || ""));
   const userRoleText = isVendor
     ? "Vendor"
     : isFS
     ? "Service Pro"
-    : role === "owner"
-    ? "Owner"
-    : planLabel
-    ? planLabel
+    : role === "manager"
+    ? "Manager"
+    : role === "accountant"
+    ? "Accountant"
+    : role === "maintenance"
+    ? "Maintenance"
+    : role === "readonly"
+    ? "Read Only"
     : isOrgAdmin
     ? "Admin"
     : isLandlordRole
     ? "Manager"
     : isTenantRole
     ? "Tenant"
+    : planLabel
+    ? planLabel
     : "Member";
   const firstName = (user?.first_name || "").trim();
   const fullName = firstName ? `${firstName} ${user?.last_name || ""}`.trim() : user?.username || user?.email || "User";
@@ -1027,17 +1117,19 @@ function Layout({ children }) {
               </Box>
             </MenuItem>
             <Divider />
-            <MenuItem
-              onClick={() => {
-                handleUserMenuClose();
-                navigate("/settings");
-              }}
-            >
-              <ListItemIcon>
-                <SettingsOutlinedIcon fontSize="small" />
-              </ListItemIcon>
-              Settings
-            </MenuItem>
+            {canAccessSettings ? (
+              <MenuItem
+                onClick={() => {
+                  handleUserMenuClose();
+                  navigate("/settings");
+                }}
+              >
+                <ListItemIcon>
+                  <SettingsOutlinedIcon fontSize="small" />
+                </ListItemIcon>
+                Settings
+              </MenuItem>
+            ) : null}
             <MenuItem
               onClick={() => {
                 handleUserMenuClose();
@@ -1131,7 +1223,26 @@ function Layout({ children }) {
             <NotificationBell />
           </Box>
           </Box>
-          <Box sx={{ p: { xs: 2, md: 2 }, minWidth: 0 }}>{children}</Box>
+          <Box
+            sx={{
+              p: { xs: 2, md: 2 },
+              minWidth: 0,
+              ...(isReadOnlyRole
+                ? {
+                    "& .MuiButton-root:not([data-readonly-allow='true'])": {
+                      pointerEvents: "none",
+                      opacity: 0.55,
+                    },
+                    "& .MuiIconButton-root:not([aria-label='Open navigation'])": {
+                      pointerEvents: "none",
+                      opacity: 0.55,
+                    },
+                  }
+                : {}),
+            }}
+          >
+            {children}
+          </Box>
         </Box>
 
         {showCommandCenter ? <FloatingStone onClick={openCommandCenter} /> : null}

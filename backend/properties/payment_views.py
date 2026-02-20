@@ -292,6 +292,12 @@ class CreatePaymentIntentView(APIView):
                 {"lease_id": "lease_id is required."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        payment_method_type = str(request.data.get("payment_method_type") or "card").strip().lower()
+        if payment_method_type not in {"card", "us_bank_account"}:
+            return Response(
+                {"payment_method_type": "Must be 'card' or 'us_bank_account'."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         organization = resolve_request_organization(request)
         if not organization:
@@ -340,8 +346,20 @@ class CreatePaymentIntentView(APIView):
                 "rental_amount": str(rent_amount),
                 "convenience_fee": str(convenience_fee),
                 "fee_note": fee_note or "",
+                "payment_method_type": payment_method_type,
             },
         }
+        if payment_method_type == "us_bank_account":
+            payment_data["payment_method_types"] = ["us_bank_account"]
+            payment_data["payment_method_options"] = {
+                "us_bank_account": {
+                    "financial_connections": {
+                        "permissions": ["payment_method"],
+                    }
+                }
+            }
+        else:
+            payment_data["payment_method_types"] = ["card"]
 
         if organization.stripe_connect_account_id:
             payment_data["transfer_data"] = {"destination": organization.stripe_connect_account_id}
@@ -363,6 +381,7 @@ class CreatePaymentIntentView(APIView):
                 "total": float(total_amount),
                 "fee_note": fee_note,
                 "currency": "usd",
+                "payment_method_type": payment_method_type,
             }
         )
 
@@ -434,12 +453,19 @@ class ConfirmStripePaymentView(APIView):
 
         paid_amount = Decimal(intent.amount_received or intent.amount) / Decimal("100")
 
+        payment_method_types = list(getattr(intent, "payment_method_types", []) or [])
+        payment_method = (
+            Payment.PAYMENT_METHOD_BANK_TRANSFER
+            if "us_bank_account" in payment_method_types
+            else Payment.PAYMENT_METHOD_CREDIT_CARD
+        )
+
         payment = Payment.objects.create(
             lease=lease,
             organization=organization,
             amount=paid_amount,
             payment_date=timezone.now().date(),
-            payment_method=Payment.PAYMENT_METHOD_CREDIT_CARD,
+            payment_method=payment_method,
             status=Payment.STATUS_COMPLETED,
             stripe_payment_intent_id=payment_intent_id,
             notes="Stripe online rent payment",

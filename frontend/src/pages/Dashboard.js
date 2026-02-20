@@ -1,7 +1,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Alert,
   Box,
   Button,
   Card,
@@ -35,6 +34,7 @@ import {
   executeTaskAction,
   getAgentProfiles,
   getSkillsLibrary,
+  getAIUsageSummary,
   getInboxMessages,
   getAgentTaskSummary,
   getAgentTasks,
@@ -1436,7 +1436,8 @@ function TenantDashboard({ isFS = false }) {
 
 function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   const { mode } = useThemeMode();
-  const { isFS, isLandlord, isTenant, role, loading: userLoading } = useUser();
+  const { isFS, isLandlord, isTenant, role, user, organization, loading: userLoading } = useUser();
+  const navigate = useNavigate();
   const isLight = mode === "light";
   const dashboardTextColor = isLight ? "#111118" : C.text;
   const dashboardMutedTextColor = isLight ? "#555566" : C.textSub;
@@ -1514,6 +1515,8 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   const [skillsLoading, setSkillsLoading] = useState(false);
   const [agentSaving, setAgentSaving] = useState(false);
   const [agentDeleting, setAgentDeleting] = useState(false);
+  const [aiBudgetExceeded, setAiBudgetExceeded] = useState(false);
+  const [showAiBudgetPrompt, setShowAiBudgetPrompt] = useState(true);
   const selectedChannelSkillMap = useMemo(() => {
     const normalizedChannel = normalizeAgentChannelValue(agentForm.channel);
     const mappedSkills = CHANNEL_SKILL_MAP[normalizedChannel];
@@ -1631,6 +1634,67 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
       }
     };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    const loadAiBudgetState = async () => {
+      const explicitExceeded = Boolean(
+        organization?.ai_token_budget_exceeded ??
+        organization?.ai_budget_exceeded ??
+        organization?.token_budget_exceeded ??
+        user?.ai_token_budget_exceeded ??
+        user?.ai_budget_exceeded ??
+        false
+      );
+      if (explicitExceeded) {
+        if (active) setAiBudgetExceeded(true);
+        return;
+      }
+
+      const configuredBudget = Number(
+        organization?.ai_token_budget ??
+        organization?.ai_token_monthly_budget ??
+        user?.ai_token_budget ??
+        user?.ai_token_monthly_budget
+      );
+      if (!Number.isFinite(configuredBudget) || configuredBudget <= 0) {
+        if (active) setAiBudgetExceeded(false);
+        return;
+      }
+
+      try {
+        const response = await getAIUsageSummary();
+        const monthTokens = Number(response?.data?.current_month?.total_tokens || 0);
+        if (active) {
+          setAiBudgetExceeded(monthTokens >= configuredBudget);
+        }
+      } catch {
+        if (active) setAiBudgetExceeded(false);
+      }
+    };
+
+    void loadAiBudgetState();
+    return () => {
+      active = false;
+    };
+  }, [
+    organization?.ai_budget_exceeded,
+    organization?.ai_token_budget,
+    organization?.ai_token_budget_exceeded,
+    organization?.ai_token_monthly_budget,
+    organization?.token_budget_exceeded,
+    user?.ai_budget_exceeded,
+    user?.ai_token_budget,
+    user?.ai_token_budget_exceeded,
+    user?.ai_token_monthly_budget,
+  ]);
+
+  useEffect(() => {
+    if (aiBudgetExceeded) {
+      setShowAiBudgetPrompt(true);
+    }
+  }, [aiBudgetExceeded]);
 
   const normalizeTask = useCallback(
     (task) => {
@@ -2151,10 +2215,14 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   };
 
   const handleDeleteAgent = async () => {
-    if (!editingAgent?.id || editingAgent?.is_default) {
+    if (!editingAgent?.id) {
       return;
     }
-    const confirmed = window.confirm("Delete this agent profile?");
+    const confirmed = window.confirm(
+      editingAgent?.is_default
+        ? "This is a default agent. Deleting it will remove it and all its tasks. You can recreate it later. Continue?"
+        : "Are you sure you want to delete this agent?"
+    );
     if (!confirmed) {
       return;
     }
@@ -2266,6 +2334,41 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
       <Box className="dashboard-top-row">
         <Typography className="dashboard-page-title">Command Center</Typography>
       </Box>
+      {aiBudgetExceeded && showAiBudgetPrompt ? (
+        <Box
+          sx={{
+            mb: 1.1,
+            px: 1.2,
+            py: 0.9,
+            borderRadius: 1.2,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 1,
+            border: "1px solid",
+            borderColor: isLight ? "rgba(124,58,237,0.25)" : "rgba(124,58,237,0.35)",
+            backgroundColor: isLight ? "rgba(124,58,237,0.08)" : "rgba(124,58,237,0.16)",
+          }}
+        >
+          <Typography component="div" sx={{ color: C.purple, fontSize: 12.5 }}>
+            AI token budget exceeded for this month.{" "}
+            <Button
+              size="small"
+              onClick={() => navigate("/settings?tab=billing")}
+              sx={{ minWidth: 0, p: 0, ml: 0.3, color: C.purple, fontWeight: 600 }}
+            >
+              Manage plan &rarr;
+            </Button>
+          </Typography>
+          <Button
+            size="small"
+            onClick={() => setShowAiBudgetPrompt(false)}
+            sx={{ minWidth: 0, color: dashboardMutedTextColor }}
+          >
+            Dismiss
+          </Button>
+        </Box>
+      ) : null}
       <Box className="dashboard-command-center">
         <Box className="dashboard-command-header" sx={{ display: "flex", flexDirection: "column", gap: 1, alignItems: "stretch" }}>
           <Box className="dashboard-command-header-row" sx={{ display: "flex", alignItems: "center", width: "100%", gap: 0.75 }}>
@@ -2702,12 +2805,6 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
       >
         <DialogTitle>{editingAgent ? "Edit Agent" : "Create Custom Agent"}</DialogTitle>
         <DialogContent dividers className="agent-builder-dialog-content">
-          {editingAgent?.is_default ? (
-            <Alert severity="info" className="agent-builder-system-note">
-              This is a system agent. You can modify its skills but cannot delete it.
-            </Alert>
-          ) : null}
-
           <TextField
             label="Agent Name"
             value={agentForm.name}
@@ -2846,7 +2943,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
           </Box>
         </DialogContent>
         <DialogActions className="agent-builder-dialog-actions">
-          {editingAgent?.id && !editingAgent?.is_default ? (
+          {editingAgent?.id ? (
             <Button
               className="agent-delete-btn"
               color="error"

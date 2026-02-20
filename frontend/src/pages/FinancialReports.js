@@ -10,6 +10,7 @@ const formatCurrency = (value) =>
 
 function FinancialReports() {
   const { role } = useUser();
+  const canAccessAccounting = role === "admin" || role === "accountant";
   const theme = useTheme();
   const thisYear = new Date().getFullYear();
   const [dateFrom, setDateFrom] = useState(`${thisYear}-01-01`);
@@ -96,10 +97,10 @@ function FinancialReports() {
     URL.revokeObjectURL(url);
   };
 
-  if (role !== "admin") {
+  if (!canAccessAccounting) {
     return (
       <Paper sx={{ p: 2, bgcolor: "background.paper" }}>
-        <Typography sx={{ fontSize: 13, color: "text.secondary" }}>Financial reports are available to landlord accounts only.</Typography>
+        <Typography sx={{ fontSize: 13, color: "text.secondary" }}>Financial reports are available to admin and accountant accounts only.</Typography>
       </Paper>
     );
   }

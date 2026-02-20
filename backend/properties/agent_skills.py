@@ -2,13 +2,19 @@ from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from types import SimpleNamespace
 
+from django.core.files.base import ContentFile
 from django.db.models import Sum
 from django.utils import timezone
+from django.utils.text import slugify
 
 from .agent_executors import execute_approve_application as legacy_execute_approve_application
 from .email_utils import send_bulk_tenant_message
 from .models import (
     AccountingPeriod,
+    AgentTask,
+    CustomSkill,
+    Document,
+    DocumentTemplate,
     ImportedTransaction,
     LateFeeRule,
     Lease,
@@ -26,6 +32,7 @@ from .models import (
 )
 from .rent_charges import generate_rent_charges_for_organization
 from .signals import recalculate_lease_balances
+from .utils import render_document_template_content, render_template_html_to_pdf
 
 
 def _json_safe(value):
@@ -578,6 +585,418 @@ def execute_email_tenants(organization, user, filter, subject, message):
     return {"message": f"Bulk email complete. Sent: {sent}, Failed: {failed}", "sent": sent, "failed": failed}
 
 
+def _coerce_int(value):
+    try:
+        if value in (None, ""):
+            return None
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _iter_skill_context_dicts(params):
+    if not isinstance(params, dict):
+        return []
+    contexts = [params]
+    for key in ("context", "task_context", "task", "proposed_action"):
+        nested = params.get(key)
+        if isinstance(nested, dict):
+            contexts.append(nested)
+    return contexts
+
+
+def _context_value(contexts, *keys):
+    for context in contexts:
+        for key in keys:
+            if key in context and context.get(key) not in (None, ""):
+                return context.get(key)
+    return None
+
+
+def _resolve_custom_skill_context(organization, params):
+    contexts = _iter_skill_context_dicts(params)
+
+    tenant_id = _coerce_int(_context_value(contexts, "tenant_id"))
+    lease_id = _coerce_int(_context_value(contexts, "lease_id"))
+    maintenance_request_id = _coerce_int(
+        _context_value(contexts, "maintenance_request_id", "request_id")
+    )
+    related_object_type = str(_context_value(contexts, "related_object_type") or "").strip().lower()
+    related_object_id = _coerce_int(_context_value(contexts, "related_object_id"))
+
+    if related_object_type == "lease" and related_object_id and not lease_id:
+        lease_id = related_object_id
+    elif related_object_type in {"maintenance_request", "request"} and related_object_id and not maintenance_request_id:
+        maintenance_request_id = related_object_id
+    elif related_object_type == "tenant" and related_object_id and not tenant_id:
+        tenant_id = related_object_id
+
+    lease = None
+    maintenance_request = None
+    tenant = None
+
+    if lease_id:
+        lease = (
+            Lease.objects.filter(organization=organization, id=lease_id)
+            .select_related("tenant", "unit", "unit__property")
+            .first()
+        )
+        if lease and not tenant_id:
+            tenant_id = lease.tenant_id
+
+    if maintenance_request_id:
+        maintenance_request = (
+            MaintenanceRequest.objects.filter(organization=organization, id=maintenance_request_id)
+            .select_related("tenant")
+            .first()
+        )
+        if maintenance_request and not tenant_id:
+            tenant_id = maintenance_request.tenant_id
+
+    if tenant_id:
+        tenant = Tenant.objects.filter(organization=organization, id=tenant_id).first()
+
+    if not lease and tenant:
+        lease = (
+            Lease.objects.filter(organization=organization, tenant=tenant, is_active=True)
+            .select_related("tenant", "unit", "unit__property")
+            .order_by("-start_date", "-id")
+            .first()
+        )
+        if not lease:
+            lease = (
+                Lease.objects.filter(organization=organization, tenant=tenant)
+                .select_related("tenant", "unit", "unit__property")
+                .order_by("-start_date", "-id")
+                .first()
+            )
+
+    resolved_type = ""
+    resolved_id = None
+    if maintenance_request:
+        resolved_type = "maintenance_request"
+        resolved_id = maintenance_request.id
+    elif lease:
+        resolved_type = "lease"
+        resolved_id = lease.id
+    elif tenant:
+        resolved_type = "tenant"
+        resolved_id = tenant.id
+
+    return {
+        "tenant": tenant,
+        "lease": lease,
+        "maintenance_request": maintenance_request,
+        "related_object_type": resolved_type,
+        "related_object_id": resolved_id,
+    }
+
+
+def _custom_landlord_name(organization, user):
+    if user and getattr(user, "is_authenticated", False):
+        full_name = f"{user.first_name or ''} {user.last_name or ''}".strip()
+        if full_name:
+            return full_name
+        if user.username:
+            return user.username
+    owner = getattr(organization, "owner", None)
+    if owner:
+        full_name = f"{owner.first_name or ''} {owner.last_name or ''}".strip()
+        if full_name:
+            return full_name
+        if owner.username:
+            return owner.username
+    return "Property Manager"
+
+
+def _custom_format_money(value):
+    if value in (None, ""):
+        return ""
+    try:
+        return f"${Decimal(str(value)):,.2f}"
+    except (InvalidOperation, ValueError, TypeError):
+        return str(value)
+
+
+def _build_custom_template_context(organization, user, tenant=None, lease=None, extra_fields=None):
+    unit = getattr(lease, "unit", None)
+    property_obj = getattr(unit, "property", None) if unit else None
+    tenant = tenant or getattr(lease, "tenant", None)
+    tenant_first_name = getattr(tenant, "first_name", "") if tenant else ""
+    tenant_last_name = getattr(tenant, "last_name", "") if tenant else ""
+    tenant_name = f"{tenant_first_name} {tenant_last_name}".strip() or "Tenant"
+    owner = getattr(organization, "owner", None)
+
+    context = {
+        "organization_name": getattr(organization, "name", ""),
+        "landlord_name": _custom_landlord_name(organization, user),
+        "landlord_email": getattr(owner, "email", "") if owner else "",
+        "tenant_name": tenant_name,
+        "tenant_first_name": tenant_first_name,
+        "tenant_last_name": tenant_last_name,
+        "tenant_email": getattr(tenant, "email", "") if tenant else "",
+        "tenant_phone": getattr(tenant, "phone", "") if tenant else "",
+        "property_name": getattr(property_obj, "name", "") if property_obj else "",
+        "unit_number": getattr(unit, "unit_number", "") if unit else "",
+        "lease_start_date": str(getattr(lease, "start_date", "") or ""),
+        "lease_end_date": str(getattr(lease, "end_date", "") or ""),
+        "current_rent": _custom_format_money(getattr(lease, "monthly_rent", None)),
+        "security_deposit": _custom_format_money(getattr(lease, "security_deposit", None)),
+        "date": timezone.localdate().isoformat(),
+    }
+    if isinstance(extra_fields, dict):
+        for key, value in extra_fields.items():
+            context[str(key)] = "" if value is None else str(value)
+    return context
+
+
+def _custom_template_document_type(template_type):
+    mapping = {
+        DocumentTemplate.TYPE_MOVE_IN_CHECKLIST: Document.TYPE_INSPECTION_REPORT,
+        DocumentTemplate.TYPE_NOTICE_TO_VACATE: Document.TYPE_NOTICE,
+        DocumentTemplate.TYPE_RENT_INCREASE_NOTICE: Document.TYPE_NOTICE,
+        DocumentTemplate.TYPE_LATE_RENT_NOTICE: Document.TYPE_NOTICE,
+        DocumentTemplate.TYPE_LEASE_VIOLATION_NOTICE: Document.TYPE_NOTICE,
+        DocumentTemplate.TYPE_MAINTENANCE_ENTRY_NOTICE: Document.TYPE_NOTICE,
+        DocumentTemplate.TYPE_WELCOME_LETTER: Document.TYPE_OTHER,
+        DocumentTemplate.TYPE_SECURITY_DEPOSIT_RETURN: Document.TYPE_NOTICE,
+        DocumentTemplate.TYPE_PET_AGREEMENT: Document.TYPE_LEASE_AGREEMENT,
+        DocumentTemplate.TYPE_CUSTOM: Document.TYPE_OTHER,
+    }
+    return mapping.get(template_type, Document.TYPE_OTHER)
+
+
+def _execute_custom_send_email(custom_skill, params, organization, user):
+    configuration = custom_skill.configuration if isinstance(custom_skill.configuration, dict) else {}
+    template_id = _coerce_int(configuration.get("template_id"))
+    if not template_id:
+        raise ValueError("Custom skill configuration requires template_id.")
+
+    context_data = _resolve_custom_skill_context(organization, params)
+    tenant = context_data.get("tenant")
+    if not tenant:
+        raise ValueError("Tenant not found in task context.")
+
+    template = DocumentTemplate.objects.filter(organization=organization, id=template_id).first()
+    if not template:
+        raise ValueError("Configured template not found.")
+
+    context = _build_custom_template_context(
+        organization=organization,
+        user=user,
+        tenant=tenant,
+        lease=context_data.get("lease"),
+        extra_fields=params if isinstance(params, dict) else {},
+    )
+    body = render_document_template_content(template.content, context)
+    subject = str(configuration.get("subject") or template.name or custom_skill.name).strip()
+    sender = _resolve_sender(organization, user)
+    if not sender:
+        raise ValueError("Unable to resolve a sender for this organization.")
+
+    out_message = Message.objects.create(
+        sender=sender,
+        recipient_tenant=tenant,
+        organization=organization,
+        subject=subject,
+        body=body,
+    )
+    email_sent = send_bulk_tenant_message(tenant=tenant, subject=subject, message=body)
+    tenant_user = _resolve_tenant_user(tenant)
+    if tenant_user:
+        Notification.objects.create(
+            recipient=tenant_user,
+            organization=organization,
+            title=subject,
+            message=body,
+            notification_type=Notification.TYPE_GENERAL,
+        )
+    return {
+        "message": f"Email sent to {tenant.first_name} {tenant.last_name}".strip(),
+        "message_id": out_message.id,
+        "email_sent": bool(email_sent),
+    }
+
+
+def _execute_custom_generate_document(custom_skill, params, organization, user):
+    configuration = custom_skill.configuration if isinstance(custom_skill.configuration, dict) else {}
+    template_id = _coerce_int(configuration.get("template_id"))
+    if not template_id:
+        raise ValueError("Custom skill configuration requires template_id.")
+
+    template = DocumentTemplate.objects.filter(organization=organization, id=template_id).first()
+    if not template:
+        raise ValueError("Configured template not found.")
+
+    context_data = _resolve_custom_skill_context(organization, params)
+    context = _build_custom_template_context(
+        organization=organization,
+        user=user,
+        tenant=context_data.get("tenant"),
+        lease=context_data.get("lease"),
+        extra_fields=params if isinstance(params, dict) else {},
+    )
+    rendered_html = render_document_template_content(template.content, context)
+    binary_content = render_template_html_to_pdf(rendered_html, title=template.name)
+    safe_name = slugify(template.name) or "document-template"
+    file_name = f"{safe_name}-{timezone.localdate().isoformat()}.pdf"
+
+    uploader = user if user and getattr(user, "is_authenticated", False) else getattr(organization, "owner", None)
+    if not uploader:
+        raise ValueError("Unable to resolve a user to own the generated document.")
+
+    lease = context_data.get("lease")
+    tenant = context_data.get("tenant")
+    document = Document.objects.create(
+        name=f"{template.name} - {context.get('tenant_name') or 'Generated'}",
+        file=ContentFile(binary_content, name=file_name),
+        organization=organization,
+        document_type=_custom_template_document_type(template.template_type),
+        description=f"Generated from custom skill '{custom_skill.name}'",
+        uploaded_by=uploader,
+        property=lease.unit.property if lease and lease.unit else None,
+        unit=lease.unit if lease else None,
+        tenant=tenant,
+        lease=lease,
+        file_size=len(binary_content),
+        file_type="pdf",
+    )
+    return {
+        "message": "Document generated successfully.",
+        "document_id": document.id,
+        "document_name": document.name,
+    }
+
+
+def _execute_custom_schedule_followup(custom_skill, params, organization, user):
+    configuration = custom_skill.configuration if isinstance(custom_skill.configuration, dict) else {}
+    delay_days = _coerce_int(configuration.get("delay_days"))
+    if delay_days is None:
+        delay_days = 3
+    if delay_days < 0:
+        raise ValueError("delay_days must be 0 or greater.")
+
+    title = str(configuration.get("followup_title") or "Follow-up required").strip() or "Follow-up required"
+    scheduled_for = timezone.now() + timedelta(days=delay_days)
+    context_data = _resolve_custom_skill_context(organization, params)
+
+    follow_up_task = AgentTask.objects.create(
+        organization=organization,
+        title=title,
+        description=f"Scheduled by custom skill '{custom_skill.name}'.",
+        status="pending",
+        priority="medium",
+        proposed_action={
+            "action": "custom_followup",
+            "custom_skill_key": custom_skill.key,
+            "scheduled_for": scheduled_for.isoformat(),
+        },
+        suggested_actions=[],
+        related_object_type=context_data.get("related_object_type") or "",
+        related_object_id=context_data.get("related_object_id"),
+        created_by=user if user and getattr(user, "is_authenticated", False) else None,
+        source="manual",
+    )
+    return {
+        "message": f"Scheduled follow-up task for {scheduled_for.date().isoformat()}",
+        "task_id": follow_up_task.id,
+        "scheduled_for": scheduled_for.isoformat(),
+    }
+
+
+def _execute_custom_update_status(custom_skill, params, organization):
+    configuration = custom_skill.configuration if isinstance(custom_skill.configuration, dict) else {}
+    if isinstance(params, dict) and params.get("target_status") not in (None, ""):
+        target_status = str(params.get("target_status")).strip()
+    else:
+        target_status = str(configuration.get("target_status") or "").strip()
+    if not target_status:
+        raise ValueError("target_status is required in custom skill configuration.")
+
+    context_data = _resolve_custom_skill_context(organization, params)
+    maintenance_request = context_data.get("maintenance_request")
+    lease = context_data.get("lease")
+
+    if maintenance_request:
+        maintenance_request.status = target_status
+        maintenance_request.save(update_fields=["status", "updated_at"])
+        return {
+            "message": f"Maintenance request #{maintenance_request.id} status updated to {target_status}",
+            "related_object_type": "maintenance_request",
+            "related_object_id": maintenance_request.id,
+            "status": maintenance_request.status,
+        }
+
+    if lease:
+        lease_status_field = "status" if hasattr(lease, "status") else "renewal_status"
+        setattr(lease, lease_status_field, target_status)
+        update_fields = [lease_status_field]
+        if hasattr(lease, "updated_at"):
+            update_fields.append("updated_at")
+        lease.save(update_fields=update_fields)
+        return {
+            "message": f"Lease #{lease.id} {lease_status_field} updated to {target_status}",
+            "related_object_type": "lease",
+            "related_object_id": lease.id,
+            "status": getattr(lease, lease_status_field),
+        }
+
+    raise ValueError("No related MaintenanceRequest or Lease found in task context.")
+
+
+def _execute_custom_log_note(custom_skill, params, organization, user):
+    configuration = custom_skill.configuration if isinstance(custom_skill.configuration, dict) else {}
+    context_data = _resolve_custom_skill_context(organization, params)
+    tenant = context_data.get("tenant")
+    if not tenant:
+        raise ValueError("Tenant not found in task context.")
+
+    note_template = str(configuration.get("note_template") or "").strip() or "Internal note."
+    context = _build_custom_template_context(
+        organization=organization,
+        user=user,
+        tenant=tenant,
+        lease=context_data.get("lease"),
+        extra_fields=params if isinstance(params, dict) else {},
+    )
+    body = render_document_template_content(note_template, context)
+    sender = _resolve_sender(organization, user)
+    if not sender:
+        raise ValueError("Unable to resolve a sender for this organization.")
+
+    note_message = Message.objects.create(
+        sender=sender,
+        recipient_tenant=tenant,
+        organization=organization,
+        subject=str(configuration.get("note_subject") or "Internal note"),
+        body=body,
+    )
+    return {
+        "message": f"Internal note logged for {tenant.first_name} {tenant.last_name}".strip(),
+        "message_id": note_message.id,
+    }
+
+
+def _execute_custom_skill(custom_skill, params, organization, user):
+    template_type = str(custom_skill.template_type or "").strip().lower()
+    if template_type == "send_email":
+        return _execute_custom_send_email(custom_skill, params, organization, user)
+    if template_type == "generate_document":
+        return _execute_custom_generate_document(custom_skill, params, organization, user)
+    if template_type == "schedule_followup":
+        return _execute_custom_schedule_followup(custom_skill, params, organization, user)
+    if template_type == "update_status":
+        return _execute_custom_update_status(custom_skill, params, organization)
+    if template_type == "log_note":
+        return _execute_custom_log_note(custom_skill, params, organization, user)
+    if template_type == "send_sms":
+        return {
+            "success": False,
+            "message": "SMS integration not yet configured. Enable Twilio in settings.",
+        }
+    return {"success": True, "message": "Custom skill executed"}
+
+
 SKILL_REGISTRY = {
     "send_notice": {
         "description": "Send a notice or document to a tenant",
@@ -722,20 +1141,45 @@ def get_tool_definitions():
 
 
 def execute_skill(skill_name, params, organization, user):
-    if skill_name not in SKILL_REGISTRY:
+    if skill_name in SKILL_REGISTRY:
+        definition = SKILL_REGISTRY[skill_name]
+        try:
+            normalized = _normalize_params(skill_name, params)
+            handler_name = definition.get("handler")
+            handler = globals().get(handler_name)
+            if not callable(handler):
+                raise ValueError(f"Skill handler '{handler_name}' is not configured.")
+            result = handler(organization=organization, user=user, **normalized)
+            return {
+                "success": True,
+                "skill": skill_name,
+                "params": _json_safe(normalized),
+                "result": _json_safe(result),
+            }
+        except Exception as exc:
+            return {
+                "success": False,
+                "skill": skill_name,
+                "error": str(exc),
+                "params": _json_safe(params if isinstance(params, dict) else {}),
+            }
+
+    custom_skill = CustomSkill.objects.filter(
+        organization=organization,
+        key=skill_name,
+        is_active=True,
+    ).first()
+    if not custom_skill:
         return {"success": False, "skill": skill_name, "error": "Unknown skill."}
-    definition = SKILL_REGISTRY[skill_name]
+
     try:
-        normalized = _normalize_params(skill_name, params)
-        handler_name = definition.get("handler")
-        handler = globals().get(handler_name)
-        if not callable(handler):
-            raise ValueError(f"Skill handler '{handler_name}' is not configured.")
-        result = handler(organization=organization, user=user, **normalized)
+        result = _execute_custom_skill(custom_skill, params, organization, user)
+        if isinstance(result, dict) and "success" in result and set(result.keys()) <= {"success", "message"}:
+            return result
         return {
             "success": True,
             "skill": skill_name,
-            "params": _json_safe(normalized),
+            "params": _json_safe(params if isinstance(params, dict) else {}),
             "result": _json_safe(result),
         }
     except Exception as exc:

@@ -42,6 +42,7 @@ const initialForm = {
 
 export default function ClassificationRules() {
   const { role } = useUser();
+  const canAccessBanking = role === "admin" || role === "accountant";
   const [rules, setRules] = useState([]);
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -157,11 +158,11 @@ export default function ClassificationRules() {
     }
   };
 
-  if (role !== "admin") {
+  if (!canAccessBanking) {
     return (
       <Paper sx={{ p: 2 }}>
         <Typography variant="body2" color="text.secondary">
-          Banking is available to landlord accounts only.
+          Banking is available to admin and accountant accounts only.
         </Typography>
       </Paper>
     );

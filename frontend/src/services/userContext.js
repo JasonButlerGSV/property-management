@@ -43,7 +43,15 @@ export function UserProvider({ children }) {
     }
   }, [loading, refreshUser, user]);
 
-  const role = user?.role ? String(user.role).toLowerCase() : null;
+  const roleRaw = user?.role ? String(user.role).toLowerCase() : null;
+  const role =
+    roleRaw === "owner"
+      ? "manager"
+      : roleRaw === "staff"
+        ? user?.vendor_profile
+          ? "vendor"
+          : "manager"
+        : roleRaw;
   const vertical = user?.organization?.vertical
     ? String(user.organization.vertical).toLowerCase()
     : null;
@@ -55,10 +63,14 @@ export function UserProvider({ children }) {
       loading,
       refreshUser,
       clearUser,
-      isStaff: role === "staff",
-      isVendor: role === "staff" && !isFS && Boolean(user?.vendor_profile),
+      isStaff: ["manager", "accountant", "maintenance", "readonly"].includes(role || ""),
+      isVendor: role === "vendor" && !isFS && Boolean(user?.vendor_profile),
       isAdmin: role === "admin",
-      isLandlord: role === "admin",
+      isManager: role === "manager",
+      isAccountant: role === "accountant",
+      isMaintenance: role === "maintenance",
+      isReadOnly: role === "readonly",
+      isLandlord: role === "admin" || role === "manager",
       isTenant: role === "tenant",
       isPM: vertical === "property_management",
       isFS,

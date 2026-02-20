@@ -6,7 +6,9 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Dict, Iterable
 import io
+import json
 import logging
+import os
 import random
 import uuid
 import hashlib
@@ -18,15 +20,17 @@ from django.core.mail import send_mail
 from django.core.files.base import ContentFile
 from django.db import IntegrityError, transaction as db_transaction
 from django.db.models import Case, DecimalField, ExpressionWrapper, F, Q, Sum, Value, Count, Max, IntegerField, When
-from django.db.models.functions import Coalesce, TruncMonth
+from django.db.models.functions import Coalesce, TruncDate, TruncMonth
 from django.http import FileResponse, HttpResponse
 from xml.sax.saxutils import escape
-from django.template.defaultfilters import slugify
+from django.utils.text import slugify
 from django.utils import timezone
+from django.utils.decorators import method_decorator
+from django.views.decorators.csrf import csrf_exempt
 from rest_framework_simplejwt.views import TokenObtainPairView
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
 from rest_framework.generics import GenericAPIView
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.pagination import PageNumberPagination
@@ -36,7 +40,12 @@ from rest_framework.views import APIView
 
 from . import agent_skills
 from .agent_skills import SKILL_REGISTRY
-from .mixins import OrganizationQuerySetMixin, resolve_request_organization
+from .mixins import (
+    OrganizationQuerySetMixin,
+    check_plan_limits,
+    count_staff_users_for_organization,
+    resolve_request_organization,
+)
 from .models import (
     AccountingCategory,
     BankAccount,
@@ -74,8 +83,18 @@ from .models import (
     UserProfile,
     WorkOrder,
     AgentProfile,
+    AIUsageLog,
+    CustomSkill,
 )
-from .permissions import IsLandlord, IsOrgAdmin, IsTenant
+from .permissions import (
+    CanAccessAccounting,
+    IsLandlord,
+    IsMaintenanceStaff,
+    IsManagerOrAbove,
+    IsNotReadOnly,
+    IsOrgAdmin,
+    IsTenant,
+)
 from .rent_charges import generate_rent_charges_for_organization
 from .serializers import (
     AccountingCategorySerializer,
@@ -117,6 +136,7 @@ from .serializers import (
     CSVColumnMappingSerializer,
     ClassificationRuleSerializer,
     AgentProfileSerializer,
+    CustomSkillSerializer,
 )
 from .signals import recalculate_lease_balances
 from .utils import (
@@ -394,6 +414,311 @@ def _parse_csv_bytes(raw_bytes):
         except (UnicodeDecodeError, AttributeError):
             continue
     return raw_bytes.decode("utf-8", errors="ignore").lstrip("\ufeff")
+
+
+CSV_IMPORT_TYPE_PROPERTIES = "properties"
+CSV_IMPORT_TYPE_TENANTS = "tenants"
+CSV_IMPORT_TYPE_LEASES = "leases"
+CSV_IMPORT_TYPE_PAYMENTS = "payments"
+CSV_IMPORT_TYPES = {
+    CSV_IMPORT_TYPE_PROPERTIES,
+    CSV_IMPORT_TYPE_TENANTS,
+    CSV_IMPORT_TYPE_LEASES,
+    CSV_IMPORT_TYPE_PAYMENTS,
+}
+
+CSV_IMPORT_FIELDS = {
+    CSV_IMPORT_TYPE_PROPERTIES: ["name", "address", "city", "state", "zip", "type"],
+    CSV_IMPORT_TYPE_TENANTS: ["first_name", "last_name", "email", "phone", "unit"],
+    CSV_IMPORT_TYPE_LEASES: ["tenant", "unit", "start_date", "end_date", "rent_amount"],
+    CSV_IMPORT_TYPE_PAYMENTS: ["tenant", "amount", "date", "status"],
+}
+
+CSV_IMPORT_FIELD_ALIASES = {
+    CSV_IMPORT_TYPE_PROPERTIES: {
+        "name": ["name", "property_name", "property"],
+        "address": ["address", "address_line1", "street", "street_address"],
+        "city": ["city"],
+        "state": ["state", "province"],
+        "zip": ["zip", "zip_code", "zipcode", "postal_code", "postalcode"],
+        "type": ["type", "property_type"],
+    },
+    CSV_IMPORT_TYPE_TENANTS: {
+        "first_name": ["first_name", "firstname", "first"],
+        "last_name": ["last_name", "lastname", "last"],
+        "email": ["email", "tenant_email"],
+        "phone": ["phone", "phone_number", "mobile"],
+        "unit": ["unit", "unit_number", "unitnumber"],
+    },
+    CSV_IMPORT_TYPE_LEASES: {
+        "tenant": ["tenant", "tenant_email", "email"],
+        "unit": ["unit", "unit_number", "unitnumber"],
+        "start_date": ["start_date", "start", "lease_start", "lease_start_date"],
+        "end_date": ["end_date", "end", "lease_end", "lease_end_date"],
+        "rent_amount": ["rent_amount", "monthly_rent", "rent", "amount"],
+    },
+    CSV_IMPORT_TYPE_PAYMENTS: {
+        "tenant": ["tenant", "tenant_email", "email"],
+        "amount": ["amount", "payment_amount"],
+        "date": ["date", "payment_date"],
+        "status": ["status", "payment_status"],
+    },
+}
+
+
+def _normalize_csv_key(value):
+    text = str(value or "").strip().lstrip("\ufeff").lower()
+    return "".join(ch for ch in text if ch.isalnum())
+
+
+def _iter_csv_rows(upload_file):
+    raw_text = _parse_csv_bytes(upload_file.read())
+    if not raw_text:
+        return [], []
+    reader = csv.reader(io.StringIO(raw_text))
+    rows = list(reader)
+    if not rows:
+        return [], []
+
+    headers = [str(header or "").strip().lstrip("\ufeff") for header in rows[0]]
+    if not any(headers):
+        return [], []
+
+    data_rows = []
+    for row in rows[1:]:
+        normalized = [str(cell or "").strip() for cell in row]
+        if not any(normalized):
+            continue
+        data_rows.append(normalized)
+    return headers, data_rows
+
+
+def _row_to_header_mapping(headers, row):
+    padded = list(row) + ([""] * max(0, len(headers) - len(row)))
+    mapping = {}
+    for idx, header in enumerate(headers):
+        mapping[header] = padded[idx] if idx < len(padded) else ""
+    return mapping
+
+
+def _parse_column_mapping_payload(raw_mapping):
+    if isinstance(raw_mapping, dict):
+        payload = raw_mapping
+    else:
+        raw = str(raw_mapping or "").strip()
+        if not raw:
+            return {}
+        try:
+            payload = json.loads(raw)
+        except json.JSONDecodeError:
+            return {}
+        if not isinstance(payload, dict):
+            return {}
+
+    cleaned = {}
+    for csv_column, model_field in payload.items():
+        csv_name = str(csv_column or "").strip().lstrip("\ufeff")
+        field_name = str(model_field or "").strip()
+        if csv_name and field_name:
+            cleaned[csv_name] = field_name
+    return cleaned
+
+
+def _resolve_csv_mapping(import_type, headers, column_mapping):
+    expected_fields = CSV_IMPORT_FIELDS[import_type]
+    aliases = CSV_IMPORT_FIELD_ALIASES.get(import_type, {})
+    normalized_headers = {_normalize_csv_key(header): header for header in headers}
+    resolved = {}
+
+    # Preferred payload format: { "<csv_column>": "<model_field>" }
+    for csv_column, model_field in column_mapping.items():
+        if model_field in expected_fields and csv_column in headers:
+            resolved[model_field] = csv_column
+
+    # Backward-compatible fallback: { "<model_field>": "<csv_column>" }
+    for model_field, csv_column in column_mapping.items():
+        if model_field in expected_fields and csv_column in headers and model_field not in resolved:
+            resolved[model_field] = csv_column
+
+    for field in expected_fields:
+        if field in resolved:
+            continue
+        if field in headers:
+            resolved[field] = field
+            continue
+
+        normalized_field = _normalize_csv_key(field)
+        if normalized_field in normalized_headers:
+            resolved[field] = normalized_headers[normalized_field]
+            continue
+
+        for alias in aliases.get(field, []):
+            alias_key = _normalize_csv_key(alias)
+            if alias_key in normalized_headers:
+                resolved[field] = normalized_headers[alias_key]
+                break
+
+    return resolved
+
+
+def _resolve_unit_by_number(organization, unit_number):
+    raw_value = str(unit_number or "").strip()
+    if not raw_value:
+        raise ValueError("Unit is required.")
+    matches = list(
+        Unit.objects.filter(organization=organization, unit_number__iexact=raw_value)
+        .select_related("property")
+        .order_by("id")[:2]
+    )
+    if not matches:
+        raise ValueError("Unit not found.")
+    if len(matches) > 1:
+        raise ValueError("Multiple units found for unit number.")
+    return matches[0]
+
+
+def _resolve_tenant_by_email(organization, email):
+    raw_value = str(email or "").strip().lower()
+    if not raw_value:
+        raise ValueError("Tenant email is required.")
+    matches = list(
+        Tenant.objects.filter(organization=organization, email__iexact=raw_value)
+        .order_by("id")[:2]
+    )
+    if not matches:
+        raise ValueError("Tenant not found.")
+    if len(matches) > 1:
+        raise ValueError("Multiple tenants found for email.")
+    return matches[0]
+
+
+def _normalize_property_type(value):
+    normalized = str(value or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if normalized in {Property.PROPERTY_TYPE_RESIDENTIAL, "res", "residential_property"}:
+        return Property.PROPERTY_TYPE_RESIDENTIAL
+    if normalized in {Property.PROPERTY_TYPE_COMMERCIAL, "comm", "commercial_property"}:
+        return Property.PROPERTY_TYPE_COMMERCIAL
+    return None
+
+
+def _normalize_payment_status(value):
+    normalized = str(value or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if normalized in {Payment.STATUS_PENDING, "processing", "in_progress"}:
+        return Payment.STATUS_PENDING
+    if normalized in {Payment.STATUS_COMPLETED, "paid", "succeeded", "success"}:
+        return Payment.STATUS_COMPLETED
+    if normalized in {Payment.STATUS_FAILED, "declined", "error"}:
+        return Payment.STATUS_FAILED
+    if normalized in {Payment.STATUS_REFUNDED, "refund"}:
+        return Payment.STATUS_REFUNDED
+    return None
+
+
+def _create_import_record(import_type, organization, values):
+    if import_type == CSV_IMPORT_TYPE_PROPERTIES:
+        property_type = _normalize_property_type(values.get("type"))
+        if not property_type:
+            raise ValueError("Invalid property type.")
+
+        name = str(values.get("name") or "").strip()
+        address = str(values.get("address") or "").strip()
+        city = str(values.get("city") or "").strip()
+        state = str(values.get("state") or "").strip()
+        zip_code = str(values.get("zip") or "").strip()
+        if not all([name, address, city, state, zip_code]):
+            raise ValueError("Missing required property fields.")
+
+        Property.objects.create(
+            organization=organization,
+            name=name,
+            address_line1=address,
+            city=city,
+            state=state,
+            zip_code=zip_code,
+            property_type=property_type,
+        )
+        return
+
+    if import_type == CSV_IMPORT_TYPE_TENANTS:
+        unit_number = values.get("unit")
+        _resolve_unit_by_number(organization, unit_number)
+
+        first_name = str(values.get("first_name") or "").strip()
+        last_name = str(values.get("last_name") or "").strip()
+        email = str(values.get("email") or "").strip().lower()
+        phone = str(values.get("phone") or "").strip()
+        if not all([first_name, last_name, email, phone]):
+            raise ValueError("Missing required tenant fields.")
+
+        Tenant.objects.create(
+            organization=organization,
+            first_name=first_name,
+            last_name=last_name,
+            email=email,
+            phone=phone,
+        )
+        return
+
+    if import_type == CSV_IMPORT_TYPE_LEASES:
+        tenant = _resolve_tenant_by_email(organization, values.get("tenant"))
+        unit = _resolve_unit_by_number(organization, values.get("unit"))
+        start_date = _parse_csv_date(values.get("start_date"))
+        end_date = _parse_csv_date(values.get("end_date"))
+        rent_amount = _parse_amount_value(values.get("rent_amount"))
+        if not start_date or not end_date:
+            raise ValueError("Invalid lease start/end date.")
+        if end_date < start_date:
+            raise ValueError("Lease end date cannot be before start date.")
+        if rent_amount is None or rent_amount < 0:
+            raise ValueError("Invalid rent amount.")
+
+        Lease.objects.create(
+            organization=organization,
+            tenant=tenant,
+            unit=unit,
+            start_date=start_date,
+            end_date=end_date,
+            monthly_rent=rent_amount.quantize(Decimal("0.01")),
+            security_deposit=Decimal("0.00"),
+        )
+        return
+
+    if import_type == CSV_IMPORT_TYPE_PAYMENTS:
+        tenant = _resolve_tenant_by_email(organization, values.get("tenant"))
+        amount = _parse_amount_value(values.get("amount"))
+        payment_date = _parse_csv_date(values.get("date"))
+        payment_status = _normalize_payment_status(values.get("status"))
+        if amount is None:
+            raise ValueError("Invalid payment amount.")
+        if not payment_date:
+            raise ValueError("Invalid payment date.")
+        if not payment_status:
+            raise ValueError("Invalid payment status.")
+
+        lease = (
+            Lease.objects.filter(organization=organization, tenant=tenant, is_active=True)
+            .order_by("-start_date", "-id")
+            .first()
+        ) or (
+            Lease.objects.filter(organization=organization, tenant=tenant)
+            .order_by("-start_date", "-id")
+            .first()
+        )
+        if not lease:
+            raise ValueError("Active lease not found for tenant.")
+
+        Payment.objects.create(
+            organization=organization,
+            lease=lease,
+            amount=amount.quantize(Decimal("0.01")),
+            payment_date=payment_date,
+            payment_method=Payment.PAYMENT_METHOD_BANK_TRANSFER,
+            status=payment_status,
+            notes="Imported via CSV",
+        )
+        return
+
+    raise ValueError("Unsupported import type.")
 
 
 def _month_labels(start_date, end_date):
@@ -1457,10 +1782,183 @@ def _load_import_rows(transaction_import):
 
 logger = logging.getLogger(__name__)
 
+PLAN_CONFIG = {
+    "basic": {
+        "name": "Basic",
+        "price_monthly": 0,
+        "price_yearly": 0,
+        "per_user": False,
+        "max_units": 10,
+        "max_staff_users": 3,
+        "max_agents": 6,
+        "ai_token_budget": 0,
+        "ai_unlimited": True,
+        "ai_overage_rate": 0,
+        "includes_accounting": False,
+        "features": [
+            "Payment processing with convenience fees",
+            "Tenant screening ($35/check)",
+            "Unlimited AI chat & scanning",
+            "Up to 10 units",
+            "Up to 3 staff users",
+            "6 default agent channels",
+        ],
+    },
+    "pro": {
+        "name": "Pro",
+        "price_monthly": 49,
+        "price_yearly": 470,
+        "per_user": True,
+        "max_units": 99999,
+        "max_staff_users": 99999,
+        "max_agents": 99999,
+        "ai_token_budget": 500000,
+        "ai_unlimited": False,
+        "ai_overage_rate": 0.01,
+        "includes_accounting": False,
+        "stripe_monthly_price_id": os.environ.get("STRIPE_PRO_MONTHLY_PRICE_ID", ""),
+        "stripe_yearly_price_id": os.environ.get("STRIPE_PRO_YEARLY_PRICE_ID", ""),
+        "features": [
+            "Everything in Basic",
+            "Unlimited units",
+            "Unlimited staff users (billed per user)",
+            "Unlimited custom agent channels",
+            "500K AI tokens/mo included",
+            "$0.01/1K token overage",
+            "Full operations suite",
+        ],
+    },
+    "enterprise": {
+        "name": "Enterprise",
+        "price_monthly": 99,
+        "price_yearly": 950,
+        "per_user": True,
+        "max_units": 99999,
+        "max_staff_users": 99999,
+        "max_agents": 99999,
+        "ai_token_budget": 2000000,
+        "ai_unlimited": False,
+        "ai_overage_rate": 0.008,
+        "includes_accounting": True,
+        "stripe_monthly_price_id": os.environ.get("STRIPE_ENT_MONTHLY_PRICE_ID", ""),
+        "stripe_yearly_price_id": os.environ.get("STRIPE_ENT_YEARLY_PRICE_ID", ""),
+        "features": [
+            "Everything in Pro",
+            (
+                "Full accounting suite (double-entry, P&L, balance sheet, owner statements)"
+            ),
+            "2M AI tokens/mo included",
+            "$0.008/1K token overage",
+            "Data export",
+            "Priority support",
+        ],
+    },
+}
+
+
+def _normalize_plan_interval(raw_interval):
+    interval = (raw_interval or "").strip().lower()
+    if interval not in {Organization.INTERVAL_MONTHLY, Organization.INTERVAL_YEARLY}:
+        return Organization.INTERVAL_MONTHLY
+    return interval
+
+
+def _resolve_plan_and_interval_from_price_id(price_id):
+    normalized_price_id = (price_id or "").strip()
+    if not normalized_price_id:
+        return None, None
+
+    for plan_key in (Organization.PLAN_PRO, Organization.PLAN_ENTERPRISE):
+        config = PLAN_CONFIG.get(plan_key, {})
+        monthly_id = (config.get("stripe_monthly_price_id") or "").strip()
+        yearly_id = (config.get("stripe_yearly_price_id") or "").strip()
+        if normalized_price_id and normalized_price_id == monthly_id:
+            return plan_key, Organization.INTERVAL_MONTHLY
+        if normalized_price_id and normalized_price_id == yearly_id:
+            return plan_key, Organization.INTERVAL_YEARLY
+    return None, None
+
+
+def _next_ai_token_reset_date(reference_date=None):
+    base_date = reference_date or timezone.localdate()
+    if base_date.month == 12:
+        return date(base_date.year + 1, 1, 1)
+    return date(base_date.year, base_date.month + 1, 1)
+
+
+def _apply_plan_details(organization, plan_key, interval=None, reset_ai_usage=False):
+    normalized_plan = str(plan_key or "").strip().lower()
+    if normalized_plan not in PLAN_CONFIG:
+        normalized_plan = Organization.PLAN_BASIC
+    config = PLAN_CONFIG[normalized_plan]
+
+    organization.plan = normalized_plan
+    organization.plan_interval = _normalize_plan_interval(interval or organization.plan_interval)
+    organization.max_units = int(config.get("max_units") or 0)
+    organization.max_staff_users = int(config.get("max_staff_users") or 0)
+    organization.ai_token_budget = int(config.get("ai_token_budget") or 0)
+
+    if reset_ai_usage:
+        organization.ai_tokens_used = 0
+        organization.ai_token_reset_date = _next_ai_token_reset_date()
+    elif not organization.ai_token_reset_date:
+        organization.ai_token_reset_date = _next_ai_token_reset_date()
+
+
+def _resolve_organization_for_billing_event(
+    subscription_id=None,
+    customer_id=None,
+    client_reference_id=None,
+):
+    if client_reference_id:
+        org_id = _coerce_int(client_reference_id)
+        if org_id:
+            organization = Organization.objects.filter(id=org_id).first()
+            if organization:
+                return organization
+
+    if subscription_id:
+        organization = Organization.objects.filter(
+            stripe_subscription_id=str(subscription_id).strip()
+        ).first()
+        if organization:
+            return organization
+
+    if customer_id:
+        return Organization.objects.filter(stripe_customer_id=str(customer_id).strip()).first()
+
+    return None
+
+
+class EnterpriseAccountingRequiredMixin:
+    class EnterpriseUpgradeRequired(APIException):
+        status_code = status.HTTP_403_FORBIDDEN
+        default_code = "upgrade_required"
+        default_detail = {
+            "error": "Full accounting suite requires Enterprise plan. Upgrade in Settings.",
+            "upgrade_required": True,
+        }
+
+        def __init__(self, detail=None, code=None):
+            self.detail = detail or self.default_detail
+
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        organization = resolve_request_organization(request)
+        if not organization:
+            return
+        if organization.plan != Organization.PLAN_ENTERPRISE:
+            raise self.EnterpriseUpgradeRequired()
+
 
 class OrganizationDetailView(APIView):
     permission_classes = [IsAuthenticated]
     pagination_class = None
+
+    def get_permissions(self):
+        if self.request.method in {"GET", "HEAD", "OPTIONS"}:
+            return [IsAuthenticated()]
+        return [IsAuthenticated(), IsOrgAdmin(), IsNotReadOnly()]
 
     def get(self, request):
         profile = getattr(request.user, "profile", None)
@@ -1480,12 +1978,6 @@ class OrganizationDetailView(APIView):
                 {"detail": "No organization assigned to this user."},
                 status=status.HTTP_404_NOT_FOUND,
             )
-        if not profile.is_org_admin:
-            return Response(
-                {"detail": "Only organization admins can update the organization."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-
         serializer = OrganizationSerializer(
             organization,
             data=request.data,
@@ -1509,21 +2001,36 @@ class OrganizationInviteView(APIView):
             )
 
         email = (request.data.get("email") or "").strip().lower()
-        role = (request.data.get("role") or UserProfile.ROLE_TENANT).strip().lower()
+        requested_role = (request.data.get("role") or UserProfile.ROLE_TENANT).strip().lower()
+        role_aliases = {
+            "landlord": UserProfile.ROLE_ADMIN,
+            UserProfile.ROLE_OWNER: UserProfile.ROLE_MANAGER,
+            UserProfile.ROLE_STAFF: UserProfile.ROLE_VENDOR,
+        }
+        role = role_aliases.get(requested_role, requested_role)
         tenant_id = request.data.get("tenant_id")
+        allowed_roles = {choice for choice, _label in UserProfile.ROLE_CHOICES}
 
         errors = {}
         if not email:
             errors["email"] = "Email is required."
-        if role not in {
-            UserProfile.ROLE_ADMIN,
-            UserProfile.ROLE_OWNER,
-            UserProfile.ROLE_TENANT,
-            UserProfile.ROLE_STAFF,
-        }:
-            errors["role"] = "Role must be admin, owner, tenant, or staff."
+        if role not in allowed_roles:
+            errors["role"] = (
+                "Role must be admin, manager, accountant, maintenance, readonly, tenant, or vendor."
+            )
         if errors:
             return Response(errors, status=status.HTTP_400_BAD_REQUEST)
+
+        if role not in {UserProfile.ROLE_TENANT, UserProfile.ROLE_VENDOR}:
+            limits = check_plan_limits(organization, additional_staff_users=1)
+            if limits.get("staff_error"):
+                return Response(
+                    {
+                        "error": limits["staff_error"],
+                        "upgrade_required": True,
+                    },
+                    status=status.HTTP_403_FORBIDDEN,
+                )
 
         tenant = None
         if tenant_id:
@@ -1644,6 +2151,358 @@ class OrganizationInvitationsView(APIView):
             "-created_at"
         )
         return Response(OrganizationInvitationSerializer(queryset, many=True).data)
+
+
+class PlansView(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        return Response(PLAN_CONFIG, status=status.HTTP_200_OK)
+
+
+class CreateCheckoutSessionView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response(
+                {"detail": "No organization assigned to this user."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        plan = str((request.data or {}).get("plan") or "").strip().lower()
+        raw_interval = str((request.data or {}).get("interval") or "").strip().lower()
+        interval = raw_interval or Organization.INTERVAL_MONTHLY
+        if plan not in {Organization.PLAN_PRO, Organization.PLAN_ENTERPRISE}:
+            return Response(
+                {"plan": "plan must be either 'pro' or 'enterprise'."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if interval not in {Organization.INTERVAL_MONTHLY, Organization.INTERVAL_YEARLY}:
+            return Response(
+                {"interval": "interval must be either 'monthly' or 'yearly'."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        plan_cfg = PLAN_CONFIG.get(plan, {})
+        price_key = "stripe_monthly_price_id" if interval == Organization.INTERVAL_MONTHLY else "stripe_yearly_price_id"
+        price_id = str(plan_cfg.get(price_key) or "").strip()
+        if not price_id:
+            return Response(
+                {"detail": f"Stripe price is not configured for {plan} ({interval})."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            import stripe
+        except ImportError:
+            return Response(
+                {"detail": "Stripe dependency is not installed."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        stripe.api_key = settings.STRIPE_SECRET_KEY
+        staff_count = count_staff_users_for_organization(organization)
+        quantity = max(staff_count, 1)
+        frontend_base = (settings.FRONTEND_URL or "http://localhost:3000").rstrip("/")
+        success_url = f"{frontend_base}/settings?billing=success"
+        cancel_url = f"{frontend_base}/settings?billing=cancelled"
+
+        metadata = {
+            "organization_id": str(organization.id),
+            "plan": plan,
+            "interval": interval,
+        }
+        checkout_kwargs = {
+            "mode": "subscription",
+            "line_items": [{"price": price_id, "quantity": quantity}],
+            "success_url": success_url,
+            "cancel_url": cancel_url,
+            "client_reference_id": str(organization.id),
+            "metadata": metadata,
+            "subscription_data": {"metadata": metadata},
+        }
+        if organization.stripe_customer_id:
+            checkout_kwargs["customer"] = organization.stripe_customer_id
+        elif request.user.email:
+            checkout_kwargs["customer_email"] = request.user.email
+
+        try:
+            session = stripe.checkout.Session.create(**checkout_kwargs)
+        except stripe.error.StripeError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        return Response({"checkout_url": session.url}, status=status.HTTP_200_OK)
+
+
+class CreateCustomerPortalView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response(
+                {"detail": "No organization assigned to this user."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        if not organization.stripe_customer_id:
+            return Response(
+                {"detail": "No Stripe customer is configured for this organization."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            import stripe
+        except ImportError:
+            return Response(
+                {"detail": "Stripe dependency is not installed."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        stripe.api_key = settings.STRIPE_SECRET_KEY
+        return_url = f"{(settings.FRONTEND_URL or 'http://localhost:3000').rstrip('/')}/settings"
+        try:
+            session = stripe.billing_portal.Session.create(
+                customer=organization.stripe_customer_id,
+                return_url=return_url,
+            )
+        except stripe.error.StripeError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        return Response({"portal_url": session.url}, status=status.HTTP_200_OK)
+
+
+@method_decorator(csrf_exempt, name="dispatch")
+class StripeWebhookView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def post(self, request):
+        try:
+            import stripe
+        except ImportError:
+            return Response({"received": True}, status=status.HTTP_200_OK)
+
+        stripe.api_key = settings.STRIPE_SECRET_KEY
+        webhook_secret = (os.environ.get("STRIPE_WEBHOOK_SECRET") or "").strip()
+        payload = request.body
+        signature = request.META.get("HTTP_STRIPE_SIGNATURE", "")
+
+        if not webhook_secret:
+            logger.warning("Stripe webhook secret is not configured.")
+            return Response({"received": True}, status=status.HTTP_200_OK)
+
+        try:
+            event = stripe.Webhook.construct_event(payload, signature, webhook_secret)
+        except (ValueError, stripe.error.SignatureVerificationError):
+            logger.warning("Invalid Stripe webhook payload/signature.")
+            return Response({"received": True}, status=status.HTTP_200_OK)
+
+        event_type = str(event.get("type") or "").strip()
+        data_object = event.get("data", {}).get("object", {}) or {}
+
+        def _first_price_id(subscription_obj):
+            items = subscription_obj.get("items", {}) if hasattr(subscription_obj, "get") else {}
+            data = items.get("data", []) if isinstance(items, dict) else []
+            if not data:
+                return ""
+            first_item = data[0] if isinstance(data[0], dict) else {}
+            price = first_item.get("price", {}) if isinstance(first_item, dict) else {}
+            if isinstance(price, dict):
+                return str(price.get("id") or "").strip()
+            return ""
+
+        try:
+            if event_type == "checkout.session.completed":
+                subscription_id = str(data_object.get("subscription") or "").strip()
+                customer_id = str(data_object.get("customer") or "").strip()
+                client_reference_id = data_object.get("client_reference_id")
+                metadata = data_object.get("metadata", {}) if isinstance(data_object, dict) else {}
+                plan = str((metadata or {}).get("plan") or "").strip().lower()
+                raw_interval = str((metadata or {}).get("interval") or "").strip().lower()
+                interval = (
+                    raw_interval
+                    if raw_interval in {Organization.INTERVAL_MONTHLY, Organization.INTERVAL_YEARLY}
+                    else ""
+                )
+                subscription_status = ""
+
+                if subscription_id:
+                    try:
+                        subscription_obj = stripe.Subscription.retrieve(subscription_id)
+                        subscription_status = str(subscription_obj.get("status") or "").strip()
+                        subscription_metadata = subscription_obj.get("metadata", {})
+                        if not plan:
+                            plan = str((subscription_metadata or {}).get("plan") or "").strip().lower()
+                        if not interval:
+                            metadata_interval = str((subscription_metadata or {}).get("interval") or "").strip().lower()
+                            if metadata_interval in {
+                                Organization.INTERVAL_MONTHLY,
+                                Organization.INTERVAL_YEARLY,
+                            }:
+                                interval = metadata_interval
+                        if not plan or not interval:
+                            resolved_plan, resolved_interval = _resolve_plan_and_interval_from_price_id(
+                                _first_price_id(subscription_obj)
+                            )
+                            if resolved_plan:
+                                plan = resolved_plan
+                            if resolved_interval:
+                                interval = resolved_interval
+                    except stripe.error.StripeError:
+                        logger.exception(
+                            "Failed to retrieve subscription during checkout completion. subscription=%s",
+                            subscription_id,
+                        )
+
+                organization = _resolve_organization_for_billing_event(
+                    subscription_id=subscription_id,
+                    customer_id=customer_id,
+                    client_reference_id=client_reference_id,
+                )
+                if organization:
+                    if plan in {Organization.PLAN_PRO, Organization.PLAN_ENTERPRISE}:
+                        _apply_plan_details(
+                            organization,
+                            plan_key=plan,
+                            interval=interval or Organization.INTERVAL_MONTHLY,
+                            reset_ai_usage=True,
+                        )
+                    if subscription_id:
+                        organization.stripe_subscription_id = subscription_id
+                    if customer_id:
+                        organization.stripe_customer_id = customer_id
+                    organization.stripe_subscription_status = (
+                        subscription_status
+                        or str(data_object.get("payment_status") or "").strip()
+                        or "active"
+                    )
+                    organization.save(
+                        update_fields=[
+                            "plan",
+                            "plan_interval",
+                            "max_units",
+                            "max_staff_users",
+                            "stripe_subscription_id",
+                            "stripe_customer_id",
+                            "stripe_subscription_status",
+                            "ai_token_budget",
+                            "ai_tokens_used",
+                            "ai_token_reset_date",
+                            "updated_at",
+                        ]
+                    )
+
+            elif event_type == "customer.subscription.updated":
+                subscription_id = str(data_object.get("id") or "").strip()
+                customer_id = str(data_object.get("customer") or "").strip()
+                status_value = str(data_object.get("status") or "").strip()
+                metadata = data_object.get("metadata", {}) if isinstance(data_object, dict) else {}
+                plan = str((metadata or {}).get("plan") or "").strip().lower()
+                interval = str((metadata or {}).get("interval") or "").strip().lower()
+
+                resolved_plan, resolved_interval = _resolve_plan_and_interval_from_price_id(
+                    _first_price_id(data_object)
+                )
+                if not plan and resolved_plan:
+                    plan = resolved_plan
+                if not interval and resolved_interval:
+                    interval = resolved_interval
+
+                organization = _resolve_organization_for_billing_event(
+                    subscription_id=subscription_id,
+                    customer_id=customer_id,
+                )
+                if organization:
+                    if plan in PLAN_CONFIG:
+                        _apply_plan_details(
+                            organization,
+                            plan_key=plan,
+                            interval=interval or organization.plan_interval,
+                            reset_ai_usage=False,
+                        )
+                    if subscription_id:
+                        organization.stripe_subscription_id = subscription_id
+                    if customer_id:
+                        organization.stripe_customer_id = customer_id
+                    if status_value:
+                        organization.stripe_subscription_status = status_value
+                    organization.save(
+                        update_fields=[
+                            "plan",
+                            "plan_interval",
+                            "max_units",
+                            "max_staff_users",
+                            "stripe_subscription_id",
+                            "stripe_customer_id",
+                            "stripe_subscription_status",
+                            "ai_token_budget",
+                            "ai_token_reset_date",
+                            "updated_at",
+                        ]
+                    )
+
+            elif event_type == "customer.subscription.deleted":
+                subscription_id = str(data_object.get("id") or "").strip()
+                customer_id = str(data_object.get("customer") or "").strip()
+                status_value = str(data_object.get("status") or "").strip() or "canceled"
+                organization = _resolve_organization_for_billing_event(
+                    subscription_id=subscription_id,
+                    customer_id=customer_id,
+                )
+                if organization:
+                    _apply_plan_details(
+                        organization,
+                        plan_key=Organization.PLAN_BASIC,
+                        interval=Organization.INTERVAL_MONTHLY,
+                        reset_ai_usage=True,
+                    )
+                    organization.stripe_subscription_id = ""
+                    if customer_id:
+                        organization.stripe_customer_id = customer_id
+                    organization.stripe_subscription_status = status_value
+                    organization.save(
+                        update_fields=[
+                            "plan",
+                            "plan_interval",
+                            "max_units",
+                            "max_staff_users",
+                            "stripe_subscription_id",
+                            "stripe_customer_id",
+                            "stripe_subscription_status",
+                            "ai_token_budget",
+                            "ai_tokens_used",
+                            "ai_token_reset_date",
+                            "updated_at",
+                        ]
+                    )
+
+            elif event_type == "invoice.payment_failed":
+                subscription_id = str(data_object.get("subscription") or "").strip()
+                customer_id = str(data_object.get("customer") or "").strip()
+                organization = _resolve_organization_for_billing_event(
+                    subscription_id=subscription_id,
+                    customer_id=customer_id,
+                )
+                if organization:
+                    if subscription_id:
+                        organization.stripe_subscription_id = subscription_id
+                    if customer_id:
+                        organization.stripe_customer_id = customer_id
+                    organization.stripe_subscription_status = "past_due"
+                    organization.save(
+                        update_fields=[
+                            "stripe_subscription_id",
+                            "stripe_customer_id",
+                            "stripe_subscription_status",
+                            "updated_at",
+                        ]
+                    )
+        except Exception:
+            logger.exception("Stripe webhook processing failed for event=%s", event_type)
+
+        return Response({"received": True}, status=status.HTTP_200_OK)
 
 
 class PublicListingsView(APIView):
@@ -2102,7 +2961,20 @@ class PropertyViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in {"list", "retrieve"}:
             return [IsAuthenticated()]
-        return [IsLandlord()]
+        return [IsAuthenticated(), IsManagerOrAbove(), IsNotReadOnly()]
+
+    def perform_create(self, serializer):
+        organization = resolve_request_organization(self.request)
+        if organization:
+            limits = check_plan_limits(organization)
+            if limits.get("unit_error"):
+                raise ValidationError(
+                    {
+                        "error": limits["unit_error"],
+                        "upgrade_required": True,
+                    }
+                )
+        return super().perform_create(serializer)
 
 class UnitViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
     queryset = Unit.objects.all()
@@ -2125,7 +2997,20 @@ class UnitViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in {"list", "retrieve"}:
             return [IsAuthenticated()]
-        return [IsLandlord()]
+        return [IsAuthenticated(), IsManagerOrAbove(), IsNotReadOnly()]
+
+    def perform_create(self, serializer):
+        organization = resolve_request_organization(self.request)
+        if organization:
+            limits = check_plan_limits(organization, additional_units=1)
+            if limits.get("unit_error"):
+                raise ValidationError(
+                    {
+                        "error": limits["unit_error"],
+                        "upgrade_required": True,
+                    }
+                )
+        return super().perform_create(serializer)
 
 
 class TenantViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
@@ -2145,7 +3030,7 @@ class TenantViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in {"list", "retrieve"}:
             return [IsAuthenticated()]
-        return [IsLandlord()]
+        return [IsAuthenticated(), IsManagerOrAbove(), IsNotReadOnly()]
 
 
 class LeaseViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
@@ -2156,10 +3041,8 @@ class LeaseViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
         if self.action in {"list", "retrieve", "download_document"}:
             return [IsAuthenticated()]
         if self.action in {"request_renewal", "accept_renewal", "decline_renewal"}:
-            return [IsAuthenticated(), IsTenant()]
-        if self.action in {"offer_renewal"}:
-            return [IsLandlord()]
-        return [IsLandlord()]
+            return [IsAuthenticated(), IsTenant(), IsNotReadOnly()]
+        return [IsAuthenticated(), IsManagerOrAbove(), IsNotReadOnly()]
 
     def get_queryset(self):
         queryset = super().get_queryset()
@@ -2194,7 +3077,7 @@ class LeaseViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
             return User.objects.none()
         return User.objects.filter(
             profile__organization=organization,
-            profile__role__in=[UserProfile.ROLE_ADMIN, UserProfile.ROLE_OWNER],
+            profile__role__in=[UserProfile.ROLE_ADMIN, UserProfile.ROLE_MANAGER],
         ).distinct()
 
     @staticmethod
@@ -2803,7 +3686,7 @@ class PaymentViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in {"list", "retrieve"}:
             return [IsAuthenticated()]
-        return [IsLandlord()]
+        return [IsAuthenticated(), IsManagerOrAbove(), IsNotReadOnly()]
 
     def get_queryset(self):
         queryset = super().get_queryset()
@@ -2842,8 +3725,12 @@ class MaintenanceRequestViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet
         return queryset
 
     def get_permissions(self):
-        if self.action in {"destroy", "assign"}:
-            return [IsLandlord()]
+        if self.action in {"list", "retrieve"}:
+            return [IsAuthenticated()]
+        if self.action == "create":
+            return [IsAuthenticated(), IsNotReadOnly()]
+        if self.action in {"update", "partial_update", "assign", "destroy"}:
+            return [IsAuthenticated(), IsMaintenanceStaff(), IsNotReadOnly()]
         return [IsAuthenticated()]
 
     def perform_create(self, serializer):
@@ -3868,10 +4755,14 @@ class GenerateFromTemplateView(APIView):
         )
 
 
-class AccountingCategoryViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
+class AccountingCategoryViewSet(
+    EnterpriseAccountingRequiredMixin,
+    OrganizationQuerySetMixin,
+    viewsets.ModelViewSet,
+):
     queryset = AccountingCategory.objects.all()
     serializer_class = AccountingCategorySerializer
-    permission_classes = [IsLandlord]
+    permission_classes = [CanAccessAccounting]
 
     def get_queryset(self):
         organization = resolve_request_organization(self.request)
@@ -3946,7 +4837,11 @@ class AccountingCategoryViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet
         )
 
 
-class TransactionViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
+class TransactionViewSet(
+    EnterpriseAccountingRequiredMixin,
+    OrganizationQuerySetMixin,
+    viewsets.ModelViewSet,
+):
     queryset = Transaction.objects.select_related(
         "category",
         "property",
@@ -3957,7 +4852,7 @@ class TransactionViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
         "created_by",
     )
     serializer_class = TransactionSerializer
-    permission_classes = [IsLandlord]
+    permission_classes = [CanAccessAccounting]
 
     def get_queryset(self):
         queryset = super().get_queryset()
@@ -4050,10 +4945,14 @@ class TransactionViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
         )
 
 
-class JournalEntryViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
+class JournalEntryViewSet(
+    EnterpriseAccountingRequiredMixin,
+    OrganizationQuerySetMixin,
+    viewsets.ModelViewSet,
+):
     queryset = JournalEntry.objects.select_related("organization", "created_by")
     serializer_class = JournalEntrySerializer
-    permission_classes = [IsLandlord]
+    permission_classes = [CanAccessAccounting]
 
     def get_queryset(self):
         queryset = JournalEntry.objects.filter(organization=resolve_request_organization(self.request)).order_by(
@@ -4232,7 +5131,7 @@ class JournalEntryViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
 class TransactionImportViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
     queryset = TransactionImport.objects.all()
     serializer_class = TransactionImportSerializer
-    permission_classes = [IsLandlord]
+    permission_classes = [CanAccessAccounting]
     pagination_class = _ImportPagination
 
     def get_queryset(self):
@@ -4548,7 +5447,7 @@ class TransactionImportViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet)
 class ImportedTransactionViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
     queryset = ImportedTransaction.objects.all()
     serializer_class = ImportedTransactionSerializer
-    permission_classes = [IsLandlord]
+    permission_classes = [CanAccessAccounting]
 
     def get_queryset(self):
         organization = resolve_request_organization(self.request)
@@ -4604,7 +5503,7 @@ class ImportedTransactionViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSe
 class BankReconciliationViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
     queryset = BankReconciliation.objects.all()
     serializer_class = BankReconciliationSerializer
-    permission_classes = [IsLandlord]
+    permission_classes = [CanAccessAccounting]
 
     def get_queryset(self):
         organization = resolve_request_organization(self.request)
@@ -4857,7 +5756,7 @@ class BankReconciliationViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet
 class ClassificationRuleViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
     queryset = ClassificationRule.objects.all()
     serializer_class = ClassificationRuleSerializer
-    permission_classes = [IsLandlord]
+    permission_classes = [CanAccessAccounting]
 
     def get_queryset(self):
         organization = resolve_request_organization(self.request)
@@ -5151,7 +6050,7 @@ def _classification_rule_matches(rule, imported_transaction):
 class BankAccountListCreateView(OrganizationQuerySetMixin, GenericAPIView):
     queryset = BankAccount.objects.select_related("accounting_category")
     serializer_class = BankAccountSerializer
-    permission_classes = [IsLandlord]
+    permission_classes = [CanAccessAccounting]
 
     def get(self, request):
         organization = resolve_request_organization(request)
@@ -5181,7 +6080,7 @@ class BankAccountListCreateView(OrganizationQuerySetMixin, GenericAPIView):
 class BankAccountDetailView(OrganizationQuerySetMixin, GenericAPIView):
     queryset = BankAccount.objects.select_related("accounting_category")
     serializer_class = BankAccountSerializer
-    permission_classes = [IsLandlord]
+    permission_classes = [CanAccessAccounting]
 
     def _get_instance(self, pk):
         return self.get_queryset().filter(pk=pk).first()
@@ -5220,7 +6119,7 @@ class BankAccountDetailView(OrganizationQuerySetMixin, GenericAPIView):
 
 
 class PlaidCreateLinkTokenView(APIView):
-    permission_classes = [IsLandlord]
+    permission_classes = [CanAccessAccounting]
 
     def post(self, request):
         organization = resolve_request_organization(request)
@@ -5260,7 +6159,7 @@ class PlaidCreateLinkTokenView(APIView):
 
 
 class PlaidExchangeTokenView(APIView):
-    permission_classes = [IsLandlord]
+    permission_classes = [CanAccessAccounting]
 
     def post(self, request):
         organization = resolve_request_organization(request)
@@ -5359,7 +6258,7 @@ class PlaidExchangeTokenView(APIView):
 
 class BankAccountSyncView(OrganizationQuerySetMixin, GenericAPIView):
     queryset = BankAccount.objects.all()
-    permission_classes = [IsLandlord]
+    permission_classes = [CanAccessAccounting]
 
     def post(self, request, pk):
         organization = resolve_request_organization(request)
@@ -5501,7 +6400,7 @@ class ImportedTransactionListCreateView(OrganizationQuerySetMixin, GenericAPIVie
         "property_link",
     )
     serializer_class = ImportedTransactionSerializer
-    permission_classes = [IsLandlord]
+    permission_classes = [CanAccessAccounting]
 
     def get(self, request):
         organization = resolve_request_organization(request)
@@ -5583,7 +6482,7 @@ class ImportedTransactionDetailView(OrganizationQuerySetMixin, GenericAPIView):
         "property_link",
     )
     serializer_class = ImportedTransactionSerializer
-    permission_classes = [IsLandlord]
+    permission_classes = [CanAccessAccounting]
 
     def _get_instance(self, pk):
         return self.get_queryset().filter(pk=pk).first()
@@ -5624,7 +6523,7 @@ class ImportedTransactionDetailView(OrganizationQuerySetMixin, GenericAPIView):
 class CategorizeTransactionView(OrganizationQuerySetMixin, GenericAPIView):
     queryset = ImportedTransaction.objects.select_related("bank_account", "category", "journal_entry")
     serializer_class = ImportedTransactionSerializer
-    permission_classes = [IsLandlord]
+    permission_classes = [CanAccessAccounting]
 
     def post(self, request, pk):
         organization = resolve_request_organization(request)
@@ -5722,7 +6621,7 @@ class CategorizeTransactionView(OrganizationQuerySetMixin, GenericAPIView):
 class ExcludeTransactionView(OrganizationQuerySetMixin, GenericAPIView):
     queryset = ImportedTransaction.objects.all()
     serializer_class = ImportedTransactionSerializer
-    permission_classes = [IsLandlord]
+    permission_classes = [CanAccessAccounting]
 
     def post(self, request, pk):
         organization = resolve_request_organization(request)
@@ -5741,7 +6640,7 @@ class ExcludeTransactionView(OrganizationQuerySetMixin, GenericAPIView):
 class BulkCategorizeView(OrganizationQuerySetMixin, GenericAPIView):
     queryset = ImportedTransaction.objects.all()
     serializer_class = ImportedTransactionSerializer
-    permission_classes = [IsLandlord]
+    permission_classes = [CanAccessAccounting]
 
     def post(self, request):
         organization = resolve_request_organization(request)
@@ -5779,7 +6678,117 @@ class BulkCategorizeView(OrganizationQuerySetMixin, GenericAPIView):
 
 
 class CSVImportView(APIView):
-    permission_classes = [IsLandlord]
+    permission_classes = [IsAuthenticated, IsOrgAdmin]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response({"detail": "No organization assigned."}, status=status.HTTP_404_NOT_FOUND)
+
+        upload_file = request.FILES.get("file")
+        if not upload_file:
+            return Response({"file": "A CSV file is required."}, status=status.HTTP_400_BAD_REQUEST)
+
+        import_type = str(request.data.get("import_type") or "").strip().lower()
+        if import_type not in CSV_IMPORT_TYPES:
+            return Response(
+                {"import_type": f"Must be one of: {', '.join(sorted(CSV_IMPORT_TYPES))}."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        headers, rows = _iter_csv_rows(upload_file)
+        if not headers:
+            return Response({"file": "CSV must include a header row."}, status=status.HTTP_400_BAD_REQUEST)
+
+        preview_rows = []
+        for row in rows[:5]:
+            preview_rows.append([row[idx] if idx < len(headers) else "" for idx in range(len(headers))])
+
+        return Response(
+            {
+                "headers": headers,
+                "preview_rows": preview_rows,
+                "total_rows": len(rows),
+            }
+        )
+
+
+class CSVImportConfirmView(APIView):
+    permission_classes = [IsAuthenticated, IsOrgAdmin]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response({"detail": "No organization assigned."}, status=status.HTTP_404_NOT_FOUND)
+
+        upload_file = request.FILES.get("file")
+        if not upload_file:
+            return Response({"file": "A CSV file is required."}, status=status.HTTP_400_BAD_REQUEST)
+
+        import_type = str(request.data.get("import_type") or "").strip().lower()
+        if import_type not in CSV_IMPORT_TYPES:
+            return Response(
+                {"import_type": f"Must be one of: {', '.join(sorted(CSV_IMPORT_TYPES))}."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        headers, rows = _iter_csv_rows(upload_file)
+        if not headers:
+            return Response({"file": "CSV must include a header row."}, status=status.HTTP_400_BAD_REQUEST)
+        if not rows:
+            return Response({"detail": "CSV contains no data rows."}, status=status.HTTP_400_BAD_REQUEST)
+
+        raw_mapping = request.data.get("column_mapping")
+        column_mapping = _parse_column_mapping_payload(raw_mapping)
+        if not column_mapping:
+            return Response(
+                {"column_mapping": "A valid JSON object mapping CSV columns to fields is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        expected_fields = CSV_IMPORT_FIELDS[import_type]
+        resolved_mapping = _resolve_csv_mapping(import_type, headers, column_mapping)
+        missing_fields = [field for field in expected_fields if field not in resolved_mapping]
+        if missing_fields:
+            return Response(
+                {
+                    "column_mapping": "Missing mappings for required fields.",
+                    "missing_fields": missing_fields,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        imported = 0
+        skipped = 0
+        errors = []
+
+        with db_transaction.atomic():
+            for idx, row in enumerate(rows, start=2):
+                row_by_header = _row_to_header_mapping(headers, row)
+                mapped_values = {}
+                for field_name, csv_header in resolved_mapping.items():
+                    mapped_values[field_name] = str(row_by_header.get(csv_header) or "").strip()
+
+                try:
+                    _create_import_record(import_type, organization, mapped_values)
+                    imported += 1
+                except Exception as exc:
+                    skipped += 1
+                    errors.append({"row": idx, "error": str(exc)})
+
+        return Response(
+            {
+                "imported": imported,
+                "skipped": skipped,
+                "errors": errors,
+            }
+        )
+
+
+class BankingCSVImportView(APIView):
+    permission_classes = [CanAccessAccounting]
     parser_classes = [MultiPartParser, FormParser]
 
     def post(self, request):
@@ -5920,7 +6929,7 @@ class CSVImportView(APIView):
 class ClassificationRuleListCreateView(OrganizationQuerySetMixin, GenericAPIView):
     queryset = ClassificationRule.objects.select_related("category", "property_link")
     serializer_class = ClassificationRuleSerializer
-    permission_classes = [IsLandlord]
+    permission_classes = [CanAccessAccounting]
 
     def get(self, request):
         organization = resolve_request_organization(request)
@@ -5955,7 +6964,7 @@ class ClassificationRuleListCreateView(OrganizationQuerySetMixin, GenericAPIView
 class ClassificationRuleDetailView(OrganizationQuerySetMixin, GenericAPIView):
     queryset = ClassificationRule.objects.select_related("category", "property_link")
     serializer_class = ClassificationRuleSerializer
-    permission_classes = [IsLandlord]
+    permission_classes = [CanAccessAccounting]
 
     def _get_instance(self, pk):
         return self.get_queryset().filter(pk=pk).first()
@@ -5999,7 +7008,7 @@ class ClassificationRuleDetailView(OrganizationQuerySetMixin, GenericAPIView):
 
 
 class AutoClassifyView(APIView):
-    permission_classes = [IsLandlord]
+    permission_classes = [CanAccessAccounting]
 
     def post(self, request):
         organization = resolve_request_organization(request)
@@ -6064,8 +7073,8 @@ class AutoClassifyView(APIView):
         return Response({"classified": classified, "remaining": remaining})
 
 
-class RecordIncomeView(APIView):
-    permission_classes = [IsLandlord]
+class RecordIncomeView(EnterpriseAccountingRequiredMixin, APIView):
+    permission_classes = [CanAccessAccounting]
 
     def post(self, request):
         organization = resolve_request_organization(request)
@@ -6137,8 +7146,8 @@ class RecordIncomeView(APIView):
         )
 
 
-class RecordExpenseView(APIView):
-    permission_classes = [IsLandlord]
+class RecordExpenseView(EnterpriseAccountingRequiredMixin, APIView):
+    permission_classes = [CanAccessAccounting]
 
     def post(self, request):
         organization = resolve_request_organization(request)
@@ -6209,8 +7218,8 @@ class RecordExpenseView(APIView):
         )
 
 
-class RecordTransferView(APIView):
-    permission_classes = [IsLandlord]
+class RecordTransferView(EnterpriseAccountingRequiredMixin, APIView):
+    permission_classes = [CanAccessAccounting]
 
     def post(self, request):
         organization = resolve_request_organization(request)
@@ -6255,8 +7264,8 @@ class RecordTransferView(APIView):
         return Response(JournalEntrySerializer(journal).data, status=status.HTTP_201_CREATED)
 
 
-class ReportingTrialBalanceView(APIView):
-    permission_classes = [IsLandlord]
+class ReportingTrialBalanceView(EnterpriseAccountingRequiredMixin, APIView):
+    permission_classes = [CanAccessAccounting]
     pagination_class = None
 
     def get(self, request):
@@ -6274,8 +7283,8 @@ class ReportingTrialBalanceView(APIView):
         return Response(payload)
 
 
-class ReportingBalanceSheetView(APIView):
-    permission_classes = [IsLandlord]
+class ReportingBalanceSheetView(EnterpriseAccountingRequiredMixin, APIView):
+    permission_classes = [CanAccessAccounting]
     pagination_class = None
 
     def get(self, request):
@@ -6293,8 +7302,8 @@ class ReportingBalanceSheetView(APIView):
         return Response(payload)
 
 
-class ReportingGeneralLedgerView(APIView):
-    permission_classes = [IsLandlord]
+class ReportingGeneralLedgerView(EnterpriseAccountingRequiredMixin, APIView):
+    permission_classes = [CanAccessAccounting]
     pagination_class = None
 
     def get(self, request):
@@ -6318,10 +7327,14 @@ class ReportingGeneralLedgerView(APIView):
         return Response(payload)
 
 
-class AccountingPeriodViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
+class AccountingPeriodViewSet(
+    EnterpriseAccountingRequiredMixin,
+    OrganizationQuerySetMixin,
+    viewsets.ModelViewSet,
+):
     queryset = AccountingPeriod.objects.all()
     serializer_class = AccountingPeriodSerializer
-    permission_classes = [IsLandlord]
+    permission_classes = [CanAccessAccounting]
 
     def get_queryset(self):
         organization = resolve_request_organization(self.request)
@@ -6354,10 +7367,14 @@ class AccountingPeriodViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
         return Response(self.get_serializer(period).data)
 
 
-class RecurringTransactionViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
+class RecurringTransactionViewSet(
+    EnterpriseAccountingRequiredMixin,
+    OrganizationQuerySetMixin,
+    viewsets.ModelViewSet,
+):
     queryset = RecurringTransaction.objects.all()
     serializer_class = RecurringTransactionSerializer
-    permission_classes = [IsLandlord]
+    permission_classes = [CanAccessAccounting]
 
     def get_queryset(self):
         organization = resolve_request_organization(self.request)
@@ -6401,8 +7418,8 @@ class RecurringTransactionViewSet(OrganizationQuerySetMixin, viewsets.ModelViewS
         created_count = run_all_due_recurring(organization)
         return Response({"created": created_count})
 
-class AccountingDashboardView(APIView):
-    permission_classes = [IsLandlord]
+class AccountingDashboardView(EnterpriseAccountingRequiredMixin, APIView):
+    permission_classes = [CanAccessAccounting]
     pagination_class = None
 
     def get(self, request):
@@ -6553,8 +7570,8 @@ class AccountingDashboardView(APIView):
         )
 
 
-class AccountingPnLView(APIView):
-    permission_classes = [IsLandlord]
+class AccountingPnLView(EnterpriseAccountingRequiredMixin, APIView):
+    permission_classes = [CanAccessAccounting]
     pagination_class = None
 
     def get(self, request):
@@ -6580,8 +7597,8 @@ class AccountingPnLView(APIView):
         )
         return Response(payload)
 
-class AccountingCashflowView(APIView):
-    permission_classes = [IsLandlord]
+class AccountingCashflowView(EnterpriseAccountingRequiredMixin, APIView):
+    permission_classes = [CanAccessAccounting]
     pagination_class = None
 
     def get(self, request):
@@ -6633,8 +7650,8 @@ class AccountingCashflowView(APIView):
         return Response({"cashflow": cashflow})
 
 
-class AccountingRentRollView(APIView):
-    permission_classes = [IsLandlord]
+class AccountingRentRollView(EnterpriseAccountingRequiredMixin, APIView):
+    permission_classes = [CanAccessAccounting]
     pagination_class = None
 
     def get(self, request):
@@ -6652,8 +7669,8 @@ class AccountingRentRollView(APIView):
         return Response(payload)
 
 
-class AccountingTaxReportView(APIView):
-    permission_classes = [IsLandlord]
+class AccountingTaxReportView(EnterpriseAccountingRequiredMixin, APIView):
+    permission_classes = [CanAccessAccounting]
     pagination_class = None
 
     def get(self, request):
@@ -6678,10 +7695,14 @@ class AccountingTaxReportView(APIView):
         return Response(payload)
 
 
-class OwnerStatementViewSet(OrganizationQuerySetMixin, viewsets.ReadOnlyModelViewSet):
+class OwnerStatementViewSet(
+    EnterpriseAccountingRequiredMixin,
+    OrganizationQuerySetMixin,
+    viewsets.ReadOnlyModelViewSet,
+):
     queryset = OwnerStatement.objects.select_related("property", "generated_by")
     serializer_class = OwnerStatementSerializer
-    permission_classes = [IsLandlord]
+    permission_classes = [CanAccessAccounting]
 
     def get_queryset(self):
         organization = resolve_request_organization(self.request)
@@ -6700,8 +7721,8 @@ class OwnerStatementViewSet(OrganizationQuerySetMixin, viewsets.ReadOnlyModelVie
         )
 
 
-class GenerateOwnerStatementView(APIView):
-    permission_classes = [IsLandlord]
+class GenerateOwnerStatementView(EnterpriseAccountingRequiredMixin, APIView):
+    permission_classes = [CanAccessAccounting]
 
     def post(self, request):
         organization = resolve_request_organization(request)
@@ -6796,7 +7817,7 @@ class GenerateOwnerStatementView(APIView):
 class ExpenseViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
     queryset = Expense.objects.select_related("property", "unit", "receipt", "created_by")
     serializer_class = ExpenseSerializer
-    permission_classes = [IsLandlord]
+    permission_classes = [CanAccessAccounting]
 
     def get_queryset(self):
         queryset = super().get_queryset()
@@ -6848,14 +7869,18 @@ class RentLedgerEntryViewSet(OrganizationQuerySetMixin, viewsets.ReadOnlyModelVi
         return queryset
 
 
-class LateFeeRuleViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
+class LateFeeRuleViewSet(
+    EnterpriseAccountingRequiredMixin,
+    OrganizationQuerySetMixin,
+    viewsets.ModelViewSet,
+):
     queryset = LateFeeRule.objects.all()
     serializer_class = LateFeeRuleSerializer
-    permission_classes = [IsLandlord]
+    permission_classes = [CanAccessAccounting]
 
 
-class GenerateChargesView(APIView):
-    permission_classes = [IsLandlord]
+class GenerateChargesView(EnterpriseAccountingRequiredMixin, APIView):
+    permission_classes = [CanAccessAccounting]
 
     def post(self, request):
         organization = resolve_request_organization(request)
@@ -7003,8 +8028,8 @@ class BulkEmailTenantsView(APIView):
         )
 
 
-class BulkLateFeeView(APIView):
-    permission_classes = [IsLandlord]
+class BulkLateFeeView(EnterpriseAccountingRequiredMixin, APIView):
+    permission_classes = [CanAccessAccounting]
 
     @staticmethod
     def _parse_month(month_value):
@@ -7238,7 +8263,7 @@ class BulkLateFeeView(APIView):
 
 
 class BulkMaintenanceUpdateView(APIView):
-    permission_classes = [IsLandlord]
+    permission_classes = [IsAuthenticated, IsMaintenanceStaff, IsNotReadOnly]
     ALLOWED_STATUSES = {
         MaintenanceRequest.STATUS_IN_PROGRESS,
         MaintenanceRequest.STATUS_COMPLETED,
@@ -7476,15 +8501,22 @@ class MeView(APIView):
         organization = profile.organization
         organization_payload = None
         vendor_payload = None
+        resolved_role = str(profile.role or "").strip().lower() or UserProfile.ROLE_ADMIN
 
-        if profile.role == UserProfile.ROLE_STAFF:
+        if resolved_role == "landlord":
+            resolved_role = UserProfile.ROLE_ADMIN
+        elif resolved_role == UserProfile.ROLE_OWNER:
+            resolved_role = UserProfile.ROLE_MANAGER
+
+        vendor_record = None
+        try:
+            vendor_record = request.user.vendor_profile
+        except Vendor.DoesNotExist:
             vendor_record = None
-            try:
-                vendor_record = request.user.vendor_profile
-            except Vendor.DoesNotExist:
-                vendor_record = None
 
+        if resolved_role in {UserProfile.ROLE_VENDOR, UserProfile.ROLE_STAFF}:
             if vendor_record:
+                resolved_role = UserProfile.ROLE_VENDOR
                 vendor_payload = {
                     "id": vendor_record.id,
                     "name": vendor_record.name,
@@ -7495,6 +8527,8 @@ class MeView(APIView):
                     "category": vendor_record.category,
                     "vendor_name": vendor_record.name,
                 }
+            else:
+                resolved_role = UserProfile.ROLE_MANAGER
 
         if organization:
             organization_payload = {
@@ -7502,11 +8536,18 @@ class MeView(APIView):
                 "name": organization.name,
                 "slug": organization.slug,
                 "plan": organization.plan,
+                "plan_interval": organization.plan_interval,
                 "max_units": organization.max_units,
+                "max_staff_users": organization.max_staff_users,
+                "ai_token_budget": organization.ai_token_budget,
+                "ai_tokens_used": organization.ai_tokens_used,
+                "ai_token_reset_date": organization.ai_token_reset_date,
                 "vertical": organization.vertical,
                 "stripe_connect_account_id": organization.stripe_connect_account_id,
                 "stripe_connect_onboarding_complete": organization.stripe_connect_onboarding_complete,
                 "stripe_customer_id": organization.stripe_customer_id,
+                "stripe_subscription_id": organization.stripe_subscription_id,
+                "stripe_subscription_status": organization.stripe_subscription_status,
                 "stripe_payment_method_id": organization.stripe_payment_method_id,
                 "stripe_payment_method_last4": organization.stripe_payment_method_last4,
                 "stripe_payment_method_brand": organization.stripe_payment_method_brand,
@@ -7524,7 +8565,7 @@ class MeView(APIView):
                 "email": request.user.email,
                 "first_name": request.user.first_name,
                 "last_name": request.user.last_name,
-                "role": profile.role,
+                "role": resolved_role,
                 "email_verified": profile.email_verified,
                 "tenant_id": profile.tenant_id,
                 "is_org_admin": profile.is_org_admin,
@@ -7594,6 +8635,37 @@ def _coerce_bool(value):
     return bool(value)
 
 
+def _normalize_property_types(raw_property_types):
+    values = []
+    if isinstance(raw_property_types, (list, tuple, set)):
+        values = list(raw_property_types)
+    elif isinstance(raw_property_types, str):
+        text = raw_property_types.strip()
+        if not text:
+            return []
+        if text.startswith("["):
+            try:
+                parsed = json.loads(text)
+                if isinstance(parsed, list):
+                    values = parsed
+                else:
+                    values = [segment.strip() for segment in text.split(",")]
+            except (TypeError, ValueError, json.JSONDecodeError):
+                values = [segment.strip() for segment in text.split(",")]
+        else:
+            values = [segment.strip() for segment in text.split(",")]
+
+    normalized = []
+    seen = set()
+    for value in values:
+        item = str(value or "").strip()
+        if not item or item in seen:
+            continue
+        normalized.append(item)
+        seen.add(item)
+    return normalized
+
+
 class RegisterView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
@@ -7604,7 +8676,18 @@ class RegisterView(APIView):
         password = request.data.get("password") or ""
         first_name = (request.data.get("first_name") or "").strip()
         last_name = (request.data.get("last_name") or "").strip()
-        role = (request.data.get("role") or UserProfile.ROLE_ADMIN).strip().lower()
+        raw_role = (request.data.get("role") or UserProfile.ROLE_ADMIN).strip().lower()
+        role_aliases = {
+            "landlord": UserProfile.ROLE_ADMIN,
+            UserProfile.ROLE_OWNER: UserProfile.ROLE_MANAGER,
+            UserProfile.ROLE_STAFF: UserProfile.ROLE_VENDOR,
+        }
+        role = role_aliases.get(raw_role, raw_role)
+        company_name = (request.data.get("company_name") or "").strip()
+        phone = (request.data.get("phone") or "").strip()
+        property_count_range = (request.data.get("property_count_range") or "").strip()
+        property_types = _normalize_property_types(request.data.get("property_types"))
+        referral_source = (request.data.get("referral_source") or "").strip()
         tenant_id = request.data.get("tenant_id")
         vendor_invite = (request.data.get("vendor_invite") or request.data.get("invite") or request.data.get("invite_token") or "").strip()
 
@@ -7618,9 +8701,9 @@ class RegisterView(APIView):
         if role not in {
             UserProfile.ROLE_ADMIN,
             UserProfile.ROLE_TENANT,
-            UserProfile.ROLE_STAFF,
+            UserProfile.ROLE_VENDOR,
         }:
-            errors["role"] = "Role must be admin, tenant, or staff."
+            errors["role"] = "Role must be admin, tenant, or vendor."
         if errors:
             return Response(errors, status=status.HTTP_400_BAD_REQUEST)
 
@@ -7629,7 +8712,7 @@ class RegisterView(APIView):
         invitation = None
         vendor_organization = None
 
-        if role == UserProfile.ROLE_STAFF:
+        if role == UserProfile.ROLE_VENDOR:
             if vendor_invite:
                 invitation = VendorInvitation.objects.filter(token=vendor_invite).first()
                 if not invitation:
@@ -7674,8 +8757,8 @@ class RegisterView(APIView):
         vendor_category = _normalize_vendor_category(
             request.data.get("category") or request.data.get("service_categories")
         )
-        vendor_phone = (request.data.get("phone") or "").strip()
-        org_name = f"{owner_label}'s Properties"
+        vendor_phone = phone
+        org_name = company_name or f"{owner_label}'s Properties"
 
         try:
             user = User.objects.create_user(
@@ -7692,19 +8775,44 @@ class RegisterView(APIView):
             profile.email_verified = False
             profile.email_verification_token = generate_verification_token()
             profile.email_verification_sent_at = timezone.now()
+            profile.phone = phone
+            profile.referral_source = referral_source
 
             if role == UserProfile.ROLE_ADMIN:
                 organization = Organization.objects.filter(owner=user).first()
                 if not organization:
-                    organization = Organization.objects.create(name=org_name, owner=user)
+                    organization = Organization.objects.create(
+                        name=org_name,
+                        owner=user,
+                        property_count_range=property_count_range,
+                        property_types=property_types,
+                    )
                     logger.info(
                         "Created organization '%s' for new landlord user id=%s",
                         organization.name,
                         user.id,
                     )
-                elif organization.owner_id != user.id:
-                    organization.owner = user
-                    organization.save(update_fields=["owner"])
+                else:
+                    organization_update_fields = []
+                    if organization.owner_id != user.id:
+                        organization.owner = user
+                        organization_update_fields.append("owner")
+                    if company_name and organization.name != company_name:
+                        organization.name = company_name
+                        organization_update_fields.append("name")
+                    if (
+                        property_count_range
+                        and organization.property_count_range != property_count_range
+                    ):
+                        organization.property_count_range = property_count_range
+                        organization_update_fields.append("property_count_range")
+                    if property_types and organization.property_types != property_types:
+                        organization.property_types = property_types
+                        organization_update_fields.append("property_types")
+                    if organization_update_fields:
+                        organization.save(
+                            update_fields=[*organization_update_fields, "updated_at"]
+                        )
                 profile.organization = organization
             else:
                 profile.organization = None
@@ -7715,6 +8823,8 @@ class RegisterView(APIView):
                     "tenant",
                     "is_org_admin",
                     "organization",
+                    "phone",
+                    "referral_source",
                     "email_verified",
                     "email_verification_token",
                     "email_verification_sent_at",
@@ -7722,7 +8832,7 @@ class RegisterView(APIView):
                 ]
             )
 
-            if role == UserProfile.ROLE_STAFF:
+            if role == UserProfile.ROLE_VENDOR:
                 vendor_name = (
                     (request.data.get("name") or request.data.get("business_name") or "").strip()
                     or f"{user.first_name} {user.last_name}".strip()
@@ -7734,7 +8844,7 @@ class RegisterView(APIView):
                     "name": vendor_name,
                     "contact_name": (request.data.get("contact_name") or "").strip(),
                     "email": (request.data.get("vendor_email") or user.email).strip(),
-                    "phone": (request.data.get("phone") or "").strip(),
+                    "phone": vendor_phone,
                     "address": (request.data.get("address") or "").strip(),
                     "category": vendor_category,
                     "tax_id": (request.data.get("tax_id") or request.data.get("taxId") or "").strip(),
@@ -7772,7 +8882,12 @@ class RegisterView(APIView):
                 "name": profile.organization.name,
                 "slug": profile.organization.slug,
                 "plan": profile.organization.plan,
+                "plan_interval": profile.organization.plan_interval,
                 "max_units": profile.organization.max_units,
+                "max_staff_users": profile.organization.max_staff_users,
+                "ai_token_budget": profile.organization.ai_token_budget,
+                "ai_tokens_used": profile.organization.ai_tokens_used,
+                "ai_token_reset_date": profile.organization.ai_token_reset_date,
             }
 
         return Response(
@@ -7867,7 +8982,7 @@ class ResendVerificationView(APIView):
 class AgentProfileViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
     queryset = AgentProfile.objects.all()
     serializer_class = AgentProfileSerializer
-    permission_classes = [IsLandlord]
+    permission_classes = [IsManagerOrAbove]
 
     def perform_create(self, serializer):
         organization = getattr(self.request, "organization", None) or resolve_request_organization(
@@ -7879,13 +8994,24 @@ class AgentProfileViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
         serializer.save(organization=organization, created_by=created_by)
 
     def destroy(self, request, *args, **kwargs):
-        instance = self.get_object()
-        if instance.is_default:
-            return Response(
-                {"detail": "Cannot delete default system agents"},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
         return super().destroy(request, *args, **kwargs)
+
+
+class CustomSkillViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
+    queryset = CustomSkill.objects.all()
+    serializer_class = CustomSkillSerializer
+    permission_classes = [IsLandlord]
+
+    def perform_create(self, serializer):
+        organization = getattr(self.request, "organization", None) or resolve_request_organization(
+            self.request
+        )
+        if not organization:
+            raise PermissionDenied("Organization context is required.")
+        created_by = self.request.user if self.request.user.is_authenticated else None
+        name = serializer.validated_data.get("name", "")
+        key = slugify(name) or "custom-skill"
+        serializer.save(organization=organization, created_by=created_by, key=key)
 
 
 class SkillsLibraryView(APIView):
@@ -7905,10 +9031,105 @@ class SkillsLibraryView(APIView):
                     "key": key,
                     "name": key.replace("_", " ").title(),
                     "description": description,
+                    "source": "builtin",
                 }
             )
 
+        organization = getattr(request, "organization", None) or resolve_request_organization(request)
+        if organization:
+            custom_skills = CustomSkill.objects.filter(
+                organization=organization,
+                is_active=True,
+            ).order_by("name")
+            for custom_skill in custom_skills:
+                skills.append(
+                    {
+                        "key": custom_skill.key,
+                        "name": custom_skill.name,
+                        "description": custom_skill.description or "",
+                        "source": "custom",
+                    }
+                )
+
         return Response(skills)
+
+
+class AIUsageSummaryView(APIView):
+    permission_classes = [IsLandlord]
+
+    def get(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response(
+                {"detail": "Unable to resolve organization context."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        today = timezone.localdate()
+        month_start = today.replace(day=1)
+        if month_start.month == 12:
+            next_month_start = date(month_start.year + 1, 1, 1)
+        else:
+            next_month_start = date(month_start.year, month_start.month + 1, 1)
+
+        base_qs = AIUsageLog.objects.filter(
+            organization=organization,
+            created_at__date__gte=month_start,
+            created_at__date__lt=next_month_start,
+        )
+
+        month_totals = base_qs.aggregate(
+            total_tokens=Sum("total_tokens"),
+            estimated_cost_usd=Sum("estimated_cost_usd"),
+        )
+        total_tokens = int(month_totals.get("total_tokens") or 0)
+        estimated_cost = month_totals.get("estimated_cost_usd") or Decimal("0")
+
+        daily_rows = (
+            base_qs.annotate(day=TruncDate("created_at"))
+            .values("day")
+            .annotate(tokens=Sum("total_tokens"), cost=Sum("estimated_cost_usd"))
+            .order_by("day")
+        )
+        daily_breakdown = [
+            {
+                "date": row["day"].isoformat(),
+                "tokens": int(row.get("tokens") or 0),
+                "cost": float(round((row.get("cost") or Decimal("0")), 6)),
+            }
+            for row in daily_rows
+            if row.get("day") is not None
+        ]
+
+        by_provider = {
+            "anthropic": {"tokens": 0, "cost": 0.0},
+            "openai": {"tokens": 0, "cost": 0.0},
+        }
+        provider_rows = base_qs.values("provider").annotate(
+            tokens=Sum("total_tokens"),
+            cost=Sum("estimated_cost_usd"),
+        )
+        for row in provider_rows:
+            provider = row.get("provider")
+            if not provider:
+                continue
+            if provider not in by_provider:
+                by_provider[provider] = {"tokens": 0, "cost": 0.0}
+            by_provider[provider]["tokens"] = int(row.get("tokens") or 0)
+            by_provider[provider]["cost"] = float(round((row.get("cost") or Decimal("0")), 6))
+
+        response_payload = {
+            "current_month": {
+                "total_tokens": total_tokens,
+                "estimated_cost_usd": float(round(estimated_cost, 6)),
+                "chat_count": base_qs.filter(feature=AIUsageLog.FEATURE_CHAT).count(),
+                "scan_enhance_count": base_qs.filter(feature=AIUsageLog.FEATURE_SCAN_ENHANCE).count(),
+            },
+            "daily_breakdown": daily_breakdown,
+            "by_provider": by_provider,
+        }
+        return Response(response_payload, status=status.HTTP_200_OK)
+
 
 
 

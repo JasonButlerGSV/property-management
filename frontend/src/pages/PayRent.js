@@ -28,14 +28,15 @@ import {
   TableContainer,
   TableHead,
   TableRow,
-  TextField,
   Typography,
   useTheme,
 } from "@mui/material";
 import NavigateBeforeIcon from "@mui/icons-material/NavigateBefore";
 import NavigateNextIcon from "@mui/icons-material/NavigateNext";
 import { CheckCircle, FileDownload, ReceiptLong } from "@mui/icons-material";
-import { Elements, CardElement, useElements, useStripe } from "@stripe/react-stripe-js";
+import AccountBalanceIcon from "@mui/icons-material/AccountBalance";
+import CreditCardIcon from "@mui/icons-material/CreditCard";
+import { Elements, CardElement, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { loadStripe } from "@stripe/stripe-js";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Navigate as Redirect } from "react-router-dom";
@@ -118,120 +119,226 @@ function toOrdinal(day) {
   return `${number}${suffixes[Math.min(number % 10, 3) || 0]}`;
 }
 
-function OneTimePaymentTab({ lease, onPaymentSuccess }) {
+function PaymentElementCheckoutForm({
+  leaseId,
+  processing,
+  setProcessing,
+  onSucceeded,
+  onProcessingState,
+  onFailed,
+}) {
   const stripe = useStripe();
   const elements = useElements();
 
-  const [amountDue, setAmountDue] = useState("");
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
-  const [processing, setProcessing] = useState(false);
-  const [breakdown, setBreakdown] = useState({
-    amount: null,
-    convenience_fee: null,
-    total: null,
-    fee_note: null,
-  });
-
-  useEffect(() => {
-    setAmountDue(formatCurrency(lease?.monthly_rent));
-    setBreakdown({
-      amount: lease?.monthly_rent ? Number(lease.monthly_rent) : 0,
-      convenience_fee: null,
-      total: lease?.monthly_rent ? Number(lease.monthly_rent) : null,
-      fee_note: null,
-    });
-  }, [lease?.monthly_rent]);
-
   const handleSubmit = async (event) => {
     event.preventDefault();
-
-    if (processing) {
+    if (!stripe || !elements || processing) {
       return;
     }
-
-    if (!lease?.id) {
-      setError("An active lease is required to pay.");
-      return;
-    }
-
-    if (!stripe || !elements) {
-      setError("Stripe is not initialized. Refresh and try again.");
-      return;
-    }
-
-    const card = elements.getElement(CardElement);
-    if (!card) {
-      setError("Card details are required.");
-      return;
-    }
-
     setProcessing(true);
-    setError("");
-    setSuccess("");
-
+    onFailed("");
     try {
-      const intentResponse = await createPaymentIntent(lease.id);
-      const clientSecret = intentResponse.data?.client_secret;
-      const paymentIntentId = intentResponse.data?.payment_intent_id;
-      setBreakdown({
-        amount: Number(intentResponse.data?.amount || 0),
-        convenience_fee: Number(intentResponse.data?.convenience_fee || 0),
-        total: Number(intentResponse.data?.total || 0),
-        fee_note: intentResponse.data?.fee_note || null,
+      const result = await stripe.confirmPayment({
+        elements,
+        redirect: "if_required",
       });
-
-      if (!clientSecret || !paymentIntentId) {
-        throw new Error("Unable to initialize the payment session.");
-      }
-
-      const result = await stripe.confirmCardPayment(clientSecret, {
-        payment_method: {
-          card,
-        },
-      });
-
       if (result.error) {
-        throw new Error(result.error.message || "Payment setup failed.");
+        throw new Error(result.error.message || "Payment confirmation failed.");
       }
 
-      if (!result.paymentIntent || result.paymentIntent.status !== "succeeded") {
-        throw new Error("Card payment did not complete successfully.");
+      const intent = result.paymentIntent;
+      if (!intent) {
+        throw new Error("Payment could not be confirmed.");
       }
 
-      await confirmStripePayment({
-        lease_id: lease.id,
-        payment_intent_id: result.paymentIntent.id || paymentIntentId,
-      });
+      if (intent.status === "succeeded") {
+        await confirmStripePayment({
+          lease_id: leaseId,
+          payment_intent_id: intent.id,
+        });
+        onSucceeded();
+        return;
+      }
 
-      setSuccess("Payment submitted and confirmed.");
-      onPaymentSuccess?.();
+      if (intent.status === "processing") {
+        onProcessingState();
+        return;
+      }
+
+      throw new Error(`Payment is in "${intent.status}" status.`);
     } catch (submitError) {
-      setError(submitError.message || "Unable to process payment.");
+      onFailed(submitError.message || "Unable to process payment.");
     } finally {
       setProcessing(false);
     }
   };
 
+  return (
+    <form onSubmit={handleSubmit}>
+      <Paper
+        variant="outlined"
+        sx={{
+          p: 2,
+          borderRadius: 2,
+          borderColor: "divider",
+          mb: 1.5,
+          bgcolor: "background.paper",
+        }}
+      >
+        <PaymentElement />
+      </Paper>
+      <Button type="submit" variant="contained" disabled={processing} size="large">
+        {processing ? <CircularProgress size={20} sx={{ mr: 1 }} /> : null}
+        Confirm Payment
+      </Button>
+    </form>
+  );
+}
+
+function OneTimePaymentTab({ lease, organization, onPaymentSuccess }) {
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [processing, setProcessing] = useState(false);
+  const [loadingSession, setLoadingSession] = useState(false);
+  const [paymentMethodType, setPaymentMethodType] = useState("card");
+  const [paymentSession, setPaymentSession] = useState({
+    client_secret: "",
+    payment_intent_id: "",
+  });
+  const [breakdown, setBreakdown] = useState({
+    amount: 0,
+    convenience_fee: 0,
+    total: 0,
+    fee_note: null,
+    payment_method_type: "card",
+  });
+
+  const rentAmount = Number(lease?.monthly_rent || 0);
+  const convenienceFeePct = Number(organization?.convenience_fee_percentage || 0);
+  const shouldShowMethodFeeEstimate = convenienceFeePct > 0;
+  const cardEstimatedFee = Math.max(0, rentAmount * 0.029 + 0.3);
+  const achEstimatedFee = Math.max(0, Math.min(rentAmount * 0.008, 5));
+
+  useEffect(() => {
+    if (!lease?.id) {
+      return;
+    }
+    let mounted = true;
+    const startPaymentSession = async () => {
+      setLoadingSession(true);
+      setError("");
+      setSuccess("");
+      try {
+        const intentResponse = await createPaymentIntent(lease.id, paymentMethodType);
+        if (!mounted) {
+          return;
+        }
+        const payload = intentResponse.data || {};
+        if (!payload.client_secret || !payload.payment_intent_id) {
+          throw new Error("Unable to initialize the payment session.");
+        }
+        setPaymentSession({
+          client_secret: payload.client_secret,
+          payment_intent_id: payload.payment_intent_id,
+        });
+        setBreakdown({
+          amount: Number(payload.amount || rentAmount || 0),
+          convenience_fee: Number(payload.convenience_fee || 0),
+          total: Number(payload.total || 0),
+          fee_note: payload.fee_note || null,
+          payment_method_type: payload.payment_method_type || paymentMethodType,
+        });
+      } catch (intentError) {
+        if (!mounted) {
+          return;
+        }
+        setPaymentSession({ client_secret: "", payment_intent_id: "" });
+        setError(intentError.message || "Unable to initialize payment.");
+      } finally {
+        if (mounted) {
+          setLoadingSession(false);
+        }
+      }
+    };
+
+    startPaymentSession();
+    return () => {
+      mounted = false;
+    };
+  }, [lease?.id, paymentMethodType, rentAmount]);
+
+  const totalAmount = Number(
+    breakdown?.total ||
+      (rentAmount + Number(breakdown?.convenience_fee || 0))
+  );
+  const selectedCard = paymentMethodType === "card";
+
+  const elementOptions = useMemo(
+    () => ({
+      clientSecret: paymentSession.client_secret,
+      appearance: { theme: "stripe" },
+    }),
+    [paymentSession.client_secret]
+  );
+
+  const optionCardSx = (isSelected) => ({
+    p: 1.4,
+    borderRadius: 2,
+    border: "1px solid",
+    borderColor: isSelected ? "primary.main" : "divider",
+    bgcolor: isSelected ? "action.selected" : "background.paper",
+    cursor: "pointer",
+  });
+
   if (!lease || lease.has_lease === false) {
     return <Alert severity="info">You need an active lease to make a payment.</Alert>;
   }
 
-  const rentAmount = Number(lease?.monthly_rent || 0);
   const convenienceFee = Number(breakdown?.convenience_fee || 0);
-  const totalAmount = Number(
-    breakdown?.total ||
-      (rentAmount + convenienceFee) ||
-      Number(amountDue?.replace(/[^\d.]/g, "") || 0)
-  );
 
   return (
     <Card sx={{ mt: 2, borderRadius: 2 }}>
       <CardContent sx={{ p: 2.5 }}>
         <Typography sx={{ fontWeight: 700, mb: 1.5 }}>One-Time Payment</Typography>
         <Typography color="text.secondary" sx={{ mb: 1 }}>
-          Pay this month&apos;s rent by card.
+          Choose your payment method, then confirm payment details.
         </Typography>
+
+        <Grid container spacing={1.2} sx={{ mb: 1.5 }}>
+          <Grid size={12} md={6}>
+            <Paper sx={optionCardSx(selectedCard)} onClick={() => setPaymentMethodType("card")}>
+              <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
+                <CreditCardIcon color={selectedCard ? "primary" : "action"} />
+                <Typography sx={{ fontWeight: 700 }}>Credit/Debit Card</Typography>
+              </Stack>
+              <Typography variant="body2" color="text.secondary">
+                2.9% + $0.30 processing fee
+              </Typography>
+              {shouldShowMethodFeeEstimate ? (
+                <Typography variant="body2" sx={{ mt: 0.5 }}>
+                  Estimated fee: {formatCurrency(cardEstimatedFee)}
+                </Typography>
+              ) : null}
+            </Paper>
+          </Grid>
+          <Grid size={12} md={6}>
+            <Paper sx={optionCardSx(!selectedCard)} onClick={() => setPaymentMethodType("us_bank_account")}>
+              <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
+                <AccountBalanceIcon color={!selectedCard ? "primary" : "action"} />
+                <Typography sx={{ fontWeight: 700 }}>Bank Account (ACH)</Typography>
+              </Stack>
+              <Typography variant="body2" color="text.secondary">
+                Lower fees - 0.8% capped at $5
+              </Typography>
+              {shouldShowMethodFeeEstimate ? (
+                <Typography variant="body2" sx={{ mt: 0.5 }}>
+                  Estimated fee: {formatCurrency(achEstimatedFee)}
+                </Typography>
+              ) : null}
+            </Paper>
+          </Grid>
+        </Grid>
+
         <Typography sx={{ fontWeight: 700, mb: 0.5 }}>Monthly Amount</Typography>
         <Typography sx={{ mb: 0.5, color: "text.primary", fontSize: 24, fontWeight: 700 }}>
           {formatCurrency(rentAmount)}
@@ -252,31 +359,33 @@ function OneTimePaymentTab({ lease, onPaymentSuccess }) {
         {error ? <Alert severity="error" sx={{ mb: 1.5 }}>{error}</Alert> : null}
         {success ? <Alert severity="success" sx={{ mb: 1.5 }}>{success}</Alert> : null}
 
-        <form onSubmit={handleSubmit}>
-          <Paper
-            variant="outlined"
-            sx={{
-              p: 2,
-              borderRadius: 2,
-              borderColor: "divider",
-              mb: 1.5,
-              bgcolor: "background.paper",
-            }}
+        {loadingSession ? (
+          <Box sx={{ py: 2 }}>
+            <CircularProgress size={20} />
+          </Box>
+        ) : null}
+        {!loadingSession && paymentSession.client_secret ? (
+          <Elements
+            key={`${paymentMethodType}-${paymentSession.client_secret}`}
+            stripe={stripePromise}
+            options={elementOptions}
           >
-            <CardElement options={cardElementOptions} />
-          </Paper>
-
-          <Button
-            type="submit"
-            variant="contained"
-            disabled={processing}
-            size="large"
-            sx={{ mt: 0.5 }}
-          >
-            {processing ? <CircularProgress size={20} sx={{ mr: 1 }} /> : null}
-            Pay {formatCurrency(totalAmount)}
-          </Button>
-        </form>
+            <PaymentElementCheckoutForm
+              leaseId={lease.id}
+              processing={processing}
+              setProcessing={setProcessing}
+              onSucceeded={() => {
+                setSuccess("Payment submitted and confirmed.");
+                onPaymentSuccess?.();
+              }}
+              onProcessingState={() => {
+                setSuccess("Payment is processing. It will appear in your payment history shortly.");
+                onPaymentSuccess?.();
+              }}
+              onFailed={(message) => setError(message)}
+            />
+          </Elements>
+        ) : null}
       </CardContent>
     </Card>
   );
@@ -932,7 +1041,7 @@ function AutoPayTab({ lease }) {
 }
 
 function PayRent() {
-  const { role, loading } = useUser();
+  const { role, loading, organization } = useUser();
   const [activeTab, setActiveTab] = useState(0);
   const [lease, setLease] = useState(null);
   const [leaseLoading, setLeaseLoading] = useState(true);
@@ -992,39 +1101,43 @@ function PayRent() {
       {leaseError ? <Alert severity="error" sx={{ mb: 1.5 }}>{leaseError}</Alert> : null}
       {noStripeKey ? (
         <Alert severity="warning" sx={{ mb: 1.5 }}>
-          Set REACT_APP_STRIPE_PUBLISHABLE_KEY in your frontend environment for card payments.
+          Set REACT_APP_STRIPE_PUBLISHABLE_KEY in your frontend environment for online payments.
         </Alert>
       ) : null}
 
-      <Elements stripe={stripePromise}>
-        <Paper sx={{ borderRadius: 2, border: "1px solid", borderColor: "divider" }}>
-          <Tabs
-            value={activeTab}
-            onChange={(_, next) => setActiveTab(next)}
-            sx={{ borderBottom: "1px solid", borderColor: "divider", px: 1 }}
-          >
-            <Tab label="Make Payment" />
-            <Tab label="Payment History" />
-            <Tab label="Auto-Pay" />
-          </Tabs>
+      <Paper sx={{ borderRadius: 2, border: "1px solid", borderColor: "divider" }}>
+        <Tabs
+          value={activeTab}
+          onChange={(_, next) => setActiveTab(next)}
+          sx={{ borderBottom: "1px solid", borderColor: "divider", px: 1 }}
+        >
+          <Tab label="Make Payment" />
+          <Tab label="Payment History" />
+          <Tab label="Auto-Pay" />
+        </Tabs>
 
-          {activeTab === 0 ? (
-            <Box sx={{ p: 2 }}>
-              <OneTimePaymentTab lease={lease} onPaymentSuccess={handlePaymentCompleted} />
-            </Box>
-          ) : null}
-          {activeTab === 1 ? (
-            <Box sx={{ p: 2 }}>
-              <PaymentHistoryTab reloadKey={`${lease?.id || "none"}-${historyRefresh}`} />
-            </Box>
-          ) : null}
-          {activeTab === 2 ? (
-            <Box sx={{ p: 2 }}>
+        {activeTab === 0 ? (
+          <Box sx={{ p: 2 }}>
+            <OneTimePaymentTab
+              lease={lease}
+              organization={organization}
+              onPaymentSuccess={handlePaymentCompleted}
+            />
+          </Box>
+        ) : null}
+        {activeTab === 1 ? (
+          <Box sx={{ p: 2 }}>
+            <PaymentHistoryTab reloadKey={`${lease?.id || "none"}-${historyRefresh}`} />
+          </Box>
+        ) : null}
+        {activeTab === 2 ? (
+          <Box sx={{ p: 2 }}>
+            <Elements stripe={stripePromise}>
               <AutoPayTab lease={lease} />
-            </Box>
-          ) : null}
-        </Paper>
-      </Elements>
+            </Elements>
+          </Box>
+        ) : null}
+      </Paper>
     </Box>
   );
 }

@@ -398,6 +398,25 @@ export const importBankingCSV = (formData) =>
     headers: { "Content-Type": "multipart/form-data" },
   });
 
+export const previewCSVImport = (file, importType) => {
+  const formData = new FormData();
+  formData.append("file", file);
+  formData.append("import_type", importType);
+  return api.post("import/preview/", formData, {
+    headers: { "Content-Type": "multipart/form-data" },
+  });
+};
+
+export const confirmCSVImport = (file, importType, columnMapping) => {
+  const formData = new FormData();
+  formData.append("file", file);
+  formData.append("import_type", importType);
+  formData.append("column_mapping", JSON.stringify(columnMapping || {}));
+  return api.post("import/confirm/", formData, {
+    headers: { "Content-Type": "multipart/form-data" },
+  });
+};
+
 export const getBankingRules = (params = {}) => api.get("banking/rules/", { params });
 export const createBankingRule = (payload) => api.post("banking/rules/", payload);
 export const updateBankingRule = (id, payload) => api.patch(`banking/rules/${id}/`, payload);
@@ -452,8 +471,11 @@ export const getPayment = (id) => api.get(`payments/${id}/`);
 export const createPayment = (data) => api.post("payments/", data);
 export const updatePayment = (id, data) => api.put(`payments/${id}/`, data);
 export const deletePayment = (id) => api.delete(`payments/${id}/`);
-export const createPaymentIntent = (leaseId) =>
-  api.post("payments/create-intent/", { lease_id: leaseId });
+export const createPaymentIntent = (leaseId, paymentMethodType = "card") =>
+  api.post("payments/create-intent/", {
+    lease_id: leaseId,
+    payment_method_type: paymentMethodType || "card",
+  });
 export const confirmStripePayment = (data) =>
   api.post("payments/confirm/", data);
 export const getPaymentHistory = () => api.get("payments/history/");
@@ -613,9 +635,17 @@ export const runApplicationScreening = (id) => api.post(`applications/${id}/run-
 export const getMe = () => api.get("me/");
 export const getOrganization = () => api.get("organization/");
 export const updateOrganization = (data) => api.patch("organization/", data);
+export const getPlans = () => api.get("plans/");
+export const createCheckoutSession = (data) => api.post("billing/checkout/", data);
+export const createCustomerPortal = () => api.post("billing/portal/");
+export const getAIUsageSummary = () => api.get("ai-usage/summary/");
 export const inviteMember = (email, role) =>
   api.post("organization/invite/", { email, role });
 export const getOrgMembers = () => api.get("organization/members/");
+export const removeOrgMember = (userId) =>
+  api.delete(`organization/members/${userId}/`);
+export const updateMemberRole = (userId, data) =>
+  api.patch(`organization/members/${userId}/`, data);
 export const getOrgInvitations = () => api.get("organization/invitations/");
 
 export const getNotifications = () => api.get("notifications/");

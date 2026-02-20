@@ -14,9 +14,22 @@ import hashlib
 
 
 class Organization(models.Model):
-    PLAN_FREE = "free"
+    PLAN_BASIC = "basic"
     PLAN_PRO = "pro"
-    PLAN_CHOICES = [(PLAN_FREE, "Free"), (PLAN_PRO, "Pro")]
+    PLAN_ENTERPRISE = "enterprise"
+    # Backward compatibility alias for older references.
+    PLAN_FREE = PLAN_BASIC
+    PLAN_CHOICES = [
+        (PLAN_BASIC, "Basic"),
+        (PLAN_PRO, "Pro"),
+        (PLAN_ENTERPRISE, "Enterprise"),
+    ]
+    INTERVAL_MONTHLY = "monthly"
+    INTERVAL_YEARLY = "yearly"
+    PLAN_INTERVAL_CHOICES = [
+        (INTERVAL_MONTHLY, "Monthly"),
+        (INTERVAL_YEARLY, "Yearly"),
+    ]
     VERTICAL_PM = "property_management"
     VERTICAL_FS = "field_services"
     VERTICAL_POS = "point_of_sale"
@@ -33,15 +46,38 @@ class Organization(models.Model):
     owner = models.ForeignKey(
         User, on_delete=models.CASCADE, related_name="owned_organizations"
     )
-    plan = models.CharField(max_length=10, choices=PLAN_CHOICES, default=PLAN_FREE)
-    max_units = models.IntegerField(default=5)
+    plan = models.CharField(max_length=10, choices=PLAN_CHOICES, default=PLAN_BASIC)
+    max_units = models.IntegerField(default=10)
     is_active = models.BooleanField(default=True)
     stripe_connect_account_id = models.CharField(max_length=255, blank=True)
     stripe_connect_onboarding_complete = models.BooleanField(default=False)
     stripe_customer_id = models.CharField(max_length=255, blank=True)
+    stripe_subscription_id = models.CharField(max_length=255, blank=True)
+    stripe_subscription_status = models.CharField(max_length=50, blank=True)
     stripe_payment_method_id = models.CharField(max_length=255, blank=True)
     stripe_payment_method_last4 = models.CharField(max_length=4, blank=True)
     stripe_payment_method_brand = models.CharField(max_length=50, blank=True)
+    plan_interval = models.CharField(
+        max_length=20,
+        choices=PLAN_INTERVAL_CHOICES,
+        default=INTERVAL_MONTHLY,
+    )
+    ai_token_budget = models.IntegerField(
+        default=0,
+        help_text=(
+            "Monthly AI token budget. 0 = unlimited (Basic), "
+            "500000 (Pro), 2000000 (Enterprise)"
+        ),
+    )
+    ai_tokens_used = models.IntegerField(
+        default=0,
+        help_text="AI tokens consumed this billing period",
+    )
+    ai_token_reset_date = models.DateField(null=True, blank=True)
+    max_staff_users = models.IntegerField(
+        default=3,
+        help_text="Max non-tenant users. 3 (Basic), unlimited (Pro/Enterprise)",
+    )
     absorb_payment_fees = models.BooleanField(
         default=False,
         help_text="If True, landlord pays processing fees. If False, tenant pays convenience fee.",
@@ -70,6 +106,12 @@ class Organization(models.Model):
         help_text="Amount charged per tenant screening",
     )
     onboarding_completed = models.BooleanField(default=False)
+    property_count_range = models.CharField(max_length=20, blank=True)
+    property_types = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="List of property types managed, e.g. ['multifamily', 'single_family']",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -89,6 +131,15 @@ class Organization(models.Model):
                 idx += 1
             self.slug = slug_candidate
         super().save(*args, **kwargs)
+
+    def staff_user_count(self):
+        return (
+            UserProfile.objects.filter(organization=self)
+            .exclude(role=UserProfile.ROLE_TENANT)
+            .exclude(role=UserProfile.ROLE_VENDOR)
+            .exclude(user__vendor_profile__isnull=False)
+            .count()
+        )
 
 
 class Property(models.Model):
@@ -554,17 +605,24 @@ class MaintenanceRequest(models.Model):
 
 class UserProfile(models.Model):
     ROLE_ADMIN = "admin"
-    ROLE_OWNER = "owner"
+    ROLE_MANAGER = "manager"
+    ROLE_ACCOUNTANT = "accountant"
+    ROLE_MAINTENANCE = "maintenance"
+    ROLE_READONLY = "readonly"
     ROLE_TENANT = "tenant"
+    ROLE_VENDOR = "vendor"
+    # Backward-compatibility aliases for legacy rows and checks.
+    ROLE_OWNER = "owner"
     ROLE_STAFF = "staff"
-    # Backward-compatibility aliases for the transition period
     ROLE_LANDLORD = ROLE_ADMIN
-    ROLE_VENDOR = ROLE_STAFF
     ROLE_CHOICES = [
         (ROLE_ADMIN, "Admin"),
-        (ROLE_OWNER, "Owner"),
+        (ROLE_MANAGER, "Manager"),
+        (ROLE_ACCOUNTANT, "Accountant"),
+        (ROLE_MAINTENANCE, "Maintenance"),
+        (ROLE_READONLY, "Read Only"),
         (ROLE_TENANT, "Tenant"),
-        (ROLE_STAFF, "Staff"),
+        (ROLE_VENDOR, "Vendor"),
     ]
 
     user = models.OneToOneField(
@@ -591,6 +649,8 @@ class UserProfile(models.Model):
     email_verification_token = models.CharField(max_length=255, blank=True)
     email_verification_sent_at = models.DateTimeField(null=True, blank=True)
     is_org_admin = models.BooleanField(default=False)
+    phone = models.CharField(max_length=20, blank=True)
+    referral_source = models.CharField(max_length=50, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -2682,6 +2742,40 @@ class Meta:
     ordering = ["created_at"]
 
 
+class AIUsageLog(models.Model):
+    PROVIDER_ANTHROPIC = "anthropic"
+    PROVIDER_OPENAI = "openai"
+    PROVIDER_CHOICES = [
+        (PROVIDER_ANTHROPIC, "Anthropic"),
+        (PROVIDER_OPENAI, "OpenAI"),
+    ]
+
+    FEATURE_CHAT = "chat"
+    FEATURE_SCAN_ENHANCE = "scan_enhance"
+    FEATURE_SKILL_EXECUTION = "skill_execution"
+    FEATURE_CHOICES = [
+        (FEATURE_CHAT, "Chat"),
+        (FEATURE_SCAN_ENHANCE, "Scan Enhancement"),
+        (FEATURE_SKILL_EXECUTION, "Skill Execution"),
+    ]
+
+    organization = models.ForeignKey(
+        Organization, on_delete=models.CASCADE, related_name="ai_usage_logs"
+    )
+    user = models.ForeignKey("auth.User", on_delete=models.SET_NULL, null=True, blank=True)
+    provider = models.CharField(max_length=20, choices=PROVIDER_CHOICES)
+    model = models.CharField(max_length=50)
+    feature = models.CharField(max_length=50, choices=FEATURE_CHOICES)
+    input_tokens = models.IntegerField(default=0)
+    output_tokens = models.IntegerField(default=0)
+    total_tokens = models.IntegerField(default=0)
+    estimated_cost_usd = models.DecimalField(max_digits=10, decimal_places=6, default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+
 class AgentProfile(models.Model):
     CHANNEL_CHOICES = [
         ("collections", "Collections"),
@@ -2739,6 +2833,49 @@ class AgentProfile(models.Model):
 
     def __str__(self):
         return f"{self.name} ({self.channel})"
+
+
+class CustomSkill(models.Model):
+    SKILL_TEMPLATES = [
+        ("send_email", "Send Email"),
+        ("generate_document", "Generate Document"),
+        ("schedule_followup", "Schedule Follow-up"),
+        ("update_status", "Update Status"),
+        ("log_note", "Log Internal Note"),
+        ("send_sms", "Send SMS"),
+    ]
+
+    organization = models.ForeignKey(
+        Organization, on_delete=models.CASCADE, related_name="custom_skills"
+    )
+    name = models.CharField(
+        max_length=100,
+        help_text="Display name, e.g. 'Send Late Rent Reminder'",
+    )
+    key = models.SlugField(max_length=100)
+    template_type = models.CharField(max_length=50, choices=SKILL_TEMPLATES)
+    description = models.TextField(blank=True, help_text="What this skill does")
+    configuration = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text=(
+            "Template-specific config like email template ID, recipient rules, "
+            "delay days, target status, etc."
+        ),
+    )
+    is_active = models.BooleanField(default=True)
+    created_by = models.ForeignKey(
+        "auth.User", on_delete=models.SET_NULL, null=True, blank=True
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = [("organization", "key")]
+        ordering = ["name"]
+
+    def __str__(self):
+        return f"{self.name} ({self.template_type})"
 
 
 class Customer(models.Model):

@@ -50,6 +50,7 @@ import TenantList from "./pages/TenantList";
 import OrgSettings from "./pages/OrgSettings";
 import Welcome from "./pages/Welcome";
 import Templates from "./pages/Templates";
+import UpgradeRequired from "./pages/UpgradeRequired";
 import ListingPublic from "./pages/ListingPublic";
 import ListingsIndex from "./pages/ListingsIndex";
 import MyListings from "./pages/MyListings";
@@ -65,6 +66,7 @@ import LandingPage from "./pages/LandingPage";
 import ListingsFeature from "./pages/features/ListingsFeature";
 import VerifyEmail from "./pages/VerifyEmail";
 import Onboarding from "./pages/Onboarding";
+import DataImport from "./pages/DataImport";
 import LeasingFeature from "./pages/features/LeasingFeature";
 import AccountingFeature from "./pages/features/AccountingFeature";
 import PaymentsFeature from "./pages/features/PaymentsFeature";
@@ -300,7 +302,7 @@ const createAppTheme = (mode) => {
 };
 
 function OrgAdminRoute({ children }) {
-  const { isOrgAdmin, loading } = useUser();
+  const { isOrgAdmin, role, loading } = useUser();
   const location = useLocation();
 
   if (loading) {
@@ -311,8 +313,30 @@ function OrgAdminRoute({ children }) {
     );
   }
 
-  if (!isOrgAdmin) {
+  const normalizedRole = String(role || "").toLowerCase();
+  const canAccessOrgAdminScreens = isOrgAdmin || normalizedRole === "manager" || normalizedRole === "readonly";
+  if (!canAccessOrgAdminScreens) {
     return <Navigate to="/dashboard" replace state={{ from: location }} />;
+  }
+  return children;
+}
+
+function EnterpriseAccountingRoute({ children }) {
+  const { organization, user, loading } = useUser();
+  const location = useLocation();
+
+  if (loading) {
+    return (
+      <Box sx={{ p: 2, display: "flex", justifyContent: "center", alignItems: "center", minHeight: "30vh" }}>
+        <CircularProgress size={22} />
+      </Box>
+    );
+  }
+
+  const planRaw = organization?.plan || user?.organization?.plan || "";
+  const lowerPlan = String(planRaw).trim().toLowerCase();
+  if (lowerPlan !== "enterprise") {
+    return <Navigate to="/upgrade" replace state={{ from: location }} />;
   }
   return children;
 }
@@ -422,16 +446,59 @@ function AppContent() {
                 <Route path="/payments/new" element={<PaymentForm />} />
                 <Route path="/payments/:id/edit" element={<PaymentForm />} />
                 <Route path="/onboarding" element={<Onboarding />} />
+                <Route
+                  path="/import"
+                  element={
+                    <OrgAdminRoute>
+                      <DataImport />
+                    </OrgAdminRoute>
+                  }
+                />
                 <Route path="/bills" element={<BillsAndVendors />} />
-                <Route path="/accounting" element={<Accounting />} />
+                <Route
+                  path="/accounting"
+                  element={
+                    <EnterpriseAccountingRoute>
+                      <Accounting />
+                    </EnterpriseAccountingRoute>
+                  }
+                />
                 <Route path="/banking" element={<BankAccounts />} />
                 <Route path="/banking/transactions" element={<BankTransactions />} />
                 <Route path="/banking/import" element={<Navigate to="/accounting" replace />} />
                 <Route path="/banking/rules" element={<Navigate to="/accounting" replace />} />
-                <Route path="/accounting/ledger/:leaseId" element={<RentLedger />} />
-                <Route path="/accounting/expenses/new" element={<ExpenseForm />} />
-                <Route path="/accounting/expenses/:id/edit" element={<ExpenseForm />} />
-                <Route path="/accounting/reports" element={<FinancialReports />} />
+                <Route
+                  path="/accounting/ledger/:leaseId"
+                  element={
+                    <EnterpriseAccountingRoute>
+                      <RentLedger />
+                    </EnterpriseAccountingRoute>
+                  }
+                />
+                <Route
+                  path="/accounting/expenses/new"
+                  element={
+                    <EnterpriseAccountingRoute>
+                      <ExpenseForm />
+                    </EnterpriseAccountingRoute>
+                  }
+                />
+                <Route
+                  path="/accounting/expenses/:id/edit"
+                  element={
+                    <EnterpriseAccountingRoute>
+                      <ExpenseForm />
+                    </EnterpriseAccountingRoute>
+                  }
+                />
+                <Route
+                  path="/accounting/reports"
+                  element={
+                    <EnterpriseAccountingRoute>
+                      <FinancialReports />
+                    </EnterpriseAccountingRoute>
+                  }
+                />
                 <Route path="/pay-rent" element={<PayRent />} />
                 <Route path="/my-lease" element={<MyLease />} />
                 <Route path="/my-maintenance" element={<MyMaintenance />} />
@@ -441,6 +508,7 @@ function AppContent() {
                 <Route path="/maintenance" element={<MaintenanceList />} />
                 <Route path="/maintenance/new" element={<MaintenanceForm />} />
                 <Route path="/maintenance/:id/edit" element={<MaintenanceForm />} />
+                <Route path="/upgrade" element={<UpgradeRequired />} />
                 <Route
                   path="/settings"
                   element={

@@ -48,6 +48,10 @@ from .views import (
     OrganizationInvitationsView,
     OrganizationMembersView,
     OrganizationUsersView,
+    PlansView,
+    CreateCheckoutSessionView,
+    CreateCustomerPortalView,
+    StripeWebhookView,
     MessageViewSet,
     MeView,
     NotificationViewSet,
@@ -80,7 +84,9 @@ from .views import (
     CategorizeTransactionView,
     ExcludeTransactionView,
     BulkCategorizeView,
+    BankingCSVImportView,
     CSVImportView,
+    CSVImportConfirmView,
     ClassificationRuleListCreateView,
     ClassificationRuleDetailView,
     AutoClassifyView,
@@ -88,6 +94,8 @@ from .views import (
     BlogPostListView,
     sitemap_xml_view,
     AgentProfileViewSet,
+    AIUsageSummaryView,
+    CustomSkillViewSet,
     SkillsLibraryView,
 )
 from .auth_views import (
@@ -192,6 +200,7 @@ router.register("fs/pricebook/items", PricebookItemViewSet, basename="fs-pricebo
 router.register("fs/estimates", EstimateViewSet, basename="fs-estimate")
 router.register("fs/service-agreements", ServiceAgreementViewSet, basename="service-agreement")
 router.register(r"agent-profiles", AgentProfileViewSet, basename="agent-profiles")
+router.register(r"custom-skills", CustomSkillViewSet, basename="custom-skills")
 
 urlpatterns = [
     path(
@@ -315,6 +324,10 @@ urlpatterns = [
     path("organization/invite/", OrganizationInviteView.as_view(), name="organization-invite"),
     path("organization/members/", OrganizationMembersView.as_view(), name="organization-members"),
     path("organization/users/", OrganizationUsersView.as_view(), name="organization-users"),
+    path("plans/", PlansView.as_view(), name="plans"),
+    path("billing/checkout/", CreateCheckoutSessionView.as_view(), name="billing-checkout"),
+    path("billing/portal/", CreateCustomerPortalView.as_view(), name="billing-portal"),
+    path("billing/webhook/", StripeWebhookView.as_view(), name="stripe-webhook"),
     path(
         "organization/invitations/",
         OrganizationInvitationsView.as_view(),
@@ -549,6 +562,8 @@ urlpatterns = [
         GenerateFromTemplateView.as_view(),
         name="document-generate-from-template",
     ),
+    path("import/preview/", CSVImportView.as_view(), name="import-preview"),
+    path("import/confirm/", CSVImportConfirmView.as_view(), name="import-confirm"),
     # Banking
     path("banking/accounts/", BankAccountListCreateView.as_view(), name="banking-accounts"),
     path("banking/accounts/<int:pk>/", BankAccountDetailView.as_view(), name="banking-account-detail"),
@@ -576,7 +591,7 @@ urlpatterns = [
         BulkCategorizeView.as_view(),
         name="banking-bulk-categorize",
     ),
-    path("banking/import-csv/", CSVImportView.as_view(), name="banking-import-csv"),
+    path("banking/import-csv/", BankingCSVImportView.as_view(), name="banking-import-csv"),
     path("banking/rules/", ClassificationRuleListCreateView.as_view(), name="banking-rules"),
     path("banking/rules/<int:pk>/", ClassificationRuleDetailView.as_view(), name="banking-rule-detail"),
     path("banking/auto-classify/", AutoClassifyView.as_view(), name="banking-auto-classify"),
@@ -599,6 +614,7 @@ urlpatterns = [
         SyndicationAnalyticsView.as_view(),
         name="syndication-analytics",
     ),
+    path("ai-usage/summary/", AIUsageSummaryView.as_view(), name="ai-usage-summary"),
     path("api/ai/chat/", AiChatView.as_view(), name="ai-chat"),
     path("api/agent/chat/", AgentChatView.as_view(), name="agent-chat"),
     path("api/agent/chat/history/", AgentChatHistoryView.as_view(), name="agent-chat-history"),

@@ -5,6 +5,7 @@ import {
   Alert,
   Box,
   Button,
+  MenuItem,
   Paper,
   TextField,
   ToggleButton,
@@ -19,16 +20,48 @@ import SEO from "../components/SEO";
 import { isSPDomain } from "../services/domainContext";
 import OnyxLogo from "../components/OnyxLogo";
 
+const PROPERTY_TYPE_OPTIONS = [
+  { value: "multifamily", label: "Multifamily (apartments, duplexes)" },
+  { value: "single_family", label: "Single Family" },
+  { value: "commercial", label: "Commercial (office, retail, industrial)" },
+  { value: "mixed_use", label: "Mixed Use" },
+  { value: "self_storage", label: "Self Storage" },
+  { value: "student_housing", label: "Student Housing" },
+  { value: "short_term_rental", label: "Short-term Rental / Vacation" },
+];
+
+const PORTFOLIO_SIZE_OPTIONS = [
+  "1-10 units",
+  "11-50 units",
+  "51-200 units",
+  "201-500 units",
+  "500+ units",
+];
+
+const REFERRAL_SOURCE_OPTIONS = [
+  "Google Search",
+  "Social Media",
+  "Referral",
+  "Advertisement",
+  "Other",
+];
+
 function Register() {
   const { mode } = useThemeMode();
   const theme = useTheme();
   const isSP = isSPDomain();
   const accent = isSP ? "#14B8A6" : "#7C5CFC";
+  const propertyTypeAccent = "#7C5CFC";
   const [values, setValues] = useState({
     username: "",
     email: "",
     first_name: "",
     last_name: "",
+    company_name: "",
+    phone: "",
+    property_types: [],
+    property_count_range: "",
+    referral_source: "",
     password: "",
     confirm_password: "",
     role: "manager",
@@ -44,13 +77,25 @@ function Register() {
     event.preventDefault();
     setError("");
 
-    const required = ["username", "email", "first_name", "last_name", "password"];
+    const required = [
+      "username",
+      "email",
+      "first_name",
+      "last_name",
+      "company_name",
+      "property_count_range",
+      "password",
+    ];
     required.push("confirm_password");
     for (const key of required) {
       if (!String(values[key] || "").trim()) {
         setError("Please complete all required fields.");
         return;
       }
+    }
+    if (!Array.isArray(values.property_types) || values.property_types.length === 0) {
+      setError("Please complete all required fields.");
+      return;
     }
 
     if (values.password !== values.confirm_password) {
@@ -66,6 +111,11 @@ function Register() {
         email: values.email.trim(),
         first_name: values.first_name.trim(),
         last_name: values.last_name.trim(),
+        company_name: values.company_name.trim(),
+        phone: values.phone.trim(),
+        property_types: values.property_types,
+        property_count_range: values.property_count_range.trim(),
+        referral_source: values.referral_source.trim(),
         password: values.password,
         role: roleMap[values.role] || values.role,
       };
@@ -275,6 +325,105 @@ function Register() {
               fullWidth
               required
             />
+          </Box>
+          <Box sx={{ gridColumn: "1 / -1" }}>
+            <TextField
+              label="Company Name"
+              value={values.company_name}
+              onChange={(event) => setValues((prev) => ({ ...prev, company_name: event.target.value }))}
+              fullWidth
+              required
+            />
+          </Box>
+          <Box sx={{ gridColumn: "1 / -1" }}>
+            <TextField
+              label="Phone Number"
+              type="tel"
+              value={values.phone}
+              onChange={(event) => setValues((prev) => ({ ...prev, phone: event.target.value }))}
+              fullWidth
+            />
+          </Box>
+          <Box sx={{ gridColumn: "1 / -1" }}>
+            <Typography sx={{ fontSize: 12, color: "text.secondary", mb: 0.8 }}>Property Types</Typography>
+            <ToggleButtonGroup
+              value={values.property_types}
+              onChange={(_, nextTypes) => {
+                setValues((prev) => ({
+                  ...prev,
+                  property_types: Array.isArray(nextTypes) ? nextTypes : [],
+                }));
+              }}
+              size="small"
+              sx={{
+                display: "grid",
+                gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))" },
+                gap: 0.8,
+                "& .MuiToggleButton-root": {
+                  justifyContent: "flex-start",
+                  textAlign: "left",
+                  borderRadius: 999,
+                  border: "1px solid",
+                  borderColor: "divider",
+                  color: "text.secondary",
+                  px: 1.2,
+                  py: 0.6,
+                  textTransform: "none",
+                  fontSize: 12,
+                  lineHeight: 1.25,
+                },
+                "& .MuiToggleButton-root.Mui-selected": {
+                  color: propertyTypeAccent,
+                  borderColor: propertyTypeAccent,
+                  bgcolor: alpha(propertyTypeAccent, 0.14),
+                },
+                "& .MuiToggleButton-root.Mui-selected:hover": {
+                  bgcolor: alpha(propertyTypeAccent, 0.2),
+                },
+              }}
+            >
+              {PROPERTY_TYPE_OPTIONS.map((option) => (
+                <ToggleButton key={option.value} value={option.value}>
+                  {option.label}
+                </ToggleButton>
+              ))}
+            </ToggleButtonGroup>
+          </Box>
+          <Box sx={{ gridColumn: "1 / -1" }}>
+            <TextField
+              select
+              label="Portfolio Size"
+              value={values.property_count_range}
+              onChange={(event) =>
+                setValues((prev) => ({ ...prev, property_count_range: event.target.value }))
+              }
+              fullWidth
+              required
+            >
+              {PORTFOLIO_SIZE_OPTIONS.map((option) => (
+                <MenuItem key={option} value={option}>
+                  {option}
+                </MenuItem>
+              ))}
+            </TextField>
+          </Box>
+          <Box sx={{ gridColumn: "1 / -1" }}>
+            <TextField
+              select
+              label="How did you hear about us?"
+              value={values.referral_source}
+              onChange={(event) =>
+                setValues((prev) => ({ ...prev, referral_source: event.target.value }))
+              }
+              fullWidth
+            >
+              <MenuItem value="">Select an option</MenuItem>
+              {REFERRAL_SOURCE_OPTIONS.map((option) => (
+                <MenuItem key={option} value={option}>
+                  {option}
+                </MenuItem>
+              ))}
+            </TextField>
           </Box>
           <Box sx={{ gridColumn: "1 / -1" }}>
             <TextField

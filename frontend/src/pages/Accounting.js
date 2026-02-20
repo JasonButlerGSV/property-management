@@ -562,6 +562,7 @@ const detectImportMapping = (headers = []) => {
 
 function Accounting() {
   const { role } = useUser();
+  const canAccessAccounting = role === "admin" || role === "accountant";
   const theme = useTheme();
   const isDialogMobile = useMediaQuery(theme.breakpoints.down("sm"));
   const navigate = useNavigate();
@@ -2181,16 +2182,16 @@ const [periods, setPeriods] = useState([]);
   );
 
   useEffect(() => {
-    if (role === "admin") {
+    if (canAccessAccounting) {
       loadAll();
     }
-  }, [role]);
+  }, [canAccessAccounting]);
 
   useEffect(() => {
-    if (role === "admin") {
+    if (canAccessAccounting) {
       loadTransactions();
     }
-  }, [txFilters]);
+  }, [canAccessAccounting, txFilters]);
 
   const renderAccountRows = (nodes, depth = 0) => {
     return nodes.flatMap((account) => {
@@ -2313,11 +2314,11 @@ const [periods, setPeriods] = useState([]);
   const canMatchSelection = reconBankSelection.length === 1 && reconBookSelection.length === 1;
   const canExcludeSelection = reconBankSelection.length === 1 && !reconMatchByBank[String(reconBankSelection[0])];
 
-  if (role !== "admin") {
+  if (!canAccessAccounting) {
     return (
       <Paper sx={{ p: 2 }}>
         <Typography variant="body2" color="text.secondary">
-          Accounting is available to landlord accounts only.
+          Accounting is available to admin and accountant accounts only.
         </Typography>
       </Paper>
     );

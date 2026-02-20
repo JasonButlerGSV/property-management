@@ -331,6 +331,29 @@ function Onboarding() {
           This quick setup walks you through your first property, one unit, and an optional first tenant.
         </Typography>
 
+        {step === 0 ? (
+          <Paper
+            variant="outlined"
+            sx={{
+              p: 1.2,
+              mb: 1.5,
+              borderRadius: 1.2,
+              borderColor: "divider",
+              bgcolor: "background.default",
+            }}
+          >
+            <Typography sx={{ fontSize: 13, color: "text.secondary", mb: 1 }}>
+              Choose setup method
+            </Typography>
+            <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
+              <Button variant="contained">Add manually</Button>
+              <Button variant="outlined" onClick={() => navigate("/import")}>
+                Import existing data
+              </Button>
+            </Box>
+          </Paper>
+        ) : null}
+
         <Stepper activeStep={step} alternativeLabel sx={{ mb: 2 }}>
           {ONBOARDING_STEPS.map((label) => (
             <Step key={label}>

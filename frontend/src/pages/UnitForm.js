@@ -86,12 +86,15 @@ function UnitForm() {
   const [unitCount, setUnitCount] = useState(0);
   const [snackbar, setSnackbar] = useState({ open: false, message: "", severity: "success" });
   const [copyLabel, setCopyLabel] = useState("Copy Link");
+  const lowerPlan = String(organization?.plan || "").trim().toLowerCase();
+  const isBasicPlan = lowerPlan === "basic" || lowerPlan === "free" || lowerPlan === "starter";
+  const maxUnits = Number(organization?.max_units || 10);
 
   const checkUnitLimit =
     !isEditMode &&
-    organization?.plan === "free" &&
-    organization?.max_units != null &&
-    unitCount >= Number(organization.max_units);
+    isBasicPlan &&
+    Number.isFinite(maxUnits) &&
+    unitCount >= maxUnits;
 
   const parseApiErrors = (error) => {
     const detail = error?.response?.data;
@@ -222,7 +225,7 @@ function UnitForm() {
     if (checkUnitLimit) {
       setErrors({
         unit_limit:
-          "You've reached the unit limit on your current plan. Upgrade to Pro for unlimited units.",
+          "You've reached the 10-unit limit on the Basic plan. Upgrade to Pro to add more units.",
       });
       return;
     }

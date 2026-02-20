@@ -1,9 +1,9 @@
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
 
-let sessionThemeMode = "dark";
+let sessionThemeMode = "light";
 
 const ThemeModeContext = createContext({
-  mode: "dark",
+  mode: "light",
   toggleTheme: () => {},
 });
 

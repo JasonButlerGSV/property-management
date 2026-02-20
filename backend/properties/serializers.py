@@ -1,6 +1,7 @@
 from django.contrib.auth.models import User
 from django.db.models import Sum, Count
 from django.utils import timezone
+from django.utils.text import slugify
 from datetime import timedelta
 from decimal import Decimal
 from datetime import date
@@ -50,6 +51,7 @@ from .models import (
     WorkOrderNote,
     AgentSkill,
     AgentProfile,
+    CustomSkill,
     AgentTask,
     AgentChatMessage,
     AutoPayEnrollment,
@@ -93,14 +95,23 @@ class OrganizationSerializer(serializers.ModelSerializer):
             "stripe_connect_account_id",
             "stripe_connect_onboarding_complete",
             "stripe_customer_id",
+            "stripe_subscription_id",
+            "stripe_subscription_status",
             "stripe_payment_method_id",
             "stripe_payment_method_last4",
             "stripe_payment_method_brand",
+            "plan_interval",
+            "ai_token_budget",
+            "ai_tokens_used",
+            "ai_token_reset_date",
+            "max_staff_users",
             "absorb_payment_fees",
             "convenience_fee_percentage",
             "convenience_fee_flat",
             "screening_fee_amount",
             "onboarding_completed",
+            "property_count_range",
+            "property_types",
             "member_count",
             "created_at",
             "updated_at",
@@ -332,7 +343,16 @@ class TenantSerializer(serializers.ModelSerializer):
 class UserProfileSerializer(serializers.ModelSerializer):
     class Meta:
         model = UserProfile
-        fields = ["id", "role", "tenant", "tenant_id", "organization", "is_org_admin"]
+        fields = [
+            "id",
+            "role",
+            "tenant",
+            "tenant_id",
+            "organization",
+            "is_org_admin",
+            "phone",
+            "referral_source",
+        ]
         read_only_fields = ["organization", "is_org_admin"]
 
 
@@ -2105,6 +2125,18 @@ class AgentSkillSerializer(serializers.ModelSerializer):
     class Meta:
         model = AgentSkill
         fields = "__all__"
+
+
+class CustomSkillSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = CustomSkill
+        fields = "__all__"
+        read_only_fields = ["key", "created_at", "updated_at"]
+
+    def create(self, validated_data):
+        if not validated_data.get("key"):
+            validated_data["key"] = slugify(validated_data.get("name", "")) or "custom-skill"
+        return super().create(validated_data)
 
 
 class AgentProfileSerializer(serializers.ModelSerializer):
