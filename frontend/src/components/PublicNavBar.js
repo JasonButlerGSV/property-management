@@ -31,9 +31,13 @@ export default function PublicNavBar() {
   const [mobileFeaturesOpen, setMobileFeaturesOpen] = useState(false);
   const [featuresMenuOpen, setFeaturesMenuOpen] = useState(false);
   const isSP = isSPDomain();
-  const featureDropdownIconColor = isSP ? "#14B8A6" : "#7c5cfc";
-  const featureDropdownGlow = isSP ? "0 0 12px rgba(20, 184, 166, 0.8)" : "0 0 12px rgba(124, 92, 252, 0.8)";
-  const featureDropdownShadow = isSP ? "0 0 0 1px rgba(20, 184, 166, 0.15)" : "0 0 0 1px rgba(124, 92, 252, 0.15)";
+  const ctaColor = isSP ? "#14B8A6" : "#6347f5";
+  const ctaHoverColor = isSP ? "#0D9488" : "#5539d9";
+  const featureDropdownIconColor = isSP ? ctaColor : "#7c5cfc";
+  const featureDropdownGlow = isSP ? `0 0 12px ${ctaColor}cc` : "0 0 12px rgba(124, 92, 252, 0.8)";
+  const featureDropdownShadow = isSP ? `0 0 0 1px rgba(20, 184, 166, 0.15)` : "0 0 0 1px rgba(124, 92, 252, 0.15)";
+  const ctaText = isSP ? "Register" : "Get Started Free";
+  const brandText = isSP ? "ONYX SP" : "ONYX PM";
   const theme = useMuiTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("md"));
   const location = useLocation();
@@ -48,7 +52,7 @@ export default function PublicNavBar() {
     { label: "Why Onyx?", href: "/why-onyx" },
     { label: "Pricing", href: "#pricing" },
     { label: "FAQ", href: "#faq" },
-  ];
+  ].filter((link) => !(isSP && link.label === "Browse Listings"));
 
   const handlePricingClick = () => {
     if (location.pathname === "/") {
@@ -102,7 +106,12 @@ export default function PublicNavBar() {
               onClick={(event) => handleNavClick("/", event)}
               sx={{ textDecoration: "none", display: "flex", alignItems: "center", cursor: "pointer", color: "inherit" }}
             >
-              <OnyxLogo variant={isSP ? "sp" : "pm"} size={isMobile ? "small" : "default"} showLabel title="Onyx" />
+              <OnyxLogo
+                variant={isSP ? "sp" : "pm"}
+                size={isMobile ? "small" : "default"}
+                showLabel
+                title={brandText}
+              />
             </MuiLink>
             {isMobile ? (
               <IconButton onClick={() => setMobileMenuOpen(true)} sx={{ color: "#fff" }} aria-label="Open menu">
@@ -237,8 +246,18 @@ export default function PublicNavBar() {
                     </MuiLink>
                   );
                 })}
-                <Button component={Link} to="/login" size="small" sx={{ color: "#fff", fontWeight: 500 }}>
-                  Log In
+                <Button
+                  component={Link}
+                  to="/login"
+                  size="small"
+                  sx={{
+                    color: isSP ? ctaColor : "#fff",
+                    borderColor: isSP ? `${ctaColor}66` : "transparent",
+                    fontWeight: 500,
+                    "&:hover": { color: isSP ? ctaHoverColor : "#fff", borderColor: isSP ? ctaHoverColor : "transparent" },
+                  }}
+                >
+                  Login
                 </Button>
                 <Button
                   component={Link}
@@ -247,11 +266,11 @@ export default function PublicNavBar() {
                   variant="contained"
                   sx={{
                     px: 1.8,
-                    backgroundColor: isSP ? "#14B8A6" : "#6347f5",
-                    "&:hover": { backgroundColor: isSP ? "#0D9488" : "#5539d9" },
+                    backgroundColor: ctaColor,
+                    "&:hover": { backgroundColor: ctaHoverColor },
                   }}
                 >
-                  Get Started Free
+                  {ctaText}
                 </Button>
               </Stack>
             )}
@@ -341,7 +360,7 @@ export default function PublicNavBar() {
             onClick={() => setMobileMenuOpen(false)}
             sx={{ borderRadius: 1, color: "#fff" }}
           >
-            <ListItemText primary="Log In" />
+            <ListItemText primary="Login" />
           </ListItemButton>
           <ListItemButton
             component={Link}
@@ -349,7 +368,7 @@ export default function PublicNavBar() {
             onClick={() => setMobileMenuOpen(false)}
             sx={{ borderRadius: 1, color: "#fff" }}
           >
-            <ListItemText primary="Get Started Free" />
+            <ListItemText primary={ctaText} />
           </ListItemButton>
         </List>
       </Drawer>

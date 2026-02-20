@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { Link as RouterLink } from "react-router-dom";
-import { useThemeMode } from "../services/themeContext";
 import {
   Alert,
   Box,
@@ -10,6 +9,7 @@ import {
   FormControlLabel,
   FormHelperText,
   Link,
+  Divider,
   MenuItem,
   Paper,
   TextField,
@@ -22,8 +22,7 @@ import { alpha } from "@mui/material/styles";
 import { resendVerification } from "../services/api";
 import { register } from "../services/auth";
 import SEO from "../components/SEO";
-import { isSPDomain } from "../services/domainContext";
-import OnyxLogo from "../components/OnyxLogo";
+import { useThemeMode } from "../services/themeContext";
 
 const PROPERTY_TYPE_OPTIONS = [
   { value: "multifamily", label: "Multifamily (apartments, duplexes)" },
@@ -54,9 +53,9 @@ const REFERRAL_SOURCE_OPTIONS = [
 function Register() {
   const { mode } = useThemeMode();
   const theme = useTheme();
-  const isSP = isSPDomain();
-  const accent = isSP ? "#14B8A6" : "#7C5CFC";
-  const propertyTypeAccent = "#7C5CFC";
+  const accent = "#7C5CFC";
+  const propertyTypeAccent = accent;
+  const logoTextColor = mode === "dark" ? "#e8e8ec" : "#111827";
   const [values, setValues] = useState({
     username: "",
     email: "",
@@ -261,14 +260,50 @@ function Register() {
           </RouterLink>
         </Box>
         <Box sx={{ mb: 2 }}>
-          <OnyxLogo
-            variant="baseline"
-            size="large"
-            showLabel={false}
-            textColor={mode === "dark" ? "#e8e8ec" : "#111827"}
-            stoneColor={mode === "dark" ? "#e8e8ec" : "#111827"}
-            title="Onyx"
-          />
+          <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
+            <Box
+              component="svg"
+              xmlns="http://www.w3.org/2000/svg"
+              width={34}
+              height={34}
+              viewBox="0 0 15 20"
+              aria-label="onyx icon"
+              sx={{ display: "block" }}
+            >
+              <rect
+                x="2"
+                y="7.5"
+                width="11"
+                height="11"
+                rx="1.5"
+                transform="rotate(45 7.5 13)"
+                fill={accent}
+              />
+            </Box>
+            <Typography
+              sx={{
+                fontSize: 32,
+                fontWeight: 800,
+                lineHeight: 1,
+                fontFamily:
+                  "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+                letterSpacing: "-0.5px",
+                color: logoTextColor,
+              }}
+            >
+              onyx
+            </Typography>
+            <Divider
+              orientation="vertical"
+              flexItem
+              sx={{
+                height: 28,
+                mx: 1,
+                borderColor: mode === "dark" ? "rgba(255,255,255,0.2)" : "rgba(0,0,0,0.15)",
+              }}
+            />
+            <Typography sx={{ fontSize: 24, fontWeight: 700, color: accent }}>PM</Typography>
+          </Box>
         </Box>
         {error ? (
           <Alert severity="error" sx={{ mb: 2 }}>

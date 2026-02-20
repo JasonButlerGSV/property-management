@@ -70,7 +70,6 @@ import SEO from "./SEO";
 import NotificationBell from "./NotificationBell";
 import CommandCenter from "./CommandCenter";
 import verticalConfig from "../services/verticalConfig";
-import OnyxLogo from "./OnyxLogo";
 import FloatingStone from "./FloatingStone";
 
 const drawerWidth = 190;
@@ -991,14 +990,72 @@ function Layout({ children }) {
                   },
                 }}
               >
-                <OnyxLogo
-                  variant={isFS ? "sp" : "pm"}
-                  size="default"
-                  showLabel
-                  textColor={isDark ? "#e8e8ec" : "#111118"}
-                  labelColor={isDark ? "#888888" : "#666666"}
-                  separatorColor={isDark ? "#3a3a48" : "#d0d0d4"}
-                />
+                <Box
+                  sx={{
+                    display: "flex",
+                    alignItems: "center",
+                    height: 28,
+                  }}
+                >
+                  <svg width={20} height={20} viewBox="0 0 56 56" fill="none" style={{ flexShrink: 0 }}>
+                    <rect
+                      x="28"
+                      y="4"
+                      width="34"
+                      height="34"
+                      rx="5"
+                      transform="rotate(45 28 4)"
+                      fill={isDark ? "#111827" : "#7C3AED"}
+                    />
+                    <rect
+                      x="28"
+                      y="12"
+                      width="22.5"
+                      height="22.5"
+                      rx="3"
+                      transform="rotate(45 28 12)"
+                      fill="none"
+                      stroke="rgba(255,255,255,0.22)"
+                      strokeWidth="1.8"
+                    />
+                  </svg>
+                  <Typography
+                    component="span"
+                    sx={{
+                      ml: 0.8,
+                      color: isDark ? "#e8e8ec" : "#111118",
+                      fontFamily: "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+                      fontWeight: 600,
+                      fontSize: 21,
+                      letterSpacing: "-0.5px",
+                      lineHeight: 1,
+                    }}
+                  >
+                    onyx
+                  </Typography>
+                  <Box
+                    component="span"
+                    sx={{
+                      mx: 1.1,
+                      width: "1px",
+                      height: 20,
+                      backgroundColor: isDark ? "#3a3a48" : "#d0d0d4",
+                    }}
+                  />
+                  <Typography
+                    component="span"
+                    sx={{
+                      color: isDark ? "#888888" : "#666666",
+                      fontFamily: "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+                      fontWeight: 500,
+                      fontSize: 13,
+                      letterSpacing: "1px",
+                      lineHeight: 1,
+                    }}
+                  >
+                    {isFS ? "SP" : "PM"}
+                  </Typography>
+                </Box>
               </Box>
             </Tooltip>
             {orgName ? (

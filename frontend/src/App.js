@@ -63,7 +63,7 @@ import Leads from "./pages/Leads";
 import Vendors from "./pages/Vendors";
 import VendorPortal from "./pages/VendorPortal";
 import VendorRegister from "./pages/VendorRegister";
-import LandingPage from "./pages/LandingPage";
+import OnyxLanding from "./components/LandingPage";
 import ListingsFeature from "./pages/features/ListingsFeature";
 import VerifyEmail from "./pages/VerifyEmail";
 import Onboarding from "./pages/Onboarding";
@@ -100,7 +100,7 @@ import { UserProvider, useUser } from "./services/userContext";
 import { isSPDomain } from "./services/domainContext";
 import { ThemeModeProvider, useThemeMode } from "./services/themeContext";
 
-const SPLandingPage = React.lazy(() => import("./pages/SPLandingPage"));
+const SPLandingPage = React.lazy(() => import("./components/SPLandingPage"));
 const SPRegisterPage = React.lazy(() => import("./pages/SPRegisterPage"));
 const TermsOfService = React.lazy(() => import("./pages/TermsOfService"));
 const PrivacyPolicy = React.lazy(() => import("./pages/PrivacyPolicy"));
@@ -350,6 +350,14 @@ function EnterpriseRoute({ children }) {
   return children;
 }
 
+function RegisterRoute() {
+  const location = useLocation();
+  const queryVertical = new URLSearchParams(location.search).get("vertical");
+  const isSP = queryVertical === "sp" || isSPDomain();
+
+  return isSP ? <SPRegisterPage /> : <Register />;
+}
+
 function AppContent() {
   const { mode } = useThemeMode();
   const theme = createAppTheme(mode);
@@ -363,18 +371,22 @@ function AppContent() {
             <BrowserRouter>
               <Suspense fallback={<CircularProgress size={20} />}>
                 <Routes>
-                <Route path="/" element={showSPDomain ? <SPLandingPage /> : <LandingPage />} />
+                <Route
+                  path="/"
+                  element={showSPDomain ? <SPLandingPage /> : <OnyxLanding />}
+                />
+                <Route path="/sp" element={<SPLandingPage />} />
                 <Route path="/login" element={<Login />} />
                 <Route path="/forgot-password" element={<ForgotPassword />} />
                 <Route path="/reset-password/:uid/:token" element={<ResetPassword />} />
-                <Route path="/register" element={showSPDomain ? <SPRegisterPage /> : <Register />} />
+                <Route path="/register" element={<RegisterRoute />} />
                 <Route path="/terms" element={<TermsOfService />} />
                 <Route path="/privacy" element={<PrivacyPolicy />} />
                 <Route path="/verify-email/:token" element={<VerifyEmail />} />
                 <Route path="/vendor/register/:token" element={<VendorRegister />} />
                 <Route path="/listing/:slug" element={<ListingPublic />} />
                 <Route path="/listing/:slug/apply" element={<ListingApply />} />
-                <Route path="/browse-listings" element={<ListingsIndex />} />
+                {!showSPDomain && <Route path="/browse-listings" element={<ListingsIndex />} />}
                 <Route path="/features/listings" element={<ListingsFeature />} />
                 <Route path="/features/leasing" element={<LeasingFeature />} />
                 <Route path="/features/accounting" element={<AccountingFeature />} />

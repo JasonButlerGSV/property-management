@@ -44,17 +44,15 @@ export function UserProvider({ children }) {
   }, [loading, refreshUser, user]);
 
   const roleRaw = user?.role ? String(user.role).toLowerCase() : null;
-  const role =
+  const role =  
     roleRaw === "owner"
       ? "manager"
       : roleRaw === "staff"
         ? user?.vendor_profile
           ? "vendor"
           : "manager"
-        : roleRaw;
-  const vertical = user?.organization?.vertical
-    ? String(user.organization.vertical).toLowerCase()
-    : null;
+      : roleRaw;
+  const vertical = String(user?.organization?.vertical || "property_management").toLowerCase();
   const isFS = vertical === "field_services";
 
   const value = useMemo(
