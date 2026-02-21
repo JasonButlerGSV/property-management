@@ -92,9 +92,16 @@ class Command(BaseCommand):
         {"first_name": "River Valley", "last_name": "HOA", "company_name": "River Valley HOA", "email": "hoa@rivervalleycommunity.org", "phone": "(865) 555-0661", "address_line1": "400 Community Lane", "city": "Knoxville", "state": "TN", "zip_code": "37922", "source": "commercial"},
         {"first_name": "Willow", "last_name": "Office Building", "company_name": "Willow Office Building LLC", "email": "facilities@willowoffice.com", "phone": "(865) 555-0277", "address_line1": "9 Riverwalk Terrace", "city": "Knoxville", "state": "TN", "zip_code": "37902", "source": "commercial"},
         {"first_name": "Ridge", "last_name": "Retail Center", "company_name": "Ridge Retail Center", "email": "ops@ridgeretail.com", "phone": "(865) 555-0299", "address_line1": "450 Commerce Loop", "city": "Knoxville", "state": "TN", "zip_code": "37931", "source": "commercial"},
+        {"first_name": "Johnson", "last_name": "Residence", "email": "tom@johnsonresidence.com", "phone": "(865) 555-6100", "address_line1": "142 Johnson Drive", "city": "Knoxville", "state": "TN", "zip_code": "37922", "source": "residential"},
+        {"first_name": "Martinez", "last_name": "Commercial", "company_name": "Martinez Commercial", "email": "maintenance@martinezcommercial.com", "phone": "(865) 555-6112", "address_line1": "2110 Commerce Ave", "city": "Knoxville", "state": "TN", "zip_code": "37917", "source": "commercial"},
+        {"first_name": "Oak", "last_name": "Street Apartments", "company_name": "Oak Street Apartments", "email": "admin@oakstreetapartments.com", "phone": "(865) 555-6123", "address_line1": "800 Oak Street", "city": "Knoxville", "state": "TN", "zip_code": "37902", "source": "commercial"},
+        {"first_name": "Riverside", "last_name": "Office Park", "company_name": "Riverside Office Park", "email": "facilities@riversideofficepark.com", "phone": "(865) 555-6134", "address_line1": "1800 Riverside Dr", "city": "Knoxville", "state": "TN", "zip_code": "37902", "source": "commercial"},
+        {"first_name": "Chen", "last_name": "Residence", "email": "home@chenresidence.com", "phone": "(865) 555-6145", "address_line1": "221 Chen Lane", "city": "Knoxville", "state": "TN", "zip_code": "37920", "source": "residential"},
+        {"first_name": "Downtown", "last_name": "Business Center", "company_name": "Downtown Business Center", "email": "facilities@downtownbusinesscenter.com", "phone": "(865) 555-6156", "address_line1": "301 Main Street", "city": "Knoxville", "state": "TN", "zip_code": "37919", "source": "commercial"},
+        {"first_name": "Sunset", "last_name": "Residential Complex", "company_name": "Sunset Residential Complex", "email": "management@sunsetresidential.com", "phone": "(865) 555-6167", "address_line1": "420 Sunset Ave", "city": "Knoxville", "state": "TN", "zip_code": "37924", "source": "commercial"},
     ]
 
-    SERVICE_AGREEMENTS = [
+    LEGACY_SERVICE_AGREEMENTS = [
         {
             "title": "Annual HVAC Maintenance Plan",
             "customer": "Maple Bakery",
@@ -381,11 +388,11 @@ class Command(BaseCommand):
     ]
 
     TECHNICIANS = [
-        {"name": "Mike Rodriguez", "phone": "(865) 555-2201", "email": "mike.rodriguez@premier-plumbing.demo", "category": "hvac", "specialty": "hvac", "status": "available", "years_experience": 5, "hourly_rate": "78.00", "notes": "HVAC lead technician with EPA certification and 5+ years of multi-system repair experience."},
-        {"name": "Sarah Chen", "phone": "(865) 555-2288", "email": "sarah.chen@premier-plumbing.demo", "category": "electrical", "specialty": "electrical", "status": "available", "years_experience": 8, "hourly_rate": "85.00", "notes": "Master electrician with commercial panel and load balancing expertise."},
-        {"name": "James Wilson", "phone": "(865) 555-2341", "email": "james.wilson@premier-plumbing.demo", "category": "plumbing", "specialty": "plumbing", "status": "available", "years_experience": 3, "hourly_rate": "54.00", "notes": "Skilled plumber focused on emergency leaks, drain repair, and backflow checks."},
-        {"name": "Maria Santos", "phone": "(865) 555-2420", "email": "maria.santos@premier-plumbing.demo", "category": "general_maintenance", "specialty": "general", "status": "available", "years_experience": 6, "hourly_rate": "65.00", "notes": "General maintenance specialist for repairs, adjustments, and site-ready troubleshooting."},
-        {"name": "David Kim", "phone": "(865) 555-2477", "email": "david.kim@premier-plumbing.demo", "category": "appliance_repair", "specialty": "appliance", "status": "on_leave", "years_experience": 4, "hourly_rate": "52.00", "notes": "Appliance repair specialist (currently out on leave this week)."},
+        {"name": "Mike Rodriguez", "phone": "(865) 555-2201", "email": "mike.rodriguez@premierservices.com", "category": "hvac", "specialty": "hvac", "status": "available", "years_experience": 5, "hourly_rate": "78.00", "notes": "HVAC specialist for diagnosis and repair, certified service lead."},
+        {"name": "Sarah Chen", "phone": "(865) 555-2365", "email": "sarah.chen@premierservices.com", "category": "electrical", "specialty": "electrical", "status": "available", "years_experience": 8, "hourly_rate": "85.00", "notes": "Electrical systems specialist for panel upgrades and critical load balancing."},
+        {"name": "James Wilson", "phone": "(865) 555-2442", "email": "james.wilson@premierservices.com", "category": "plumbing", "specialty": "plumbing", "status": "available", "years_experience": 3, "hourly_rate": "54.00", "notes": "Commercial-grade plumber for leak repair and emergency response."},
+        {"name": "Maria Santos", "phone": "(865) 555-2480", "email": "maria.santos@premierservices.com", "category": "general_maintenance", "specialty": "general", "status": "available", "years_experience": 6, "hourly_rate": "65.00", "notes": "General maintenance technician for routine repairs and field coordination."},
+        {"name": "David Kim", "phone": "(865) 555-2537", "email": "david.kim@premierservices.com", "category": "appliance_repair", "specialty": "appliance", "status": "on_leave", "years_experience": 4, "hourly_rate": "52.00", "notes": "Appliance repair specialist currently on leave."},
     ]
 
     SERVICE_AGREEMENTS = [
@@ -573,91 +580,136 @@ class Command(BaseCommand):
 
     CAMPAIGNS = [
         {
-            "name": "Spring HVAC Tune-Up Special",
+            "name": "Spring AC Tune-Up Special",
             "campaign_type": Campaign.CAMPAIGN_TYPE_EMAIL,
             "status": Campaign.STATUS_SENT,
-            "subject": "Spring HVAC Tune-Up Special",
-            "body": "Schedule your annual tune-up and keep your home comfortable this season.",
+            "subject": "Spring AC Tune-Up Special",
+            "body": "Keep systems efficient this season with a full AC check and tune-up.",
             "template": "seasonal_maintenance_reminder",
             "audience_type": Campaign.AUDIENCE_TYPE_ALL_CUSTOMERS,
-            "audience_count": 18,
-            "sent_count": 18,
-            "opened_count": 12,
-            "clicked_count": 3,
-            "sent_date_offset_days": -30,
+            "audience_count": 450,
+            "sent_count": 450,
+            "opened_count": 180,
+            "clicked_count": 45,
+            "sent_date_offset_days": -12,
         },
         {
-            "name": "Service Agreement Renewal",
+            "name": "Emergency Service 24/7 Announcement",
             "campaign_type": Campaign.CAMPAIGN_TYPE_EMAIL,
             "status": Campaign.STATUS_SENT,
-            "subject": "Service Agreement Renewal",
-            "body": "Keep your service agreement active and stay protected through the season.",
-            "template": "service_agreement_renewal",
+            "subject": "Emergency Service 24/7 Announcement",
+            "body": "We're now offering expanded emergency response with on-call coverage all day.",
+            "template": "emergency_service_announcement",
             "audience_type": Campaign.AUDIENCE_TYPE_ALL_CUSTOMERS,
-            "audience_count": 5,
-            "sent_count": 5,
-            "opened_count": 4,
-            "clicked_count": 2,
-            "sent_date_offset_days": -14,
+            "audience_count": 800,
+            "sent_count": 800,
+            "opened_count": 320,
+            "clicked_count": 95,
+            "sent_date_offset_days": -7,
         },
         {
-            "name": "Winter Pipe Protection Tips",
-            "campaign_type": Campaign.CAMPAIGN_TYPE_EMAIL_SMS,
-            "status": Campaign.STATUS_SENT,
-            "subject": "Winter Pipe Protection Tips",
-            "body": "Quick steps to avoid frozen pipes before cold weather arrives.",
-            "template": "pipe_protection_tips",
-            "audience_type": Campaign.AUDIENCE_TYPE_ALL_CUSTOMERS,
-            "audience_count": 18,
-            "sent_count": 18,
-            "opened_count": 9,
-            "clicked_count": 1,
-            "sent_date_offset_days": -60,
-        },
-        {
-            "name": "Referral Bonus Program",
-            "campaign_type": Campaign.CAMPAIGN_TYPE_EMAIL,
-            "status": Campaign.STATUS_SCHEDULED,
-            "subject": "Referral Bonus Program",
-            "body": "Refer a friend and both of you can earn a service credit.",
-            "template": "referral_bonus",
-            "audience_type": Campaign.AUDIENCE_TYPE_RECENT_CUSTOMERS,
-            "audience_count": 10,
-            "sent_count": 0,
-            "opened_count": 0,
-            "clicked_count": 0,
-            "scheduled_date_offset_days": 7,
-        },
-        {
-            "name": "Emergency Service Reminder",
-            "campaign_type": Campaign.CAMPAIGN_TYPE_SMS,
-            "status": Campaign.STATUS_DRAFT,
-            "subject": "Emergency Service Reminder",
-            "body": "Your annual reminder for priority emergency service coverage.",
-            "template": "emergency_service",
-            "audience_type": Campaign.AUDIENCE_TYPE_ALL_CUSTOMERS,
-            "sent_count": 0,
-            "opened_count": 0,
-            "clicked_count": 0,
-            "audience_count": 0,
-        },
-        {
-            "name": "Holiday Schedule Notice",
+            "name": "Holiday Maintenance Package",
             "campaign_type": Campaign.CAMPAIGN_TYPE_EMAIL,
             "status": Campaign.STATUS_DRAFT,
-            "subject": "Holiday Schedule Notice",
-            "body": "Here is our updated schedule for the holiday season.",
-            "template": "holiday_schedule",
+            "subject": "Holiday Maintenance Package",
+            "body": "Renew your maintenance plan now and avoid seasonal disruptions.",
+            "template": "holiday_maintenance_package",
             "audience_type": Campaign.AUDIENCE_TYPE_ALL_CUSTOMERS,
+            "audience_count": 0,
             "sent_count": 0,
             "opened_count": 0,
             "clicked_count": 0,
-            "audience_count": 0,
+        },
+    ]
+
+    WORK_ORDERS = [
+        {
+            "title": "Johnson Residence AC Diagnostics and Repair",
+            "customer": "Johnson Residence",
+            "technician": "Mike Rodriguez",
+            "status": WorkOrder.STATUS_COMPLETED,
+            "scheduled_offset_days": -3,
+            "job_type": WorkOrder.JOB_TYPE_REPAIR,
+            "description": "Diagnosed no-cool condition and restored airflow with component replacement and cleaning.",
+            "estimated_cost": "460.00",
+            "actual_cost": "425.00",
+        },
+        {
+            "title": "Martinez Commercial Electrical Panel Upgrade",
+            "customer": "Martinez Commercial",
+            "technician": "Sarah Chen",
+            "status": WorkOrder.STATUS_COMPLETED,
+            "scheduled_offset_days": -1,
+            "job_type": WorkOrder.JOB_TYPE_INSTALL,
+            "description": "Completed panel upgrade and rebalanced tenant circuits.",
+            "estimated_cost": "3200.00",
+            "actual_cost": "3350.00",
+        },
+        {
+            "title": "Oak Street Apartments Pipe Emergency Repair",
+            "customer": "Oak Street Apartments",
+            "technician": "James Wilson",
+            "status": WorkOrder.STATUS_IN_PROGRESS,
+            "scheduled_offset_days": 1,
+            "job_type": WorkOrder.JOB_TYPE_REPAIR,
+            "description": "Replacing burst drain piping in a common-area line.",
+            "estimated_cost": "1500.00",
+        },
+        {
+            "title": "Riverside Office Park AC Preventive Visit",
+            "customer": "Riverside Office Park",
+            "technician": "Mike Rodriguez",
+            "status": WorkOrder.STATUS_IN_PROGRESS,
+            "scheduled_offset_days": 2,
+            "job_type": WorkOrder.JOB_TYPE_MAINTENANCE,
+            "description": "Quarterly preventative maintenance and compressor checks.",
+            "estimated_cost": "1200.00",
+        },
+        {
+            "title": "Chen Residence Kitchen Remodel Rough-In",
+            "customer": "Chen Residence",
+            "technician": "Maria Santos",
+            "status": WorkOrder.STATUS_ASSIGNED,
+            "scheduled_offset_days": 8,
+            "job_type": WorkOrder.JOB_TYPE_INSTALL,
+            "description": "Plumbing fixture pre-run for kitchen remodel project.",
+            "estimated_cost": "4800.00",
+        },
+        {
+            "title": "Downtown Business Center Electrical Safety Walkthrough",
+            "customer": "Downtown Business Center",
+            "technician": "Sarah Chen",
+            "status": WorkOrder.STATUS_ASSIGNED,
+            "scheduled_offset_days": 10,
+            "job_type": WorkOrder.JOB_TYPE_INSPECTION,
+            "description": "Electrical safety inspection and compliance documentation.",
+            "estimated_cost": "950.00",
+        },
+        {
+            "title": "Sunset Residential Complex Grounds Coordination",
+            "customer": "Sunset Residential Complex",
+            "technician": None,
+            "status": WorkOrder.STATUS_ASSIGNED,
+            "scheduled_offset_days": None,
+            "job_type": WorkOrder.JOB_TYPE_SERVICE,
+            "description": "Open work order ready for assignment and scheduling.",
+            "estimated_cost": "300.00",
+        },
+        {
+            "title": "Riverview Medical Center Landscaping Cleanup",
+            "customer": "Riverview Medical Center",
+            "technician": "Maria Santos",
+            "status": WorkOrder.STATUS_ACCEPTED,
+            "scheduled_offset_days": 11,
+            "job_type": WorkOrder.JOB_TYPE_MAINTENANCE,
+            "description": "Pending permit before entry for exterior cleanup scope.",
+            "estimated_cost": "175.00",
         },
     ]
 
     LEAD_SOURCE_MAP = {
         "website": Lead.SOURCE_LISTING,
+        "listing": Lead.SOURCE_LISTING,
         "google": Lead.SOURCE_SOCIAL_MEDIA,
         "email": Lead.SOURCE_EMAIL,
         "phone": Lead.SOURCE_PHONE,
@@ -666,7 +718,8 @@ class Command(BaseCommand):
 
     LEADS = [
         {
-            "name": "Tom Baker — AC not cooling, needs urgent repair",
+            "first_name": "Tom",
+            "last_name": "Baker",
             "source": "phone",
             "status": "hot",
             "phone": "(865) 555-6012",
@@ -680,7 +733,8 @@ class Command(BaseCommand):
             ],
         },
         {
-            "name": "Lisa Park — Wants quote for office electrical upgrade",
+            "first_name": "Lisa",
+            "last_name": "Park",
             "source": "website",
             "status": "warm",
             "phone": "(865) 555-6021",
@@ -694,7 +748,8 @@ class Command(BaseCommand):
             ],
         },
         {
-            "name": "Robert Garcia — Interested in annual maintenance plan",
+            "first_name": "Robert",
+            "last_name": "Garcia",
             "source": "referral",
             "status": "warm",
             "phone": "(865) 555-6034",
@@ -708,7 +763,8 @@ class Command(BaseCommand):
             ],
         },
         {
-            "name": "Jennifer Wu — Commercial kitchen hood installation inquiry",
+            "first_name": "Jennifer",
+            "last_name": "Wu",
             "source": "email",
             "status": "cold",
             "phone": "(865) 555-6043",
@@ -721,7 +777,8 @@ class Command(BaseCommand):
             ],
         },
         {
-            "name": "Mark Thompson — Emergency generator installation",
+            "first_name": "Mark",
+            "last_name": "Thompson",
             "source": "phone",
             "status": "hot",
             "phone": "(865) 555-6059",
@@ -735,7 +792,8 @@ class Command(BaseCommand):
             ],
         },
         {
-            "name": "Amy Nelson — Bathroom renovation plumbing",
+            "first_name": "Amy",
+            "last_name": "Nelson",
             "source": "website",
             "status": "cold",
             "phone": "(865) 555-6066",
@@ -747,6 +805,64 @@ class Command(BaseCommand):
                 {"type": LeadActivity.ACTIVITY_TYPE_EMAIL_SENT, "description": "Sent bathroom renovation plumbing estimate draft via email."},
                 {"type": LeadActivity.ACTIVITY_TYPE_TOUR_SCHEDULED, "description": "Initial walkthrough scheduled for next week."},
             ],
+        },
+    ]
+
+    REVIEW_SEEDS = [
+        {
+            "reviewer_name": "Brandon Hall",
+            "platform": Review.PLATFORM_GOOGLE,
+            "rating": 5,
+            "customer": "Johnson Residence",
+            "work_order": "Johnson Residence AC Diagnostics and Repair",
+            "text": "Great HVAC repair experience. The technician found the issue fast, got the unit cooling again, and left everything spotless.",
+            "days_ago": 14,
+            "status": Review.STATUS_RESPONDED,
+            "response_text": "Thank you for the 5-star review, Brandon. We are glad your home is comfortable again.",
+        },
+        {
+            "reviewer_name": "Monica Hayes",
+            "platform": Review.PLATFORM_YELP,
+            "rating": 4,
+            "customer": "Oak Street Apartments",
+            "work_order": "Oak Street Apartments Pipe Emergency Repair",
+            "text": "Technician work was excellent, but scheduling took longer than we hoped because permit coordination slipped by a day.",
+            "days_ago": 26,
+            "status": Review.STATUS_NEW,
+            "response_text": "",
+        },
+        {
+            "reviewer_name": "Aaron Wells",
+            "platform": Review.PLATFORM_GOOGLE,
+            "rating": 5,
+            "customer": "Riverside Office Park",
+            "work_order": "Riverside Office Park AC Preventive Visit",
+            "text": "Emergency response team handled the outage immediately and had the building climate stabilized within two hours.",
+            "days_ago": 39,
+            "status": Review.STATUS_RESPONDED,
+            "response_text": "Thank you, Aaron. We are glad the emergency response met your timeline.",
+        },
+        {
+            "reviewer_name": "Leah Morgan",
+            "platform": Review.PLATFORM_FACEBOOK,
+            "rating": 3,
+            "customer": "Martinez Commercial",
+            "work_order": "Martinez Commercial Electrical Panel Upgrade",
+            "text": "Service was fine and professional, but pricing was a bit higher than we expected after add-ons were added.",
+            "days_ago": 52,
+            "status": Review.STATUS_NEW,
+            "response_text": "",
+        },
+        {
+            "reviewer_name": "Daniel Ruiz",
+            "platform": Review.PLATFORM_GOOGLE,
+            "rating": 5,
+            "customer": "Chen Residence",
+            "work_order": "Chen Residence Kitchen Remodel Rough-In",
+            "text": "Great annual maintenance contract support. They communicated before each visit and kept the work fully documented.",
+            "days_ago": 71,
+            "status": Review.STATUS_RESPONDED,
+            "response_text": "Thank you for trusting us for your maintenance plan, Daniel.",
         },
     ]
 
@@ -777,17 +893,28 @@ class Command(BaseCommand):
         pythonparser.add_argument(
             "--only",
             type=str,
-            help="Seed only a specific section: reviews, campaigns, marketing, leads, agreements",
+            help="Seed only a specific section: reviews, campaigns, marketing, leads, agreements, technicians, estimates, work_orders",
         )
 
     def handle(self, *args, **options):
         random.seed(2026)
         only = (options.get("only") or "").strip().lower()
 
-        if only and only not in {"reviews", "campaigns", "marketing", "leads", "agreements"}:
+        valid_sections = {
+            "reviews",
+            "campaigns",
+            "marketing",
+            "leads",
+            "agreements",
+            "technicians",
+            "estimates",
+            "work_orders",
+        }
+
+        if only and only not in valid_sections:
             self.stdout.write(
                 self.style.ERROR(
-                    "Invalid --only value. Use one of: reviews, campaigns, marketing, leads, agreements."
+                    "Invalid --only value. Use one of: reviews, campaigns, marketing, leads, agreements, technicians, estimates, work_orders."
                 )
             )
             return
@@ -810,38 +937,48 @@ class Command(BaseCommand):
 
             if not full_seed:
                 customers = list(Customer.objects.filter(organization=organization))
-                if not customers:
-                    only_warning_message = "No existing customers found for the organization. "
-                    if only == "agreements":
-                        only_warning_message += (
-                            "Service agreements will be skipped without matching customers."
-                        )
-                    else:
-                        only_warning_message += "Reviews will be seeded without customer links."
-                    self.stdout.write(
-                        self.style.WARNING(
-                            only_warning_message
-                        )
-                    )
+                work_orders = list(WorkOrder.objects.filter(organization=organization).order_by("id"))
+                items = list(PricebookItem.objects.filter(organization=organization))
+                vendors = list(Vendor.objects.filter(organization=organization))
 
-                work_orders = list(
-                    WorkOrder.objects.filter(organization=organization).order_by("id")
-                )
-                if only in {"reviews", "marketing"}:
+                if only == "reviews":
+                    if not customers:
+                        customers = self._seed_customers(organization)
+                    if not work_orders:
+                        if not items:
+                            categories = self._seed_categories(organization)
+                            items = self._seed_pricebook_items(organization, categories)
+                        if not vendors:
+                            vendors = self._seed_technicians(organization=organization)
+                        demo_fs_user = self._get_demo_fs_user(organization)
+                        work_orders = self._seed_work_orders(
+                            organization=organization,
+                            customers=customers,
+                            items=items,
+                            vendors=vendors,
+                            assigned_user=demo_fs_user,
+                        )
                     reviews = self._seed_reviews(
                         organization=organization,
                         customers=customers,
                         work_orders=work_orders,
                     )
                     self.stdout.write(self.style.SUCCESS(f"Created {len(reviews)} reviews."))
+                    return
 
                 if only in {"campaigns", "marketing"}:
                     campaigns = self._seed_campaigns(organization=organization)
                     self.stdout.write(self.style.SUCCESS(f"Created {len(campaigns)} campaigns."))
+                    return
+
                 if only == "leads":
                     leads = self._seed_leads(organization=organization)
                     self.stdout.write(self.style.SUCCESS(f"Created {len(leads)} leads."))
+                    return
+
                 if only == "agreements":
+                    if not customers:
+                        customers = self._seed_customers(organization)
                     agreements = self._seed_service_agreements(
                         organization=organization,
                         customers=customers,
@@ -849,10 +986,67 @@ class Command(BaseCommand):
                     self.stdout.write(
                         self.style.SUCCESS(f"Created {len(agreements)} service agreements.")
                     )
-                return
+                    return
+
+                if only == "technicians":
+                    technicians = self._seed_technicians(organization=organization)
+                    self.stdout.write(
+                        self.style.SUCCESS(f"Created {len(technicians)} technicians.")
+                    )
+                    return
+
+                if only == "estimates":
+                    if not customers:
+                        customers = self._seed_customers(organization)
+                    if not items:
+                        categories = self._seed_categories(organization)
+                        items = self._seed_pricebook_items(organization, categories)
+                    completed_work_orders = [
+                        work_order
+                        for work_order in work_orders
+                        if work_order.status == WorkOrder.STATUS_COMPLETED
+                    ]
+                    estimates = self._seed_estimates(
+                        organization=organization,
+                        customers=customers,
+                        items=items,
+                        completed_work_orders=completed_work_orders,
+                    )
+                    self.stdout.write(
+                        self.style.SUCCESS(f"Created {len(estimates)} estimates.")
+                    )
+                    return
+
+                if only == "work_orders":
+                    if not customers:
+                        customers = self._seed_customers(organization)
+                    if not items:
+                        categories = self._seed_categories(organization)
+                        items = self._seed_pricebook_items(organization, categories)
+                    if not vendors:
+                        vendors = self._seed_technicians(organization=organization)
+                    demo_fs_user = self._get_demo_fs_user(organization)
+                    if demo_fs_user is None:
+                        self.stdout.write(
+                            self.style.WARNING(
+                                "Demo SP user not found. Assigned jobs will remain unassigned."
+                            )
+                        )
+                    work_orders = self._seed_work_orders(
+                        organization=organization,
+                        customers=customers,
+                        items=items,
+                        vendors=vendors,
+                        assigned_user=demo_fs_user,
+                    )
+                    self.stdout.write(
+                        self.style.SUCCESS(f"Created {len(work_orders)} work orders.")
+                    )
+                    return
 
             customers = self._seed_customers(organization)
             leads = self._seed_leads(organization=organization)
+            technicians = self._seed_technicians(organization=organization)
             categories = self._seed_categories(organization)
             items = self._seed_pricebook_items(organization, categories)
 
@@ -871,29 +1065,20 @@ class Command(BaseCommand):
                 )
 
             estimates = self._seed_estimates(organization, customers, items, completed_work_orders)
-
-            existing_work_order_count = WorkOrder.objects.filter(organization=organization).count()
-            if existing_work_order_count > 5:
+            demo_fs_user = self._get_demo_fs_user(organization)
+            if demo_fs_user is None:
                 self.stdout.write(
                     self.style.WARNING(
-                        "Work orders already exist for this organization. Skipping work order seed."
+                        "Demo SP user not found. Assigned jobs will remain unassigned."
                     )
                 )
-                work_orders = []
-            else:
-                demo_fs_user = self._get_demo_fs_user(organization)
-                if demo_fs_user is None:
-                    self.stdout.write(
-                        self.style.WARNING(
-                "Demo SP user not found. Assigned jobs will remain unassigned."
-                        )
-                    )
-                work_orders = self._seed_work_orders(
-                    organization=organization,
-                    customers=customers,
-                    items=items,
-                    assigned_user=demo_fs_user,
-                )
+            work_orders = self._seed_work_orders(
+                organization=organization,
+                customers=customers,
+                items=items,
+                vendors=technicians,
+                assigned_user=demo_fs_user,
+            )
 
             reviews = self._seed_reviews(
                 organization=organization,
@@ -905,22 +1090,49 @@ class Command(BaseCommand):
             self.stdout.write(self.style.SUCCESS(f"Created {len(customers)} SP customers."))
             self.stdout.write(self.style.SUCCESS(f"Created {len(categories)} pricebook categories."))
             self.stdout.write(self.style.SUCCESS(f"Created {len(items)} pricebook items."))
+            self.stdout.write(self.style.SUCCESS(f"Created {len(technicians)} technicians."))
             self.stdout.write(self.style.SUCCESS(f"Created {len(estimates)} estimates."))
             self.stdout.write(self.style.SUCCESS(f"Created {len(work_orders)} work orders."))
             self.stdout.write(self.style.SUCCESS(f"Created {len(reviews)} reviews."))
             self.stdout.write(self.style.SUCCESS(f"Created {len(campaigns)} campaigns."))
             self.stdout.write(self.style.SUCCESS(f"Created {len(leads)} leads."))
 
+            agreements = self._seed_service_agreements(
+                organization=organization,
+                customers=customers,
+            )
+            self.stdout.write(
+                self.style.SUCCESS(f"Created {len(agreements)} service agreements.")
+            )
+
     def _resolve_organization(self):
-        return (
-            Organization.objects.filter(name="Premier Plumbing Co.", vertical=Organization.VERTICAL_FS)
+        target_name = "Premier Plumbing Co."
+        target_vertical = "field_services"
+
+        organization = (
+            Organization.objects.filter(name=target_name, vertical=target_vertical)
             .order_by("id")
             .first()
-            or Organization.objects.filter(vertical=Organization.VERTICAL_FS).order_by("id").first()
         )
 
+        if organization is None:
+            organization = Organization.objects.filter(
+                name=target_name,
+                owner__username="demo-fs",
+            ).order_by("id").first()
+
+        if organization is None:
+            organization = Organization.objects.filter(
+                vertical=target_vertical,
+            ).order_by("id").first()
+
+        if organization and organization.vertical != target_vertical:
+            organization.vertical = target_vertical
+            organization.save(update_fields=["vertical"])
+
+        return organization
+
     def _seed_service_agreements(self, organization, customers):
-        ServiceAgreement.objects.filter(organization=organization).delete()
         created = []
 
         customer_map = {}
@@ -945,25 +1157,40 @@ class Command(BaseCommand):
                 continue
 
             total = Decimal(str(payload["total"]))
-            agreement = ServiceAgreement.objects.create(
+            agreement, created_flag = ServiceAgreement.objects.get_or_create(
                 organization=organization,
                 customer=customer,
-                agreement_number=f"SA-{index:04d}",
                 title=payload["title"],
-                description=payload.get("description", ""),
-                status=payload["status"],
-                frequency=payload["frequency"],
-                start_date=payload["start_date"],
-                end_date=payload["end_date"],
-                next_service_date=payload.get("next_service_date"),
-                subtotal=total,
-                tax_amount=Decimal("0.00"),
-                total=total,
-                auto_renew=payload["auto_renew"],
-                notes=payload.get("notes", ""),
-                customer_message=payload.get("customer_message", ""),
+                defaults={
+                    "agreement_number": f"SA-{index:04d}",
+                    "description": payload.get("description", ""),
+                    "status": payload["status"],
+                    "frequency": payload["frequency"],
+                    "start_date": payload["start_date"],
+                    "end_date": payload["end_date"],
+                    "next_service_date": payload.get("next_service_date"),
+                    "subtotal": total,
+                    "tax_amount": Decimal("0.00"),
+                    "total": total,
+                    "auto_renew": payload["auto_renew"],
+                    "notes": payload.get("notes", ""),
+                    "customer_message": payload.get("customer_message", ""),
+                },
             )
 
+            agreement.agreement_number = agreement.agreement_number or f"SA-{index:04d}"
+            agreement.description = payload.get("description", "")
+            agreement.status = payload["status"]
+            agreement.frequency = payload["frequency"]
+            agreement.start_date = payload["start_date"]
+            agreement.end_date = payload["end_date"]
+            agreement.next_service_date = payload.get("next_service_date")
+            agreement.subtotal = total
+            agreement.tax_amount = Decimal("0.00")
+            agreement.total = total
+            agreement.auto_renew = payload["auto_renew"]
+            agreement.notes = payload.get("notes", "")
+            agreement.customer_message = payload.get("customer_message", "")
             agreement.created_at = timezone.make_aware(
                 datetime.combine(
                     agreement.start_date
@@ -972,8 +1199,26 @@ class Command(BaseCommand):
                 ),
                 timezone.get_current_timezone(),
             )
-            agreement.save(update_fields=["created_at"])
+            agreement.save(
+                update_fields=[
+                    "agreement_number",
+                    "description",
+                    "status",
+                    "frequency",
+                    "start_date",
+                    "end_date",
+                    "next_service_date",
+                    "subtotal",
+                    "tax_amount",
+                    "total",
+                    "auto_renew",
+                    "notes",
+                    "customer_message",
+                    "created_at",
+                ]
+            )
 
+            agreement.lines.all().delete()
             for sort_order, line_payload in enumerate(payload.get("lines", [])):
                 item_name = line_payload.get("pricebook_name") or line_payload["description"]
                 item_name_normalized = item_name.lower()
@@ -1005,34 +1250,57 @@ class Command(BaseCommand):
         return created
 
     def _seed_leads(self, organization):
+        LeadActivity.objects.filter(lead__organization=organization).delete()
         Lead.objects.filter(organization=organization).delete()
+
         now = timezone.now()
+        created_by = self._get_demo_fs_user(organization)
         created = []
 
         for payload in self.LEADS:
-            name_parts = payload["name"].split(maxsplit=1)
-            first_name = name_parts[0]
-            last_name = name_parts[1] if len(name_parts) > 1 else name_parts[0]
             status = payload["status"]
             status_data = self.LEAD_STATUS_MAP[status]
+            first_name = payload["first_name"]
+            last_name = payload["last_name"]
+            source_key = payload.get("source")
+            source = self.LEAD_SOURCE_MAP.get(source_key, Lead.SOURCE_OTHER)
 
-            lead = Lead.objects.create(
+            lead, _ = Lead.objects.get_or_create(
                 organization=organization,
                 first_name=first_name,
                 last_name=last_name,
-                email=payload["email"],
-                phone=payload["phone"],
-                source=self.LEAD_SOURCE_MAP[payload["source"]],
-                stage=status_data["stage"],
-                priority=status_data["priority"],
-                notes=payload["notes"],
+                defaults={
+                    "email": payload.get("email", ""),
+                    "phone": payload.get("phone", ""),
+                    "source": source,
+                    "stage": status_data["stage"],
+                    "priority": status_data["priority"],
+                    "notes": payload.get("notes", ""),
+                },
             )
+            lead.email = payload.get("email", "")
+            lead.phone = payload.get("phone", "")
+            lead.source = source
+            lead.stage = status_data["stage"]
+            lead.priority = status_data["priority"]
+            lead.notes = payload.get("notes", "")
             lead.created_at = now - timedelta(
-                days=payload["days_ago"],
-                hours=payload["hours_ago"],
+                days=payload.get("days_ago", 0),
+                hours=payload.get("hours_ago", 0),
                 minutes=random.randint(0, 59),
             )
-            lead.save(update_fields=["created_at"])
+            lead.save(update_fields=["email", "phone", "source", "stage", "priority", "notes", "created_at"])
+
+            for activity_payload in payload.get("activities", []):
+                LeadActivity.objects.create(
+                    lead=lead,
+                    created_by=created_by,
+                    activity_type=activity_payload["type"],
+                    description=activity_payload["description"],
+                    subject=activity_payload.get("subject", ""),
+                    body=activity_payload.get("body", ""),
+                )
+
             created.append(lead)
 
         return created
@@ -1049,6 +1317,51 @@ class Command(BaseCommand):
             or Campaign.objects.filter(organization=organization).exists()
         )
 
+    def _seed_technicians(self, organization):
+        created = []
+        for payload in self.TECHNICIANS:
+            status = payload.get("status", "available")
+            vendor_payload = {
+                "phone": payload["phone"],
+                "email": payload["email"],
+                "category": payload["category"],
+                "specialty": payload["specialty"],
+                "hourly_rate": Decimal(str(payload["hourly_rate"])),
+                "is_active": status == "available",
+                "notes": (
+                    f"{payload.get('years_experience', '0')} years experience. "
+                    f"Status: {status} — {payload.get('notes', '').strip()}"
+                ),
+            }
+            vendor, created_flag = Vendor.objects.get_or_create(
+                organization=organization,
+                name=payload["name"],
+                defaults=vendor_payload,
+            )
+
+            if not created_flag:
+                vendor.phone = vendor_payload["phone"]
+                vendor.email = vendor_payload["email"]
+                vendor.category = vendor_payload["category"]
+                vendor.specialty = vendor_payload["specialty"]
+                vendor.hourly_rate = vendor_payload["hourly_rate"]
+                vendor.is_active = vendor_payload["is_active"]
+                vendor.notes = vendor_payload["notes"]
+                vendor.save(
+                    update_fields=[
+                        "phone",
+                        "email",
+                        "category",
+                        "specialty",
+                        "hourly_rate",
+                        "is_active",
+                        "notes",
+                    ]
+                )
+
+            created.append(vendor)
+        return created
+
     def _seed_customers(self, organization):
         customers = []
         for payload in self.CUSTOMERS:
@@ -1060,7 +1373,7 @@ class Command(BaseCommand):
                 "city": payload.get("city", ""),
                 "state": payload.get("state", ""),
                 "zip_code": payload.get("zip_code", ""),
-                            "notes": "SP Demo customer",
+                "notes": "SP Demo customer",
                 "source": payload.get("source", "direct"),
                 "email": payload.get("email", ""),
             }
@@ -1202,150 +1515,187 @@ class Command(BaseCommand):
 
     def _seed_estimates(self, organization, customers, items, completed_work_orders):
         now = timezone.now()
-        created = []
-        estimate_titles_by_status = {
-            "draft": [
-                "Kitchen & Bathroom Pipe Replacement",
-                "Bathroom Remodel Plumbing - 2 Full Baths",
-                "Grease Trap Installation & Kitchen Plumbing",
-            ],
-            "sent": [
-                "Water Softener System Installation",
-                "Emergency Pipe Repair - Warehouse Section B",
-                "Sewer Line Camera Inspection & Repair",
-            ],
-            "approved": [
-                "Commercial Water Heater Installation",
-                "Commercial Restroom Fixture Replacement",
-            ],
-            "declined": [
-                "Tankless Water Heater Upgrade",
-            ],
-            "converted": [
-                "Backflow Prevention Testing - 3 Buildings",
-            ],
+        item_map = {item.name.lower(): item for item in items}
+        customer_map = {}
+        for customer in customers:
+            customer_map[customer.full_name.lower()] = customer
+            if customer.company_name:
+                customer_map[customer.company_name.lower()] = customer
+
+        status_map = {
+            "approved": Estimate.STATUS_APPROVED,
+            "sent": Estimate.STATUS_SENT,
+            "draft": Estimate.STATUS_DRAFT,
+            "completed": Estimate.STATUS_CONVERTED,
+            "declined": Estimate.STATUS_DECLINED,
         }
 
-        for status, count in self.FS_STATUS_PLAN:
-            for idx in range(1, count + 1):
-                customer = random.choice(customers)
-                title = estimate_titles_by_status[status][idx - 1]
-                estimate = Estimate.objects.create(
-                    organization=organization,
-                    customer=customer,
-                    title=title,
-                    description=f"Seeded {status} estimate for {customer.full_name}.",
-                    status=status,
-                    job_address_line1=customer.address_line1,
-                    job_address_line2=customer.address_line2,
-                    job_city=customer.city,
-                    job_state=customer.state,
-                    job_zip_code=customer.zip_code,
-                    valid_until=(now + timedelta(days=random.randint(14, 60))).date(),
-                    notes="SP Demo estimate",
-                    customer_message="Thank you for choosing our field services team.",
+        created = []
+
+        for payload in self.ESTIMATE_SEEDS:
+            customer = customer_map.get(payload["customer"].lower())
+            if customer is None:
+                self.stdout.write(
+                    self.style.WARNING(
+                        f"Skipping estimate '{payload['title']}'. Customer '{payload['customer']}' was not found."
+                    )
+                )
+                continue
+
+            target_total = Decimal(str(payload["total"]))
+            status_label = payload.get("status_label", payload["status"])
+            estimate_status = status_map.get(status_label, payload["status"])
+
+            estimate, _ = Estimate.objects.get_or_create(
+                organization=organization,
+                customer=customer,
+                title=payload["title"],
+                defaults={
+                    "description": f"{payload.get('title', 'Estimate')} for {customer.full_name}.",
+                    "status": estimate_status,
+                    "job_address_line1": customer.address_line1,
+                    "job_address_line2": customer.address_line2,
+                    "job_city": customer.city,
+                    "job_state": customer.state,
+                    "job_zip_code": customer.zip_code,
+                    "notes": payload.get("address_note", ""),
+                    "customer_message": "Thank you for choosing our field service team.",
+                    "valid_until": (now + timedelta(days=30)).date(),
+                },
+            )
+
+            estimate.description = f"{payload.get('title', 'Estimate')} for {customer.full_name}."
+            estimate.status = estimate_status
+            estimate.job_address_line1 = customer.address_line1
+            estimate.job_address_line2 = customer.address_line2
+            estimate.job_city = customer.city
+            estimate.job_state = customer.state
+            estimate.job_zip_code = customer.zip_code
+            estimate.notes = payload.get("address_note", "")
+            estimate.customer_message = "Thank you for choosing our field service team."
+            estimate.valid_until = now.date() + timedelta(days=30)
+
+            self._apply_status_timestamps(estimate, estimate_status, now)
+
+            if estimate_status == Estimate.STATUS_CONVERTED and completed_work_orders:
+                estimate.converted_job = completed_work_orders[0]
+
+            estimate.lines.all().delete()
+            for sort_order, line_name in enumerate(payload.get("line_items", [])[:4], start=0):
+                pricebook_item = item_map.get(line_name.lower())
+                quantity = Decimal("1.00")
+                if pricebook_item is not None:
+                    quantity = self._line_quantity(pricebook_item.unit_type)
+                    line_unit_price = pricebook_item.unit_price
+                    is_taxable = pricebook_item.is_taxable
+                    tax_rate = pricebook_item.tax_rate
+                else:
+                    line_unit_price = Decimal("0.00")
+                    tax_rate = Decimal("0.00")
+                    is_taxable = False
+
+                EstimateLine.objects.create(
+                    estimate=estimate,
+                    pricebook_item=pricebook_item,
+                    description=line_name,
+                    quantity=quantity,
+                    unit_price=line_unit_price,
+                    tax_rate=tax_rate,
+                    is_taxable=is_taxable,
+                    sort_order=sort_order,
                 )
 
-                for sort_order, item in enumerate(
-                    random.sample(items, k=random.randint(2, min(5, len(items))))
-                ):
-                    EstimateLine.objects.create(
-                        estimate=estimate,
-                        pricebook_item=item,
-                        description=item.name,
-                        quantity=self._line_quantity(item.unit_type),
-                        unit_price=item.unit_price,
-                        tax_rate=item.tax_rate,
-                        is_taxable=item.is_taxable,
-                        sort_order=sort_order,
-                    )
-
-                self._apply_status_timestamps(estimate, status, now)
-
-                if status == "converted" and completed_work_orders:
-                    estimate.converted_job = random.choice(completed_work_orders)
-
-                estimate.recalculate_totals()
-                update_fields = ["subtotal", "tax_amount", "total"]
-                if estimate.sent_at:
-                    update_fields.append("sent_at")
-                if estimate.viewed_at:
-                    update_fields.append("viewed_at")
-                if estimate.approved_at:
-                    update_fields.append("approved_at")
-                if estimate.declined_at:
-                    update_fields.append("declined_at")
-                if estimate.converted_job_id:
-                    update_fields.append("converted_job")
-                estimate.save(update_fields=update_fields)
-                created.append(estimate)
+            estimate.recalculate_totals()
+            # enforce requested amount while still keeping seeded line items
+            estimate.subtotal = target_total
+            estimate.tax_amount = Decimal("0.00")
+            estimate.total = target_total
+            estimate.save(
+                update_fields=[
+                    "description",
+                    "status",
+                    "job_address_line1",
+                    "job_address_line2",
+                    "job_city",
+                    "job_state",
+                    "job_zip_code",
+                    "notes",
+                    "customer_message",
+                    "valid_until",
+                    "sent_at",
+                    "viewed_at",
+                    "approved_at",
+                    "declined_at",
+                    "converted_job",
+                    "subtotal",
+                    "tax_amount",
+                    "total",
+                ]
+            )
+            created.append(estimate)
 
         return created
 
     def _seed_reviews(self, *, organization, customers, work_orders):
         Review.objects.filter(organization=organization).delete()
-
-        ratings = []
-        for rating, count in self.REVIEW_RATING_WEIGHTS:
-            ratings.extend([rating] * count)
-
-        platforms = []
-        for platform, count in self.REVIEW_PLATFORM_WEIGHTS:
-            platforms.extend([platform] * count)
-
-        random.shuffle(ratings)
-        random.shuffle(platforms)
-        response_review_indexes = set(random.sample(range(len(ratings)), 10))
-
         now = timezone.now()
-        created = []
-        work_order_choices = list(work_orders)
+        customer_map = {customer.full_name.lower(): customer for customer in customers}
+        work_order_map = {work_order.title.lower(): work_order for work_order in work_orders}
 
-        for index in range(len(ratings)):
-            customer = (
-                random.choice(customers)
-                if customers and random.random() < 0.9
-                else None
-            )
-            reviewer_name = (
-                customer.full_name
-                if customer and random.random() < 0.8
-                else random.choice(self.REVIEWER_NAMES)
-            )
+        created = []
+        for payload in self.REVIEW_SEEDS:
+            customer_name = payload.get("customer", "").lower()
+            work_order_name = payload.get("work_order", "").lower()
+            customer = customer_map.get(customer_name)
+            work_order = work_order_map.get(work_order_name)
 
             review_date = now - timedelta(
-                days=random.randint(0, 89),
-                hours=random.randint(0, 23),
+                days=payload.get("days_ago", 0),
+                hours=random.randint(0, 12),
                 minutes=random.randint(0, 59),
             )
+            response_date = None
+            response_text = payload.get("response_text", "")
+            if payload.get("status") == Review.STATUS_RESPONDED:
+                response_date = review_date + timedelta(hours=4, minutes=random.randint(0, 45))
+                if response_date > now:
+                    response_date = now
 
-            payload = {
-                "organization": organization,
-                "customer": customer,
-                "work_order": random.choice(work_order_choices) if (
-                    work_order_choices and random.random() < 0.5
-                ) else None,
-                "platform": platforms[index % len(platforms)],
-                "rating": ratings[index],
-                "review_text": random.choice(self.REVIEW_TEXT_BY_RATING[ratings[index]]),
-                "reviewer_name": reviewer_name,
-                "review_date": review_date,
-            }
-
-            if index in response_review_indexes:
-                payload["status"] = Review.STATUS_RESPONDED
-                payload["response_text"] = random.choice(self.REVIEW_RESPONSE_TEXTS)
-                payload["response_date"] = review_date + timedelta(
-                    hours=random.randint(2, 72),
-                    minutes=random.randint(0, 30),
-                )
-                if payload["response_date"] > now:
-                    payload["response_date"] = now
-            else:
-                payload["status"] = Review.STATUS_NEW
-                payload["response_text"] = ""
-
-            review = Review.objects.create(**payload)
+            review, _ = Review.objects.get_or_create(
+                organization=organization,
+                reviewer_name=payload["reviewer_name"],
+                review_date=review_date,
+                defaults={
+                    "customer": customer,
+                    "work_order": work_order,
+                    "platform": payload["platform"],
+                    "rating": payload["rating"],
+                    "review_text": payload["text"],
+                    "status": payload["status"],
+                    "response_text": response_text,
+                    "response_date": response_date,
+                },
+            )
+            review.customer = customer
+            review.work_order = work_order
+            review.platform = payload["platform"]
+            review.rating = payload["rating"]
+            review.review_text = payload["text"]
+            review.status = payload["status"]
+            review.response_text = response_text
+            review.response_date = response_date
+            review.save(
+                update_fields=[
+                    "customer",
+                    "work_order",
+                    "platform",
+                    "rating",
+                    "review_text",
+                    "status",
+                    "response_text",
+                    "response_date",
+                ]
+            )
             created.append(review)
 
         return created
@@ -1353,8 +1703,6 @@ class Command(BaseCommand):
     def _seed_campaigns(self, organization):
         now = timezone.now()
         created = []
-        Campaign.objects.filter(organization=organization).delete()
-
         for payload in self.CAMPAIGNS:
             campaign_payload = dict(payload)
             sent_date_offset_days = campaign_payload.pop("sent_date_offset_days", None)
@@ -1386,167 +1734,137 @@ class Command(BaseCommand):
 
         return created
 
-    def _seed_work_orders(self, *, organization, customers, items, assigned_user=None):
-        if not customers or not items:
+    def _seed_work_orders(self, *, organization, customers, items, vendors, assigned_user=None):
+        if not customers:
             return []
 
         now = timezone.now()
         today = timezone.localdate(now)
-        current_week_start = today - timedelta(days=today.weekday())
-        current_week_end = current_week_start + timedelta(days=6)
-        previous_week_start = current_week_start - timedelta(days=7)
-        previous_week_end = current_week_start - timedelta(days=1)
+        customer_map = {}
+        for customer in customers:
+            customer_map[customer.full_name.lower()] = customer
+            if customer.company_name:
+                customer_map[customer.company_name.lower()] = customer
+
+        vendor_map = {
+            vendor.name.lower(): vendor for vendor in vendors
+        }
 
         created = []
-        completed_jobs = []
+        completed = []
+        for index, payload in enumerate(self.WORK_ORDERS, start=1):
+            customer_name = payload["customer"].lower()
+            customer = customer_map.get(customer_name)
+            if customer is None:
+                self.stdout.write(
+                    self.style.WARNING(
+                        f"Skipping work order '{payload['title']}'. Customer '{payload['customer']}' was not found."
+                    )
+                )
+                continue
 
-        today_count = random.randint(3, 4)
-        tomorrow_count = random.randint(4, 5)
-        rest_week_count = random.randint(3, 4)
-        unassigned_count = random.randint(3, 4)
-        completed_last_week_count = random.randint(2, 3)
+            technician_name = payload.get("technician")
+            vendor = None if not technician_name else vendor_map.get(technician_name.lower())
+            status = payload["status"]
+            duration_minutes = random.randint(90, 180)
+            offset_days = payload.get("scheduled_offset_days")
+            scheduled_at = None
+            scheduled_end = None
+            if offset_days is not None:
+                scheduled_at = self._build_scheduled_datetime(today + timedelta(days=offset_days))
+                scheduled_end = scheduled_at + timedelta(minutes=duration_minutes)
 
-        today_statuses = [
-            WorkOrder.STATUS_ASSIGNED,
-            WorkOrder.STATUS_IN_PROGRESS,
-            WorkOrder.STATUS_COMPLETED,
-        ]
-
-        rest_week_days = [
-            day
-            for day in [today + timedelta(days=offset) for offset in range(2, 7)]
-            if day <= current_week_end
-        ]
-        if not rest_week_days:
-            rest_week_days = [today + timedelta(days=offset) for offset in range(2, 2 + rest_week_count)]
-
-        for index in range(today_count):
-            status = (
-                today_statuses[index]
-                if index < len(today_statuses)
-                else random.choice(today_statuses)
-            )
-            job = self._seed_single_work_order(
+            work_order, created_flag = WorkOrder.objects.get_or_create(
                 organization=organization,
-                customers=customers,
-                items=items,
-                scheduled_date=today,
-                assigned_to=assigned_user,
-                status=status,
+                title=payload["title"],
+                defaults={
+                    "customer": customer,
+                    "assigned_to": None,
+                    "vendor": vendor,
+                    "status": status,
+                    "description": payload["description"],
+                    "priority": WorkOrder.PRIORITY_MEDIUM,
+                    "estimated_duration_minutes": duration_minutes,
+                    "scheduled_date": scheduled_at,
+                    "scheduled_end": scheduled_end,
+                    "completed_date": (scheduled_end if status == WorkOrder.STATUS_COMPLETED else None),
+                    "completed_by": (assigned_user if status == WorkOrder.STATUS_COMPLETED else None),
+                    "job_type": payload.get("job_type", WorkOrder.JOB_TYPE_SERVICE),
+                    "job_address_line1": customer.address_line1,
+                    "job_address_line2": customer.address_line2,
+                    "job_city": customer.city,
+                    "job_state": customer.state,
+                    "job_zip_code": customer.zip_code,
+                    "estimated_cost": Decimal(str(payload["estimated_cost"])),
+                    "actual_cost": Decimal(str(payload.get("actual_cost", "0.00"))),
+                    "landlord_notes": f"Seeded SP work order #{index}.",
+                    "vendor_notes": payload["description"],
+                },
             )
-            created.append(job)
+
+            work_order.customer = customer
+            work_order.assigned_to = None if technician_name is None else assigned_user
+            work_order.vendor = vendor
+            work_order.status = status
+            work_order.description = payload["description"]
+            work_order.priority = WorkOrder.PRIORITY_MEDIUM
+            work_order.estimated_duration_minutes = duration_minutes
+            work_order.scheduled_date = scheduled_at
+            work_order.scheduled_end = scheduled_end
+            work_order.completed_date = (
+                scheduled_end
+                if status == WorkOrder.STATUS_COMPLETED
+                else None
+            )
+            work_order.completed_by = assigned_user if status == WorkOrder.STATUS_COMPLETED else None
+            work_order.job_type = payload.get("job_type", WorkOrder.JOB_TYPE_SERVICE)
+            work_order.job_address_line1 = customer.address_line1
+            work_order.job_address_line2 = customer.address_line2
+            work_order.job_city = customer.city
+            work_order.job_state = customer.state
+            work_order.job_zip_code = customer.zip_code
+            work_order.estimated_cost = Decimal(str(payload["estimated_cost"]))
+            if payload.get("actual_cost") is not None:
+                work_order.actual_cost = Decimal(str(payload["actual_cost"]))
+            else:
+                work_order.actual_cost = None
+            work_order.landlord_notes = f"Seeded SP work order #{index}."
+            work_order.vendor_notes = payload["description"]
+            work_order.save(
+                update_fields=[
+                    "customer",
+                    "assigned_to",
+                    "vendor",
+                    "status",
+                    "description",
+                    "priority",
+                    "estimated_duration_minutes",
+                    "scheduled_date",
+                    "scheduled_end",
+                    "completed_date",
+                    "completed_by",
+                    "job_type",
+                    "job_address_line1",
+                    "job_address_line2",
+                    "job_city",
+                    "job_state",
+                    "job_zip_code",
+                    "estimated_cost",
+                    "actual_cost",
+                    "landlord_notes",
+                    "vendor_notes",
+                ]
+            )
+
+            created.append(work_order)
             if status == WorkOrder.STATUS_COMPLETED:
-                completed_jobs.append(job)
+                completed.append(work_order)
 
-        for _ in range(tomorrow_count):
-            job = self._seed_single_work_order(
-                organization=organization,
-                customers=customers,
-                items=items,
-                scheduled_date=today + timedelta(days=1),
-                assigned_to=assigned_user,
-                status=WorkOrder.STATUS_ASSIGNED,
-            )
-            created.append(job)
-
-        for _ in range(rest_week_count):
-            job = self._seed_single_work_order(
-                organization=organization,
-                customers=customers,
-                items=items,
-                scheduled_date=random.choice(rest_week_days),
-                assigned_to=assigned_user,
-                status=random.choice([WorkOrder.STATUS_ASSIGNED, WorkOrder.STATUS_IN_PROGRESS]),
-            )
-            created.append(job)
-
-        for _ in range(unassigned_count):
-            job = self._seed_single_work_order(
-                organization=organization,
-                customers=customers,
-                items=items,
-                scheduled_date=None,
-                assigned_to=None,
-                status=WorkOrder.STATUS_ASSIGNED,
-                force_unassigned=True,
-            )
-            created.append(job)
-
-        for _ in range(completed_last_week_count):
-            job = self._seed_single_work_order(
-                organization=organization,
-                customers=customers,
-                items=items,
-                scheduled_date=self._random_date_between(previous_week_start, previous_week_end),
-                assigned_to=assigned_user,
-                status=WorkOrder.STATUS_COMPLETED,
-            )
-            created.append(job)
-            completed_jobs.append(job)
-
-        notes_added = False
-        for job in completed_jobs:
-            if random.random() < 0.6:
+        if completed:
+            for job in completed:
                 self._seed_work_order_notes(job, assigned_user)
-                notes_added = True
-
-        if completed_jobs and not notes_added:
-            self._seed_work_order_notes(random.choice(completed_jobs), assigned_user)
 
         return created
-
-    def _seed_single_work_order(
-        self,
-        *,
-        organization,
-        customers,
-        items,
-        scheduled_date,
-        assigned_to,
-        status,
-        force_unassigned=False,
-    ):
-        customer = random.choice(customers)
-        selected_item = random.choice(items)
-        duration_minutes = random.randint(30, 180)
-        priority = self._weighted_choice(self.WORK_ORDER_PRIORITY_WEIGHTS)
-
-        scheduled_at = None
-        scheduled_end = None
-        if scheduled_date:
-            scheduled_at = self._build_scheduled_datetime(scheduled_date)
-            scheduled_end = scheduled_at + timedelta(minutes=duration_minutes)
-
-        completed_date = None
-        completed_by = None
-        if status == WorkOrder.STATUS_COMPLETED:
-            completed_date = scheduled_end or scheduled_at or timezone.now()
-            completed_by = assigned_to
-
-        work_order = WorkOrder.objects.create(
-            organization=organization,
-            customer=customer,
-            assigned_to=None if force_unassigned else assigned_to,
-            title=selected_item.name,
-            description=f"Seeded SP work order for {customer.full_name}.",
-            priority=priority,
-            status=status,
-            estimated_duration_minutes=duration_minutes,
-            scheduled_date=scheduled_at,
-            scheduled_end=scheduled_end,
-            completed_date=completed_date,
-            completed_by=completed_by,
-            job_type=random.choice(self.WORK_ORDER_JOB_TYPES),
-            job_address_line1=customer.address_line1,
-            job_address_line2=customer.address_line2,
-            job_city=customer.city,
-            job_state=customer.state,
-            job_zip_code=customer.zip_code,
-            estimated_cost=selected_item.unit_price,
-            landlord_notes="Seeded Service Pro work order",
-            vendor_notes="Seeded work order for schedule demo",
-        )
-        return work_order
 
     def _seed_work_order_notes(self, work_order, author):
         note_count = random.randint(1, 2)

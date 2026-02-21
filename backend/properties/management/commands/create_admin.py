@@ -67,6 +67,10 @@ class Command(BaseCommand):
         else:
             created_org_msg = False
 
+        if not organization.onboarding_completed:
+            organization.onboarding_completed = True
+            organization.save(update_fields=["onboarding_completed"])
+
         profile.role = UserProfile.ROLE_ADMIN
         profile.tenant = None
         profile.is_org_admin = True
@@ -820,6 +824,7 @@ class Command(BaseCommand):
                 "owner": fs_user,
                 "name": fs_org_name,
                 "vertical": Organization.VERTICAL_FS,
+                "onboarding_completed": True,
             },
         )
         self.stdout.write(f"Demo SP organization: {'created' if fs_org_created else 'already exists'}")
