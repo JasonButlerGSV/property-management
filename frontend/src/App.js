@@ -64,6 +64,7 @@ import Vendors from "./pages/Vendors";
 import VendorPortal from "./pages/VendorPortal";
 import VendorRegister from "./pages/VendorRegister";
 import OnyxLanding from "./components/LandingPage";
+import CorporateHomePage from "./pages/CorporateHomePage";
 import ListingsFeature from "./pages/features/ListingsFeature";
 import VerifyEmail from "./pages/VerifyEmail";
 import Onboarding from "./pages/Onboarding";
@@ -98,7 +99,7 @@ import OwnerFinancials from "./pages/owner/OwnerFinancials";
 import OwnerStatements from "./pages/owner/OwnerStatements";
 import OwnerDocuments from "./pages/owner/OwnerDocuments";
 import { UserProvider, useUser } from "./services/userContext";
-import { isSPDomain } from "./services/domainContext";
+import { isSPDomain, isCorporateDomain } from "./services/domainContext";
 import { ThemeModeProvider, useThemeMode } from "./services/themeContext";
 
 const SPLandingPage = React.lazy(() => import("./components/SPLandingPage"));
@@ -364,6 +365,7 @@ function AppContent() {
   const { mode } = useThemeMode();
   const theme = createAppTheme(mode);
   const showSPDomain = isSPDomain();
+  const showCorporateDomain = isCorporateDomain();
 
   return (
     <ThemeProvider theme={theme}>
@@ -375,8 +377,10 @@ function AppContent() {
                 <Routes>
                 <Route
                   path="/"
-                  element={showSPDomain ? <SPLandingPage /> : <OnyxLanding />}
+                  element={showCorporateDomain ? <CorporateHomePage /> : showSPDomain ? <SPLandingPage /> : <OnyxLanding />}
                 />
+                <Route path="/corporate" element={<CorporateHomePage />} />
+                <Route path="/ai" element={<CorporateHomePage />} />
                 <Route path="/sp" element={<SPLandingPage />} />
                 <Route path="/sp/about" element={<SPAboutPage />} />
                 <Route path="/login" element={<Login />} />
