@@ -108,10 +108,14 @@ function Login() {
     } catch (requestError) {
       const status = requestError?.response?.status;
       const payload = requestError?.response?.data || {};
-      if (status === 403 && payload?.needs_verification) {
+      if (status === 403 && payload?.code === "email_not_verified") {
         setNeedsVerification(true);
         setVerificationEmail(payload.email || values.username || "");
-        setError(payload.error || "Please verify your email before logging in.");
+        setError(payload.detail || "Please verify your email before logging in.");
+      } else if (status === 403 && payload?.needs_verification) {
+        setNeedsVerification(true);
+        setVerificationEmail(payload.email || values.username || "");
+        setError(payload.detail || payload.error || "Please verify your email before logging in.");
       } else if (payload?.detail) {
         setError(payload.detail);
       } else {

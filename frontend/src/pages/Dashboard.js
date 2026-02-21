@@ -1639,6 +1639,10 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     let active = true;
 
     const loadAiBudgetState = async () => {
+      if (!isLandlord) {
+        return;
+      }
+
       const explicitExceeded = Boolean(
         organization?.ai_token_budget_exceeded ??
         organization?.ai_budget_exceeded ??
@@ -1687,6 +1691,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     user?.ai_budget_exceeded,
     user?.ai_token_budget,
     user?.ai_token_budget_exceeded,
+    isLandlord,
     user?.ai_token_monthly_budget,
   ]);
 
@@ -1764,9 +1769,8 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   }, [normalizeTask]);
 
   const loadDashboardData = useCallback(async () => {
-    setTaskLoading(true);
-    await loadTasks();
-  }, [loadTasks]);
+    await Promise.all([loadTasks(), loadAgentProfiles()]);
+  }, [loadAgentProfiles, loadTasks]);
 
   const loadAgentProfiles = useCallback(async () => {
     setProfilesLoading(true);
@@ -1786,11 +1790,6 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     if (!isLandlord) return;
     loadDashboardData();
   }, [isLandlord, loadDashboardData]);
-
-  useEffect(() => {
-    if (!isLandlord) return;
-    loadAgentProfiles();
-  }, [isLandlord, loadAgentProfiles]);
 
   useEffect(() => {
     if (!isLandlord) return;

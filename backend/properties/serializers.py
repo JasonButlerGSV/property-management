@@ -425,7 +425,29 @@ class MaintenanceRequestSerializer(serializers.ModelSerializer):
         ]
 
     def get_latest_work_order_status(self, obj):
-        latest_status = obj.work_orders.values_list("status", flat=True).first()
+        cached_work_orders = getattr(obj, "_prefetched_objects_cache", {}).get("work_orders")
+        if cached_work_orders is not None:
+            latest_status = None
+            latest_status_at = None
+            for work_order in cached_work_orders:
+                sort_value = work_order.updated_at or work_order.created_at
+                if sort_value is None:
+                    continue
+
+                if latest_status_at is None or sort_value > latest_status_at:
+                    latest_status_at = sort_value
+                    latest_status = work_order.status
+
+            if latest_status_at is not None:
+                return latest_status
+            if cached_work_orders:
+                return getattr(cached_work_orders[0], "status", None)
+
+        latest_status = (
+            obj.work_orders.order_by("-updated_at", "-created_at", "-id")
+            .values_list("status", flat=True)
+            .first()
+        )
         return latest_status or None
 
 
@@ -463,6 +485,9 @@ class MessageSerializer(serializers.ModelSerializer):
     def get_recipient_tenant_has_account(self, obj):
         if not obj.recipient_tenant_id:
             return None
+        annotated = getattr(obj, "recipient_tenant_has_account", None)
+        if annotated is not None:
+            return bool(annotated)
         return UserProfile.objects.filter(tenant=obj.recipient_tenant).exists()
 
     def validate(self, attrs):

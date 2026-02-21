@@ -43,7 +43,12 @@ def _active_lease_for_tenant(tenant):
     if not tenant:
         return None
     today = timezone.localdate()
-    queryset = Lease.objects.filter(tenant=tenant, is_active=True).select_related("unit", "unit__property")
+    queryset = Lease.objects.filter(tenant=tenant, is_active=True).select_related(
+        "organization",
+        "organization__owner",
+        "unit",
+        "unit__property",
+    )
     current = queryset.filter(start_date__lte=today, end_date__gte=today).order_by("-start_date").first()
     if current:
         return current

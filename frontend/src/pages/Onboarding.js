@@ -16,14 +16,30 @@ import {
 import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
 import CloudUploadRoundedIcon from "@mui/icons-material/CloudUploadRounded";
 import { useThemeMode } from "../services/themeContext";
-import { createProperty, createTenant, createUnit, updateOrganization } from "../services/api";
+import {
+  createCustomer,
+  createPricebookCategory,
+  createPricebookItem,
+  createProperty,
+  createTenant,
+  createUnit,
+  updateOrganization,
+} from "../services/api";
 import SEO from "../components/SEO";
+import { useUser } from "../services/userContext";
 
-const ONBOARDING_STEPS = [
+const PM_ONBOARDING_STEPS = [
   "Getting started",
   "Add your first property",
   "Add your first unit",
   "Optional - add tenant",
+  "Done",
+];
+
+const SP_ONBOARDING_STEPS = [
+  "Welcome",
+  "Add your first customer",
+  "Set up your pricebook",
   "Done",
 ];
 
@@ -55,6 +71,24 @@ const initialTenantForm = {
   lastName: "",
   email: "",
   phone: "",
+};
+
+const initialCustomerForm = {
+  firstName: "",
+  lastName: "",
+  email: "",
+  phone: "",
+};
+
+const initialPricebookCategoryForm = {
+  name: "",
+  description: "",
+};
+
+const initialPricebookItemForm = {
+  name: "",
+  description: "",
+  unitPrice: "",
 };
 
 const parseErrorMessage = (error) => {
@@ -90,22 +124,59 @@ function toPositiveNumber(value) {
 function Onboarding() {
   const navigate = useNavigate();
   const { mode } = useThemeMode();
+  const { refreshUser, isFS } = useUser();
   const [step, setStep] = useState(0);
   const [propertyForm, setPropertyForm] = useState(initialPropertyForm);
   const [unitForm, setUnitForm] = useState(initialUnitForm);
   const [tenantForm, setTenantForm] = useState(initialTenantForm);
+  const [customerForm, setCustomerForm] = useState(initialCustomerForm);
+  const [pricebookCategoryForm, setPricebookCategoryForm] = useState(initialPricebookCategoryForm);
+  const [pricebookItemForm, setPricebookItemForm] = useState(initialPricebookItemForm);
   const [property, setProperty] = useState(null);
   const [unit, setUnit] = useState(null);
   const [tenant, setTenant] = useState(null);
+  const [customer, setCustomer] = useState(null);
+  const [pricebookCategory, setPricebookCategory] = useState(null);
+  const [pricebookItem, setPricebookItem] = useState(null);
   const [tenantSkipped, setTenantSkipped] = useState(false);
   const [validationErrors, setValidationErrors] = useState({});
   const [statusMessage, setStatusMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
   const [loading, setLoading] = useState(false);
 
-  const accent = mode === "dark" ? "#14B8A6" : "#7C5CFC";
+  const steps = isFS ? SP_ONBOARDING_STEPS : PM_ONBOARDING_STEPS;
+  const dashboardPath = isFS ? "/fs/dashboard" : "/dashboard";
+  const accent = isFS ? "#14B8A6" : mode === "dark" ? "#14B8A6" : "#7C5CFC";
 
   const validateStep = () => {
+    if (isFS && step === 1) {
+      const errors = {};
+      if (!customerForm.firstName.trim()) {
+        errors.firstName = "Customer first name is required.";
+      }
+      if (!customerForm.lastName.trim()) {
+        errors.lastName = "Customer last name is required.";
+      }
+      setValidationErrors(errors);
+      return Object.keys(errors).length === 0;
+    }
+
+    if (isFS && step === 2) {
+      const errors = {};
+      if (!pricebookCategoryForm.name.trim()) {
+        errors.pricebookCategoryName = "Category name is required.";
+      }
+      if (!pricebookItemForm.name.trim()) {
+        errors.pricebookItemName = "Item name is required.";
+      }
+      const unitPrice = Number(pricebookItemForm.unitPrice);
+      if (pricebookItemForm.unitPrice.trim() && !Number.isFinite(unitPrice)) {
+        errors.pricebookItemPrice = "Item price must be a valid number.";
+      }
+      setValidationErrors(errors);
+      return Object.keys(errors).length === 0;
+    }
+
     if (step === 1) {
       const errors = {};
       if (!propertyForm.name.trim()) {
@@ -185,7 +256,8 @@ function Onboarding() {
   };
 
   const handleNext = async () => {
-    if (step < 1 || step > 3) {
+    const lastStepBeforeDone = isFS ? 2 : 3;
+    if (step < 1 || step > lastStepBeforeDone) {
       return;
     }
 
@@ -199,6 +271,53 @@ function Onboarding() {
     setLoading(true);
 
     try {
+      if (isFS) {
+        if (step === 1) {
+          const response = await createCustomer({
+            first_name: customerForm.firstName.trim(),
+            last_name: customerForm.lastName.trim(),
+            email: customerForm.email.trim(),
+            phone: customerForm.phone.trim(),
+          });
+
+          setCustomer(response?.data || null);
+          setStatusMessage("Great. Your customer was created. Add the first pricebook category.");
+          setStep(2);
+          return;
+        }
+
+        if (step === 2) {
+          const categoryResponse = await createPricebookCategory({
+            name: pricebookCategoryForm.name.trim(),
+            description: pricebookCategoryForm.description.trim(),
+          });
+
+          const category = categoryResponse?.data || null;
+          const categoryId = category?.id || categoryResponse?.data?.category_id;
+          if (!categoryId) {
+            setErrorMessage("Could not create the pricebook category. Please try again.");
+            return;
+          }
+
+          const itemResponse = await createPricebookItem({
+            name: pricebookItemForm.name.trim(),
+            description: pricebookItemForm.description.trim(),
+            category: categoryId,
+            unit_type: "each",
+            unit_price: Number(pricebookItemForm.unitPrice || 0),
+            is_taxable: true,
+            is_active: true,
+          });
+
+          setPricebookCategory(category);
+          setPricebookItem(itemResponse?.data || null);
+          setStatusMessage("Great. Your pricebook is ready. Setup is complete.");
+          setStep(3);
+        }
+
+        return;
+      }
+
       if (step === 1) {
         const response = await createProperty({
           name: propertyForm.name.trim(),
@@ -261,7 +380,9 @@ function Onboarding() {
     setErrorMessage("");
     setStatusMessage("");
     setValidationErrors({});
-    setTenantSkipped(false);
+    if (!isFS) {
+      setTenantSkipped(false);
+    }
     setStep((current) => Math.max(current - 1, 0));
   };
 
@@ -280,10 +401,16 @@ function Onboarding() {
     setPropertyForm(initialPropertyForm);
     setUnitForm(initialUnitForm);
     setTenantForm(initialTenantForm);
+    setCustomerForm(initialCustomerForm);
+    setPricebookCategoryForm(initialPricebookCategoryForm);
+    setPricebookItemForm(initialPricebookItemForm);
     setTenantSkipped(false);
     setProperty(null);
     setUnit(null);
     setTenant(null);
+    setCustomer(null);
+    setPricebookCategory(null);
+    setPricebookItem(null);
     setValidationErrors({});
     setErrorMessage("");
     setStatusMessage("");
@@ -295,9 +422,10 @@ function Onboarding() {
 
     try {
       await updateOrganization({ onboarding_completed: true });
-      navigate("/dashboard", { replace: true });
+      await refreshUser();
+      navigate(dashboardPath, { replace: true });
     } catch {
-      navigate("/dashboard", { replace: true });
+      navigate(dashboardPath, { replace: true });
     } finally {
       setLoading(false);
     }
@@ -314,7 +442,11 @@ function Onboarding() {
     >
       <SEO
         title="Onboarding"
-        description="Set up your first property, unit, and tenant for your new Onyx PM workspace."
+        description={
+          isFS
+            ? "Set up your first customer and pricebook for your new Onyx Service Pro workspace."
+            : "Set up your first property, unit, and tenant for your new Onyx PM workspace."
+        }
       />
 
       <Paper
@@ -334,14 +466,16 @@ function Onboarding() {
             mb: 0.5,
           }}
         >
-          Get your portfolio started
+          {isFS ? "Get your Service Pro started" : "Get your portfolio started"}
         </Typography>
         <Typography sx={{ color: "text.secondary", mb: 1.4 }}>
-          This quick setup walks you through your first property, one unit, and an optional first tenant.
+          {isFS
+            ? "This quick setup walks you through your first customer and pricebook to get your team working quickly."
+            : "This quick setup walks you through your first property, one unit, and an optional first tenant."}
         </Typography>
 
         <Stepper activeStep={step} alternativeLabel sx={{ mb: 2 }}>
-          {ONBOARDING_STEPS.map((label) => (
+          {steps.map((label) => (
             <Step key={label}>
               <StepLabel>{label}</StepLabel>
             </Step>
@@ -361,39 +495,8 @@ function Onboarding() {
         ) : null}
 
         {step === 0 ? (
-          <Box sx={{ display: "grid", gap: 1.2 }}>
-            <Typography sx={{ fontWeight: 600, fontSize: 18 }}>
-              How would you like to get started?
-            </Typography>
-            <Box
-              sx={{
-                display: "grid",
-                gap: 1.2,
-                gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" },
-              }}
-            >
-              <Paper
-                variant="outlined"
-                sx={{
-                  p: 1.5,
-                  borderRadius: 1.2,
-                  borderColor: "divider",
-                  display: "grid",
-                  gap: 1,
-                }}
-              >
-                <CloudUploadRoundedIcon sx={{ color: accent }} />
-                <Typography sx={{ fontWeight: 600 }}>Import existing data</Typography>
-                <Typography sx={{ color: "text.secondary", fontSize: 14 }}>
-                  Already using another property management system? Import your properties,
-                  tenants, and leases from a CSV file.
-                </Typography>
-                <Box>
-                  <Button variant="outlined" onClick={() => navigate("/import")}>
-                    Import Data
-                  </Button>
-                </Box>
-              </Paper>
+          isFS ? (
+            <Box sx={{ display: "grid", gap: 1.2 }}>
               <Paper
                 variant="outlined"
                 sx={{
@@ -405,9 +508,10 @@ function Onboarding() {
                 }}
               >
                 <AutoAwesomeRoundedIcon sx={{ color: accent }} />
-                <Typography sx={{ fontWeight: 600 }}>Start fresh</Typography>
+                <Typography sx={{ fontWeight: 600 }}>Welcome to Onyx Service Pro</Typography>
                 <Typography sx={{ color: "text.secondary", fontSize: 14 }}>
-                  Set up your first property manually. We'll walk you through it step by step.
+                  Start by adding your first customer, then create a service category and item in your
+                  pricebook.
                 </Typography>
                 <Box>
                   <Button variant="contained" onClick={() => setStep(1)}>
@@ -415,229 +519,98 @@ function Onboarding() {
                   </Button>
                 </Box>
               </Paper>
+              <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
+                <Button
+                  variant="text"
+                  size="small"
+                  onClick={handleFinish}
+                  disabled={loading}
+                  sx={{ textTransform: "none", color: "text.secondary" }}
+                >
+                  {loading ? <CircularProgress size={16} /> : "Skip setup for now \u2192"}
+                </Button>
+              </Box>
             </Box>
-            <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
-              <Button
-                variant="text"
-                size="small"
-                onClick={handleFinish}
-                disabled={loading}
-                sx={{ textTransform: "none", color: "text.secondary" }}
+          ) : (
+            <Box sx={{ display: "grid", gap: 1.2 }}>
+              <Typography sx={{ fontWeight: 600, fontSize: 18 }}>
+                How would you like to get started?
+              </Typography>
+              <Box
+                sx={{
+                  display: "grid",
+                  gap: 1.2,
+                  gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" },
+                }}
               >
-                {loading ? <CircularProgress size={16} /> : "Skip setup for now \u2192"}
-              </Button>
+                <Paper
+                  variant="outlined"
+                  sx={{
+                    p: 1.5,
+                    borderRadius: 1.2,
+                    borderColor: "divider",
+                    display: "grid",
+                    gap: 1,
+                  }}
+                >
+                  <CloudUploadRoundedIcon sx={{ color: accent }} />
+                  <Typography sx={{ fontWeight: 600 }}>Import existing data</Typography>
+                  <Typography sx={{ color: "text.secondary", fontSize: 14 }}>
+                    Already using another property management system? Import your properties,
+                    tenants, and leases from a CSV file.
+                  </Typography>
+                  <Box>
+                    <Button variant="outlined" onClick={() => navigate("/import")}>
+                      Import Data
+                    </Button>
+                  </Box>
+                </Paper>
+                <Paper
+                  variant="outlined"
+                  sx={{
+                    p: 1.5,
+                    borderRadius: 1.2,
+                    borderColor: "divider",
+                    display: "grid",
+                    gap: 1,
+                  }}
+                >
+                  <AutoAwesomeRoundedIcon sx={{ color: accent }} />
+                  <Typography sx={{ fontWeight: 600 }}>Start fresh</Typography>
+                  <Typography sx={{ color: "text.secondary", fontSize: 14 }}>
+                    Set up your first property manually. We'll walk you through it step by step.
+                  </Typography>
+                  <Box>
+                    <Button variant="contained" onClick={() => setStep(1)}>
+                      Continue
+                    </Button>
+                  </Box>
+                </Paper>
+              </Box>
+              <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
+                <Button
+                  variant="text"
+                  size="small"
+                  onClick={handleFinish}
+                  disabled={loading}
+                  sx={{ textTransform: "none", color: "text.secondary" }}
+                >
+                  {loading ? <CircularProgress size={16} /> : "Skip setup for now \u2192"}
+                </Button>
+              </Box>
             </Box>
-          </Box>
+          )
         ) : null}
 
         {step === 1 ? (
-          <Box sx={{ display: "grid", gap: 1.2 }}>
-            <TextField
-              label="Property name"
-              fullWidth
-              value={propertyForm.name}
-              onChange={(event) =>
-                setPropertyForm((previous) => ({ ...previous, name: event.target.value }))
-              }
-              error={Boolean(validationErrors.name)}
-              helperText={validationErrors.name}
-              required
-            />
-            <TextField
-              label="Address"
-              fullWidth
-              value={propertyForm.address}
-              onChange={(event) =>
-                setPropertyForm((previous) => ({ ...previous, address: event.target.value }))
-              }
-              error={Boolean(validationErrors.address)}
-              helperText={validationErrors.address}
-              required
-            />
-            <Box
-              sx={{
-                display: "grid",
-                gap: 1,
-                gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" },
-              }}
-            >
-              <TextField
-                label="City"
-                value={propertyForm.city}
-                onChange={(event) =>
-                  setPropertyForm((previous) => ({ ...previous, city: event.target.value }))
-                }
-                error={Boolean(validationErrors.city)}
-                helperText={validationErrors.city}
-                required
-              />
-              <TextField
-                label="State"
-                value={propertyForm.state}
-                onChange={(event) =>
-                  setPropertyForm((previous) => ({ ...previous, state: event.target.value }))
-                }
-                error={Boolean(validationErrors.state)}
-                helperText={validationErrors.state}
-                required
-              />
-              <TextField
-                label="ZIP code"
-                value={propertyForm.zipCode}
-                onChange={(event) =>
-                  setPropertyForm((previous) => ({ ...previous, zipCode: event.target.value }))
-                }
-                error={Boolean(validationErrors.zipCode)}
-                helperText={validationErrors.zipCode}
-                required
-              />
-              <TextField
-                select
-                label="Property type"
-                value={propertyForm.propertyType}
-                onChange={(event) =>
-                  setPropertyForm((previous) => ({
-                    ...previous,
-                    propertyType: event.target.value,
-                  }))
-                }
-              >
-                {PROPERTY_TYPES.map((option) => (
-                  <MenuItem key={option.value} value={option.value}>
-                    {option.label}
-                  </MenuItem>
-                ))}
-              </TextField>
-              <TextField
-                label="Planned unit count"
-                value={propertyForm.unitCount}
-                onChange={(event) =>
-                  setPropertyForm((previous) => ({ ...previous, unitCount: event.target.value }))
-                }
-                error={Boolean(validationErrors.unitCount)}
-                helperText={
-                  validationErrors.unitCount ||
-                  "Plan capacity only for your setup. You can add more units later."
-                }
-                required
-              />
-            </Box>
-            <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
-              <Button
-                size="small"
-                variant="contained"
-                onClick={handleNext}
-                disabled={loading}
-                sx={{ background: `linear-gradient(90deg, ${accent}, ${accent}d9)`, color: "#fff" }}
-              >
-                {loading ? <CircularProgress size={16} /> : "Continue to unit"}
-              </Button>
-            </Box>
-          </Box>
-        ) : null}
-
-        {step === 2 ? (
-          <Box sx={{ display: "grid", gap: 1.2 }}>
-            <Typography sx={{ color: "text.secondary", fontSize: 13 }}>
-              Property selected: {property?.name || "your property"}
-            </Typography>
-            <TextField
-              label="Unit number"
-              fullWidth
-              value={unitForm.unitNumber}
-              onChange={(event) =>
-                setUnitForm((previous) => ({ ...previous, unitNumber: event.target.value }))
-              }
-              error={Boolean(validationErrors.unitNumber)}
-              helperText={validationErrors.unitNumber}
-              required
-            />
-            <Box
-              sx={{
-                display: "grid",
-                gap: 1,
-                gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" },
-              }}
-            >
-              <TextField
-                label="Bedrooms"
-                type="number"
-                value={unitForm.bedrooms}
-                onChange={(event) =>
-                  setUnitForm((previous) => ({ ...previous, bedrooms: event.target.value }))
-                }
-                error={Boolean(validationErrors.bedrooms)}
-                helperText={validationErrors.bedrooms}
-                required
-              />
-              <TextField
-                label="Bathrooms"
-                type="number"
-                value={unitForm.bathrooms}
-                onChange={(event) =>
-                  setUnitForm((previous) => ({ ...previous, bathrooms: event.target.value }))
-                }
-                error={Boolean(validationErrors.bathrooms)}
-                helperText={validationErrors.bathrooms}
-                required
-              />
-              <TextField
-                label="Square feet"
-                type="number"
-                value={unitForm.squareFeet}
-                onChange={(event) =>
-                  setUnitForm((previous) => ({ ...previous, squareFeet: event.target.value }))
-                }
-                error={Boolean(validationErrors.squareFeet)}
-                helperText={validationErrors.squareFeet}
-                required
-              />
-              <TextField
-                label="Monthly rent"
-                type="number"
-                value={unitForm.monthlyRent}
-                onChange={(event) =>
-                  setUnitForm((previous) => ({ ...previous, monthlyRent: event.target.value }))
-                }
-                error={Boolean(validationErrors.monthlyRent)}
-                helperText={validationErrors.monthlyRent}
-                required
-              />
-            </Box>
-            <Box sx={{ display: "flex", gap: 1, justifyContent: "flex-end", flexWrap: "wrap" }}>
-              <Button size="small" variant="outlined" onClick={handleBack}>
-                Back
-              </Button>
-              <Button
-                size="small"
-                variant="contained"
-                onClick={handleNext}
-                disabled={loading}
-                sx={{ background: `linear-gradient(90deg, ${accent}, ${accent}d9)`, color: "#fff" }}
-              >
-                {loading ? <CircularProgress size={16} /> : "Continue to tenant"}
-              </Button>
-            </Box>
-          </Box>
-        ) : null}
-
-        {step === 3 ? (
-          <Box sx={{ display: "grid", gap: 1.2 }}>
-            <Typography sx={{ color: "text.secondary", fontSize: 13 }}>
-              Add a tenant now, or skip for a faster first login.
-            </Typography>
-            <Box
-              sx={{
-                display: "grid",
-                gap: 1,
-                gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" },
-              }}
-            >
+          isFS ? (
+            <Box sx={{ display: "grid", gap: 1.2 }}>
               <TextField
                 label="First name"
-                value={tenantForm.firstName}
+                fullWidth
+                value={customerForm.firstName}
                 onChange={(event) =>
-                  setTenantForm((previous) => ({ ...previous, firstName: event.target.value }))
+                  setCustomerForm((previous) => ({ ...previous, firstName: event.target.value }))
                 }
                 error={Boolean(validationErrors.firstName)}
                 helperText={validationErrors.firstName}
@@ -645,57 +618,434 @@ function Onboarding() {
               />
               <TextField
                 label="Last name"
-                value={tenantForm.lastName}
+                fullWidth
+                value={customerForm.lastName}
                 onChange={(event) =>
-                  setTenantForm((previous) => ({ ...previous, lastName: event.target.value }))
+                  setCustomerForm((previous) => ({ ...previous, lastName: event.target.value }))
                 }
                 error={Boolean(validationErrors.lastName)}
                 helperText={validationErrors.lastName}
                 required
               />
-              <TextField
-                label="Email"
-                type="email"
-                value={tenantForm.email}
-                onChange={(event) =>
-                  setTenantForm((previous) => ({ ...previous, email: event.target.value }))
-                }
-                error={Boolean(validationErrors.email)}
-                helperText={validationErrors.email}
-                required
-              />
-              <TextField
-                label="Phone"
-                value={tenantForm.phone}
-                onChange={(event) =>
-                  setTenantForm((previous) => ({ ...previous, phone: event.target.value }))
-                }
-                error={Boolean(validationErrors.phone)}
-                helperText={validationErrors.phone}
-                required
-              />
-            </Box>
-            <Box sx={{ display: "flex", gap: 1, justifyContent: "flex-end", flexWrap: "wrap" }}>
-              <Button size="small" variant="outlined" onClick={handleBack}>
-                Back
-              </Button>
-              <Button size="small" onClick={handleSkipTenant} disabled={loading}>
-                Skip for now
-              </Button>
-              <Button
-                size="small"
-                variant="contained"
-                onClick={handleNext}
-                disabled={loading}
-                sx={{ background: `linear-gradient(90deg, ${accent}, ${accent}d9)`, color: "#fff" }}
+              <Box
+                sx={{
+                  display: "grid",
+                  gap: 1,
+                  gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" },
+                }}
               >
-                {loading ? <CircularProgress size={16} /> : "Add tenant"}
-              </Button>
+                <TextField
+                  label="Email"
+                  value={customerForm.email}
+                  onChange={(event) =>
+                    setCustomerForm((previous) => ({ ...previous, email: event.target.value }))
+                  }
+                />
+                <TextField
+                  label="Phone"
+                  value={customerForm.phone}
+                  onChange={(event) =>
+                    setCustomerForm((previous) => ({ ...previous, phone: event.target.value }))
+                  }
+                />
+              </Box>
+              <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
+                <Button
+                  size="small"
+                  variant="contained"
+                  onClick={handleNext}
+                  disabled={loading}
+                  sx={{ background: `linear-gradient(90deg, ${accent}, ${accent}d9)`, color: "#fff" }}
+                >
+                  {loading ? <CircularProgress size={16} /> : "Create customer"}
+                </Button>
+              </Box>
             </Box>
-          </Box>
+          ) : (
+            <Box sx={{ display: "grid", gap: 1.2 }}>
+              <TextField
+                label="Property name"
+                fullWidth
+                value={propertyForm.name}
+                onChange={(event) =>
+                  setPropertyForm((previous) => ({ ...previous, name: event.target.value }))
+                }
+                error={Boolean(validationErrors.name)}
+                helperText={validationErrors.name}
+                required
+              />
+              <TextField
+                label="Address"
+                fullWidth
+                value={propertyForm.address}
+                onChange={(event) =>
+                  setPropertyForm((previous) => ({ ...previous, address: event.target.value }))
+                }
+                error={Boolean(validationErrors.address)}
+                helperText={validationErrors.address}
+                required
+              />
+              <Box
+                sx={{
+                  display: "grid",
+                  gap: 1,
+                  gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" },
+                }}
+              >
+                <TextField
+                  label="City"
+                  value={propertyForm.city}
+                  onChange={(event) =>
+                    setPropertyForm((previous) => ({ ...previous, city: event.target.value }))
+                  }
+                  error={Boolean(validationErrors.city)}
+                  helperText={validationErrors.city}
+                  required
+                />
+                <TextField
+                  label="State"
+                  value={propertyForm.state}
+                  onChange={(event) =>
+                    setPropertyForm((previous) => ({ ...previous, state: event.target.value }))
+                  }
+                  error={Boolean(validationErrors.state)}
+                  helperText={validationErrors.state}
+                  required
+                />
+                <TextField
+                  label="ZIP code"
+                  value={propertyForm.zipCode}
+                  onChange={(event) =>
+                    setPropertyForm((previous) => ({ ...previous, zipCode: event.target.value }))
+                  }
+                  error={Boolean(validationErrors.zipCode)}
+                  helperText={validationErrors.zipCode}
+                  required
+                />
+                <TextField
+                  select
+                  label="Property type"
+                  value={propertyForm.propertyType}
+                  onChange={(event) =>
+                    setPropertyForm((previous) => ({
+                      ...previous,
+                      propertyType: event.target.value,
+                    }))
+                  }
+                >
+                  {PROPERTY_TYPES.map((option) => (
+                    <MenuItem key={option.value} value={option.value}>
+                      {option.label}
+                    </MenuItem>
+                  ))}
+                </TextField>
+                <TextField
+                  label="Planned unit count"
+                  value={propertyForm.unitCount}
+                  onChange={(event) =>
+                    setPropertyForm((previous) => ({ ...previous, unitCount: event.target.value }))
+                  }
+                  error={Boolean(validationErrors.unitCount)}
+                  helperText={
+                    validationErrors.unitCount ||
+                    "Plan capacity only for your setup. You can add more units later."
+                  }
+                  required
+                />
+              </Box>
+              <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
+                <Button
+                  size="small"
+                  variant="contained"
+                  onClick={handleNext}
+                  disabled={loading}
+                  sx={{ background: `linear-gradient(90deg, ${accent}, ${accent}d9)`, color: "#fff" }}
+                >
+                  {loading ? <CircularProgress size={16} /> : "Continue to unit"}
+                </Button>
+              </Box>
+            </Box>
+          )
         ) : null}
 
-        {step === 4 ? (
+        {step === 2 ? (
+          isFS ? (
+            <Box sx={{ display: "grid", gap: 1.2 }}>
+              <Typography sx={{ fontWeight: 600, mb: 0.5 }}>Create a service category</Typography>
+              <TextField
+                label="Category name"
+                fullWidth
+                value={pricebookCategoryForm.name}
+                onChange={(event) =>
+                  setPricebookCategoryForm((previous) => ({
+                    ...previous,
+                    name: event.target.value,
+                  }))
+                }
+                error={Boolean(validationErrors.pricebookCategoryName)}
+                helperText={validationErrors.pricebookCategoryName}
+                required
+              />
+              <TextField
+                label="Category description"
+                fullWidth
+                multiline
+                minRows={3}
+                value={pricebookCategoryForm.description}
+                onChange={(event) =>
+                  setPricebookCategoryForm((previous) => ({
+                    ...previous,
+                    description: event.target.value,
+                  }))
+                }
+              />
+
+              <Typography sx={{ fontWeight: 600, mb: 0.5 }}>Add your first service item</Typography>
+              <TextField
+                label="Item name"
+                fullWidth
+                value={pricebookItemForm.name}
+                onChange={(event) =>
+                  setPricebookItemForm((previous) => ({ ...previous, name: event.target.value }))
+                }
+                error={Boolean(validationErrors.pricebookItemName)}
+                helperText={validationErrors.pricebookItemName}
+                required
+              />
+              <TextField
+                label="Item description"
+                fullWidth
+                multiline
+                minRows={3}
+                value={pricebookItemForm.description}
+                onChange={(event) =>
+                  setPricebookItemForm((previous) => ({
+                    ...previous,
+                    description: event.target.value,
+                  }))
+                }
+              />
+              <TextField
+                label="Default price"
+                type="number"
+                value={pricebookItemForm.unitPrice}
+                onChange={(event) =>
+                  setPricebookItemForm((previous) => ({ ...previous, unitPrice: event.target.value }))
+                }
+                error={Boolean(validationErrors.pricebookItemPrice)}
+                helperText={validationErrors.pricebookItemPrice}
+              />
+              <Box sx={{ display: "flex", gap: 1, justifyContent: "flex-end", flexWrap: "wrap" }}>
+                <Button size="small" variant="outlined" onClick={handleBack}>
+                  Back
+                </Button>
+                <Button
+                  size="small"
+                  variant="contained"
+                  onClick={handleNext}
+                  disabled={loading}
+                  sx={{ background: `linear-gradient(90deg, ${accent}, ${accent}d9)`, color: "#fff" }}
+                >
+                  {loading ? <CircularProgress size={16} /> : "Create category and item"}
+                </Button>
+              </Box>
+            </Box>
+          ) : (
+            <Box sx={{ display: "grid", gap: 1.2 }}>
+              <Typography sx={{ color: "text.secondary", fontSize: 13 }}>
+                Property selected: {property?.name || "your property"}
+              </Typography>
+              <TextField
+                label="Unit number"
+                fullWidth
+                value={unitForm.unitNumber}
+                onChange={(event) =>
+                  setUnitForm((previous) => ({ ...previous, unitNumber: event.target.value }))
+                }
+                error={Boolean(validationErrors.unitNumber)}
+                helperText={validationErrors.unitNumber}
+                required
+              />
+              <Box
+                sx={{
+                  display: "grid",
+                  gap: 1,
+                  gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" },
+                }}
+              >
+                <TextField
+                  label="Bedrooms"
+                  type="number"
+                  value={unitForm.bedrooms}
+                  onChange={(event) =>
+                    setUnitForm((previous) => ({ ...previous, bedrooms: event.target.value }))
+                  }
+                  error={Boolean(validationErrors.bedrooms)}
+                  helperText={validationErrors.bedrooms}
+                  required
+                />
+                <TextField
+                  label="Bathrooms"
+                  type="number"
+                  value={unitForm.bathrooms}
+                  onChange={(event) =>
+                    setUnitForm((previous) => ({ ...previous, bathrooms: event.target.value }))
+                  }
+                  error={Boolean(validationErrors.bathrooms)}
+                  helperText={validationErrors.bathrooms}
+                  required
+                />
+                <TextField
+                  label="Square feet"
+                  type="number"
+                  value={unitForm.squareFeet}
+                  onChange={(event) =>
+                    setUnitForm((previous) => ({ ...previous, squareFeet: event.target.value }))
+                  }
+                  error={Boolean(validationErrors.squareFeet)}
+                  helperText={validationErrors.squareFeet}
+                  required
+                />
+                <TextField
+                  label="Monthly rent"
+                  type="number"
+                  value={unitForm.monthlyRent}
+                  onChange={(event) =>
+                    setUnitForm((previous) => ({ ...previous, monthlyRent: event.target.value }))
+                  }
+                  error={Boolean(validationErrors.monthlyRent)}
+                  helperText={validationErrors.monthlyRent}
+                  required
+                />
+              </Box>
+              <Box sx={{ display: "flex", gap: 1, justifyContent: "flex-end", flexWrap: "wrap" }}>
+                <Button size="small" variant="outlined" onClick={handleBack}>
+                  Back
+                </Button>
+                <Button
+                  size="small"
+                  variant="contained"
+                  onClick={handleNext}
+                  disabled={loading}
+                  sx={{ background: `linear-gradient(90deg, ${accent}, ${accent}d9)`, color: "#fff" }}
+                >
+                  {loading ? <CircularProgress size={16} /> : "Continue to tenant"}
+                </Button>
+              </Box>
+            </Box>
+          )
+        ) : null}
+
+        {step === 3 ? (
+          isFS ? (
+            <Box sx={{ display: "grid", gap: 1.2 }}>
+              <Box
+                sx={{
+                  border: "1px solid",
+                  borderColor: "divider",
+                  borderRadius: 1.2,
+                  p: 1.2,
+                }}
+              >
+                <Typography sx={{ fontWeight: 600, mb: 0.6 }}>You&apos;re all set!</Typography>
+                <Typography sx={{ color: "text.secondary", fontSize: 13 }}>
+                  Customer: {customer ? `${customer.first_name || ""} ${customer.last_name || ""}` : "Not created"}
+                </Typography>
+                <Typography sx={{ color: "text.secondary", fontSize: 13 }}>
+                  Pricebook category: {pricebookCategory?.name || "Not created"}
+                </Typography>
+                <Typography sx={{ color: "text.secondary", fontSize: 13 }}>
+                  Pricebook item: {pricebookItem?.name || "Not created"}
+                </Typography>
+              </Box>
+              <Box sx={{ display: "flex", gap: 1, justifyContent: "flex-end", flexWrap: "wrap" }}>
+                <Button
+                  size="small"
+                  variant="contained"
+                  onClick={handleFinish}
+                  disabled={loading}
+                  sx={{ background: `linear-gradient(90deg, ${accent}, ${accent}d9)`, color: "#fff" }}
+                >
+                  {loading ? <CircularProgress size={16} /> : "Go to dashboard"}
+                </Button>
+              </Box>
+            </Box>
+          ) : (
+            <Box sx={{ display: "grid", gap: 1.2 }}>
+              <Typography sx={{ color: "text.secondary", fontSize: 13 }}>
+                Add a tenant now, or skip for a faster first login.
+              </Typography>
+              <Box
+                sx={{
+                  display: "grid",
+                  gap: 1,
+                  gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" },
+                }}
+              >
+                <TextField
+                  label="First name"
+                  value={tenantForm.firstName}
+                  onChange={(event) =>
+                    setTenantForm((previous) => ({ ...previous, firstName: event.target.value }))
+                  }
+                  error={Boolean(validationErrors.firstName)}
+                  helperText={validationErrors.firstName}
+                  required
+                />
+                <TextField
+                  label="Last name"
+                  value={tenantForm.lastName}
+                  onChange={(event) =>
+                    setTenantForm((previous) => ({ ...previous, lastName: event.target.value }))
+                  }
+                  error={Boolean(validationErrors.lastName)}
+                  helperText={validationErrors.lastName}
+                  required
+                />
+                <TextField
+                  label="Email"
+                  type="email"
+                  value={tenantForm.email}
+                  onChange={(event) =>
+                    setTenantForm((previous) => ({ ...previous, email: event.target.value }))
+                  }
+                  error={Boolean(validationErrors.email)}
+                  helperText={validationErrors.email}
+                  required
+                />
+                <TextField
+                  label="Phone"
+                  value={tenantForm.phone}
+                  onChange={(event) =>
+                    setTenantForm((previous) => ({ ...previous, phone: event.target.value }))
+                  }
+                  error={Boolean(validationErrors.phone)}
+                  helperText={validationErrors.phone}
+                  required
+                />
+              </Box>
+              <Box sx={{ display: "flex", gap: 1, justifyContent: "flex-end", flexWrap: "wrap" }}>
+                <Button size="small" variant="outlined" onClick={handleBack}>
+                  Back
+                </Button>
+                <Button size="small" onClick={handleSkipTenant} disabled={loading}>
+                  Skip for now
+                </Button>
+                <Button
+                  size="small"
+                  variant="contained"
+                  onClick={handleNext}
+                  disabled={loading}
+                  sx={{ background: `linear-gradient(90deg, ${accent}, ${accent}d9)`, color: "#fff" }}
+                >
+                  {loading ? <CircularProgress size={16} /> : "Add tenant"}
+                </Button>
+              </Box>
+            </Box>
+          )
+        ) : null}
+
+        {!isFS && step === 4 ? (
           <Box sx={{ display: "grid", gap: 1.2 }}>
             <Box
               sx={{

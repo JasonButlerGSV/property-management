@@ -512,7 +512,12 @@ class PaymentHistoryView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        queryset = Payment.objects.select_related("lease", "lease__tenant", "lease__unit")
+        queryset = Payment.objects.select_related(
+            "lease",
+            "lease__tenant",
+            "lease__unit",
+            "lease__unit__property",
+        ).order_by("-created_at")
         organization = getattr(request, "organization", None)
         if organization:
             queryset = queryset.filter(organization=organization)

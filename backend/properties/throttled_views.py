@@ -1,14 +1,15 @@
 from django.utils.decorators import method_decorator
 
 from django_ratelimit.decorators import ratelimit
-from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
+from rest_framework_simplejwt.views import TokenRefreshView
 
 from .auth_views import PasswordResetRequestView
+from .views import CustomTokenObtainPairView
 from .views import RegisterView as BaseRegisterView
 
 
 @method_decorator(ratelimit(key="ip", rate="10/m", method="POST", block=True), name="post")
-class ThrottledTokenObtainPairView(TokenObtainPairView):
+class ThrottledTokenObtainPairView(CustomTokenObtainPairView):
     pass
 
 

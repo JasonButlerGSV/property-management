@@ -1,8 +1,7 @@
 from calendar import monthrange
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from collections import defaultdict
 import csv
-from datetime import datetime
 from decimal import Decimal
 from typing import Dict, Iterable
 import io
@@ -19,7 +18,21 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.mail import send_mail
 from django.core.files.base import ContentFile
 from django.db import IntegrityError, transaction as db_transaction
-from django.db.models import Case, DecimalField, ExpressionWrapper, F, Q, Sum, Value, Count, Max, IntegerField, When
+from django.db.models import (
+    Case,
+    Count,
+    DecimalField,
+    Exists,
+    ExpressionWrapper,
+    F,
+    IntegerField,
+    Max,
+    OuterRef,
+    Q,
+    Sum,
+    Value,
+    When,
+)
 from django.db.models.functions import Coalesce, TruncDate, TruncMonth
 from django.http import FileResponse, HttpResponse
 from xml.sax.saxutils import escape
@@ -3680,7 +3693,7 @@ class LeaseSigningPublicView(APIView):
 
 
 class PaymentViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
-    queryset = Payment.objects.all()
+    queryset = Payment.objects.select_related("lease", "lease__tenant", "lease__unit")
     serializer_class = PaymentSerializer
 
     def get_permissions(self):
@@ -3970,8 +3983,6 @@ class NotificationViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
 
     def get_queryset(self):
         queryset = super().get_queryset()
-        if not queryset:
-            return queryset
         return queryset.filter(recipient=self.request.user)
 
     def partial_update(self, request, *args, **kwargs):
@@ -3992,19 +4003,21 @@ class NotificationViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
 
 
 class MessageViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
-    queryset = Message.objects.select_related("sender", "recipient", "parent")
+    queryset = Message.objects.select_related(
+        "sender", "recipient", "recipient_tenant", "parent"
+    )
     serializer_class = MessageSerializer
     permission_classes = [IsAuthenticated]
     http_method_names = ["get", "post", "patch", "head", "options"]
 
     def get_queryset(self):
         queryset = super().get_queryset()
-        if not queryset:
-            return queryset
-
-        queryset = queryset.select_related(
-            "sender", "recipient", "recipient_tenant", "parent"
-        )
+        if self.action == "list":
+            queryset = queryset.annotate(
+                recipient_tenant_has_account=Exists(
+                    UserProfile.objects.filter(tenant=OuterRef("recipient_tenant_id"))
+                )
+            )
         profile = getattr(self.request.user, "profile", None)
         tenant_id = getattr(profile, "tenant_id", None)
 
@@ -8530,6 +8543,8 @@ class MeView(APIView):
             else:
                 resolved_role = UserProfile.ROLE_MANAGER
 
+        has_completed_onboarding = bool(organization and organization.onboarding_completed)
+
         if organization:
             organization_payload = {
                 "id": organization.id,
@@ -8569,6 +8584,7 @@ class MeView(APIView):
                 "email_verified": profile.email_verified,
                 "tenant_id": profile.tenant_id,
                 "is_org_admin": profile.is_org_admin,
+                "has_completed_onboarding": bool(has_completed_onboarding),
                 "organization": organization_payload,
                 "vendor_profile": vendor_payload,
             }
@@ -8588,9 +8604,10 @@ class CustomTokenObtainPairView(TokenObtainPairView):
         if profile and not profile.email_verified:
             return Response(
                 {
-                    "error": "Please verify your email before logging in.",
-                    "needs_verification": True,
+                    "detail": "Please verify your email before logging in.",
+                    "code": "email_not_verified",
                     "email": user.email,
+                    "needs_verification": True,
                 },
                 status=status.HTTP_403_FORBIDDEN,
             )
@@ -8761,112 +8778,136 @@ class RegisterView(APIView):
         org_name = company_name or f"{owner_label}'s Properties"
 
         try:
-            user = User.objects.create_user(
-                username=username,
-                email=email,
-                password=password,
-                first_name=first_name,
-                last_name=last_name,
-            )
-            profile, _ = UserProfile.objects.get_or_create(user=user)
-            profile.role = role
-            profile.tenant = tenant
-            profile.is_org_admin = role == UserProfile.ROLE_ADMIN
-            profile.email_verified = False
-            profile.email_verification_token = generate_verification_token()
-            profile.email_verification_sent_at = timezone.now()
-            profile.phone = phone
-            profile.referral_source = referral_source
+            with db_transaction.atomic():
+                user = User.objects.create_user(
+                    username=username,
+                    email=email,
+                    password=password,
+                    first_name=first_name,
+                    last_name=last_name,
+                )
+                profile, _ = UserProfile.objects.get_or_create(user=user)
+                profile.role = role
+                profile.tenant = tenant
+                profile.is_org_admin = role == UserProfile.ROLE_ADMIN
+                profile.email_verified = False
+                profile.email_verification_token = generate_verification_token()
+                profile.email_verification_sent_at = timezone.now()
+                profile.phone = phone
+                profile.referral_source = referral_source
 
-            if role == UserProfile.ROLE_ADMIN:
-                organization = Organization.objects.filter(owner=user).first()
-                if not organization:
-                    organization = Organization.objects.create(
-                        name=org_name,
-                        owner=user,
-                        property_count_range=property_count_range,
-                        property_types=property_types,
-                    )
-                    logger.info(
-                        "Created organization '%s' for new landlord user id=%s",
-                        organization.name,
-                        user.id,
-                    )
-                else:
-                    organization_update_fields = []
-                    if organization.owner_id != user.id:
-                        organization.owner = user
-                        organization_update_fields.append("owner")
-                    if company_name and organization.name != company_name:
-                        organization.name = company_name
-                        organization_update_fields.append("name")
-                    if (
-                        property_count_range
-                        and organization.property_count_range != property_count_range
-                    ):
-                        organization.property_count_range = property_count_range
-                        organization_update_fields.append("property_count_range")
-                    if property_types and organization.property_types != property_types:
-                        organization.property_types = property_types
-                        organization_update_fields.append("property_types")
-                    if organization_update_fields:
-                        organization.save(
-                            update_fields=[*organization_update_fields, "updated_at"]
+                if role == UserProfile.ROLE_ADMIN:
+                    organization = Organization.objects.filter(owner=user).first()
+                    if not organization:
+                        organization = Organization.objects.create(
+                            name=org_name,
+                            owner=user,
+                            property_count_range=property_count_range,
+                            property_types=property_types,
                         )
-                profile.organization = organization
-            else:
-                profile.organization = None
+                        logger.info(
+                            "Created organization '%s' for new landlord user id=%s",
+                            organization.name,
+                            user.id,
+                        )
+                    else:
+                        organization_update_fields = []
+                        if organization.owner_id != user.id:
+                            organization.owner = user
+                            organization_update_fields.append("owner")
+                        if company_name and organization.name != company_name:
+                            organization.name = company_name
+                            organization_update_fields.append("name")
+                        if (
+                            property_count_range
+                            and organization.property_count_range != property_count_range
+                        ):
+                            organization.property_count_range = property_count_range
+                            organization_update_fields.append("property_count_range")
+                        if property_types and organization.property_types != property_types:
+                            organization.property_types = property_types
+                            organization_update_fields.append("property_types")
+                        if organization_update_fields:
+                            organization.save(
+                                update_fields=[*organization_update_fields, "updated_at"]
+                            )
+                    profile.organization = organization
+                else:
+                    profile.organization = None
 
-            profile.save(
-                update_fields=[
-                    "role",
-                    "tenant",
-                    "is_org_admin",
-                    "organization",
-                    "phone",
-                    "referral_source",
-                    "email_verified",
-                    "email_verification_token",
-                    "email_verification_sent_at",
-                    "updated_at",
-                ]
-            )
-
-            if role == UserProfile.ROLE_VENDOR:
-                vendor_name = (
-                    (request.data.get("name") or request.data.get("business_name") or "").strip()
-                    or f"{user.first_name} {user.last_name}".strip()
-                    or user.username
+                profile.save(
+                    update_fields=[
+                        "role",
+                        "tenant",
+                        "is_org_admin",
+                        "organization",
+                        "phone",
+                        "referral_source",
+                        "email_verified",
+                        "email_verification_token",
+                        "email_verification_sent_at",
+                        "updated_at",
+                    ]
                 )
-                is_1099_eligible = _coerce_bool(request.data.get("is_1099_eligible"))
-                vendor_payload = {
-                    "user": user,
-                    "name": vendor_name,
-                    "contact_name": (request.data.get("contact_name") or "").strip(),
-                    "email": (request.data.get("vendor_email") or user.email).strip(),
-                    "phone": vendor_phone,
-                    "address": (request.data.get("address") or "").strip(),
-                    "category": vendor_category,
-                    "tax_id": (request.data.get("tax_id") or request.data.get("taxId") or "").strip(),
-                    "is_1099_eligible": is_1099_eligible,
-                    "notes": (request.data.get("notes") or "").strip(),
-                }
-                if vendor_organization:
-                    vendor_payload["organization"] = vendor_organization
-                vendor = Vendor.objects.create(
-                    **vendor_payload,
-                )
-                if invitation:
-                    invitation.vendor = vendor
-                    invitation.status = VendorInvitation.STATUS_ACCEPTED
-                    invitation.save(update_fields=["vendor", "status"])
 
-            send_verification_email(user=user, token=profile.email_verification_token)
+                if role == UserProfile.ROLE_VENDOR:
+                    vendor_name = (
+                        (request.data.get("name") or request.data.get("business_name") or "").strip()
+                        or f"{user.first_name} {user.last_name}".strip()
+                        or user.username
+                    )
+                    is_1099_eligible = _coerce_bool(request.data.get("is_1099_eligible"))
+                    vendor_payload = {
+                        "user": user,
+                        "name": vendor_name,
+                        "contact_name": (request.data.get("contact_name") or "").strip(),
+                        "email": (request.data.get("vendor_email") or user.email).strip(),
+                        "phone": vendor_phone,
+                        "address": (request.data.get("address") or "").strip(),
+                        "category": vendor_category,
+                        "tax_id": (request.data.get("tax_id") or request.data.get("taxId") or "").strip(),
+                        "is_1099_eligible": is_1099_eligible,
+                        "notes": (request.data.get("notes") or "").strip(),
+                    }
+                    if vendor_organization:
+                        vendor_payload["organization"] = vendor_organization
+                    vendor = Vendor.objects.create(
+                        **vendor_payload,
+                    )
+                    if invitation:
+                        invitation.vendor = vendor
+                        invitation.status = VendorInvitation.STATUS_ACCEPTED
+                        invitation.save(update_fields=["vendor", "status"])
+
+                logger.info(
+                    "Attempting to send verification email for user=%s",
+                    user.id,
+                )
+                sent = send_verification_email(
+                    user=user,
+                    token=profile.email_verification_token,
+                )
+                logger.info(
+                    "Verification email send result for user=%s: %s",
+                    user.id,
+                    sent,
+                )
+                if not sent:
+                    raise RuntimeError("verification_email_send_failed")
             logger.info(
                 "Registered user id=%s role=%s org=%s",
                 user.id,
                 profile.role,
                 profile.organization_id,
+            )
+        except RuntimeError:
+            logger.exception("Failed to send verification email for user=%s", username)
+            return Response(
+                {
+                    "detail": "Unable to send verification email. Please try again.",
+                    "code": "verification_email_send_failed",
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
         except IntegrityError:
             logger.exception("Failed to register user=%s", username)
@@ -8974,7 +9015,18 @@ class ResendVerificationView(APIView):
         profile.email_verification_token = generate_verification_token()
         profile.email_verification_sent_at = timezone.now()
         profile.save(update_fields=["email_verification_token", "email_verification_sent_at"])
-        send_verification_email(user=user, token=profile.email_verification_token)
+        logger.info("Attempting to resend verification email for user=%s", user.id)
+        sent = send_verification_email(user=user, token=profile.email_verification_token)
+        logger.info("Resend verification email result for user=%s: %s", user.id, sent)
+        if not sent:
+            logger.warning("Failed to resend verification email for user=%s", user.id)
+            return Response(
+                {
+                    "message": "Unable to send verification email. Please try again.",
+                    "code": "verification_email_send_failed",
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
 
         return Response({"message": "Verification email sent"})
 
@@ -9071,16 +9123,25 @@ class AIUsageSummaryView(APIView):
             next_month_start = date(month_start.year + 1, 1, 1)
         else:
             next_month_start = date(month_start.year, month_start.month + 1, 1)
+        month_start_dt = datetime.combine(month_start, datetime.min.time())
+        next_month_start_dt = datetime.combine(next_month_start, datetime.min.time())
+        if timezone.is_naive(month_start_dt):
+            month_start_dt = timezone.make_aware(month_start_dt)
+            next_month_start_dt = timezone.make_aware(next_month_start_dt)
 
         base_qs = AIUsageLog.objects.filter(
             organization=organization,
-            created_at__date__gte=month_start,
-            created_at__date__lt=next_month_start,
+            created_at__gte=month_start_dt,
+            created_at__lt=next_month_start_dt,
         )
 
         month_totals = base_qs.aggregate(
             total_tokens=Sum("total_tokens"),
             estimated_cost_usd=Sum("estimated_cost_usd"),
+            chat_count=Count("id", filter=Q(feature=AIUsageLog.FEATURE_CHAT)),
+            scan_enhance_count=Count(
+                "id", filter=Q(feature=AIUsageLog.FEATURE_SCAN_ENHANCE)
+            ),
         )
         total_tokens = int(month_totals.get("total_tokens") or 0)
         estimated_cost = month_totals.get("estimated_cost_usd") or Decimal("0")
@@ -9122,8 +9183,8 @@ class AIUsageSummaryView(APIView):
             "current_month": {
                 "total_tokens": total_tokens,
                 "estimated_cost_usd": float(round(estimated_cost, 6)),
-                "chat_count": base_qs.filter(feature=AIUsageLog.FEATURE_CHAT).count(),
-                "scan_enhance_count": base_qs.filter(feature=AIUsageLog.FEATURE_SCAN_ENHANCE).count(),
+                "chat_count": int(month_totals.get("chat_count") or 0),
+                "scan_enhance_count": int(month_totals.get("scan_enhance_count") or 0),
             },
             "daily_breakdown": daily_breakdown,
             "by_provider": by_provider,

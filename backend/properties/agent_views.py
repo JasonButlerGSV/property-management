@@ -4,7 +4,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from django.conf import settings
-from django.db.models import Q, Sum
+from django.db.models import Count, Q, Sum
 from django.utils import timezone
 from django_ratelimit.core import is_ratelimited
 from rest_framework import status
@@ -1258,35 +1258,69 @@ class AgentTaskSummaryView(APIView):
             )
 
         base_qs = AgentTask.objects.filter(organization=organization)
+        today = timezone.now().date()
 
-        pending = base_qs.filter(status="pending").count()
-        awaiting_input = base_qs.filter(status="awaiting_input").count()
-        completed_today = base_qs.filter(
-            status="completed",
-            completed_at__date=timezone.now().date(),
-        ).count()
+        summary = base_qs.aggregate(
+            pending=Count("id", filter=Q(status="pending")),
+            awaiting_input=Count("id", filter=Q(status="awaiting_input")),
+            completed_today=Count(
+                "id",
+                filter=Q(status="completed", completed_at__date=today),
+            ),
+            total_active=Count(
+                "id",
+                filter=Q(status__in=["pending", "awaiting_input", "approved", "executing"]),
+            ),
+        )
 
-        total_active = base_qs.filter(status__in=["pending", "awaiting_input", "approved", "executing"]).count()
-        by_skill = {}
-        for skill_type, _label in AgentSkill.SKILL_TYPES:
-            skill_qs = base_qs.filter(skill__skill_type=skill_type)
+        by_skill = {
+            skill_type: {
+                "pending": 0,
+                "awaiting_input": 0,
+                "completed": 0,
+                "dismissed": 0,
+                "failed": 0,
+                "approved": 0,
+                "executing": 0,
+                "active": 0,
+            }
+            for skill_type, _label in AgentSkill.SKILL_TYPES
+        }
+        by_skill_rows = base_qs.values("skill__skill_type").annotate(
+            pending=Count("id", filter=Q(status="pending")),
+            awaiting_input=Count("id", filter=Q(status="awaiting_input")),
+            completed=Count("id", filter=Q(status="completed")),
+            dismissed=Count("id", filter=Q(status="dismissed")),
+            failed=Count("id", filter=Q(status="failed")),
+            approved=Count("id", filter=Q(status="approved")),
+            executing=Count("id", filter=Q(status="executing")),
+            active=Count(
+                "id",
+                filter=Q(status__in=["pending", "awaiting_input", "approved", "executing"]),
+            ),
+        )
+        for row in by_skill_rows:
+            skill_type = row.get("skill__skill_type")
+            if skill_type not in by_skill:
+                continue
+
             by_skill[skill_type] = {
-                "pending": skill_qs.filter(status="pending").count(),
-                "awaiting_input": skill_qs.filter(status="awaiting_input").count(),
-                "completed": skill_qs.filter(status="completed").count(),
-                "dismissed": skill_qs.filter(status="dismissed").count(),
-                "failed": skill_qs.filter(status="failed").count(),
-                "approved": skill_qs.filter(status="approved").count(),
-                "executing": skill_qs.filter(status="executing").count(),
-                "active": skill_qs.filter(status__in=["pending", "awaiting_input", "approved", "executing"]).count(),
+                "pending": int(row.get("pending") or 0),
+                "awaiting_input": int(row.get("awaiting_input") or 0),
+                "completed": int(row.get("completed") or 0),
+                "dismissed": int(row.get("dismissed") or 0),
+                "failed": int(row.get("failed") or 0),
+                "approved": int(row.get("approved") or 0),
+                "executing": int(row.get("executing") or 0),
+                "active": int(row.get("active") or 0),
             }
 
         return Response(
             {
-                "pending": pending,
-                "awaiting_input": awaiting_input,
-                "completed_today": completed_today,
-                "total_active": total_active,
+                "pending": int(summary.get("pending") or 0),
+                "awaiting_input": int(summary.get("awaiting_input") or 0),
+                "completed_today": int(summary.get("completed_today") or 0),
+                "total_active": int(summary.get("total_active") or 0),
                 "by_skill": by_skill,
             },
             status=status.HTTP_200_OK,

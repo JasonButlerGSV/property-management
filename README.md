@@ -2,19 +2,19 @@
 
 ## Context for agents
 
-`onyx` is a full-stack property-management application with a Django REST Framework backend and a React SPA frontend.  
-The code base is already organized around tenant-facing flows, landlord operations, accounting, and document/signature workflows.
-  
-**Last Context Refresh:** February 19, 2026
+`onyx` is a full-stack property-management and service-pro application with a Django REST Framework backend and a React SPA frontend.  
+The code base is organized around tenant-facing flows, landlord operations, accounting, document/signature workflows, and field-service operations across two verticals (Property Management and Service Pro).
+
+**Last Context Refresh:** February 21, 2026
 
 Primary references for onboarding and planning:
 
-- `README.md` (architecture + API + data flow)
-- `ROADMAP.md` (current completed work and planned phases)
+- `README.md` (architecture + API + data flow + infrastructure state)
+- `ROADMAP.md` (current completed work, known issues, and planned phases)
 
 ## High-level architecture
 
-- **Dual verticals**: Property Management (PM) and Service Pro (SP), formerly Field Services/FS
+- **Dual verticals**: Property Management (PM) and Service Pro (SP)
 - **Shared platform**: both verticals run from the same `backend/` and `frontend/` codebase
 - **Backend**: Django 6 + Django REST Framework in `backend/`
 - **Frontend**: React + Material UI in `frontend/`
@@ -22,9 +22,36 @@ Primary references for onboarding and planning:
 - **Post-login behavior**: user organization `vertical` controls landing dashboard and sidebar section set after auth
 - **Data model boundary**: Organization-level tenancy isolation using `Organization` + `UserProfile`
 - **Auth**: JWT via `djangorestframework-simplejwt`
-- **Organization dimensioning**: `Organization.vertical` now drives both PM and SP behavior; legacy aliases are still tolerated during transition
+- **Organization dimensioning**: `Organization.vertical` drives both PM and SP behavior; legacy aliases are still tolerated during transition
 - **Background/automation**: Django management commands + model signals
+- **Future vision**: Multi-vertical ERP platform (see "Multi-Vertical ERP Roadmap" section below)
 
+## Production infrastructure status
+
+> **Last audited: February 21, 2026**
+
+| Item | Status | Notes |
+|------|--------|-------|
+| `SECRET_KEY` | ? Fixed | Regenerated as proper Django signing key (was previously misconfigured with Stripe key) |
+| `STRIPE_SECRET_KEY` | ? Fixed | Now contains real `sk_test_...` value (was previously placeholder) |
+| `STRIPE_PUBLISHABLE_KEY` | ? Set | Correct `pk_test_...` value |
+| Email (Resend) | ? Functional | Via SMTP config: `EMAIL_HOST=smtp.resend.com`, API key in `EMAIL_HOST_PASSWORD`. Domain verification/DNS hardening still pending. |
+| `OPENAI_API_KEY` | ? Set | Agent chat uses OpenAI as fallback LLM |
+| `ANTHROPIC_API_KEY` | ? Not set | Agent system defaults to OpenAI fallback; Anthropic is primary when available |
+| `SENTRY_DSN` | ? Not configured | Code integration exists (backend + frontend, env-var gated) but no Sentry project/DSN set in Railway |
+| `STRIPE_WEBHOOK_SECRET` | ? Not configured | Webhook handler code exists but cannot validate events without this secret |
+| `STRIPE_*_PRICE_ID` (x4) | ? Not configured | Pro/Enterprise monthly/yearly price IDs not created in Stripe Dashboard |
+| Resend domain verification | ? Pending | Emails send but deliverability at scale unverified |
+
+### Known production issues (as of February 21, 2026)
+
+1. **Onboarding flow broken**: "Go to Dashboard" button loops back to step 1; "Skip setup for now" does not navigate away. Every new user hits this.
+2. **Email verification not enforced**: Users can log in without verifying email. Verification email may not be sending on initial registration (user reported no email received, then "already verified" on resend).
+3. **SP onboarding shows PM flow**: Service Pro users see property/tenant onboarding wizard instead of SP-appropriate flow.
+4. **Dashboard load time is very slow**: Likely caused by sequential API calls or unoptimized queries on the main dashboard.
+5. **Stripe subscription billing not functional**: Missing price IDs and webhook secret means Pro/Enterprise upgrades will fail.
+6. **Missing seed data in PM areas**: Syndication, Vendors, Messages, Bills, Accounting Transactions, Bank Accounts/Transactions are empty in demo account.
+7. **SP seed data unverified**: Could not fully check due to onboarding loop; likely sparse.
 ## Backend architecture
 
 ### Core domains
@@ -43,11 +70,15 @@ Primary references for onboarding and planning:
   - `TransactionImport`, `ImportedTransaction`, `ClassificationRule`
   - `BankReconciliation`, `ReconciliationMatch`
   - `Lead`, `LeadActivity`, `AgentSkill`, `AgentTask`, `AgentChatMessage`
-  - `AgentProfile`, `AgentTask`, `AgentConversation`, `AIUsageLog`, `CustomSkill` (agent system models in `backend/properties/models.py`)
+  - `AgentProfile`, `AgentConversation`, `AIUsageLog`, `CustomSkill`
+  - `FSCustomer`, `PricebookCategory`, `PricebookItem`, `Estimate`, `EstimateLineItem`
+  - `ServiceAgreement`, `ServiceAgreementLineItem`, `Technician`, `Review`, `Campaign`
 - `backend/properties/serializers.py`
   - Domain serializers + read-only computed fields + validation for public screening/lease forms
 - `backend/properties/views.py`
   - Main API controllers using DRF viewsets and APIViews
+- `backend/properties/fs_views.py`
+  - SP-specific ViewSets (customers, work orders, pricebook, estimates, agreements, technicians, leads, reviews, campaigns)
 - `backend/properties/agent_views.py`
   - Agent chat endpoint, scanning, task management, and skills execution
 - `backend/properties/agent_skills.py`
@@ -56,7 +87,7 @@ Primary references for onboarding and planning:
   - `OrganizationQuerySetMixin` for org-scoped queryset filtering
   - `resolve_request_organization` helper
 - `backend/properties/permissions.py`
-  - `IsLandlord` and `IsOrgAdmin`
+  - `IsLandlord`, `IsOrgAdmin`, `IsManagerOrAbove`, `IsAccountantOrAbove`, `IsMaintenanceStaff`, `CanAccessAccounting`, `IsNotReadOnly`
 - `backend/properties/middleware.py`
   - `OrganizationMiddleware` resolves `request.organization` from the authenticated user profile
 - `backend/properties/signals.py`
@@ -77,7 +108,7 @@ Protected/admin endpoints are under `/api/` (JWT required unless noted), served 
 
 - `backend/properties/urls.py` (router + named custom paths)
 - `backend/properties/payment_views.py` (Stripe intent + confirmation)
-- `backend/properties/lead_views.py`, `backend/properties/agent_views.py`, `backend/properties/bill_views.py`, `backend/properties/vendor_portal_views.py` (lead, AI tasks, vendor ops, portal actions)
+- `backend/properties/lead_views.py`, `backend/properties/agent_views.py`, `backend/properties/bill_views.py`, `backend/properties/vendor_portal_views.py`
 - `backend/properties/permissions.py` (role constraints)
 
 ### API feature coverage (backend)
@@ -122,7 +153,6 @@ Protected/admin endpoints are under `/api/` (JWT required unless noted), served 
   - `/api/agent/skills/`, `/api/agent/tasks/`, `/api/agent/tasks/<id>/approve/`, `/api/agent/tasks/<id>/dismiss/`, `/api/agent/tasks/<id>/execute/`, `/api/agent/tasks/<id>/provide-input/`
   - `/api/agent/tasks/summary/`
   - `/api/agent/chat/`, `/api/agent/chat/history/`, `DELETE /api/agent/chat/history/`
-  - Compatibility aliases for `/agent/tasks/...` routes are still exposed
 - **Vendors + work orders**
   - `/api/vendors/`, `/api/vendors/<id>/invite/`, `/api/vendors/invitations/`, `/api/vendors/<id>/bills/`
   - `/api/work-orders/`, `/api/work-orders/<id>/add-note/`, `/api/work-orders/summary/`
@@ -139,6 +169,15 @@ Protected/admin endpoints are under `/api/` (JWT required unless noted), served 
 - **Syndication**
   - `/api/syndication/`, `/api/syndication/<id>/`, `/api/syndication/<id>/activate/`, `/api/syndication/<id>/pause/`
   - `/api/syndication/bulk-publish/`, `/api/syndication/feed/`, `/api/syndication/analytics/`
+- **SP endpoints (all under `/api/fs/`)**
+  - `/api/fs/customers/`, `/api/fs/work-orders/`, `/api/fs/pricebook-categories/`, `/api/fs/pricebook-items/`
+  - `/api/fs/estimates/`, `/api/fs/service-agreements/`, `/api/fs/technicians/`
+  - `/api/fs/leads/`, `/api/fs/reviews/`, `/api/fs/campaigns/`
+- **Billing & plans**
+  - `/api/plans/`, `/api/billing/checkout/`, `/api/billing/portal/`, `/api/billing/webhook/`
+- **AI & imports**
+  - `/api/ai-usage/summary/`, `/api/import/preview/`, `/api/import/confirm/`
+  - `/api/custom-skills/`, `/api/agent-profiles/`, `/api/agent/scan-all/`, `/api/skills-library/`
 
 ## Compact endpoint matrix (agent map)
 
@@ -150,36 +189,27 @@ Protected/admin endpoints are under `/api/` (JWT required unless noted), served 
 | Applications + signatures | `/api/applications/`, `/api/screenings/`, `/api/leases/{id}/generate-document/`, `/api/leases/{id}/send-for-signing/`, `/api/leases/{id}/landlord-sign/`, `/api/lease/sign/{token}/` | GET / POST / PATCH | JWT (public signing route) | Application, screening, and lease signature flows |
 | Public funnels | `/api/listings/`, `/api/listings/{slug}/`, `/api/listings/{slug}/apply/`, `/api/screening/consent/{token}/` | GET / POST | Public | Candidate intake + consent capture |
 | Billing + rent payment | `/api/payments/`, `/api/payments/create-intent/`, `/api/payments/confirm/`, `/api/payments/history/` | GET / POST | JWT | Payment confirmation creates `Transaction` and posts a JournalEntry (`rent_payment`) |
-| Tenant portal | `/api/my-lease/`, `/api/my-payments/`, `/api/my-payments/{id}/receipt/`, `/api/my-maintenance/`, `/api/my-maintenance/{id}/comment/` | GET / POST | Tenant | Self-serve lease, receipts, maintenance timeline, and renewal actions |
+| Tenant portal | `/api/my-lease/`, `/api/my-payments/`, `/api/my-payments/{id}/receipt/`, `/api/my-maintenance/`, `/api/my-maintenance/{id}/comment/` | GET / POST | Tenant | Self-serve lease, receipts, maintenance timeline |
 | Chart of accounts | `/api/accounting/categories/`, `/api/accounting/categories/{id}/ledger/` | GET / POST / PATCH / DELETE | Landlord | COA hierarchy + account ledger |
 | Journal entries | `/api/accounting/journal-entries/`, `/api/accounting/journal-entries/{id}/post/`, `/api/accounting/journal-entries/{id}/reverse/`, `/api/accounting/journal-entries/{id}/void/` | GET / POST | Landlord | Double-entry write surface |
-| Legacy accounting bridge | `/api/accounting/transactions/` | CRUD | Landlord | Kept for compatibility with older consumers |
 | Quick entry endpoints | `/api/accounting/record-income/`, `/api/accounting/record-expense/`, `/api/accounting/record-transfer/` | POST | Landlord | Validated balanced entry creation |
-| AutoPay | `/api/autopay/status/`, `/api/autopay/setup-intent/`, `/api/autopay/enroll/`, `/api/autopay/update/`, `/api/autopay/cancel/`, `/api/autopay/enrollments/` | GET / POST / PATCH | Tenant | Tenant-driven recurring payment setup and management |
 | Reports | `/api/accounting/dashboard/`, `/api/accounting/pnl/`, `/api/accounting/cashflow/`, `/api/accounting/rent-roll/`, `/api/accounting/tax-report/`, `/api/accounting/reports/trial-balance/`, `/api/accounting/reports/balance-sheet/`, `/api/accounting/reports/general-ledger/` | GET | Landlord | Some current logic still reads `Transaction` aggregates |
 | Bank import | `/api/accounting/imports/`, `/api/accounting/imports/{id}/confirm-mapping/`, `/api/accounting/imported-transactions/`, `/api/accounting/imported-transactions/bulk-approve/`, `/api/accounting/imports/{id}/book/` | GET / POST / PATCH | Landlord | Upload, map, classify, and stage bank rows before booking |
 | Reconciliation | `/api/accounting/reconciliations/`, `/api/accounting/reconciliations/{id}/complete/`, `/api/accounting/reconciliations/{id}/add-match/`, `/api/accounting/reconciliations/{id}/exclude/` | GET / POST | Landlord | Match bank rows to posted lines and reconcile balances |
 | Classification rules | `/api/accounting/classification-rules/`, `/api/accounting/classification-rules/create-from-transaction/`, `/api/accounting/classification-rules/test/` | GET / POST / PATCH | Landlord | Rule-based auto-tagging for imported transactions |
 | Owner statements | `/api/accounting/owner-statements/`, `/api/accounting/owner-statements/generate/` | GET / POST | Landlord | Existing workflow unchanged |
 | Period + recurring | `/api/accounting/periods/`, `/api/accounting/periods/{id}/lock/`, `/api/accounting/periods/{id}/unlock/`, `/api/accounting/recurring/`, `/api/accounting/recurring/{id}/run/` | CRUD + POST | Landlord | Period lock checks and recurring template run |
-| Vendor ops | `/api/vendors/`, `/api/work-orders/`, `/api/vendor-invoices/`, `/api/vendor-portal/work-orders/`, `/api/vendor-portal/invoices/`, `/api/vendor-portal/dashboard/` | CRUD + action routes | Landlord, vendor | Vendor onboarding, assignment, invoicing, and portal execution |
+| Vendor ops | `/api/vendors/`, `/api/work-orders/`, `/api/vendor-invoices/`, `/api/vendor-portal/*` | CRUD + action routes | Landlord, vendor | Vendor onboarding, assignment, invoicing, and portal execution |
 | Leads & tasks | `/api/leads/`, `/api/leads/{id}/schedule_tour/`, `/api/agent/tasks/{id}/approve/`, `/api/agent/tasks/{id}/execute/` | CRUD / action routes | Landlord | Lead conversion and AI task orchestration |
 | AI Agents | `/api/agent/chat/`, `/api/agent/tasks/`, `/api/agent/tasks/summary/`, `/api/agent-profiles/`, `/api/agent/scan-all/`, `/api/skills-library/` | GET / POST / PATCH / DELETE | JWT | Agent chat, task CRUD, scanning, profiles |
-| Billing | `/api/plans/`, `/api/billing/checkout/`, `/api/billing/portal/`, `/api/billing/webhook/` | GET / POST | JWT / Public (webhook) | Stripe subscription billing |
-| AI Usage | `/api/ai-usage/summary/` | GET | Landlord | Token consumption tracking |
-| Import | `/api/import/preview/`, `/api/import/confirm/` | POST | OrgAdmin | CSV data import wizard |
-| Custom Skills | `/api/custom-skills/` | CRUD | Landlord | Template-based custom agent skills |
+| Billing | `/api/plans/`, `/api/billing/checkout/`, `/api/billing/portal/`, `/api/billing/webhook/` | GET / POST | JWT / Public (webhook) | Stripe subscription billing (?? price IDs and webhook secret not yet configured) |
+| SP customers | `/api/fs/customers/`, `/api/fs/customers/{id}/summary/` | CRUD + action routes | JWT | SP customer registry |
+| SP work orders | `/api/fs/work-orders/`, `/api/fs/work-orders/{id}/status/`, `/api/fs/work-orders/{id}/schedule/` | CRUD + action routes | JWT | Work order lifecycle and dispatch operations for SP field teams |
+| SP pricebook | `/api/fs/pricebook-categories/`, `/api/fs/pricebook-items/` | CRUD | JWT | Service catalog and pricing management |
+| SP estimates | `/api/fs/estimates/`, `/api/fs/estimates/{id}/send/`, `/api/fs/estimates/{id}/approve/`, `/api/fs/estimates/{id}/convert/` | CRUD + action routes | JWT | Estimate lifecycle and conversion |
+| SP other | `/api/fs/service-agreements/`, `/api/fs/technicians/`, `/api/fs/leads/`, `/api/fs/reviews/`, `/api/fs/campaigns/` | CRUD + action routes | JWT | Agreements, technicians, leads, reviews, campaigns |
 | Operations | `/api/expenses/`, `/api/accounting/late-fee-rules/`, `/api/maintenance-requests/`, `/api/messages/`, `/api/notifications/`, `/api/documents/` | CRUD / action routes | JWT | Operational/supporting modules |
-| Syndication | `/api/syndication/`, `/api/syndication/{id}/activate/`, `/api/syndication/{id}/pause/`, `/api/syndication/bulk-publish/`, `/api/syndication/feed/`, `/api/syndication/analytics/` | GET / POST / PATCH | JWT | Internal listing syndication management, feed publishing, and analytics |
-| SP customers | `/api/fs/customers/`, `/api/fs/customers/{id}/`, `/api/fs/customers/{id}/summary/` | CRUD + action routes | JWT | SP customer registry with source and type attributes |
-| SP work orders | `/api/fs/work-orders/`, `/api/fs/work-orders/{id}/`, `/api/fs/work-orders/{id}/status/`, `/api/fs/work-orders/{id}/schedule/`, `/api/fs/work-orders/{id}/summary/` | CRUD + action routes | JWT | Work order lifecycle and dispatch operations for SP field teams |
-| SP pricebook | `/api/fs/pricebook-categories/`, `/api/fs/pricebook-items/`, `/api/fs/pricebook-categories/{id}/`, `/api/fs/pricebook-items/{id}/` | CRUD | JWT | Service catalog and pricing/margin management |
-| SP estimates | `/api/fs/estimates/`, `/api/fs/estimates/{id}/`, `/api/fs/estimates/{id}/send/`, `/api/fs/estimates/{id}/approve/`, `/api/fs/estimates/{id}/decline/`, `/api/fs/estimates/{id}/convert/`, `/api/fs/estimates/{id}/summary/` | CRUD + action routes | JWT | Estimate lifecycle and conversion to work orders |
-| SP service agreements | `/api/fs/service-agreements/`, `/api/fs/service-agreements/{id}/`, `/api/fs/service-agreements/{id}/summary/` | CRUD | JWT | Recurring service contract lifecycle |
-| SP technicians | `/api/fs/technicians/`, `/api/fs/technicians/{id}/` | CRUD | JWT | Technician assignment and availability management |
-| SP leads | `/api/fs/leads/`, `/api/fs/leads/{id}/` | CRUD + action routes | JWT | Sales pipeline and temperature-aware prioritization |
-| SP reviews | `/api/fs/reviews/`, `/api/fs/reviews/{id}/`, `/api/fs/reviews/{id}/summary/`, `/api/fs/reviews/{id}/respond/`, `/api/fs/reviews/{id}/request_review/` | CRUD + action routes | JWT | Cross-channel review ingestion and response state transitions |
-| SP campaigns | `/api/fs/campaigns/`, `/api/fs/campaigns/{id}/`, `/api/fs/campaigns/{id}/summary/`, `/api/fs/campaigns/{id}/send/`, `/api/fs/campaigns/{id}/duplicate/`, `/api/fs/campaigns/{id}/templates/` | CRUD + action routes | JWT | Campaign lifecycle and delivery metric capture |
+| Syndication | `/api/syndication/`, `/api/syndication/{id}/activate/`, `/api/syndication/bulk-publish/`, `/api/syndication/feed/`, `/api/syndication/analytics/` | GET / POST / PATCH | JWT | Listing syndication management |
 
 ### Security / tenancy model
 
@@ -187,8 +217,9 @@ Protected/admin endpoints are under `/api/` (JWT required unless noted), served 
 - `resolve_request_organization()` is called before most accounting writes.
 - `IsLandlord` protects accounting-heavy write operations.
 - Token obtain/refresh and password reset request endpoints are IP rate-limited through `throttled_views.py` + `RatelimitMiddleware`.
-- Registration supports email verification, but `/api/register/` is still routed to the non-throttled `RegisterView` class.
+- Registration endpoint is **not yet rate-limited** (known gap).
 - CSRF middleware and secure response headers are enabled in Django settings.
+- Email verification code exists but **enforcement is bypassed** — users can currently log in without verifying (known issue, fix in progress).
 - Public intake routes intentionally bypass auth.
 
 ### Accounting rollout status (agent handoff)
@@ -202,15 +233,13 @@ Protected/admin endpoints are under `/api/` (JWT required unless noted), served 
 - Stripe payment path now creates posted JE and links `Transaction.journal_entry`.
 - Frontend COA display now handles both nested and flat chart payloads, sorts by account code, indents hierarchy, and exposes account code + header/balance rendering behavior.
 - Rent roll API and UI now include/read explicit `property_name` and `unit_number` fields.
-- New management commands now include `run_recurring_transactions.py`, `process_autopay.py`, `run_agents.py`, `seed_data.py`, `seed_fs_data.py`, `seed_agent_tasks.py`, `seed_vendors.py`, `seed_leads.py`, `seed_work_orders.py`.
 - Recurring accounting automation is live via `/api/accounting/recurring/*`, `run_recurring_transactions.py`, and rent charge/late-fee generators.
 - PDF payment receipts and template-based PDF document generation are live; dedicated financial PDF report views exist in `report_pdf_views.py` but are not yet wired into `urls.py`.
-- Bank import and reconciliation endpoints are now live (`/api/accounting/imports/*`, `/api/accounting/imported-transactions/*`, `/api/accounting/reconciliations/*`) plus `ClassificationRule`.
+- Bank import and reconciliation endpoints are now live.
 - Some accounting report paths still read legacy `Transaction` totals in selected legacy views while journal-line-backed endpoints are now primary for new reporting flows.
 
 ## Frontend architecture
 
-- Architecture snapshot (as of 2026-02-21)
 ```mermaid
 graph TD
     A["Browser / Public Entry"] --> B["domainContext.js"]
@@ -224,23 +253,21 @@ graph TD
     H --> I["Backend Django API<br/>DRF + services + models"]
 ```
 
-- Frontend architecture changelog:
-  - `2026-02-21`: Added corporate home landing entry and domain-aware route context for `/corporate`, `/ai`, and domain home resolution; refreshed page index map and architecture notes.
-
- - `frontend/src/App.js` is the central route registry for the SPA and composes the wrapper stack (`ThemeModeProvider`, `HelmetProvider`, `UserProvider`, `BrowserRouter`).
- - `frontend/src/services/domainContext.js` detects domain mode and drives domain-aware entry:
+- `frontend/src/App.js` is the central route registry for the SPA.
+- `frontend/src/services/domainContext.js` detects domain mode:
   - `isPMDomain()`: default property-management flow
   - `isSPDomain()`: Service Pro domain behavior
   - `isCorporateDomain()`: `/corporate` and `/ai` paths and corporate hostnames
-- Route security is layered in route components:
-  - `frontend/src/components/ProtectedRoute.js`: requires authentication.
-  - `frontend/src/components/Layout.js`: shared shell for authenticated pages.
-  - `OrgAdminRoute` and `EnterpriseRoute` inside `frontend/src/App.js` for privileged sections.
-- Data/services and shared shell:
+- Route security:
+  - `ProtectedRoute.js`: requires authentication
+  - `Layout.js`: shared shell for authenticated pages
+  - `OrgAdminRoute` and `EnterpriseRoute` for privileged sections
+- Data/services:
   - `frontend/src/services/userContext.js` (auth/session)
   - `frontend/src/services/api.js` (axios client with interceptors)
   - `frontend/src/services/themeContext.js` (theme mode)
-  - `frontend/src/components/NotificationBell.js` (notifications)
+  - `frontend/src/services/verticalConfig.js` (vertical-specific UI config)
+  - `frontend/src/services/verticalsConfig.js` (compat helper for legacy imports; maps `/api/fs` usage)
 
 ## Frontend page index (current)
 
@@ -270,363 +297,140 @@ graph TD
 - `/browse-listings` -> `ListingsIndex`
 - `/screening/consent/:token` -> `ScreeningConsent`
 - `/lease/sign/:token` -> `LeaseSigning`
-- `/features/listings` -> `features/ListingsFeature`
-- `/features/leasing` -> `features/LeasingFeature`
-- `/features/accounting` -> `features/AccountingFeature`
-- `/features/payments` -> `features/PaymentsFeature`
-- `/features/screening` -> `features/ScreeningFeature`
-- `/features/maintenance` -> `features/MaintenanceFeature`
+- `/features/*` -> Feature marketing pages
 
 ### Authenticated routes (shared layout)
 - `/dashboard` -> `Dashboard`
 - `/welcome` -> `Welcome`
+- `/onboarding` -> `Onboarding` ?? **Known broken: loop on completion + skip**
 - `/leads` -> `Leads`
-- `/vendor-portal/*` -> `VendorPortal` (wildcard portal area)
-- `/properties` -> `PropertyList`
-- `/properties/new` -> `PropertyForm`
-- `/properties/:id` -> `PropertyDetail`
-- `/properties/:id/edit` -> `PropertyForm`
-- `/properties/:id/units/new` -> `UnitForm`
-- `/properties/:id/units/:unitId/edit` -> `UnitForm`
-- `/tenants` -> `TenantList`
-- `/tenants/new` -> `TenantForm`
-- `/tenants/:id/edit` -> `TenantForm`
+- `/vendor-portal/*` -> `VendorPortal`
+- `/properties`, `/properties/new`, `/properties/:id`, `/properties/:id/edit` -> Property CRUD
+- `/properties/:id/units/new`, `/properties/:id/units/:unitId/edit` -> Unit CRUD
+- `/tenants`, `/tenants/new`, `/tenants/:id/edit` -> Tenant CRUD
 - `/listings` -> `MyListings`
 - `/syndication` -> `SyndicationDashboard`
 - `/vendors` -> `Vendors`
-- `/screening` -> redirect to `/screenings`
-- `/screenings` -> `ScreeningList`
-- `/screenings/new` -> `ScreeningRequest`
-- `/screenings/:id` -> `ScreeningDetail`
-- `/applications` -> `Applications` (OrgAdminRoute)
-- `/applications/:id` -> `ApplicationDetail` (OrgAdminRoute)
-- `/leases` -> `LeaseList`
-- `/leases/new` -> `LeaseForm`
-- `/leases/:id/edit` -> `LeaseForm`
-- `/payments` -> `PaymentsList`
-- `/payments/new` -> `PaymentForm`
-- `/payments/:id/edit` -> `PaymentForm`
+- `/screenings`, `/screenings/new`, `/screenings/:id` -> Screening flows
+- `/applications`, `/applications/:id` -> Applications (OrgAdminRoute)
+- `/leases`, `/leases/new`, `/leases/:id/edit` -> Lease CRUD
+- `/payments`, `/payments/new`, `/payments/:id/edit` -> Payment CRUD
 - `/import` -> `DataImport` (OrgAdminRoute)
-- `/onboarding` -> `Onboarding`
 - `/pay-rent` -> `PayRent`
 - `/my-lease` -> `MyLease`
 - `/my-maintenance` -> `MyMaintenance`
 - `/bills` -> `BillsAndVendors`
 - `/accounting` -> `Accounting` (EnterpriseRoute)
 - `/accounting/ledger/:leaseId` -> `RentLedger` (EnterpriseRoute)
-- `/accounting/expenses/new` -> `ExpenseForm` (EnterpriseRoute)
-- `/accounting/expenses/:id/edit` -> `ExpenseForm` (EnterpriseRoute)
+- `/accounting/expenses/*` -> Expense forms (EnterpriseRoute)
 - `/accounting/reports` -> `FinancialReports` (EnterpriseRoute)
 - `/messages` -> `Messages`
 - `/documents` -> `Documents`
 - `/templates` -> `Templates`
-- `/maintenance` -> `MaintenanceList`
-- `/maintenance/new` -> `MaintenanceForm`
-- `/maintenance/:id/edit` -> `MaintenanceForm`
+- `/maintenance`, `/maintenance/new`, `/maintenance/:id/edit` -> Maintenance CRUD
 - `/upgrade` -> `UpgradeRequired`
 - `/settings` -> `OrgSettings` (OrgAdminRoute)
 
 ### Owner routes
-- `/owner/dashboard` -> `owner/OwnerDashboard`
-- `/owner/properties` -> `owner/OwnerProperties`
-- `/owner/financials` -> `owner/OwnerFinancials`
-- `/owner/statements` -> `owner/OwnerStatements`
-- `/owner/documents` -> `owner/OwnerDocuments`
+- `/owner/dashboard`, `/owner/properties`, `/owner/financials`, `/owner/statements`, `/owner/documents`
 
 ### Service Pro routes
-- `/fs/dashboard` -> `fs/FSDashboard`
-- `/fs/reviews` -> `fs/Reviews`
-- `/fs/campaigns` -> `fs/Campaigns`
-- `/fs/customers` -> `fs/Customers`
-- `/fs/jobs` -> `fs/Jobs`
-- `/fs/estimates` -> `fs/Estimates`
-- `/fs/pricebook` -> `fs/Pricebook`
-- `/fs/service-agreements` -> `fs/ServiceAgreements`
-- `/fs/schedule` -> `fs/Schedule`
-- `/fs/dispatch` -> `fs/Dispatch`
-- `/fs/bills` -> `fs/Bills`
-- `/fs/technicians` -> `fs/Technicians`
+- `/fs/dashboard` -> `FSDashboard`
+- `/fs/reviews`, `/fs/campaigns`, `/fs/customers`, `/fs/jobs`, `/fs/estimates`
+- `/fs/pricebook`, `/fs/service-agreements`, `/fs/schedule`, `/fs/dispatch`
+- `/fs/bills`, `/fs/technicians`
 
 ### Banking routes
-- `/banking` -> `banking/BankAccounts` (EnterpriseRoute)
-- `/banking/transactions` -> `banking/BankTransactions` (EnterpriseRoute)
-- `/banking/import` -> redirect to `/accounting` (EnterpriseRoute)
-- `/banking/rules` -> redirect to `/accounting` (EnterpriseRoute)
-
-### Feature families
-- Property management operations: property lifecycle, tenant lifecycle, leases, screenings, applications, maintenance, leads, messages, documents, templates.
-- Financial operations: payments, pay-rent flows, accounting, accounting reports, bills, banking views.
-- Marketing and growth: feature pages, listing pages, content pages, lead capture, campaign surfaces.
-- Service Pro: technicians, jobs, estimates, pricebook, dispatch, agreements, customer management, reviews, campaigns.
-- Portal and partner experiences: vendor portal, vendor registration, screening/lease intake via public links.
-- Enterprise and admin workflows: imports, org settings, upgrade gating, enterprise accounting/banking surfaces.
+- `/banking` -> `BankAccounts` (EnterpriseRoute)
+- `/banking/transactions` -> `BankTransactions` (EnterpriseRoute)
 
 ## Service Pro (SP) Architecture
 
-### SP-specific models (`backend/properties/models.py`)
-
-- `FSCustomer` - field service customer with company, address, source, and type (`commercial` / `residential`)
-- `WorkOrder` - jobs/work orders with status, priority, scheduling, costs, and assigned technician
-- `PricebookCategory` and `PricebookItem` - service catalog with SKUs, pricing, and margin values
-- `Estimate` and `EstimateLineItem` - customer estimate headers and line items sourced from pricebook
-- `ServiceAgreement` and `ServiceAgreementLineItem` - recurring service contract structure
-- `Technician` - contractor/vendor technician records with competency and availability fields
-- `Lead` - sales leads with temperature (`hot`, `warm`, `cold`)
-- `Review` - customer reviews from Google/Yelp/Facebook with response state tracking
+### SP-specific models
+- `FSCustomer` - field service customer with company, address, source, type
+- `WorkOrder` - jobs with status lifecycle, priority, scheduling, costs, technician assignment
+- `PricebookCategory` + `PricebookItem` - service catalog with SKUs, pricing, margins
+- `Estimate` + `EstimateLineItem` - multi-line estimates with pricebook integration
+- `ServiceAgreement` + `ServiceAgreementLineItem` - recurring contracts
+- `Technician` - contractor/vendor technician records
+- `Lead` - sales leads with temperature tracking
+- `Review` - multi-platform reviews with response state tracking
 - `Campaign` - marketing campaigns with audience targeting and delivery stats
 
-### SP-specific views (`backend/properties/fs_views.py`)
-
-- `FSCustomerViewSet` - CRUD + `summary` action
-- `WorkOrderViewSet` - CRUD + status transitions + scheduling actions
-- `PricebookCategoryViewSet` and `PricebookItemViewSet` - catalog management viewsets
-- `EstimateViewSet` - CRUD + `send`, `approve`, `decline`, `convert`, and `summary` actions
-- `ServiceAgreementViewSet` - CRUD + `summary` action
-- `TechnicianViewSet` - CRUD for internal staff and contractors
-- `LeadViewSet` - sales pipeline management
-- `ReviewViewSet` - CRUD + `summary`, `respond`, `request_review` actions
-- `CampaignViewSet` - CRUD + `summary`, `send`, `duplicate`, `templates` actions
-
-### SP API endpoints (all under `/api/fs/`)
-
-- `/api/fs/customers/`
-- `/api/fs/work-orders/`
-- `/api/fs/pricebook-categories/`
-- `/api/fs/pricebook-items/`
-- `/api/fs/estimates/`
-- `/api/fs/service-agreements/`
-- `/api/fs/technicians/`
-- `/api/fs/leads/`
-- `/api/fs/reviews/`
-- `/api/fs/campaigns/`
-
-### SP frontend pages (`frontend/src/pages/fs/`)
-
-- `Schedule.js` - day/week/month calendar with technician filtering and unassigned-job side panel
-- `Dispatch.js` - daily dispatch board with technician assignment controls
-- `Jobs.js` - work order management, status tracking, and cost visibility
-- `Customers.js` - customer database with search, filters, and source tracking
-- `Technicians.js` - internal staff and contractor management
-- `Estimates.js` - estimate creation, sending, and approval workflow
-- `Pricebook.js` - service catalog by category with pricing + margins
-- `ServiceAgreements.js` - recurring service contract administration
-- `ReviewsReputation.js` - review monitoring and response workflow
-- `Campaigns.js` - campaign creation, scheduling, and tracking
-
-### Shared pages used by both PM and SP
-
-- `frontend/src/pages/Dashboard.js` - adaptive command center and quick actions by vertical
-- `frontend/src/pages/Leads.js` - shared lead model with context-aware display
-- `frontend/src/pages/Messages.js` - internal messaging
-- `frontend/src/pages/Documents.js` - document management
+### SP frontend pages
+- Schedule (Day/Week/Month views), Dispatch Board, Jobs, Customers, Technicians
+- Estimates, Pricebook, Service Agreements, Reviews & Reputation, Campaigns
 
 ## Data flow diagrams (agent quick references)
 
 ### 1) Tenant payment to double-entry
-
 ```text
-Tenant
-  -> POST /api/payments/create-intent/
-  -> POST /api/payments/confirm/ (Stripe succeeded)
-  -> Payment row written
-  -> Transaction row written (legacy income record)
-  -> _create_payment_journal_entry creates:
-    - JournalEntry(status=posted, source_type=rent_payment)
-    - JournalEntryLine: debit cash(1020), credit income(4100)
-  -> Transaction.journal_entry points at created JournalEntry
+Tenant -> POST /api/payments/create-intent/ -> POST /api/payments/confirm/
+  -> Payment row -> Transaction row -> _create_payment_journal_entry
+  -> JournalEntry(posted, rent_payment) + Lines: debit cash(1020), credit income(4100)
+  -> Transaction.journal_entry linked
 ```
 
 ### 2) Journal entry state transitions
-
 ```text
-Landlord
-  -> POST /api/accounting/record-income|record-expense|record-transfer
-  or POST /api/accounting/journal-entries/
-  -> _create_posted_journal_entry
-    - validates debit/credit totals
-    - validates locked periods and non-header/non-inactive accounts
-    - creates JournalEntry + JournalEntryLines
-
-Draft JE
-  -> POST /api/accounting/journal-entries/{id}/post/
-  -> revalidate balance + lock state
- -> set status=posted, posted_at
-
-Posted JE
-  -> POST /api/accounting/journal-entries/{id}/reverse/
-  -> create mirror JE, mark source as reversed
-
-Draft JE only
-  -> POST /api/accounting/journal-entries/{id}/void/
-  -> set status=voided
+Create -> draft or posted (via quick entry endpoints)
+Draft -> post (revalidate) -> posted
+Posted -> reverse (mirror JE created)
+Draft -> void
 ```
 
-### 5) Agent chat with tool execution
-
+### 3) Agent chat with tool execution
 ```text
-User
-  -> POST /api/agent/chat/ (message + conversation_id)
-  -> Anthropic Claude (primary) or OpenAI GPT-4.1-mini (fallback)
-  -> LLM may request tool calls (e.g. get_overdue_tenants, send_notice)
-  -> agent_skills.py executes tool against real DB
-  -> Tool result returned to LLM for final response
-  -> AIUsageLog record created (tokens, cost, provider)
-  -> Response + conversation persisted
+User -> POST /api/agent/chat/ -> OpenAI GPT-4.1-mini (or Anthropic Claude when configured)
+  -> LLM tool calls -> agent_skills.py executes against DB
+  -> AIUsageLog created -> Response persisted
 ```
 
-### 6) SP Work Order lifecycle
-
+### 4) SP Work Order lifecycle
 ```text
-Created
-  -> Scheduled
-  -> Assigned
-  -> In Progress
-  -> Completed
+Created -> Scheduled -> Assigned -> In Progress -> Completed
 Optional: Cancelled, On Hold
 ```
 
-### 7) SP Estimate flow
-
+### 5) SP Estimate flow
 ```text
-Draft
-  -> Sent
-  -> Approved or Declined
-  -> Converted to Work Order
+Draft -> Sent -> Approved/Declined -> Converted to Work Order
 ```
 
-### 8) SP Review flow
-
+### 10) Org request context flow
 ```text
-New review ingested
-  -> status: new
-  -> Owner responds
-  -> status: responded
-  -> Owner flags
-  -> status: flagged
-```
-
-### 9) SP Campaign flow
-
-```text
-Draft
-  -> Scheduled
-  -> Sending
-  -> Sent
-  -> tracks: sent_count, opened_count, clicked_count
-```
-
-### 10) Dashboard agent feed workflow
-
-```text
-Dashboard user types command / reviews feed
-  -> handleAgentCommand or message action
-  -> optional api.runAgentSkill(skillId) for scans, or api.executeAgentTask(taskId) / api.dismissAgentTask(taskId)
-  -> api.getAgentTaskFeed refreshes pending queue
-  -> optional api.previewAgentTask(taskId) for inline preview before execution
-```
-
-### 11) Reporting from posted lines
-
-```text
-JournalEntry(status=posted)
-  -> JournalEntryLine (account, debit_amount, credit_amount)
-  -> _posted_line_queryset(org, filters)
-  -> reporting endpoints:
-    - /api/accounting/categories/{id}/ledger/
-    - /api/accounting/reports/trial-balance/
-    - /api/accounting/reports/balance-sheet/
-    - /api/accounting/reports/general-ledger/
-  -> running balances use account.normal_balance
-```
-
-### 12) Org request context flow
-
-```text
-Request
-  -> token/role middleware
-  -> resolve_request_organization(request)
-  -> querysets scoped to organization
-  -> permissions + action-level rules
+Request -> token/role middleware -> resolve_request_organization
+  -> querysets scoped to organization -> permissions + action-level rules
 ```
 
 ## Operational workflows
 
-- **Tenant onboarding + listing flow**
-  - Tenant submits public application -> landlord reviews -> approve/deny -> optionally create lease
-  - Lease docs can be generated and sent to tenant via tokenized link
-- **Screening flow**
-  - landlord creates/runs screening and sends tokenized tenant consent link
-  - public consent endpoint records tenant status/ssn/timestamp
-- **Payments and accounting**
-  - Stripe intents for monthly payment (tenant side)
-  - Payment creation posts financial records and keeps rent ledger consistent via signals
-  - Accounting layer supports reporting, top categories, PnL, cashflow, tax exports, and owner statements
-- **Autopay**
-  - Tenant-driven recurring payment enrollment lifecycle (setup, update, cancel)
-  - Landlord/tenant visibility into active schedules through enrollment APIs
-- **Tenant portal self-service**
-  - Tenant lease detail/document access, payment history with downloadable PDF receipts, and maintenance tracking/commenting
-  - Tenant lease renewal request/offer/accept/decline lifecycle is implemented
-- **Vendor and contractor workflows**
-  - Vendor onboarding/invitations and work-order lifecycle management
-  - Vendor portal for accepting/starting/completing work and submitting invoices
-- **Lead to tenant pipeline**
-  - Leads move from capture through tour scheduling and application conversion
-  - Agent-backed tasks surface reminders and actions
-- **Syndication workflow**
-  - Listing syndication records can be created/updated, activated/paused, bulk-published, and exposed through feed endpoints with analytics
-- **Notifications**
-  - recurring in-app notifications and optional email side effects through command jobs and action triggers
-  - registration verification emails and password reset emails are wired with Resend-compatible SMTP defaults
+- **Tenant onboarding + listing flow**: Public application -> landlord review -> approve/deny -> lease creation -> doc generation -> tokenized signing
+- **Screening flow**: Landlord creates screening -> sends tokenized consent link -> public endpoint records consent
+- **Payments and accounting**: Stripe intents -> payment creation posts financial records -> rent ledger consistent via signals
+- **Autopay**: Tenant-driven enrollment lifecycle (setup, update, cancel)
+- **Tenant portal**: Lease detail, payment history with PDF receipts, maintenance tracking/commenting, renewal requests
+- **Vendor workflows**: Onboarding/invitations, work-order lifecycle, vendor portal for accepting work and submitting invoices
+- **Lead pipeline**: Capture -> tour scheduling -> application conversion, with agent-backed task reminders
+- **Notifications**: In-app + email side effects through commands and action triggers
 
 ## Automation / jobs
 
-Configured as Django management commands (callable manually, suitable for scheduler hooks):
+Management commands (callable manually or via scheduler):
 
-- `backend/properties/management/commands/check_notifications.py`
-  - emits rent due/overdue and lease-expiry notifications
-- `backend/properties/management/commands/apply_late_fees.py`
-  - computes late fees for delinquent active leases
-- `backend/properties/management/commands/generate_rent_charges.py`
-  - generates monthly rent receivable entries and can optionally preview charge/late-fee results
-- `backend/properties/management/commands/run_recurring_transactions.py`
-  - executes all due recurring accounting templates across organizations
-- `backend/properties/management/commands/cleanup_accounts.py`
-  - removes duplicate COA categories per organization for name-based collisions
-- `backend/properties/management/commands/seed_data.py`
-  - loads demo dataset for local environments
-- `backend/properties/management/commands/seed_fs_data.py`
-  - seeds SP demo data (customers, work orders, pricebook, estimates, reviews, campaigns, leads, service agreements)
-  - supports `--only=<scope>` for targeted seeding
-- `backend/properties/management/commands/process_autopay.py`
-  - enqueues and processes automated autopay charges from active enrollments
-- `backend/properties/management/commands/process_auto_pay.py`
-  - legacy-compatible autopay processor command retained in repo
-- `backend/properties/management/commands/send_rent_reminders.py`
-  - sends 3-day, due-day, and overdue rent reminder emails
-- `backend/properties/management/commands/run_agents.py`
-  - runs active skill scanners and generates AgentTask entries for collections, leasing, maintenance, bookkeeping, and compliance
-  - optional `--with-ai` flag enriches task recommendations via executor previews
-- `backend/properties/management/commands/seed_agent_tasks.py`
-  - seeds command center tasks and supports `--vertical=fs`
-- `backend/properties/management/commands/seed_vendors.py`
-  - creates vendor, bill, and work-order sample data
-- `backend/properties/management/commands/seed_leads.py`
-  - creates lead and lead activity sample data
-- `backend/properties/management/commands/seed_work_orders.py`
-  - creates work-order and schedule fixture data
-- `backend/properties/management/commands/create_admin.py`
-  - creates default admin + org (used by backend startup config)
-
-### Current work snapshot (as of 2026-02-19)
-
-- `Organization.vertical` is active and influences UI shell rendering through `frontend/src/services/verticalConfig.js`; `isFS`/`isPOS`/`isNP` are derived from org context in `userContext`.
-- `backend/properties/agent_executors.py` and `backend/properties/management/commands/run_agents.py` now provide agent action execution and preview generation for command center tasks.
-- Service Pro is fully represented across backend and frontend: `backend/properties/fs_views.py`, `backend/properties/models.py`, and `frontend/src/pages/fs/*` now drive SP workflows, not placeholders.
-- `backend/properties/migrations/0033_add_organization_vertical.py` and `0034_rename_user_profile_roles.py` are the active role/vertical migrations; role aliases `landlord`/`vendor` map to `admin`/`staff`.
-- Tenant portal routes (`/my-lease`, `/my-payments`, `/my-maintenance`, and tenant autopay flows) are implemented end-to-end with backend API support.
-- Internal syndication dashboard/feed/analytics are implemented (`frontend/src/pages/syndication/*` + `/api/syndication/*`).
-- Mobile responsiveness has been materially improved across shared layout and core PM/SP pages; full cross-device QA is still pending.
+- `check_notifications.py` - rent due/overdue and lease-expiry notifications
+- `apply_late_fees.py` - late fees for delinquent active leases
+- `generate_rent_charges.py` - monthly rent receivable entries
+- `run_recurring_transactions.py` - recurring accounting templates
+- `process_autopay.py` - automated autopay charges
+- `send_rent_reminders.py` - 3-day, due-day, and overdue rent emails
+- `run_agents.py` - skill scanners generating AgentTask entries (optional `--with-ai`)
+- `cleanup_accounts.py` - duplicate COA category cleanup
+- `seed_data.py` - PM demo dataset
+- `seed_fs_data.py` - SP demo data (with `--only` scoping)
+- `seed_agent_tasks.py` - command center tasks (supports `--vertical=fs`)
+- `seed_vendors.py`, `seed_leads.py`, `seed_work_orders.py` - fixture data
+- `create_admin.py` - default admin + org
 
 ## Environment and run notes
 
@@ -640,7 +444,7 @@ Backend expects env vars in `backend/.env`:
 - `ANTHROPIC_API_KEY` (primary LLM for agent chat)
 - `OPENAI_API_KEY` (fallback LLM for agent chat)
 - `SENTRY_DSN` (optional, backend)
-- `RESEND_API_KEY` (for transactional emails)
+- `RESEND_API_KEY` or `EMAIL_HOST_PASSWORD` (for transactional emails via Resend SMTP)
 - email settings: `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`
 - default SMTP host is `smtp.resend.com` when `EMAIL_HOST` is unset
 - optional `EMAIL_BACKEND` override
@@ -650,7 +454,6 @@ Frontend expects:
 - `REACT_APP_API_URL` (base API URL)
 - `REACT_APP_STRIPE_PUBLISHABLE_KEY`
 - `REACT_APP_SENTRY_DSN` (optional, frontend)
-- `frontend/src/services/domainContext.js` expects host-domain detection for PM/SP routing
 
 Both `onyx-pm.com` and `onyx-sp.com` point at the same frontend deployment; routing is resolved by host at runtime.
 
@@ -669,7 +472,45 @@ All plans include payment processing with convenience fees and tenant screening 
 
 - PM vertical accent: `#7C3AED` (purple)
 - SP vertical accent: `#14B8A6` (teal)
-- Color and accent application is conditional by organization vertical across dashboard and shared navigation shells.
+
+## Multi-Vertical ERP Architecture (Vision)
+
+Onyx is evolving from a dual-vertical (PM + SP) application into a multi-vertical ERP platform. The core architectural pattern is: **shared platform layer + vertical-specific domain modules**.
+
+### Platform Core (shared across all verticals)
+- Identity, org management, billing/subscriptions
+- Double-entry accounting engine
+- Document management, e-signatures
+- Agent/AI command center with skill registry
+- Messaging, notifications, email
+- Bank import/reconciliation
+- CRM pipeline engine (configurable stages per vertical)
+- Contacts/entity registry (unified Contact model)
+
+### Vertical Registry Pattern
+Each vertical is defined by configuration, not separate codebases:
+- Sidebar sections, dashboard widgets, pipeline stages
+- Default chart of accounts template
+- Agent channels and skills
+- Seed commands and onboarding flow
+- Color scheme and branding
+
+### Planned Verticals
+
+| Vertical | Domain | Accent | Key Domain Models |
+|---|---|---|---|
+| Property Management | onyx-pm.com | Purple `#7C3AED` | Property, Unit, Tenant, Lease, Application |
+| Service Pro | onyx-sp.com | Teal `#14B8A6` | FSCustomer, WorkOrder, Estimate, Technician, Pricebook |
+| CRM | onyx-crm.com | Blue `#3B82F6` | Account, Opportunity, Contact, Deal, Pipeline |
+| ITSM | onyx-it.com | Orange `#F59E0B` | Ticket, Asset, SLA, ChangeRequest, ServiceCatalog |
+| HR | onyx-hr.com | Rose `#F43F5E` | Employee, Department, TimeOff, Payroll, Performance |
+| Healthcare | onyx-hc.com | Blue `#3B82F6` | Patient, Appointment, Provider, InsuranceClaim |
+
+### Key Architecture Migrations for Multi-Vertical
+1. **Unified Contact model** — polymorphic entity replacing separate Tenant/FSCustomer/Vendor models
+2. **Configurable pipelines** — abstract Lead into generic PipelineItem with vertical-specific stages
+3. **Module-gated routing** — data-driven sidebar and route access from vertical registry
+4. **Vertical-specific agent skills** — each vertical registers its own skills into the shared agent framework
 
 ## Quick start
 
@@ -679,12 +520,10 @@ cd backend
 python -m venv .venv
 # activate venv
 pip install -r requirements.txt
-cp .env.example .env   # if you create one from backend/.env
+cp .env.example .env
 python manage.py migrate
 python manage.py create_admin
 python manage.py seed_fs_data
-python manage.py seed_fs_data --only=marketing
-python manage.py seed_agent_tasks --vertical=fs
 python manage.py runserver
 
 # frontend
@@ -697,18 +536,56 @@ npm start
 
 - `backend/Procfile`: runs `create_admin` then `gunicorn backend.wsgi`
 - `frontend/Dockerfile`: builds static React bundle and serves on port 3000 via `serve`
-- `backend/build.sh`: install deps, collectstatic, migrate, create default superuser, seed SP command/landing data with `seed_fs_data` and `seed_agent_tasks --vertical=fs`
+- `backend/build.sh`: install deps, collectstatic, migrate, create default superuser, seed SP data
 
 ## Notes for contributors
 
-This README is intended as a fast onboarding map for agents:
-- start by reading `backend/properties/models.py`, `backend/properties/views.py`, and `frontend/src/App.js`
-- for cross-cutting tenancy behavior, inspect `backend/properties/middleware.py`, `mixins.py`, and `permissions.py`
+- Start by reading `backend/properties/models.py`, `backend/properties/views.py`, and `frontend/src/App.js`
+- For cross-cutting tenancy behavior, inspect `backend/properties/middleware.py`, `mixins.py`, and `permissions.py`
+- Check "Production infrastructure status" and "Known production issues" sections above before making changes
+- Review `ROADMAP.md` for current priorities and planned work
+### 6) SP Review flow
 
+```text
+New review ingested
+  -> status: new
+  -> Owner responds
+  -> status: responded
+  -> Owner flags
+  -> status: flagged
+```
 
+### 7) SP Campaign flow
 
+```text
+Draft
+  -> Scheduled
+  -> Sending
+  -> Sent
+  -> tracks: sent_count, opened_count, clicked_count
+```
 
+### 8) Dashboard agent feed workflow
 
+```text
+Dashboard user types command / reviews feed
+  -> handleAgentCommand or message action
+  -> optional api.runAgentSkill(skillId) for scans, or api.executeAgentTask(taskId) / api.dismissAgentTask(taskId)
+  -> api.getAgentTaskFeed refreshes pending queue
+  -> optional api.previewAgentTask(taskId) for inline preview before execution
+```
 
+### 9) Reporting from posted lines
 
+```text
+JournalEntry(status=posted)
+  -> JournalEntryLine (account, debit_amount, credit_amount)
+  -> _posted_line_queryset(org, filters)
+  -> reporting endpoints:
+    - /api/accounting/categories/{id}/ledger/
+    - /api/accounting/reports/trial-balance/
+    - /api/accounting/reports/balance-sheet/
+    - /api/accounting/reports/general-ledger/
+  -> running balances use account.normal_balance
+```
 
