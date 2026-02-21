@@ -1,4 +1,4 @@
-﻿# Onyx Property Management
+# Onyx Property Management
 
 ## Context for agents
 
@@ -210,52 +210,156 @@ Protected/admin endpoints are under `/api/` (JWT required unless noted), served 
 
 ## Frontend architecture
 
-- `frontend/src/App.js`
-  - Route map for auth, public pages, and protected dashboard pages
-  - Public route logic is domain-aware:
-    - PM domain (`onyx-pm.com`) resolves to PM landing/register
-    - SP domain (`onyx-sp.com`) resolves to Service Pro marketing + registration flow
-  - Public routes:
-    - `/`
-    - `/login`, `/register`
-    - `/listing/:slug`, `/listing/:slug/apply`, `/browse-listings`
-    - `/screening/consent/:token`, `/lease/sign/:token`
-  - Protected routes under shared layout:
-  - `/dashboard`, `/properties`, `/tenants`, `/screenings`, `/applications`, `/leases`
-  - `/payments`, `/accounting*`, `/maintenance`, `/messages`, `/documents`, `/templates`
-  - `/my-lease`, `/pay-rent`, `/my-maintenance`, `/listings`, `/settings`, `/leads`, `/vendors`, `/work-orders`, `/syndication` etc.
-  - `/vendor-portal`, `/vendor-portal/work-orders`, `/vendor-portal/invoices`
-  - `/fs/dashboard`, `/fs/jobs`, `/fs/customers`, `/fs/technicians`, `/fs/estimates`, `/fs/reviews`, `/fs/campaigns`, `/fs/pricebook`, `/fs/schedule`, `/fs/dispatch`, `/fs/bills`, `/fs/service-agreements`
-- `frontend/src/services/domainContext.js`
-  - Detects host/domain and resolves active vertical for route and landing logic
-- `frontend/src/services/auth.js`
-  - In-memory token handling and register/login/refresh/logout helpers
-- `frontend/src/pages/SPLandingPage.js`
-  - Service Pro public marketing homepage
-- `frontend/src/pages/SPRegisterPage.js`
-  - SP-focused registration flow with trade type selection
-- `frontend/src/services/api.js`
-  - Central API client (axios) with request/refresh interceptors
-  - Dedicated methods for each backend endpoint including public + tenant/landlord flows
-  - Agent API helper methods for dashboard automation (`agentChat`, `getAgentTasks`, `getAgentTaskDetail`, `approveAgentTask`, `dismissAgentTask`, `executeAgentTask`, `provideAgentTaskInput`, `getAgentSkills`, `runAgentSkill`, `getAgentTaskSummary`, `getAgentChatHistory`)
-  - Autopay helpers (`autoPaySetupIntent`, `autoPayEnroll`, `autoPayUpdate`, `autoPayCancel`, `getAutopayEnrollments`, `getAutoPayStatus`)
-  - Lead, vendor, and reconciliation helpers (`getLeads`, `getVendors`, `getWorkOrders`, `getVendorPortalWorkOrders`, `getImportedTransactions`, `getReconciliations`, `createReconciliation`, `addReconciliationMatch`)
-- `frontend/src/services/userContext.js`
-  - User + organization context + role/vertical flags (`isTenant`, `isLandlord`, `isOrgAdmin`, `isVendor`, `isFS`, `isPOS`, `isNP`)
-- `frontend/src/services/themeContext.js`
-  - Session-scoped dark/light theme
-- `frontend/src/components/Layout.js`
-  - Sidebar, role-based nav sections, top bar, notifications
-  - Sidebar section ordering is now conditional:
-    - SP: Marketing, Sales, Operations, Finance
-    - PM: Leasing, Operations, Finance
-- `frontend/src/components/NotificationBell.js`
-  - Read/unread UX with mark-as-read and popover list
-- `frontend/src/pages/Dashboard.js`
-  - Conversational Agent Feed UI replaces the prior two-column pending-review/performance section while retaining all existing dashboard sections.
-  - Filterable agent message list by skill type (All, Collections, Leasing, Maintenance, Bookkeeping, Compliance).
-  - Message-level actions: preview (`Show Me`), execute (`Approve & Run`), and `Skip`.
-  - Natural-language command input (`scan`, `run`, `check`, `approve all`, `run all`, `dismiss all`) to trigger active agent scans.
+- Architecture snapshot (as of 2026-02-21)
+```mermaid
+graph TD
+    A["Browser / Public Entry"] --> B["domainContext.js"]
+    B --> C["frontend/src/App.js"]
+    C --> D["Public routes<br/>(Landing, onboarding, marketing, public portal links)"]
+    C --> E["Protected routes<br/>(ProtectedRoute + Layout)"]
+    E --> F["Feature verticals<br/>PM, SP, Service workflows"]
+    E --> G["Enterprise services<br/>Accounting, Banking, Owner, Admin"]
+    F --> H["Frontend state/services<br/>userContext, api, themeContext, agents"]
+    G --> H
+    H --> I["Backend Django API<br/>DRF + services + models"]
+```
+
+- Frontend architecture changelog:
+  - `2026-02-21`: Added corporate home landing entry and domain-aware route context for `/corporate`, `/ai`, and domain home resolution; refreshed page index map and architecture notes.
+
+ - `frontend/src/App.js` is the central route registry for the SPA and composes the wrapper stack (`ThemeModeProvider`, `HelmetProvider`, `UserProvider`, `BrowserRouter`).
+ - `frontend/src/services/domainContext.js` detects domain mode and drives domain-aware entry:
+  - `isPMDomain()`: default property-management flow
+  - `isSPDomain()`: Service Pro domain behavior
+  - `isCorporateDomain()`: `/corporate` and `/ai` paths and corporate hostnames
+- Route security is layered in route components:
+  - `frontend/src/components/ProtectedRoute.js`: requires authentication.
+  - `frontend/src/components/Layout.js`: shared shell for authenticated pages.
+  - `OrgAdminRoute` and `EnterpriseRoute` inside `frontend/src/App.js` for privileged sections.
+- Data/services and shared shell:
+  - `frontend/src/services/userContext.js` (auth/session)
+  - `frontend/src/services/api.js` (axios client with interceptors)
+  - `frontend/src/services/themeContext.js` (theme mode)
+  - `frontend/src/components/NotificationBell.js` (notifications)
+
+## Frontend page index (current)
+
+### Public routes
+- `/` -> `LandingPage` on PM, `SPLandingPage` on SP, `CorporateHomePage` on corporate domains
+- `/corporate` -> `CorporateHomePage`
+- `/ai` -> `CorporateHomePage`
+- `/sp` -> `SPLandingPage`
+- `/sp/about` -> `SPAboutPage`
+- `/about` -> `AboutPage` (SP uses `SPAboutPage`)
+- `/why-onyx` -> `WhyOnyx` (SP uses `WhyOnyxSP`)
+- `/blog` -> `Blog`
+- `/blog/:slug` -> `BlogPost`
+- `/careers` -> `Careers`
+- `/contact` -> `ContactPage`
+- `/terms` -> `TermsOfService`
+- `/privacy` -> `PrivacyPolicy`
+- `/security` -> `PrivacyPolicy` alias
+- `/login` -> `Login`
+- `/forgot-password` -> `ForgotPassword`
+- `/reset-password/:uid/:token` -> `ResetPassword`
+- `/verify-email/:token` -> `VerifyEmail`
+- `/register` -> `RegisterRoute` (`Register` or `SPRegisterPage`)
+- `/vendor/register/:token` -> `VendorRegister`
+- `/listing/:slug` -> `ListingPublic`
+- `/listing/:slug/apply` -> `ListingApply`
+- `/browse-listings` -> `ListingsIndex`
+- `/screening/consent/:token` -> `ScreeningConsent`
+- `/lease/sign/:token` -> `LeaseSigning`
+- `/features/listings` -> `features/ListingsFeature`
+- `/features/leasing` -> `features/LeasingFeature`
+- `/features/accounting` -> `features/AccountingFeature`
+- `/features/payments` -> `features/PaymentsFeature`
+- `/features/screening` -> `features/ScreeningFeature`
+- `/features/maintenance` -> `features/MaintenanceFeature`
+
+### Authenticated routes (shared layout)
+- `/dashboard` -> `Dashboard`
+- `/welcome` -> `Welcome`
+- `/leads` -> `Leads`
+- `/vendor-portal/*` -> `VendorPortal` (wildcard portal area)
+- `/properties` -> `PropertyList`
+- `/properties/new` -> `PropertyForm`
+- `/properties/:id` -> `PropertyDetail`
+- `/properties/:id/edit` -> `PropertyForm`
+- `/properties/:id/units/new` -> `UnitForm`
+- `/properties/:id/units/:unitId/edit` -> `UnitForm`
+- `/tenants` -> `TenantList`
+- `/tenants/new` -> `TenantForm`
+- `/tenants/:id/edit` -> `TenantForm`
+- `/listings` -> `MyListings`
+- `/syndication` -> `SyndicationDashboard`
+- `/vendors` -> `Vendors`
+- `/screening` -> redirect to `/screenings`
+- `/screenings` -> `ScreeningList`
+- `/screenings/new` -> `ScreeningRequest`
+- `/screenings/:id` -> `ScreeningDetail`
+- `/applications` -> `Applications` (OrgAdminRoute)
+- `/applications/:id` -> `ApplicationDetail` (OrgAdminRoute)
+- `/leases` -> `LeaseList`
+- `/leases/new` -> `LeaseForm`
+- `/leases/:id/edit` -> `LeaseForm`
+- `/payments` -> `PaymentsList`
+- `/payments/new` -> `PaymentForm`
+- `/payments/:id/edit` -> `PaymentForm`
+- `/import` -> `DataImport` (OrgAdminRoute)
+- `/onboarding` -> `Onboarding`
+- `/pay-rent` -> `PayRent`
+- `/my-lease` -> `MyLease`
+- `/my-maintenance` -> `MyMaintenance`
+- `/bills` -> `BillsAndVendors`
+- `/accounting` -> `Accounting` (EnterpriseRoute)
+- `/accounting/ledger/:leaseId` -> `RentLedger` (EnterpriseRoute)
+- `/accounting/expenses/new` -> `ExpenseForm` (EnterpriseRoute)
+- `/accounting/expenses/:id/edit` -> `ExpenseForm` (EnterpriseRoute)
+- `/accounting/reports` -> `FinancialReports` (EnterpriseRoute)
+- `/messages` -> `Messages`
+- `/documents` -> `Documents`
+- `/templates` -> `Templates`
+- `/maintenance` -> `MaintenanceList`
+- `/maintenance/new` -> `MaintenanceForm`
+- `/maintenance/:id/edit` -> `MaintenanceForm`
+- `/upgrade` -> `UpgradeRequired`
+- `/settings` -> `OrgSettings` (OrgAdminRoute)
+
+### Owner routes
+- `/owner/dashboard` -> `owner/OwnerDashboard`
+- `/owner/properties` -> `owner/OwnerProperties`
+- `/owner/financials` -> `owner/OwnerFinancials`
+- `/owner/statements` -> `owner/OwnerStatements`
+- `/owner/documents` -> `owner/OwnerDocuments`
+
+### Service Pro routes
+- `/fs/dashboard` -> `fs/FSDashboard`
+- `/fs/reviews` -> `fs/Reviews`
+- `/fs/campaigns` -> `fs/Campaigns`
+- `/fs/customers` -> `fs/Customers`
+- `/fs/jobs` -> `fs/Jobs`
+- `/fs/estimates` -> `fs/Estimates`
+- `/fs/pricebook` -> `fs/Pricebook`
+- `/fs/service-agreements` -> `fs/ServiceAgreements`
+- `/fs/schedule` -> `fs/Schedule`
+- `/fs/dispatch` -> `fs/Dispatch`
+- `/fs/bills` -> `fs/Bills`
+- `/fs/technicians` -> `fs/Technicians`
+
+### Banking routes
+- `/banking` -> `banking/BankAccounts` (EnterpriseRoute)
+- `/banking/transactions` -> `banking/BankTransactions` (EnterpriseRoute)
+- `/banking/import` -> redirect to `/accounting` (EnterpriseRoute)
+- `/banking/rules` -> redirect to `/accounting` (EnterpriseRoute)
+
+### Feature families
+- Property management operations: property lifecycle, tenant lifecycle, leases, screenings, applications, maintenance, leads, messages, documents, templates.
+- Financial operations: payments, pay-rent flows, accounting, accounting reports, bills, banking views.
+- Marketing and growth: feature pages, listing pages, content pages, lead capture, campaign surfaces.
+- Service Pro: technicians, jobs, estimates, pricebook, dispatch, agreements, customer management, reviews, campaigns.
+- Portal and partner experiences: vendor portal, vendor registration, screening/lease intake via public links.
+- Enterprise and admin workflows: imports, org settings, upgrade gating, enterprise accounting/banking surfaces.
 
 ## Service Pro (SP) Architecture
 
@@ -600,6 +704,11 @@ npm start
 This README is intended as a fast onboarding map for agents:
 - start by reading `backend/properties/models.py`, `backend/properties/views.py`, and `frontend/src/App.js`
 - for cross-cutting tenancy behavior, inspect `backend/properties/middleware.py`, `mixins.py`, and `permissions.py`
+
+
+
+
+
 
 
 

@@ -1,10 +1,19 @@
 # Onyx PM — Product Roadmap
 
-**Last Updated:** February 19, 2026
+**Last Updated:** February 21, 2026
 
 ---
 
 ## Completed ✅
+
+
+
+### Corporate Homepage & Marketing Landing (February 2026)
+
+- [x] Add corporate domain-aware landing mode in `frontend/src/services/domainContext.js` (`isCorporateDomain`).
+- [x] Add `/corporate` and `/ai` landing routes and corporate home selection in `frontend/src/App.js`.
+- [x] Implement full `CorporateHomePage` with full-bleed hero topology canvas and updated card feed/navigation behavior.
+- [x] Update `README.md` front-end architecture and route index to match implemented pages and flows.
 
 ### Post-README delta (February 17, 2026)
 
@@ -235,7 +244,7 @@
 - [ ] Register Stripe webhook endpoint in Stripe Dashboard and set STRIPE_WEBHOOK_SECRET
 - [ ] Configure production Resend API key in Railway
 - [ ] End-to-end production testing of signup -> verify -> onboarding -> first value flow
-- [ ] Landing page redesign for paid ad conversion
+- [x] Corporate homepage modernization for brand marketing path (marketing/public landing)
 - [ ] Update SECRET_KEY to 32+ byte key for production JWT security
 - [ ] Set up Sentry project and configure SENTRY_DSN in Railway for both backend and frontend
 - [ ] Seed data review: ensure demo account showcases all features effectively
@@ -411,3 +420,5 @@
 4. **Keep the README updated** — after major features, update README.md for agent context
 5. **Stack discipline** — Django + React + MUI only. No new frameworks without explicit decision.
 6. **Use Codex effectively** — detailed prompts with stack reminders, review output before committing
+
+
