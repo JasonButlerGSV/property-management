@@ -2,8 +2,10 @@ import json
 import logging
 from datetime import timedelta
 from decimal import Decimal
+from functools import lru_cache
 
 from django.conf import settings
+from django.db import connection
 from django.db.models import Count, Q, Sum
 from django.utils import timezone
 from django_ratelimit.core import is_ratelimited
@@ -69,6 +71,29 @@ SCAN_INTERVAL_SECONDS = {
     "daily": 86400,
     "weekly": 604800,
 }
+
+
+@lru_cache(maxsize=1)
+def _agent_task_metadata_column_exists():
+    try:
+        with connection.cursor() as cursor:
+            if connection.vendor == "postgresql":
+                cursor.execute(
+                    "SELECT 1 FROM information_schema.columns WHERE table_name='properties_agenttask' AND column_name='metadata'"
+                )
+                return cursor.fetchone() is not None
+
+            cursor.execute("PRAGMA table_info(properties_agenttask)")
+            return "metadata" in {row[1] for row in cursor.fetchall()}
+    except Exception:
+        return False
+
+
+def _agent_task_queryset(organization):
+    queryset = AgentTask.objects.filter(organization=organization)
+    if not _agent_task_metadata_column_exists():
+        queryset = queryset.defer("metadata")
+    return queryset
 
 
 def _rate_limit_exceeded_response():
@@ -364,20 +389,30 @@ def _persist_scanned_tasks(organization, user, task_data_list, source="scan"):
         if priority not in {"low", "medium", "high", "urgent"}:
             priority = "medium"
         suggested_actions = task_data.get("suggested_actions") if isinstance(task_data.get("suggested_actions"), list) else []
+        metadata = task_data.get("metadata") if isinstance(task_data.get("metadata"), dict) else {}
+        result = task_data.get("result") if isinstance(task_data.get("result"), dict) else {}
 
         proposed_action = {
             "channel": channel,
             "action": "scan_task",
         }
+        has_metadata = _agent_task_metadata_column_exists()
 
-        existing = AgentTask.objects.filter(
+        existing_queryset = AgentTask.objects.filter(
             organization=organization,
             title=title,
-            skill=skill,
             status__in=ACTIVE_TASK_STATUSES,
-        ).first()
+        )
+        if not has_metadata:
+            existing_queryset = existing_queryset.defer("metadata")
+
+        existing = existing_queryset.first()
         if existing:
             update_fields = []
+            expected_skill_id = skill.id if skill else None
+            if existing.skill_id != expected_skill_id:
+                existing.skill = skill
+                update_fields.append("skill")
             if existing.description != description:
                 existing.description = description
                 update_fields.append("description")
@@ -390,23 +425,34 @@ def _persist_scanned_tasks(organization, user, task_data_list, source="scan"):
             if existing.proposed_action != proposed_action:
                 existing.proposed_action = proposed_action
                 update_fields.append("proposed_action")
+            if has_metadata and existing.metadata != metadata:
+                existing.metadata = metadata
+                update_fields.append("metadata")
+            if existing.result != result:
+                existing.result = result
+                update_fields.append("result")
             if update_fields:
                 existing.save(update_fields=update_fields + ["updated_at"])
             continue
 
+        create_payload = {
+            "organization": organization,
+            "skill": skill,
+            "title": title,
+            "description": description,
+            "status": "pending",
+            "priority": priority,
+            "proposed_action": proposed_action,
+            "suggested_actions": suggested_actions,
+            "result": result,
+            "created_by": user,
+            "source": source,
+        }
+        if has_metadata:
+            create_payload["metadata"] = metadata
+
         created_tasks.append(
-            AgentTask.objects.create(
-                organization=organization,
-                skill=skill,
-                title=title,
-                description=description,
-                status="pending",
-                priority=priority,
-                proposed_action=proposed_action,
-                suggested_actions=suggested_actions,
-                created_by=user,
-                source=source,
-            )
+            AgentTask.objects.create(**create_payload)
         )
 
     return created_tasks
@@ -1036,9 +1082,7 @@ class AgentTaskListView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        _run_due_profile_scans(organization, request.user)
-
-        queryset = AgentTask.objects.select_related("skill").filter(organization=organization)
+        queryset = _agent_task_queryset(organization).select_related("skill")
         status_filter = request.query_params.get("status")
         skill_type = request.query_params.get("skill_type")
         channel = (request.query_params.get("channel") or "").strip().lower()
@@ -1128,7 +1172,7 @@ class AgentTaskDetailView(APIView):
 
     def get(self, request, pk):
         organization = resolve_request_organization(request)
-        task = AgentTask.objects.select_related("skill").filter(
+        task = _agent_task_queryset(organization).select_related("skill").filter(
             id=pk,
             organization=organization,
         ).first()
@@ -1144,7 +1188,7 @@ class AgentTaskApproveView(APIView):
 
     def post(self, request, pk):
         organization = resolve_request_organization(request)
-        task = AgentTask.objects.filter(id=pk, organization=organization).first()
+        task = _agent_task_queryset(organization).filter(id=pk, organization=organization).first()
         if not task:
             return Response({"detail": "Task not found."}, status=status.HTTP_404_NOT_FOUND)
         task.status = "approved"
@@ -1158,7 +1202,7 @@ class AgentTaskDismissView(APIView):
 
     def post(self, request, pk):
         organization = resolve_request_organization(request)
-        task = AgentTask.objects.filter(id=pk, organization=organization).first()
+        task = _agent_task_queryset(organization).filter(id=pk, organization=organization).first()
         if not task:
             return Response({"detail": "Task not found."}, status=status.HTTP_404_NOT_FOUND)
         task.status = "dismissed"
@@ -1172,7 +1216,7 @@ class AgentTaskExecuteView(APIView):
 
     def post(self, request, pk):
         organization = resolve_request_organization(request)
-        task = AgentTask.objects.filter(id=pk, organization=organization).first()
+        task = _agent_task_queryset(organization).filter(id=pk, organization=organization).first()
         if not task:
             return Response({"detail": "Task not found."}, status=status.HTTP_404_NOT_FOUND)
 
@@ -1201,7 +1245,7 @@ class AgentTaskExecuteActionView(APIView):
 
     def post(self, request, pk):
         organization = resolve_request_organization(request)
-        task = AgentTask.objects.filter(id=pk, organization=organization).first()
+        task = _agent_task_queryset(organization).filter(id=pk, organization=organization).first()
         if not task:
             return Response({"detail": "Task not found."}, status=status.HTTP_404_NOT_FOUND)
 
@@ -1246,7 +1290,7 @@ class AgentTaskProvideInputView(APIView):
 
     def post(self, request, pk):
         organization = resolve_request_organization(request)
-        task = AgentTask.objects.filter(id=pk, organization=organization).first()
+        task = _agent_task_queryset(organization).filter(id=pk, organization=organization).first()
         if not task:
             return Response({"detail": "Task not found."}, status=status.HTTP_404_NOT_FOUND)
 
@@ -1269,7 +1313,7 @@ class AgentTaskSummaryView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        base_qs = AgentTask.objects.filter(organization=organization)
+        base_qs = _agent_task_queryset(organization)
         today = timezone.now().date()
 
         summary = base_qs.aggregate(

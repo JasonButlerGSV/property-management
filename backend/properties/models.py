@@ -2701,6 +2701,7 @@ class AgentTask(models.Model):
     priority = models.CharField(max_length=20, choices=PRIORITY_CHOICES, default="medium")
     proposed_action = models.JSONField(default=dict, blank=True)
     suggested_actions = models.JSONField(default=list, blank=True)
+    metadata = models.JSONField(default=dict, blank=True)
     result = models.JSONField(default=dict, blank=True)
     input_prompt = models.TextField(blank=True)
     user_input = models.TextField(blank=True)

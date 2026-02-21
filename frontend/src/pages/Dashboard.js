@@ -67,10 +67,12 @@ const C = {
 const FS_PRIMARY = "#14b8a6";
 const TASK_FEED_PAGE_SIZE = 15;
 const CHAT_FEED_TIMESTAMP_STYLE = {
-  minWidth: "65px",
+  minWidth: "64px",
   display: "inline-flex",
-  flex: "0 0 65px",
+  flex: "0 0 64px",
   whiteSpace: "nowrap",
+  justifyContent: "flex-end",
+  textAlign: "right",
 };
 const AGENT_ACTIVATE_MS = 300;
 const AGENT_CARD_ANIMATION_STYLE_PM = `
@@ -737,11 +739,59 @@ const isCompletedTask = (status) =>
   status === "completed" || status === "dismissed" || status === "failed";
 
 const PRIORITY_META = {
-  urgent: { label: "Urgent", color: "#EF4444", background: "rgba(239,68,68,0.12)" },
-  high: { label: "High", color: "#F59E0B", background: "rgba(245,158,11,0.12)" },
-  medium: { label: "Medium", color: "#8B8BA0", background: "rgba(139,139,160,0.16)" },
-  low: { label: "Low", color: "#6B7280", background: "rgba(107,114,128,0.16)" },
+  urgent: {
+    key: "urgent",
+    label: "URGENT",
+    color: "#9F1239",
+    backgroundLight: "#FFF1F2",
+    backgroundDark: "rgba(159,18,57,0.10)",
+  },
+  high: {
+    key: "high",
+    label: "HIGH",
+    color: "#B45309",
+    backgroundLight: "#FFFBEB",
+    backgroundDark: "rgba(180,83,9,0.10)",
+  },
+  medium: {
+    key: "medium",
+    label: "MED",
+    color: "#A16207",
+    backgroundLight: "#FEFCE8",
+    backgroundDark: "rgba(161,98,7,0.10)",
+  },
+  low: {
+    key: "low",
+    label: "LOW",
+    color: "#15803D",
+    backgroundLight: "#F0FDF4",
+    backgroundDark: "rgba(21,128,61,0.10)",
+  },
 };
+
+const resolveTaskProfileId = (task) => task?.agent_profile_id
+  || task?.agentProfileId
+  || task?.agent_profile?.id
+  || task?.agentProfile?.id
+  || task?.agent_id
+  || task?.agentId
+  || task?.profile_id
+  || task?.profileId
+  || task?.agent?.id;
+
+const resolveActionLabel = (action) => `${action?.label || action?.title || action?.name || action?.action || action?.skill || ""}`.trim();
+
+const resolveRecommendationTone = (label) => {
+  const normalized = `${label || ""}`.toLowerCase();
+  if (normalized.includes("urgent") || normalized.includes("high")) return "recommended";
+  if (normalized.includes("recommend")) return "recommended";
+  if (normalized.includes("suggest")) return "suggested";
+  return "consider";
+};
+
+const isDismissActionLabel = (action) => /dismiss|ignore|skip|mark as done|mark done|resolve/i.test(resolveActionLabel(action));
+
+const getActionLabel = (action) => resolveActionLabel(action) || "Action";
 
 const getPriorityMeta = (priority) => PRIORITY_META[`${priority || "medium"}`.toLowerCase()] || PRIORITY_META.medium;
 
@@ -925,15 +975,43 @@ const toSafeTaskText = (value, fallback = "") => {
   return normalized || fallback;
 };
 
-export function normalizeTasksToLogEntries(tasks, messages, filterKey) {
+export function normalizeTasksToLogEntries(tasks, messages, filterKey, activeChannels = []) {
   const normalizedTasks = Array.isArray(tasks) ? tasks : [];
   const normalizedMessages = Array.isArray(messages) ? messages : [];
+  const activeChannelList = Array.isArray(activeChannels) ? activeChannels : [];
+  const normalizedFilter = `${filterKey || "all"}`.toLowerCase();
+  const selectedChannel = activeChannelList.find((channel) => {
+    const tabKeys = [];
+    if (channel?.id !== null && channel?.id !== undefined) {
+      tabKeys.push(`${channel.id}`.toLowerCase());
+    }
+    if (channel?.code) {
+      tabKeys.push(`${channel.code}`.toLowerCase());
+    }
+    return tabKeys.includes(normalizedFilter);
+  });
 
   const filteredTasks = normalizedTasks.filter((task) => {
     if (task?.isChat) return true;
-    if (filterKey === "all" || !filterKey) return true;
-    if (filterKey === "active") return isPendingTaskStatus(task.status);
-    return task.agentType === filterKey;
+    if (normalizedFilter === "all" || !normalizedFilter) return true;
+    if (normalizedFilter === "active") return isPendingTaskStatus(task.status);
+    if (!selectedChannel) return false;
+
+    const taskCode = `${task?.agentType || ""}`.toLowerCase();
+    const channelCode = `${selectedChannel?.code || ""}`.toLowerCase();
+    if (channelCode && taskCode !== channelCode) {
+      return false;
+    }
+
+    if (selectedChannel.id === null || selectedChannel.id === undefined) {
+      return true;
+    }
+
+    const taskProfileId = resolveTaskProfileId(task);
+    if (taskProfileId === null || taskProfileId === undefined || `${taskProfileId}` === "") {
+      return true;
+    }
+    return `${taskProfileId}` === `${selectedChannel.id}`;
   });
 
   const chatRows = filteredTasks
@@ -1034,14 +1112,7 @@ export function resolveDemoResponse(query) {
   };
 }
 
-const initialMessages = [
-  {
-    id: "system-boot",
-    entryType: "system-message",
-    createdAt: new Date().toISOString(),
-    text: "System connected. Command center is ready for input.",
-  },
-];
+const initialMessages = [];
 
 const TENANT_CARD_SX = {
   height: "100%",
@@ -1312,7 +1383,6 @@ function TenantDashboard({ isFS = false }) {
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
-      <Typography sx={{ fontSize: 24, fontWeight: 700, color: "text.primary" }}>Dashboard</Typography>
       <Typography sx={{ color: "text.secondary", fontSize: 13 }}>
         Quick overview of your lease, payments, maintenance, and messages.
       </Typography>
@@ -1501,7 +1571,8 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     };
   }, [agentFeedConfig, isFS]);
   const displayConfig = useMemo(() => buildAgentDisplayConfig(dashboardConfig, isFS), [dashboardConfig, isFS]);
-  const tabs = isFS ? FS_TABS : PM_TABS;
+  const commandInputRef = useRef(null);
+  const commandCenterKeyHandlerRef = useRef(false);
   const quickActions = isFS ? FS_QUICK_ACTIONS : PM_QUICK_ACTIONS;
   const suggestions = isFS ? FS_SUGGESTIONS : PM_SUGGESTIONS;
 
@@ -1521,8 +1592,11 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   const [isLoadingMoreTasks, setIsLoadingMoreTasks] = useState(false);
   const [runAllLoading, setRunAllLoading] = useState(false);
   const [taskFilter, setTaskFilter] = useState("all");
+  const [taskSort, setTaskSort] = useState("priority");
+  const [selectedTaskIndex, setSelectedTaskIndex] = useState(0);
   const [rowBusy, setRowBusy] = useState({});
   const [expandedTasks, setExpandedTasks] = useState({});
+  const [resolvingTaskId, setResolvingTaskId] = useState(null);
   const [toastMessage, setToastMessage] = useState("");
   const [agentProfiles, setAgentProfiles] = useState([]);
   const [profilesLoading, setProfilesLoading] = useState(true);
@@ -1651,6 +1725,61 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     [agentProfiles, displayConfig, fsAccent]
   );
 
+  const commandCenterTabs = useMemo(() => {
+    const baseTabs = [
+      { key: "all", label: "All" },
+      { key: "active", label: "Active" },
+    ];
+
+    if (profilesLoading || !Array.isArray(activeAgentChannels) || activeAgentChannels.length === 0) {
+      return baseTabs;
+    }
+
+    const codeCounts = activeAgentChannels.reduce((counts, channel) => {
+      const code = `${channel?.code || "custom"}`.toUpperCase();
+      counts[code] = (counts[code] || 0) + 1;
+      return counts;
+    }, {});
+
+    return [
+      ...baseTabs,
+      ...activeAgentChannels.map((channel, index) => {
+        const code = `${channel?.code || "custom"}`.toUpperCase();
+        const hasDuplicateCode = codeCounts[code] > 1;
+        const hasId = channel?.id !== null && channel?.id !== undefined;
+        return {
+          key: hasDuplicateCode ? (hasId ? `${channel.id}` : `${code}-${index}`) : code,
+          label: channel?.label || code,
+          code,
+          channelId: channel?.id,
+          source: channel,
+        };
+      }),
+    ];
+  }, [activeAgentChannels, profilesLoading]);
+
+  const getTaskAgentChannel = useCallback((entry) => {
+    if (!entry || entry.isChat) {
+      return null;
+    }
+
+    const taskCode = `${entry?.agentType || ""}`.toUpperCase();
+    const candidateChannels = activeAgentChannels.filter((channel) => `${channel?.code || ""}`.toUpperCase() === taskCode);
+    if (!candidateChannels.length) {
+      return null;
+    }
+
+    const taskProfileId = resolveTaskProfileId(entry);
+    if (taskProfileId !== null && taskProfileId !== undefined && `${taskProfileId}` !== "") {
+      const channelByProfile = candidateChannels.find((channel) => `${channel?.id}` === `${taskProfileId}`);
+      if (channelByProfile) {
+        return channelByProfile;
+      }
+    }
+
+    return candidateChannels[0];
+  }, [activeAgentChannels]);
+
   useEffect(() => {
     if (document.getElementById("onyx-dashboard-fonts")) {
       return;
@@ -1758,13 +1887,15 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
         status: normalizedStatus,
         agentType,
         channel,
+        agentProfileId: resolveTaskProfileId(task),
         priority: `${task?.priority || "medium"}`.toLowerCase(),
         summary: toSafeTaskText(task?.title ?? task?.description, "Untitled task"),
         details: toSafeTaskText(task?.description ?? task?.input_prompt, "No details yet."),
+        metadata: task?.metadata || task?.meta || task?.task_metadata,
         suggestedActions,
         suggestion: toSafeTaskText(
           task?.result?.suggestion ?? task?.proposed_action?.title,
-          "Validate the context and execute only after confirming dependent objects."
+          "Review this item and take the recommended action."
         ),
         actionTaken,
         createdAt: task?.created_at || task?.updated_at || new Date().toISOString(),
@@ -2015,6 +2146,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     if (!task?.id) return;
     setBusy(task.id, true);
     setExpandedTasks((prev) => ({ ...prev, [task.id]: false }));
+    setResolvingTaskId(task.id);
     try {
       const response = await executeTaskAction(task.id, actionIndex);
       const actionMessage =
@@ -2023,6 +2155,12 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
         "Action executed.";
       markTaskDoneLocal(task.id, `? ${actionMessage}`);
       setToastMessage(`? ${actionMessage}`);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      setSummary((prev) => ({
+        ...prev,
+        completed_today: Number(prev.completed_today || 0) + 1,
+      }));
+      setTasks((previous) => (Array.isArray(previous) ? previous.filter((entry) => entry.id !== task.id) : []));
       await loadTasks();
     } catch (error) {
       console.error("Failed to execute suggested action", error);
@@ -2034,6 +2172,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
       setToastMessage(detail);
     } finally {
       setBusy(task.id, false);
+      setResolvingTaskId(null);
     }
   };
 
@@ -2451,16 +2590,239 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     [activeAgentChannels]
   );
 
-  const logRows = useMemo(
-    () => normalizeTasksToLogEntries(tasks, messages, taskFilter),
-    [tasks, messages, taskFilter]
-  );
+  const logRows = useMemo(() => {
+    const rows = normalizeTasksToLogEntries(tasks, messages, taskFilter, activeAgentChannels);
+    if (taskSort === "time") {
+      return rows.slice().sort((a, b) => {
+        const timeA = new Date(a.createdAt || a.created_at || 0).getTime();
+        const timeB = new Date(b.createdAt || b.created_at || 0).getTime();
+        return timeB - timeA;
+      });
+    }
+    return rows;
+  }, [tasks, messages, taskFilter, activeAgentChannels, taskSort]);
   const taskFeedRows = useMemo(
     () => logRows.filter((entry) => entry.entryType === "agent-task"),
     [logRows]
   );
+  const agentTaskRows = taskFeedRows;
   const visibleTaskCount = taskFeedRows.length;
   const taskFeedTotal = Number.isFinite(taskTotalCount) && taskTotalCount > 0 ? taskTotalCount : visibleTaskCount;
+  const selectedTaskEntry = agentTaskRows[selectedTaskIndex] || null;
+  const selectedTaskIsExpanded = selectedTaskEntry ? Boolean(expandedTasks[selectedTaskEntry.id]) : false;
+
+  const canToggleTask = useCallback((entry) => {
+    if (!entry) return false;
+    return Boolean(entry.isChat || isPendingTaskStatus(entry.status));
+  }, []);
+
+  const getTaskActions = useCallback((entry) => {
+    if (entry?.isChat) {
+      return Array.isArray(entry.chatActions) ? entry.chatActions : [];
+    }
+    return Array.isArray(entry.suggestedActions) ? entry.suggestedActions : [];
+  }, []);
+
+  const getPrimaryTaskActionIndex = useCallback((actions) => {
+    if (!Array.isArray(actions) || actions.length === 0) return -1;
+    return 0;
+  }, []);
+
+  const getDismissTaskActionIndex = useCallback((actions) => {
+    if (!Array.isArray(actions)) return -1;
+    const index = actions.findIndex((action) => isDismissActionLabel(action));
+    if (index >= 0) return index;
+    return actions.findIndex((action, actionIndex) => actionIndex > 0 && /dismiss|ignore|skip|resolve/i.test(getActionLabel(action)));
+  }, []);
+
+  const getDataChips = useCallback((entry) => {
+    const chips = [];
+    const pushChip = (label, value, target, emphasized = false) => {
+      if (label == null || `${value ?? ""}` === "") {
+        return;
+      }
+      chips.push({
+        label,
+        value: `${value}`,
+        target: target || null,
+        emphasized,
+      });
+    };
+
+    const structuredSources = [];
+    if (Array.isArray(entry?.toolResults)) {
+      entry.toolResults.forEach((result) => {
+        const payload = result?.result || result;
+        if (payload && typeof payload === "object" && !Array.isArray(payload)) {
+          structuredSources.push(payload);
+        }
+      });
+    }
+    if (entry?.metadata && typeof entry.metadata === "object" && !Array.isArray(entry.metadata)) {
+      structuredSources.push(entry.metadata);
+    }
+    if (entry?.task_metadata && typeof entry.task_metadata === "object" && !Array.isArray(entry.task_metadata)) {
+      structuredSources.push(entry.task_metadata);
+    }
+    if (entry?.details && typeof entry.details === "object" && !Array.isArray(entry.details)) {
+      structuredSources.push(entry.details);
+    }
+
+    structuredSources.forEach((source) => {
+      Object.entries(source).forEach(([key, rawValue]) => {
+        if (rawValue === null || rawValue === undefined) {
+          return;
+        }
+        if (typeof rawValue === "object" && rawValue !== null && !Array.isArray(rawValue)) {
+          Object.entries(rawValue).forEach(([innerKey, innerValue]) => {
+            pushChip(innerKey, innerValue, innerValue?.url || innerValue?.href || innerValue?.link);
+          });
+          return;
+        }
+        pushChip(
+          key,
+          typeof rawValue === "object" ? JSON.stringify(rawValue) : rawValue,
+          rawValue?.url || rawValue?.href || rawValue?.link,
+          /amount|total|rent|balance|score|confidence|count/i.test(key)
+        );
+      });
+    });
+
+    return chips.slice(0, 8);
+  }, []);
+
+  const selectTaskRow = useCallback((entry, taskIndex) => {
+    setSelectedTaskIndex(taskIndex);
+    if (!entry || typeof taskIndex !== "number") {
+      return;
+    }
+    if (canToggleTask(entry)) {
+      toggleTaskExpansion(entry.id);
+    }
+  }, [canToggleTask]);
+
+  const triggerPrimaryTaskAction = useCallback((entry) => {
+    if (!entry) {
+      return;
+    }
+    const actions = getTaskActions(entry);
+    const actionIndex = getPrimaryTaskActionIndex(actions);
+    if (actionIndex < 0) return;
+    if (entry.isChat) {
+      const action = actions[actionIndex];
+      if (action) {
+        void executeChatFeedAction(entry, action, actionIndex);
+      }
+      return;
+    }
+    void executeSuggestedAction(entry, actionIndex);
+  }, [executeChatFeedAction, executeSuggestedAction, getPrimaryTaskActionIndex, getTaskActions]);
+
+  const triggerDismissTaskAction = useCallback((entry) => {
+    if (!entry) {
+      return;
+    }
+    const actions = getTaskActions(entry);
+    const actionIndex = getDismissTaskActionIndex(actions);
+    if (actionIndex < 0) return;
+    if (entry.isChat) {
+      const action = actions[actionIndex];
+      if (action) {
+        void executeChatFeedAction(entry, action, actionIndex);
+      }
+      return;
+    }
+    void executeSuggestedAction(entry, actionIndex);
+  }, [executeChatFeedAction, executeSuggestedAction, getDismissTaskActionIndex, getTaskActions]);
+
+  useEffect(() => {
+    if (!commandCenterTabs.some((tab) => tab.key === taskFilter)) {
+      setTaskFilter("all");
+    }
+  }, [commandCenterTabs, taskFilter]);
+
+  useEffect(() => {
+    setSelectedTaskIndex((previous) => {
+      if (!agentTaskRows.length) {
+        return 0;
+      }
+      if (previous < 0) {
+        return 0;
+      }
+      if (previous > agentTaskRows.length - 1) {
+        return agentTaskRows.length - 1;
+      }
+      return previous;
+    });
+  }, [agentTaskRows.length]);
+
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      const key = event.key;
+      if (!agentTaskRows.length) {
+        return;
+      }
+      if (document.activeElement && commandInputRef.current && document.activeElement === commandInputRef.current) {
+        return;
+      }
+
+      const isForward = key === "ArrowDown" || key === "j" || key === "J";
+      const isBackward = key === "ArrowUp" || key === "k" || key === "K";
+      const isExecute = key.toLowerCase() === "e";
+      const isDismiss = key.toLowerCase() === "d";
+      const isEnter = key === "Enter";
+
+      if (!isForward && !isBackward && !isExecute && !isDismiss && !isEnter) {
+        return;
+      }
+
+      if (isForward) {
+        event.preventDefault();
+        setSelectedTaskIndex((previous) => Math.min(previous + 1, agentTaskRows.length - 1));
+        return;
+      }
+
+      if (isBackward) {
+        event.preventDefault();
+        setSelectedTaskIndex((previous) => Math.max(previous - 1, 0));
+        return;
+      }
+
+      const selectedEntry = agentTaskRows[selectedTaskIndex];
+      if (!selectedEntry) {
+        return;
+      }
+      if (isEnter) {
+        event.preventDefault();
+        if (canToggleTask(selectedEntry)) {
+          toggleTaskExpansion(selectedEntry.id);
+        }
+        return;
+      }
+
+      if (isExecute) {
+        if (!selectedTaskIsExpanded) {
+          return;
+        }
+        event.preventDefault();
+        if (selectedEntry.isChat || canToggleTask(selectedEntry)) {
+          triggerPrimaryTaskAction(selectedEntry);
+        }
+        return;
+      }
+
+      if (isDismiss) {
+        if (!selectedTaskIsExpanded) {
+          return;
+        }
+        event.preventDefault();
+        triggerDismissTaskAction(selectedEntry);
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [agentTaskRows, selectedTaskIndex, selectedTaskIsExpanded, canToggleTask, triggerPrimaryTaskAction, triggerDismissTaskAction]);
 
   if (userLoading) {
     return (
@@ -2500,76 +2862,22 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
       data-quick-action-count={quickActions.length}
     >
        <style>{agentCardAnimationStyle}</style>
-      <Box className="dashboard-top-row">
-        <Typography className="dashboard-page-title">Command Center</Typography>
-      </Box>
-      {aiBudgetExceeded && showAiBudgetPrompt ? (
-        <Box
-          sx={{
-            mb: 1.1,
-            px: 1.2,
-            py: 0.9,
-            borderRadius: 1.2,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 1,
-            border: "1px solid",
-            borderColor: isLight
-              ? isFS
-                ? "rgba(20,184,166,0.25)"
-                : "rgba(124,58,237,0.25)"
-              : isFS
-                ? "rgba(20,184,166,0.35)"
-                : "rgba(124,58,237,0.35)",
-            backgroundColor: isLight
-              ? isFS
-                ? "rgba(20,184,166,0.08)"
-                : "rgba(124,58,237,0.08)"
-              : isFS
-                ? "rgba(20,184,166,0.16)"
-                : "rgba(124,58,237,0.16)",
-          }}
-        >
-          <Typography component="div" sx={{ color: isFS ? fsAccent : C.purple, fontSize: 12.5 }}>
-            AI token budget exceeded for this month.{" "}
-            <Button
-              size="small"
-              onClick={() => navigate("/settings?tab=billing")}
-              sx={{ minWidth: 0, p: 0, ml: 0.3, color: isFS ? fsAccent : C.purple, fontWeight: 600 }}
-            >
-              Manage plan &rarr;
-            </Button>
-          </Typography>
-          <Button
-            size="small"
-            onClick={() => setShowAiBudgetPrompt(false)}
-            sx={{ minWidth: 0, color: dashboardMutedTextColor }}
-          >
-            Dismiss
-          </Button>
-        </Box>
-      ) : null}
       <Box className="dashboard-command-center">
-        <Box className="dashboard-command-header" sx={{ display: "flex", flexDirection: "column", gap: 1, alignItems: "stretch" }}>
-          <Box className="dashboard-command-header-row" sx={{ display: "flex", alignItems: "center", width: "100%", gap: 0.75 }}>
-            <Box
-              className="dashboard-command-filters"
-              sx={{ display: "inline-flex", alignItems: "center", gap: 0.5, flex: "1 1 auto", minWidth: 0, overflowX: "auto" }}
-            >
-              {tabs.map((tab) => (
-                <Button
-                  key={tab.key}
-                  size="small"
-                  className={`dashboard-filter-chip ${taskFilter === tab.key ? "selected" : ""}`}
-                  onClick={() => setTaskFilter(tab.key)}
-                >
-                  {tab.label}
-                </Button>
-              ))}
+        <Box className="dashboard-command-header">
+          <Box className="dashboard-command-header-top">
+            <Box className="dashboard-command-title-row">
+              <span className="dashboard-command-dot" />
+              <Typography className="dashboard-command-heading">Command Center</Typography>
             </Box>
-            <Box sx={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 0.5 }}>
-              <Typography className="dashboard-pending-pill">{`${pendingCount} pending`}</Typography>
+            <Box className="dashboard-command-pill-group">
+              <Box className="dashboard-command-pill dashboard-command-pill-resolved">
+                <span className="dashboard-command-pill-count">✔ {Number(summary.completed_today || 0)}</span>
+                <span className="dashboard-command-pill-label">resolved today</span>
+              </Box>
+              <Box className="dashboard-command-pill dashboard-command-pill-pending">
+                <span className="dashboard-command-pill-count">{pendingCount}</span>
+                <span className="dashboard-command-pill-label">pending</span>
+              </Box>
               <Button
                 size="small"
                 className="dashboard-run-all"
@@ -2580,7 +2888,63 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
               </Button>
             </Box>
           </Box>
+          <Box className="dashboard-command-filters">
+            <Box className="dashboard-filter-tabs-row">
+              {commandCenterTabs.map((tab) => (
+                <Button
+                  key={tab.key}
+                  size="small"
+                  className={`dashboard-filter-chip ${taskFilter === tab.key ? "selected" : ""}`}
+                  onClick={() => {
+                    setTaskFilter(tab.key);
+                    setSelectedTaskIndex(0);
+                  }}
+                >
+                  {tab.label}
+                </Button>
+              ))}
+            </Box>
+            <Box className="dashboard-sort-controls">
+              <button
+                type="button"
+                className={`dashboard-sort-btn ${taskSort === "priority" ? "active" : ""}`}
+                onClick={() => setTaskSort("priority")}
+                title="Sort by priority"
+              >
+                Priority
+              </button>
+              <button
+                type="button"
+                className={`dashboard-sort-btn ${taskSort === "time" ? "active" : ""}`}
+                onClick={() => setTaskSort("time")}
+                title="Sort by time"
+              >
+                Newest
+              </button>
+            </Box>
+          </Box>
         </Box>
+        {aiBudgetExceeded && showAiBudgetPrompt ? (
+          <Box className="dashboard-budget-alert">
+            <Typography component="div" sx={{ color: isFS ? fsAccent : C.purple, fontSize: "12px" }}>
+              AI token budget exceeded for this month.{" "}
+              <Button
+                size="small"
+                onClick={() => navigate("/settings?tab=billing")}
+                sx={{ minWidth: 0, p: 0, ml: 0.3, color: isFS ? fsAccent : C.purple, fontWeight: 600 }}
+              >
+                Manage plan &rarr;
+              </Button>
+            </Typography>
+            <Button
+              size="small"
+              onClick={() => setShowAiBudgetPrompt(false)}
+              sx={{ minWidth: 0, color: dashboardMutedTextColor }}
+            >
+              Dismiss
+            </Button>
+          </Box>
+        ) : null}
 
         <Box className="dashboard-scroll dashboard-scroll-area" aria-live="polite">
           {taskLoading && !tasks.length ? (
@@ -2590,7 +2954,8 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
           ) : logRows.length === 0 ? (
             <Box className="dashboard-empty-log">No entries in this view</Box>
           ) : (
-            logRows.map((entry, index) => {
+            <>
+              {logRows.map((entry, index) => {
                 if (entry.entryType === "system-message") {
                   return (
                     <Box
@@ -2623,13 +2988,13 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                       <Typography className="log-entry-text-agent log-entry-text-thinking">
                         Onyx is thinking<span className="thinking-dots">
                           <span className="thinking-dot">.</span>
-                        <span className="thinking-dot">.</span>
-                        <span className="thinking-dot">.</span>
-                      </span>
-                    </Typography>
-                  </Box>
-                );
-              }
+                          <span className="thinking-dot">.</span>
+                          <span className="thinking-dot">.</span>
+                        </span>
+                      </Typography>
+                    </Box>
+                  );
+                }
 
                 if (entry.entryType === "user-message") {
                   return (
@@ -2665,23 +3030,77 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                   );
                 }
 
-              const isChatEntry = Boolean(entry.isChat);
-              const isChatThinking = isChatEntry && entry.status === "thinking";
-              const isChatCompleted = isChatEntry && entry.status === "completed";
-              const isPending = isPendingTaskStatus(entry.status) || isChatThinking;
-              const isDone = isCompletedTask(entry.status);
-              const canToggle = isChatEntry || isPending;
-              const IconComponent = isChatEntry ? IconSparkle : entry.icon || IconBookkeeping;
-              const config = displayConfig.find((item) => item.code === entry.agentType);
-              const channelLabel = isChatEntry ? "Chat" : config?.label || entry.agentType;
-              const priorityMeta = getPriorityMeta(entry.priority);
-              const suggestedActions = Array.isArray(entry.suggestedActions) ? entry.suggestedActions : [];
-              const chatActions = Array.isArray(entry.chatActions) ? entry.chatActions : [];
-              const toolResults = Array.isArray(entry.toolResults) ? entry.toolResults : [];
-              const hasToolExecution = toolResults.length > 0 || chatActions.length > 0;
-              const taskBusy = Boolean(rowBusy[entry.id]);
-              const summaryText = entry.summary || entry.title || "Untitled task";
-              const chatResponseText = toSafeTaskText(entry.content || entry.details, CHAT_ERROR_MESSAGE);
+                const taskRow = entry.entryType === "agent-task" ? agentTaskRows.findIndex((task) => task.id === entry.id) : -1;
+                const isChatEntry = Boolean(entry.isChat);
+                const isChatThinking = isChatEntry && entry.status === "thinking";
+                const isChatCompleted = isChatEntry && entry.status === "completed";
+                const isPending = isPendingTaskStatus(entry.status) || isChatThinking;
+                const isDone = isCompletedTask(entry.status);
+                const canToggle = isChatEntry || isPending;
+                const isTaskSelected = taskRow === selectedTaskIndex;
+                const matchingChannel = getTaskAgentChannel(entry);
+                const fallbackChannelConfig = agentLibrary?.[`${entry?.agentType}`] || null;
+                const channelLabel = isChatEntry
+                  ? "Chat"
+                  : `${matchingChannel?.label || fallbackChannelConfig?.label || entry.agentType || "General"}`
+                    .replace(/\s*Agent\s*/gi, "")
+                    .trim() || entry.agentType || "General";
+                const channelColor = isChatEntry
+                  ? dashboardTextColor
+                  : matchingChannel?.color || fallbackChannelConfig?.color || dashboardTextColor;
+                const channelIcon = isChatEntry
+                  ? IconSparkle
+                  : matchingChannel?.icon || entry.icon || fallbackChannelConfig?.icon || IconBookkeeping;
+                const isAiEnhanced = Boolean(matchingChannel?.ai_enhanced);
+                const priorityMeta = getPriorityMeta(entry.priority);
+                const suggestedActions = getTaskActions(entry);
+                const chatActions = getTaskActions(entry);
+                const toolResults = Array.isArray(entry.toolResults) ? entry.toolResults : [];
+                const hasToolExecution = toolResults.length > 0 || chatActions.length > 0;
+                const taskBusy = Boolean(rowBusy[entry.id]);
+                const summaryText = entry.summary || entry.title || "Untitled task";
+                const subtitleText = toSafeTaskText(entry.details || entry.content, "");
+                const chatResponseText = toSafeTaskText(entry.content || entry.details, CHAT_ERROR_MESSAGE);
+                const taskActionIndex = getPrimaryTaskActionIndex(suggestedActions);
+                const dismissActionIndex = getDismissTaskActionIndex(suggestedActions);
+                const dataChips = getDataChips(entry);
+                const recommendationTone = resolveRecommendationTone(entry.suggestion || "consider");
+                const fallbackRecommendation = (() => {
+                  const agentLabel = channelLabel || "Operations";
+                  const priorityLabel = priorityMeta?.label || "MEDIUM";
+                  if (entry.priority === "urgent") {
+                    return `This is a ${priorityLabel} priority ${agentLabel.toLowerCase()} item that requires immediate attention. Review the details and take the recommended action promptly.`;
+                  }
+                  if (entry.priority === "high") {
+                    return `This ${agentLabel.toLowerCase()} task is marked ${priorityLabel} priority. Review and address at your earliest convenience.`;
+                  }
+                  return `Review this ${agentLabel.toLowerCase()} item and take the recommended action when ready.`;
+                })();
+                const recommendationText = isDone
+                  ? (entry.actionTaken || entry.suggestion || "--")
+                  : (entry.suggestion && entry.suggestion !== "Review this item and take the recommended action."
+                      ? entry.suggestion
+                      : fallbackRecommendation);
+                const priorityClass = priorityMeta?.key || "medium";
+                const isResolving = resolvingTaskId === entry.id;
+                const ChannelIcon = typeof channelIcon === "function" ? channelIcon : IconBookkeeping;
+                const priorityStyle = {
+                  backgroundColor: isLight ? priorityMeta.backgroundLight : priorityMeta.backgroundDark,
+                  color: priorityMeta.color,
+                  borderColor: `${priorityMeta.color}55`,
+                };
+                const primaryAction = taskActionIndex >= 0 ? suggestedActions[taskActionIndex] : null;
+                const secondaryActionIndexes = suggestedActions
+                  .map((action, actionIndex) => ({
+                    action,
+                    actionIndex,
+                  }))
+                  .filter(
+                    ({ actionIndex }) =>
+                      actionIndex !== taskActionIndex && actionIndex !== dismissActionIndex
+                  )
+                  .slice(0, 3);
+                const relatedContext = dataChips.some((chip) => Boolean(chip.target));
 
                 return (
                   <Box
@@ -2690,156 +3109,248 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                     style={{ animationDelay: `${index * 45}ms` }}
                   >
                     <Box
-                      className={`log-entry log-entry-task ${isDone ? "done" : "pending"}`}
-                      onClick={() => canToggle && toggleTaskExpansion(entry.id)}
+                      className={`log-entry log-entry-task ${isDone ? "done" : "pending"}${isTaskSelected ? " task-row-selected" : ""}${isResolving ? " task-row-resolving" : ""}`}
+                      onClick={() => selectTaskRow(entry, taskRow)}
                       sx={{ cursor: canToggle ? "pointer" : "default" }}
                     >
-                    <Typography className="task-time" style={CHAT_FEED_TIMESTAMP_STYLE}>
-                      {formatTime(entry.createdAt || entry.created_at)}
-                    </Typography>
-                    <span
-                      className={`task-dot ${isPending ? "pulse" : ""}`}
-                      style={{
-                        borderColor: isDone
-                          ? "#10B981"
-                          : isPending
-                            ? "#F59E0B"
-                            : "transparent",
-                        backgroundColor: isDone
-                          ? "#10B981"
-                          : isPending
-                            ? "#F59E0B"
-                          : dashboardMutedTextColor,
-                      }}
-                    />
-                    <span className="task-icon" style={{ color: isChatEntry ? fsAccent : config?.color || dashboardTextColor }}>
-                      <IconComponent size={13} />
-                    </span>
-                    <Typography className="task-agent-name">{channelLabel}</Typography>
-                    <Typography
-                      className="task-summary"
-                      sx={{
-                        color: isDone && !isChatEntry ? dashboardMutedTextColor : isLight ? "#555566" : "#B8B8CC",
-                        opacity: isDone && !isChatEntry ? 0.6 : 1,
-                      }}
-                      title={summaryText}
-                    >
-                      {summaryText}
-                    </Typography>
-
-                    {isChatEntry ? (
-                      <Box
-                        className={`task-status-badge${isChatThinking ? " badge-thinking" : ""}${isChatCompleted ? " badge-completed-chat" : ""}`}
-                        style={
-                          isChatThinking
-                            ? {
-                                background: priorityMeta.background,
-                                color: priorityMeta.color,
-                              }
-                            : !isChatCompleted
+                      <Typography className="task-time" style={CHAT_FEED_TIMESTAMP_STYLE}>
+                        {formatTime(entry.createdAt || entry.created_at)}
+                      </Typography>
+                    <Box className="task-channel-col">
+                        <span
+                          className={`task-dot ${isPending || isAiEnhanced ? "pulse" : ""}`}
+                          style={{
+                            backgroundColor: isDone ? "transparent" : isAiEnhanced ? `${channelColor}66` : "var(--dashboard-text-faint)",
+                            borderColor: isDone ? "transparent" : `${channelColor}aa`,
+                        }}
+                          />
+                        <Box className="task-agent-chip-wrap">
+                          <span className="task-agent-icon">
+                            <ChannelIcon size={11} />
+                          </span>
+                          <span
+                            className="task-agent-chip"
+                            style={{
+                              color: channelColor,
+                              backgroundColor: `${channelColor}14`,
+                              borderColor: `${channelColor}33`,
+                            }}
+                            title={channelLabel}
+                          >
+                            {channelLabel}
+                          </span>
+                        </Box>
+                      </Box>
+                        <Box className="task-summary" title={summaryText}>
+                          <Box sx={{ display: "flex", alignItems: "center", gap: "6px", minWidth: 0 }}>
+                            <Typography className="task-title">{summaryText}</Typography>
+                            {isAiEnhanced ? <span className="task-ai-badge">✦ AI</span> : null}
+                          </Box>
+                          {subtitleText ? <Typography className="task-subtitle">{subtitleText}</Typography> : null}
+                        </Box>
+                      {isChatEntry ? (
+                        <Box
+                          className={`task-status-badge${isChatThinking ? " badge-thinking" : ""}${isChatCompleted ? " badge-completed-chat" : ""}`}
+                          style={
+                            isChatThinking
                               ? {
-                                  background: "var(--dashboard-border-faint)",
+                                  background: "var(--dashboard-accent-bg-subtle)",
                                   color: dashboardMutedTextColor,
                                 }
-                              : undefined
-                        }
-                      >
-                        {isChatThinking ? "Thinking..." : "Completed"}
-                      </Box>
-                    ) : isDone ? (
-                      <Typography className="task-action" title={entry.actionTaken}>
-                        {entry.actionTaken}
-                      </Typography>
-                    ) : (
-                      <Box
-                        className="task-status-badge"
-                        style={{
-                          background: priorityMeta.background,
-                          color: priorityMeta.color,
-                        }}
-                      >
-                        {priorityMeta.label}
-                      </Box>
-                    )}
-                  </Box>
-
-                  {expandedTasks[entry.id] && canToggle ? (
-                    isChatEntry ? (
-                      <Box className="task-context" style={{ borderLeft: `3px solid ${priorityMeta.color}` }}>
-                        {isChatThinking ? (
-                          <Box
-                            className="task-context-block"
-                            sx={{ display: "inline-flex", alignItems: "center", gap: 0.9 }}
-                          >
-                            <CircularProgress size={13} sx={{ color: "var(--dashboard-text-quiet)" }} />
-                            <span>Onyx is thinking...</span>
-                          </Box>
-                        ) : (
-                          <>
-                            <Box className="task-context-block task-context-response" sx={{ whiteSpace: "pre-wrap" }}>
-                              {isChatCompleted && hasToolExecution ? (
-                                <CheckCircleRoundedIcon className="task-context-success-icon" />
-                              ) : null}
-                              <span>{chatResponseText}</span>
-                            </Box>
-                            {chatActions.length > 0 ? (
-                              <Box className="task-context-actions">
-                                {chatActions.map((action, actionIndex) => {
-                                  const actionBusyKey = `${entry.id}-chat-action-${actionIndex}`;
-                                  const chatActionBusy = Boolean(rowBusy[actionBusyKey]) || chatThinking;
-                                  return (
-                                    <Button
-                                      key={`${entry.id}-chat-feed-action-${actionIndex}`}
-                                      className={actionIndex === 0 ? "context-action-primary" : "context-action-outline"}
-                                      disabled={chatActionBusy}
-                                      onClick={(event) => {
-                                        event.stopPropagation();
-                                        executeChatFeedAction(entry, action, actionIndex);
-                                      }}
-                                    >
-                                      {chatActionBusy ? "Running..." : action?.label || `Action ${actionIndex + 1}`}
-                                    </Button>
-                                  );
-                                })}
-                              </Box>
-                            ) : null}
-                          </>
-                        )}
-                      </Box>
-                    ) : (
-                      <Box className="task-context" style={{ borderLeft: `3px solid ${priorityMeta.color}` }}>
-                        <Typography className="task-context-block">{entry.details || entry.content || entry.summary}</Typography>
-                        <Box className="task-context-suggestion">
-                          <IconSparkle size={11} />
-                          <Typography className="task-context-text" sx={{ fontStyle: "italic" }}>
-                            {entry.suggestion}
-                          </Typography>
+                              : !isChatCompleted
+                                ? {
+                                    background: "var(--dashboard-border-faint)",
+                                    color: dashboardMutedTextColor,
+                                  }
+                                : undefined
+                          }
+                        >
+                          {isChatThinking ? "Thinking..." : "COMPLETED"}
                         </Box>
-                        {suggestedActions.length > 0 ? (
-                          <Box className="task-context-actions">
-                            {suggestedActions.map((action, actionIndex) => (
+                      ) : isDone ? (
+                        <Typography className="task-action" title={entry.actionTaken}>
+                          {entry.actionTaken}
+                        </Typography>
+                      ) : (
+                        <Box
+                          className={`task-status-badge task-priority-${priorityClass}`}
+                          style={priorityStyle}
+                          title={priorityMeta.label}
+                        >
+                          {priorityMeta.label}
+                        </Box>
+                      )}
+                    </Box>
+
+                        {expandedTasks[entry.id] && canToggle ? (
+                          <Box className="task-briefing-card">
+                            {isChatEntry ? (
+                              <>
+                              {isChatThinking ? (
+                                <Box className="task-briefing-situation" sx={{ display: "inline-flex", alignItems: "center", gap: 0.75 }}>
+                                  <CircularProgress size={13} sx={{ color: "var(--dashboard-text-quiet)" }} />
+                                  <span>Onyx is thinking...</span>
+                                </Box>
+                              ) : (
+                                <>
+                                  <Typography className="task-briefing-situation" component="p" sx={{ whiteSpace: "pre-wrap", display: "inline-flex", alignItems: "flex-start", gap: 7 }}>
+                                    {isChatCompleted && hasToolExecution ? (
+                                      <CheckCircleRoundedIcon className="task-context-success-icon" />
+                                    ) : null}
+                                    {chatResponseText}
+                                  </Typography>
+                                  {chatActions.length > 0 ? (
+                                    <Box className="task-briefing-actions">
+                                      {chatActions.map((action, actionIndex) => (
+                                        <Button
+                                          key={`${entry.id}-chat-feed-action-${actionIndex}`}
+                                          className={actionIndex === 0 ? "task-action-primary" : "task-action-secondary"}
+                                          disabled={Boolean(rowBusy[`${entry.id}-chat-action-${actionIndex}`]) || chatThinking}
+                                          onClick={(event) => {
+                                            event.stopPropagation();
+                                            executeChatFeedAction(entry, action, actionIndex);
+                                          }}
+                                        >
+                                          {Boolean(rowBusy[`${entry.id}-chat-action-${actionIndex}`]) || chatThinking
+                                            ? "Running..."
+                                            : action?.label || `Action ${actionIndex + 1}`}
+                                        </Button>
+                                      ))}
+                                    </Box>
+                                  ) : null}
+                                </>
+                              )}
+                              <Box className="task-briefing-hints">
+                                <span><kbd>E</kbd> Execute</span>
+                                <span><kbd>D</kbd> Dismiss</span>
+                                <span><kbd>↑↓</kbd> Navigate</span>
+                                <span><kbd>↵</kbd> Expand</span>
+                                </Box>
+                              </>
+                            ) : (
+                              <>
+                                <Typography className="task-briefing-situation" component="p">
+                                  {entry.details && entry.details !== entry.summary
+                                    ? entry.details
+                                    : entry.content && entry.content !== entry.summary
+                                      ? entry.content
+                                      : entry.summary}
+                                </Typography>
+                          {entry.metadata && typeof entry.metadata === "object" && Object.keys(entry.metadata).length > 0 && !dataChips.length ? (
+                            <Box className="task-data-chips" sx={{ mt: 1 }}>
+                              {Object.entries(entry.metadata).slice(0, 6).map(([metaKey, metaValue]) => {
+                                if (metaValue === null || metaValue === undefined || typeof metaValue === "object") return null;
+                                const isEmphasis = /amount|total|rent|balance|overdue|days/i.test(metaKey);
+                                return (
+                                  <Box
+                                    key={`${entry.id}-meta-${metaKey}`}
+                                    className={`task-data-chip ${isEmphasis ? "task-data-chip-emphasis" : ""}`}
+                                  >
+                                    <span className="task-data-chip-label">
+                                      {metaKey.replace(/_/g, " ")}
+                                    </span>
+                                    <span className="task-data-chip-value">{String(metaValue)}</span>
+                                  </Box>
+                                );
+                              })}
+                            </Box>
+                          ) : null}
+                          {dataChips.length > 0 ? (
+                            <Box className="task-data-chips">
+                              {dataChips.map((chip) => (
+                                <Box
+                                  key={`${entry.id}-chip-${chip.label}`}
+                                  className={`task-data-chip ${chip.emphasized ? "task-data-chip-emphasis" : ""} ${chip.target ? "task-data-chip-has-target" : ""}`}
+                                >
+                                  <span className="task-data-chip-label">{chip.label}</span>
+                                  <span className="task-data-chip-value">{chip.value}</span>
+                                  {chip.target ? <span className="task-data-chip-nav">↗</span> : null}
+                                </Box>
+                              ))}
+                            </Box>
+                          ) : null}
+                           <Box className="task-recommendation-block">
+                             <svg className="task-recommendation-diamond" viewBox="0 0 24 24" aria-hidden="true">
+                              <defs>
+                                <linearGradient id={`command-recommendation-gradient-${entry.id}`} x1="0%" y1="0%" x2="100%" y2="100%">
+                                  <stop offset="0%" stopColor="var(--dashboard-accent-foreground)" />
+                                  <stop offset="100%" stopColor="var(--dashboard-accent-primary)" />
+                                </linearGradient>
+                              </defs>
+                              <path
+                                d="M12 2 L22 12 L12 22 L2 12 Z"
+                                fill={`url(#command-recommendation-gradient-${entry.id})`}
+                              />
+                            </svg>
+                            <Box className="task-recommendation-text-block">
+                              <span className={`task-recommendation-confidence confidence-${recommendationTone}`}>
+                                {recommendationTone === "recommended" ? "Recommended" : recommendationTone === "suggested" ? "Suggested" : "Consider"}
+                              </span>
+                              <Typography className="task-recommendation-content">{recommendationText}</Typography>
+                            </Box>
+                          </Box>
+                          {relatedContext ? (
+                            <Box className="task-related-context">
+                              <span className="task-related-context-icon">🔗</span>
+                              <Typography variant="caption">Cross-referenced context available</Typography>
+                            </Box>
+                          ) : null}
+                          <Box className="task-briefing-actions">
+                            {primaryAction ? (
                               <Button
-                                key={`${entry.id}-action-${actionIndex}`}
-                                className={actionIndex === 0 ? "context-action-primary" : "context-action-outline"}
-                                disabled={taskBusy}
+                                className="task-action-primary"
+                                disabled={Boolean(rowBusy[`${entry.id}-action-${taskActionIndex}`]) || taskBusy}
                                 onClick={(event) => {
                                   event.stopPropagation();
-                                  executeSuggestedAction(entry, actionIndex);
+                                  executeSuggestedAction(entry, taskActionIndex);
                                 }}
                               >
-                                {taskBusy ? "Running..." : action?.label || `Action ${actionIndex + 1}`}
+                                {Boolean(rowBusy[`${entry.id}-action-${taskActionIndex}`]) || taskBusy ? "Running..." : getActionLabel(primaryAction)}
                               </Button>
-                            ))}
+                            ) : null}
+                             {secondaryActionIndexes.map(({ action, actionIndex }) => {
+                               const secondaryBusy = Boolean(rowBusy[`${entry.id}-action-${actionIndex}`]) || taskBusy;
+                               return (
+                                 <Button
+                                   key={`${entry.id}-action-${actionIndex}`}
+                                   className="task-action-secondary"
+                                   disabled={secondaryBusy}
+                                   onClick={(event) => {
+                                     event.stopPropagation();
+                                     executeSuggestedAction(entry, actionIndex);
+                                   }}
+                                 >
+                                   {secondaryBusy ? "Running..." : getActionLabel(action)}
+                                 </Button>
+                               );
+                             })}
+                            {dismissActionIndex >= 0 ? (
+                              <Button
+                                className="task-action-dismiss"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  executeSuggestedAction(entry, dismissActionIndex);
+                                }}
+                                disabled={taskBusy}
+                              >
+                                {taskBusy ? "Running..." : "Dismiss"}
+                              </Button>
+                            ) : null}
                           </Box>
-                        ) : (
-                          <Typography className="task-context-text">No suggested actions available.</Typography>
-                        )}
-                      </Box>
-                    )
-                  ) : null}
-                </Box>
-              );
-          })
+                              <Box className="task-briefing-hints">
+                                <span><kbd>E</kbd> Execute</span>
+                                <span><kbd>D</kbd> Dismiss</span>
+                                <span><kbd>↑↓</kbd> Navigate</span>
+                                <span><kbd>↵</kbd> Expand</span>
+                              </Box>
+                            </>
+                          )}
+                        </Box>
+                      ) : null}
+                    </Box>
+                  );
+                })}
+            </>
           )}
           <Box
             sx={{
@@ -2873,9 +3384,18 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
 
         <Box className="dashboard-chat-box">
           <Box className="dashboard-chat-input-row">
-            <span className="dashboard-chat-icon"><IconSparkle size={14} /></span>
+            <span className="dashboard-chat-icon">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M12 2 L22 12 L12 22 L2 12 Z"
+                  fill="var(--dashboard-accent-foreground)"
+                  opacity="0.4"
+                />
+              </svg>
+            </span>
             <span className="dashboard-chat-input-wrap">
               <input
+                ref={commandInputRef}
                 className="dashboard-chat-input"
                 value={chatInput}
                 placeholder="Ask Onyx anything or give a command..."
@@ -2887,6 +3407,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                   }
                 }}
               />
+              {!chatInput.trim() ? <span className="dashboard-chat-shortcut"><kbd>/</kbd></span> : null}
             </span>
             <Button
               className={`dashboard-send-btn ${chatInput.trim() && !chatThinking ? "active" : ""}`}
@@ -3186,3 +3707,4 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
 }
 
 export default Dashboard;
+

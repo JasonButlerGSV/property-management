@@ -2189,6 +2189,7 @@ class AgentTaskSerializer(serializers.ModelSerializer):
     skill_name = serializers.CharField(source="skill.name", read_only=True)
     skill_type = serializers.CharField(source="skill.skill_type", read_only=True)
     channel = serializers.SerializerMethodField()
+    metadata = serializers.SerializerMethodField()
 
     class Meta:
         model = AgentTask
@@ -2202,6 +2203,7 @@ class AgentTaskSerializer(serializers.ModelSerializer):
             "proposed_action",
             "suggested_actions",
             "result",
+            "metadata",
             "input_prompt",
             "user_input",
             "related_object_type",
@@ -2236,6 +2238,13 @@ class AgentTaskSerializer(serializers.ModelSerializer):
         proposed_action = obj.proposed_action if isinstance(obj.proposed_action, dict) else {}
         channel = proposed_action.get("channel")
         return str(channel or "").strip().lower() or None
+
+    def get_metadata(self, obj):
+        try:
+            metadata = obj.metadata
+        except Exception:
+            return {}
+        return metadata if isinstance(metadata, dict) else {}
 
 
 

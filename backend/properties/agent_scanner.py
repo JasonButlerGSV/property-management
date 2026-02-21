@@ -1,6 +1,7 @@
 from datetime import timedelta
 from decimal import Decimal
 
+from django.db.models import Count
 from django.utils import timezone
 
 from .models import (
@@ -101,6 +102,17 @@ class AgentScanner:
         month_end = _month_end(self.today)
         next_month_due = month_end + timedelta(days=1)
         lease_ids = [lease.id for lease in leases]
+        twelve_months_ago = self.today - timedelta(days=365)
+        late_payment_count_by_lease = dict(
+            Payment.objects.filter(
+                organization=self.org,
+                status=Payment.STATUS_COMPLETED,
+                payment_date__gte=twelve_months_ago,
+            )
+            .values("lease_id")
+            .annotate(late_count=Count("id"))
+            .values_list("lease_id", "late_count")
+        )
 
         payments_this_month = set(
             Payment.objects.filter(
@@ -140,6 +152,42 @@ class AgentScanner:
                     if last_payment and last_payment.payment_date
                     else "none"
                 )
+                late_payment_count = late_payment_count_by_lease.get(lease.id, 0)
+                tenant = lease.tenant
+                unit = lease.unit
+                property_obj = unit.property if unit else None
+                tenant_name = _tenant_name(tenant)
+
+                if late_payment_count > 1:
+                    suggestion = (
+                        f"Send a formal late notice and apply the standard late fee. "
+                        f"{tenant_name} has {late_payment_count} payment(s) in the past 12 months "
+                        f"and owes {_money(outstanding)}."
+                    )
+                elif late_payment_count == 1:
+                    suggestion = (
+                        f"Send a courtesy reminder to {tenant_name}. "
+                        f"This appears to be a first-time late payment of {_money(outstanding)}."
+                    )
+                else:
+                    suggestion = (
+                        f"{tenant_name} owes {_money(outstanding)} with no recent payment history. "
+                        f"Send a notice and review the account."
+                    )
+                metadata = {
+                    "tenant_name": tenant_name,
+                    "tenant_id": tenant.id if tenant else None,
+                    "property_name": property_obj.name if property_obj else "",
+                    "unit_number": unit.unit_number if unit else "",
+                    "amount_due": str(outstanding),
+                    "days_overdue": days_overdue,
+                    "last_payment_date": last_payment_date if last_payment_date != "none" else None,
+                    "last_payment_amount": str(last_payment.amount) if last_payment else None,
+                    "lease_id": lease.id,
+                    "payment_history_late_count": late_payment_count,
+                }
+                result = {"suggestion": suggestion}
+
                 title = f"Follow up on overdue rent - {_lease_unit_label(lease)}"
                 dedupe_key = ("overdue", lease.id, month_start.isoformat())
                 if dedupe_key in seen:
@@ -150,10 +198,12 @@ class AgentScanner:
                         "channel": "collections",
                         "title": title,
                         "description": (
-                            f"{_tenant_name(lease.tenant)} owes {_money(outstanding)} for {month_start.strftime('%B %Y')}. "
+                            f"{tenant_name} owes {_money(outstanding)} for {month_start.strftime('%B %Y')}. "
                             f"Last payment: {last_payment_date}."
                         ),
                         "priority": priority,
+                        "metadata": metadata,
+                        "result": result,
                         "suggested_actions": [
                             _build_action(
                                 "Send Late Notice",
@@ -189,6 +239,18 @@ class AgentScanner:
                 if dedupe_key in seen:
                     continue
                 seen.add(dedupe_key)
+                metadata = {
+                    "tenant_name": _tenant_name(lease.tenant),
+                    "tenant_id": lease.tenant_id,
+                    "property_name": lease.unit.property.name if lease.unit and lease.unit.property else "",
+                    "unit_number": lease.unit.unit_number if lease.unit else "",
+                    "days_until_due": days_to_due,
+                    "rent_amount": str(lease.monthly_rent) if lease.monthly_rent else None,
+                    "lease_id": lease.id,
+                }
+                result = {
+                    "suggestion": f"Rent is due in {days_to_due} day(s). Send a proactive reminder to avoid a late payment."
+                }
                 tasks.append(
                     {
                         "channel": "collections",
@@ -198,6 +260,8 @@ class AgentScanner:
                             "Proactively remind tenant before due date."
                         ),
                         "priority": "medium",
+                        "metadata": metadata,
+                        "result": result,
                         "suggested_actions": [
                             _build_action(
                                 "Send Message",
@@ -230,6 +294,19 @@ class AgentScanner:
             if key in seen:
                 continue
             seen.add(key)
+            metadata = {
+                "tenant_name": _tenant_name(failed.lease.tenant),
+                "tenant_id": failed.lease.tenant_id,
+                "property_name": failed.lease.unit.property.name if failed.lease.unit and failed.lease.unit.property else "",
+                "unit_number": failed.lease.unit.unit_number if failed.lease.unit else "",
+                "amount_due": str(failed.amount),
+                "payment_date": str(failed.payment_date),
+                "payment_id": failed.id,
+                "lease_id": failed.lease_id,
+            }
+            result = {
+                "suggestion": f"Payment of {_money(failed.amount)} failed on {failed.payment_date}. Contact the tenant to arrange an alternative payment method."
+            }
             tasks.append(
                 {
                     "channel": "collections",
@@ -239,6 +316,8 @@ class AgentScanner:
                         f"Contact {_tenant_name(failed.lease.tenant)}."
                     ),
                     "priority": "high",
+                    "metadata": metadata,
+                    "result": result,
                     "suggested_actions": [
                         _build_action(
                             "Send Message",
@@ -274,6 +353,37 @@ class AgentScanner:
         for lease in expiring:
             days_left = (lease.end_date - self.today).days if lease.end_date else 0
             priority = "urgent" if days_left <= 30 else ("high" if days_left <= 60 else "medium")
+            tenant = lease.tenant
+            unit = lease.unit
+            property_obj = unit.property if unit else None
+            tenure_months = ((self.today - lease.start_date).days // 30) if lease.start_date else 0
+            tenant_name = _tenant_name(tenant)
+            if days_left <= 14:
+                suggestion = (
+                    f"Lease expires in {days_left} days — immediate outreach recommended. "
+                    "Send a renewal offer or begin vacancy preparation."
+                )
+            elif tenure_months >= 12:
+                suggestion = (
+                    f"Strong candidate for renewal. {tenant_name} has been a tenant for {tenure_months} months. "
+                    "Consider offering competitive renewal terms."
+                )
+            else:
+                suggestion = (
+                    f"Lease expires in {days_left} days. Proactively reach out with a renewal offer to avoid vacancy."
+                )
+            metadata = {
+                "tenant_name": tenant_name,
+                "tenant_id": tenant.id if tenant else None,
+                "property_name": property_obj.name if property_obj else "",
+                "unit_number": unit.unit_number if unit else "",
+                "lease_id": lease.id,
+                "lease_end_date": lease.end_date.isoformat() if lease.end_date else None,
+                "days_until_expiry": days_left,
+                "current_rent": str(lease.monthly_rent) if lease.monthly_rent else None,
+                "tenant_tenure_months": tenure_months,
+            }
+            result = {"suggestion": suggestion}
             tasks.append(
                 {
                     "channel": "leasing",
@@ -283,6 +393,8 @@ class AgentScanner:
                         f"{days_left} day(s) remaining and no active renewal offer."
                     ),
                     "priority": priority,
+                    "metadata": metadata,
+                    "result": result,
                     "suggested_actions": [
                         _build_action(
                             "Send Renewal Offer",
@@ -321,6 +433,19 @@ class AgentScanner:
                 property_name = getattr(application.unit.property, "name", "Property")
                 unit_label = f"{property_name} Unit {application.unit.unit_number}"
             applicant_name = f"{application.first_name} {application.last_name}".strip()
+            submitted_days = (self.now - application.created_at).days if application.created_at else 0
+            metadata = {
+                "applicant_name": applicant_name,
+                "application_id": application.id,
+                "unit": unit_label,
+                "status": application.status,
+                "submitted_date": application.created_at.isoformat() if application.created_at else None,
+                "days_pending": submitted_days,
+            }
+            result = {
+                "suggestion": f"Application from {applicant_name} has been pending {submitted_days} days. "
+                f"Review and approve or deny to keep the pipeline moving."
+            }
             tasks.append(
                 {
                     "channel": "leasing",
@@ -329,6 +454,8 @@ class AgentScanner:
                         f"Application #{application.id} for {unit_label} has been pending more than 3 days."
                     ),
                     "priority": "high",
+                    "metadata": metadata,
+                    "result": result,
                     "suggested_actions": [
                         _build_action(
                             "Approve Application",
@@ -346,6 +473,24 @@ class AgentScanner:
             updated_at__lte=signature_stale_cutoff,
         ).select_related("tenant", "unit", "unit__property")
         for lease in unsigned:
+            tenant = lease.tenant
+            unit = lease.unit
+            property_obj = unit.property if unit else None
+            days_since_sent = (self.now - lease.updated_at).days if lease.updated_at else 0
+            tenant_name = _tenant_name(tenant)
+            metadata = {
+                "tenant_name": tenant_name,
+                "tenant_id": lease.tenant_id,
+                "property_name": property_obj.name if property_obj else "",
+                "unit_number": unit.unit_number if unit else "",
+                "lease_id": lease.id,
+                "signature_status": lease.signature_status,
+                "days_since_sent": days_since_sent,
+            }
+            result = {
+                "suggestion": f"Lease has been in '{lease.signature_status}' status for {days_since_sent} days. "
+                "Send a follow-up reminder to the tenant."
+            }
             tasks.append(
                 {
                     "channel": "leasing",
@@ -355,6 +500,8 @@ class AgentScanner:
                         "No signature activity in over 2 days."
                     ),
                     "priority": "medium",
+                    "metadata": metadata,
+                    "result": result,
                     "suggested_actions": [
                         _build_action(
                             "Send Message",
@@ -411,6 +558,24 @@ class AgentScanner:
                 )
 
             if request.created_at <= stale_open_cutoff and not request.assigned_vendor_id:
+                days_open = (self.now - request.created_at).days if request.created_at else 0
+                metadata = {
+                    "request_id": request.id,
+                    "tenant_name": _tenant_name(request.tenant) if request.tenant else "Unknown",
+                    "property_name": request.unit.property.name if request.unit and request.unit.property else "",
+                    "unit_number": request.unit.unit_number if request.unit else "",
+                    "category": request.category or "General",
+                    "submitted_date": request.created_at.isoformat() if request.created_at else None,
+                    "days_open": days_open,
+                    "tenant_priority": request.priority,
+                    "description_excerpt": (request.description or "")[:150],
+                }
+                result = {
+                    "suggestion": (
+                        f"This request has been open for {days_open} day(s) with no vendor assigned. "
+                        "Assign a vendor to begin resolution."
+                    )
+                }
                 tasks.append(
                     {
                         "channel": "maintenance",
@@ -420,11 +585,30 @@ class AgentScanner:
                             "has been open over 24 hours with no vendor assigned."
                         ),
                         "priority": "high" if request.priority != MaintenanceRequest.PRIORITY_EMERGENCY else "urgent",
+                        "metadata": metadata,
+                        "result": result,
                         "suggested_actions": base_actions,
                     }
                 )
 
             if request.priority == MaintenanceRequest.PRIORITY_EMERGENCY and request.status != MaintenanceRequest.STATUS_COMPLETED:
+                days_open = (self.now - request.created_at).days if request.created_at else 0
+                metadata = {
+                    "request_id": request.id,
+                    "tenant_name": _tenant_name(request.tenant) if request.tenant else "Unknown",
+                    "property_name": request.unit.property.name if request.unit and request.unit.property else "",
+                    "unit_number": request.unit.unit_number if request.unit else "",
+                    "category": request.category or "General",
+                    "priority": request.priority,
+                    "status": request.status,
+                    "days_open": days_open,
+                }
+                result = {
+                    "suggestion": (
+                        f"Emergency request '{request.title}' is still {request.status}. "
+                        "This requires immediate attention."
+                    )
+                }
                 tasks.append(
                     {
                         "channel": "maintenance",
@@ -433,6 +617,8 @@ class AgentScanner:
                             f"Emergency request '{request.title}' remains open with status {request.status}."
                         ),
                         "priority": "urgent",
+                        "metadata": metadata,
+                        "result": result,
                         "suggested_actions": base_actions,
                     }
                 )
@@ -445,6 +631,21 @@ class AgentScanner:
         ).select_related("maintenance_request", "maintenance_request__tenant", "maintenance_request__unit", "maintenance_request__unit__property")
         for work_order in stalled_work_orders:
             tenant_id = getattr(getattr(work_order, "maintenance_request", None), "tenant_id", None)
+            mr = work_order.maintenance_request
+            metadata = {
+                "work_order_id": work_order.id,
+                "title": work_order.title,
+                "days_stalled": (self.now - work_order.updated_at).days if work_order.updated_at else 0,
+                "property_name": mr.unit.property.name if mr and mr.unit and mr.unit.property else "",
+                "unit_number": mr.unit.unit_number if mr and mr.unit else "",
+                "tenant_name": _tenant_name(mr.tenant) if mr and mr.tenant else "Unknown",
+            }
+            result = {
+                "suggestion": (
+                    "Work order has been in progress for over 7 days with no update. "
+                    "Follow up with the vendor or tenant."
+                )
+            }
             actions = []
             if tenant_id:
                 actions.append(
@@ -465,6 +666,8 @@ class AgentScanner:
                         f"Work order '{work_order.title}' has been in progress for over 7 days."
                     ),
                     "priority": "high",
+                    "metadata": metadata,
+                    "result": result,
                     "suggested_actions": actions,
                 }
             )
@@ -493,6 +696,15 @@ class AgentScanner:
         )
         missing_charge_count = len([lease_id for lease_id in lease_ids if lease_id not in charged_lease_ids])
         if missing_charge_count > 0:
+            metadata = {
+                "category": "Missing Rent Charges",
+                "count": missing_charge_count,
+                "period": month_label,
+            }
+            result = {
+                "suggestion": f"{missing_charge_count} active lease(s) are missing {month_label} rent charges. "
+                "Generate charges to keep the ledger current."
+            }
             tasks.append(
                 {
                     "channel": "bookkeeping",
@@ -501,6 +713,8 @@ class AgentScanner:
                         f"{missing_charge_count} active lease(s) do not have a {month_label} rent charge entry."
                     ),
                     "priority": "high",
+                    "metadata": metadata,
+                    "result": result,
                     "suggested_actions": [
                         _build_action(
                             "Generate Rent Charges",
@@ -521,12 +735,23 @@ class AgentScanner:
             status=ImportedTransaction.STATUS_PENDING,
         ).count()
         if pending_transactions > 0:
+            metadata = {
+                "category": "Uncategorized Transactions",
+                "count": pending_transactions,
+                "period": month_label,
+            }
+            result = {
+                "suggestion": f"{pending_transactions} imported transaction(s) need categorization. "
+                "Review and classify to maintain accurate books."
+            }
             tasks.append(
                 {
                     "channel": "bookkeeping",
                     "title": "Review uncategorized imported transactions",
                     "description": f"{pending_transactions} imported transaction(s) are still pending categorization.",
                     "priority": "medium",
+                    "metadata": metadata,
+                    "result": result,
                     "suggested_actions": [
                         _build_action(
                             "View Revenue Summary",
@@ -544,6 +769,16 @@ class AgentScanner:
         ).order_by("period_end")
         if stale_periods.exists():
             oldest = stale_periods.first()
+            metadata = {
+                "category": "Open Accounting Period",
+                "period_start": str(oldest.period_start),
+                "period_end": str(oldest.period_end),
+                "count": stale_periods.count(),
+            }
+            result = {
+                "suggestion": f"Accounting period {oldest.period_start} to {oldest.period_end} is still open. "
+                "Review and lock to prevent accidental edits."
+            }
             tasks.append(
                 {
                     "channel": "bookkeeping",
@@ -553,6 +788,8 @@ class AgentScanner:
                         "Review and close/lock as needed."
                     ),
                     "priority": "medium",
+                    "metadata": metadata,
+                    "result": result,
                     "suggested_actions": [],
                 }
             )
@@ -582,6 +819,24 @@ class AgentScanner:
                         },
                     )
                 )
+            tenant = lease.tenant
+            unit = lease.unit
+            property_obj = unit.property if unit else None
+            metadata = {
+                "tenant_name": _tenant_name(tenant),
+                "tenant_id": lease.tenant_id,
+                "property_name": property_obj.name if property_obj else "",
+                "unit_number": unit.unit_number if unit else "",
+                "lease_id": lease.id,
+                "signature_status": lease.signature_status,
+                "days_pending": (self.now - lease.updated_at).days if lease.updated_at else 0,
+            }
+            result = {
+                "suggestion": (
+                    f"Lease signature is '{lease.signature_status}' and may need compliance follow-up. "
+                    "Send a reminder or escalate."
+                )
+            }
             tasks.append(
                 {
                     "channel": "compliance",
@@ -591,6 +846,8 @@ class AgentScanner:
                         "and may require compliance follow-up."
                     ),
                     "priority": "high",
+                    "metadata": metadata,
+                    "result": result,
                     "suggested_actions": actions,
                 }
             )
@@ -601,6 +858,22 @@ class AgentScanner:
             lease_document__isnull=True,
         ).select_related("tenant", "unit", "unit__property")
         for lease in leases_missing_document:
+            tenant = lease.tenant
+            unit = lease.unit
+            property_obj = unit.property if unit else None
+            metadata = {
+                "tenant_name": _tenant_name(tenant),
+                "tenant_id": lease.tenant_id,
+                "property_name": property_obj.name if property_obj else "",
+                "unit_number": unit.unit_number if unit else "",
+                "lease_id": lease.id,
+            }
+            result = {
+                "suggestion": (
+                    f"Active lease for {_tenant_name(tenant)} has no signed document on file. "
+                    "Generate and send for signing."
+                )
+            }
             tasks.append(
                 {
                     "channel": "compliance",
@@ -609,6 +882,8 @@ class AgentScanner:
                         f"Active lease for {_tenant_name(lease.tenant)} has no linked signed document."
                     ),
                     "priority": "medium",
+                    "metadata": metadata,
+                    "result": result,
                     "suggested_actions": [
                         _build_action(
                             "Send Notice",
@@ -634,6 +909,16 @@ class AgentScanner:
             if not has_screening:
                 missing_screening_count += 1
         if missing_screening_count:
+            metadata = {
+                "category": "Missing Screenings",
+                "count": missing_screening_count,
+            }
+            result = {
+                "suggestion": (
+                    f"{missing_screening_count} approved applicant(s) lack screening records. "
+                    "Send consent forms to maintain compliance."
+                )
+            }
             tasks.append(
                 {
                     "channel": "compliance",
@@ -642,6 +927,8 @@ class AgentScanner:
                         f"{missing_screening_count} approved applicant(s) do not have screening records on file."
                     ),
                     "priority": "high",
+                    "metadata": metadata,
+                    "result": result,
                     "suggested_actions": [],
                 }
             )
@@ -655,9 +942,24 @@ class AgentScanner:
         stale_leads = Lead.objects.filter(
             organization=self.org,
             stage__in=[Lead.STAGE_NEW, Lead.STAGE_CONTACTED, Lead.STAGE_TOUR_SCHEDULED, Lead.STAGE_TOUR_COMPLETED, Lead.STAGE_APPLIED],
-        ).filter(last_activity_at__lt=stale_lead_cutoff)
+        ).filter(last_activity_at__lt=stale_lead_cutoff).select_related("property")
         for lead in stale_leads.order_by("last_activity_at"):
             age_days = max((self.now - (lead.last_activity_at or lead.created_at)).days, 0)
+            metadata = {
+                "lead_name": lead.full_name,
+                "lead_id": lead.id,
+                "stage": lead.stage,
+                "days_inactive": age_days,
+                "email": lead.email or "",
+                "phone": lead.phone or "",
+                "property_name": lead.property.name if lead.property else "",
+            }
+            result = {
+                "suggestion": (
+                    f"Lead {lead.full_name} has had no activity for {age_days} days at stage '{lead.stage.replace('_', ' ')}'. "
+                    "Re-engage or mark as lost."
+                )
+            }
             tasks.append(
                 {
                     "channel": "marketing",
@@ -667,6 +969,8 @@ class AgentScanner:
                         f"Stage: {lead.stage.replace('_', ' ')}."
                     ),
                     "priority": "high" if age_days >= 10 else "medium",
+                    "metadata": metadata,
+                    "result": result,
                     "suggested_actions": [],
                 }
             )
@@ -692,6 +996,22 @@ class AgentScanner:
             if recent_apps:
                 continue
             property_name = unit.property.name if unit.property else "Property"
+            days_listed = (self.now - unit.updated_at).days if unit.updated_at else 0
+            metadata = {
+                "property_name": property_name,
+                "unit_number": unit.unit_number,
+                "days_vacant": days_listed,
+                "current_rent": str(unit.rent_amount) if unit.rent_amount else None,
+                "listing_status": "Listed",
+                "unit_id": unit.id,
+                "property_id": unit.property_id,
+            }
+            result = {
+                "suggestion": (
+                    f"Unit {unit.unit_number} at {property_name} has been listed for {days_listed} days with no applications. "
+                    "Consider adjusting pricing or marketing."
+                )
+            }
             tasks.append(
                 {
                     "channel": "marketing",
@@ -701,6 +1021,8 @@ class AgentScanner:
                         "Review listing quality, pricing, and campaign distribution."
                     ),
                     "priority": "medium",
+                    "metadata": metadata,
+                    "result": result,
                     "suggested_actions": [
                         _build_action(
                             "Get Property Summary",
