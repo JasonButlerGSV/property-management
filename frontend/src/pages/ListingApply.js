@@ -266,7 +266,7 @@ function ListingApply() {
     return (
       <>
         <SEO title="Apply now" description="Submit your rental application for this listing." url={applySeoUrl} />
-        <Box sx={{ minHeight: "100vh", bgcolor: "#f8fafc", color: "#1a1a1a", p: 3 }}>
+        <Box sx={{ minHeight: "100vh", bgcolor: "background.default", color: "text.primary", p: 3 }}>
           <Typography>Loading listing...</Typography>
         </Box>
       </>
@@ -277,7 +277,7 @@ function ListingApply() {
     return (
       <>
         <SEO title="Apply now" description="This listing is no longer available." url={applySeoUrl} />
-        <Box sx={{ minHeight: "100vh", bgcolor: "#f8fafc", color: "#1a1a1a", p: 3 }}>
+        <Box sx={{ minHeight: "100vh", bgcolor: "background.default", color: "text.primary", p: 3 }}>
           <Typography color="error">{errorMessage}</Typography>
         </Box>
       </>
@@ -291,8 +291,8 @@ function ListingApply() {
         <Box
           sx={{
             minHeight: "100vh",
-            bgcolor: "#f8fafc",
-            color: "#1a1a1a",
+            bgcolor: "background.default",
+            color: "text.primary",
             display: "grid",
             placeItems: "center",
             p: 2,
@@ -331,7 +331,7 @@ function ListingApply() {
   return (
     <>
       <SEO title={applySeoTitle} description={applySeoDescription} url={applySeoUrl} />
-      <Box sx={{ minHeight: "100vh", bgcolor: "#f8fafc", color: "#1a1a1a", py: { xs: 3, md: 4 }, px: { xs: 2, md: 3 } }}>
+      <Box sx={{ minHeight: "100vh", bgcolor: "background.default", color: "text.primary", py: { xs: 3, md: 4 }, px: { xs: 2, md: 3 } }}>
       <Paper
         sx={{
           maxWidth: 920,

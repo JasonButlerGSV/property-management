@@ -18,29 +18,30 @@ import PublicNavBar from "../../components/PublicNavBar";
 import PublicFooter from "../../components/PublicFooter";
 import * as Mockups from "./FeatureMockups";
 
-const mutedText = "rgba(255, 255, 255, 0.55)";
+const ONYX_ACCENT = "#7C3AED";
+const mutedText = "text.secondary";
 const ctaButtonSx = {
-  backgroundColor: "#7c5cfc",
-  color: "#fff",
+  backgroundColor: ONYX_ACCENT,
+  color: "common.white",
   borderRadius: "8px",
   px: 4,
   py: 1.5,
   fontWeight: 600,
   "&:hover": {
-    backgroundColor: "#6d50ea",
+    backgroundColor: "#6B4FD8",
   },
 };
 
 const tabChipSx = {
-  backgroundColor: "rgba(124,92,252,0.15)",
-  color: "#7C5CFC",
+  backgroundColor: "rgba(124,58,237,0.15)",
+  color: ONYX_ACCENT,
   fontWeight: 600,
   fontSize: "0.6rem",
   height: 18,
 };
 
 const tabListSx = {
-  backgroundColor: "rgba(255,255,255,0.05)",
+  backgroundColor: "background.paper",
   borderRadius: "50px",
   p: "4px",
   display: "inline-flex",
@@ -48,8 +49,8 @@ const tabListSx = {
 };
 
 const activeTabSx = {
-  backgroundColor: "#7C5CFC",
-  color: "#fff",
+  backgroundColor: ONYX_ACCENT,
+  color: "common.white",
   fontWeight: 600,
   borderRadius: "50px",
   px: 3,
@@ -58,11 +59,11 @@ const activeTabSx = {
 
 const inactiveTabSx = {
   backgroundColor: "transparent",
-  color: "rgba(255,255,255,0.5)",
+  color: "text.secondary",
   borderRadius: "50px",
   px: 3,
   py: 1,
-  "&:hover": { backgroundColor: "rgba(255,255,255,0.08)" },
+  "&:hover": { backgroundColor: "action.hover" },
 };
 
 export default function FeaturePageTemplate({ feature }) {
@@ -87,16 +88,16 @@ export default function FeaturePageTemplate({ feature }) {
   const MockupComponent = activeTabData?.mockupId ? Mockups[activeTabData.mockupId] : null;
 
   return (
-    <Box sx={{ bgcolor: "#0a0a0f", color: "#fff", fontFamily: "Inter, Roboto, sans-serif" }}>
+    <Box sx={{ bgcolor: "background.default", color: "text.primary", fontFamily: "Inter, Roboto, sans-serif" }}>
       <PublicNavBar />
 
-      <Box sx={{ pt: 16, pb: 12, backgroundColor: "#0a0a0f" }}>
+      <Box sx={{ pt: 16, pb: 12, backgroundColor: "background.default" }}>
         <Container maxWidth="lg" sx={{ px: { xs: 2, md: 3 } }}>
           <Grid container spacing={6} alignItems="center">
             <Grid item xs={12} md={5}>
-              <Box sx={{ display: "flex", alignItems: "center", gap: 2, color: "#7c5cfc" }}>
+              <Box sx={{ display: "flex", alignItems: "center", gap: 2, color: ONYX_ACCENT }}>
                 <HeaderIcon sx={{ fontSize: 44 }} />
-                <Typography variant="h3" sx={{ color: "#fff", fontWeight: 800 }}>
+                <Typography variant="h3" sx={{ color: "text.primary", fontWeight: 800 }}>
                   {feature.title}
                 </Typography>
               </Box>
@@ -106,8 +107,8 @@ export default function FeaturePageTemplate({ feature }) {
               <Box sx={{ mt: 4 }}>
                 {activeTabData?.bullets?.map((bullet) => (
                   <Box key={bullet} sx={{ display: "flex", alignItems: "flex-start", gap: 1.5, mb: 1.5 }}>
-                    <CheckCircle sx={{ color: "#7C5CFC", fontSize: 18, mt: 0.2, flexShrink: 0 }} />
-                    <Typography variant="body2" sx={{ color: "#fff", fontWeight: 500 }}>
+                    <CheckCircle sx={{ color: ONYX_ACCENT, fontSize: 18, mt: 0.2, flexShrink: 0 }} />
+                    <Typography variant="body2" sx={{ color: "text.primary", fontWeight: 500 }}>
                       {bullet}
                     </Typography>
                   </Box>
@@ -148,8 +149,9 @@ export default function FeaturePageTemplate({ feature }) {
 
               <Box
                 sx={{
-                  backgroundColor: "rgba(255,255,255,0.03)",
-                  border: "1px solid rgba(255,255,255,0.08)",
+                  backgroundColor: "background.paper",
+                  border: "1px solid",
+                  borderColor: "divider",
                   borderRadius: "16px",
                   height: "420px",
                   display: "flex",
@@ -157,7 +159,7 @@ export default function FeaturePageTemplate({ feature }) {
                   overflow: "hidden",
                 }}
               >
-                <Box sx={{ display: "flex", gap: 1, p: 1.5, borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
+                <Box sx={{ display: "flex", gap: 1, p: 1.5, borderBottom: "1px solid", borderColor: "divider" }}>
                   <Box sx={{ width: 8, height: 8, borderRadius: "50%", backgroundColor: "#ff5f56" }} />
                   <Box sx={{ width: 8, height: 8, borderRadius: "50%", backgroundColor: "#ffbd2e" }} />
                   <Box sx={{ width: 8, height: 8, borderRadius: "50%", backgroundColor: "#27ca40" }} />
@@ -176,25 +178,26 @@ export default function FeaturePageTemplate({ feature }) {
       </Box>
 
       <Container maxWidth="md" sx={{ px: { xs: 2, md: 3 }, mt: 6, pb: 10 }}>
-        <Typography variant="h5" sx={{ color: "#fff", fontWeight: 600, textAlign: "center", mb: 4 }}>
+        <Typography variant="h5" sx={{ color: "text.primary", fontWeight: 600, textAlign: "center", mb: 4 }}>
           Frequently Asked Questions
         </Typography>
         {feature.faqs?.map((faq) => (
           <Accordion
             key={faq.question}
             sx={{
-              backgroundColor: "rgba(255,255,255,0.03)",
-              border: "1px solid rgba(255,255,255,0.06)",
+              backgroundColor: "background.paper",
+              border: "1px solid",
+              borderColor: "divider",
               borderRadius: "12px !important",
               mb: 2,
               "&:before": { display: "none" },
             }}
           >
             <AccordionSummary
-              expandIcon={<ExpandMoreIcon sx={{ color: "#7c5cfc" }} />}
+              expandIcon={<ExpandMoreIcon sx={{ color: ONYX_ACCENT }} />}
               sx={{ "& .MuiAccordionSummary-content": { alignItems: "center" } }}
             >
-              <Typography variant="subtitle1" sx={{ color: "#fff", fontWeight: 600 }}>
+              <Typography variant="subtitle1" sx={{ color: "text.primary", fontWeight: 600 }}>
                 {faq.question}
               </Typography>
             </AccordionSummary>
@@ -208,7 +211,7 @@ export default function FeaturePageTemplate({ feature }) {
       </Container>
 
       <Container maxWidth="lg" sx={{ px: { xs: 2, md: 3 }, mt: 6, pb: 12, textAlign: "center" }}>
-        <Typography variant="h5" sx={{ color: "#fff", fontWeight: 600 }}>
+        <Typography variant="h5" sx={{ color: "text.primary", fontWeight: 600 }}>
           Ready to streamline your property management?
         </Typography>
         <Typography variant="body1" sx={{ mt: 1, color: mutedText }}>

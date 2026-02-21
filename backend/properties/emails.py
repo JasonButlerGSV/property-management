@@ -8,6 +8,10 @@ from django.core.mail import EmailMultiAlternatives
 
 logger = logging.getLogger(__name__)
 
+ONYX_ACCENT = "#7C3AED"
+ONYX_BG = "#f5f5f5"
+ONYX_TEXT = "#1a1a1a"
+ONYX_MUTED = "#374151"
 
 def build_email_html(subject, heading, body_paragraphs: Iterable[str], cta_text=None, cta_link=None):
     body_items = "".join(f"<p>{paragraph}</p>" for paragraph in body_paragraphs if paragraph)
@@ -15,7 +19,7 @@ def build_email_html(subject, heading, body_paragraphs: Iterable[str], cta_text=
     if cta_text and cta_link:
         cta_html = f"""
         <p>
-          <a href=\"{cta_link}\" style=\"display:inline-block;background:#7c5cfc;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600;font-size:14px;\">
+          <a href=\"{cta_link}\" style=\"display:inline-block;background:{ONYX_ACCENT};color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600;font-size:14px;\">
             {cta_text}
           </a>
         </p>
@@ -24,22 +28,22 @@ def build_email_html(subject, heading, body_paragraphs: Iterable[str], cta_text=
     return f"""
     <!DOCTYPE html>
     <html>
-      <body style="margin:0;padding:0;background:#f5f5f5;">
-        <table role=\"presentation\" width=\"100%\" style=\"background:#f5f5f5;padding:24px 0;\">
+      <body style="margin:0;padding:0;background:{ONYX_BG};">
+        <table role=\"presentation\" width=\"100%\" style=\"background:{ONYX_BG};padding:24px 0;\">
           <tr>
             <td align=\"center\">
-              <table role=\"presentation\" width=\"100%\" style=\"max-width:600px;background:#ffffff;border:1px solid #e5e7eb;border-radius:12px;overflow:hidden;font-family:Arial, Helvetica, sans-serif;color:#111827;\">
+              <table role=\"presentation\" width=\"100%\" style=\"max-width:600px;background:#ffffff;border:1px solid #e5e7eb;border-radius:12px;overflow:hidden;font-family:Arial, Helvetica, sans-serif;color:{ONYX_TEXT};\">
                 <tr>
-                  <td style=\"background:#0a0a0a;padding:18px 24px;font-size:20px;font-weight:700;color:#ffffff;letter-spacing:0.08em;\">
+                  <td style=\"background:{ONYX_ACCENT};padding:18px 24px;font-size:20px;font-weight:700;color:#ffffff;letter-spacing:0.08em;\">
                     ONYX PM
                   </td>
                 </tr>
                 <tr>
                   <td style=\"padding:24px;\">
-                    <h2 style=\"margin:0 0 12px 0;color:#111827;font-size:24px;line-height:1.35;\">{heading}</h2>
-                    <div style=\"color:#374151;line-height:1.65;font-size:15px;\">{body_items}</div>
+                    <h2 style=\"margin:0 0 12px 0;color:{ONYX_TEXT};font-size:24px;line-height:1.35;\">{heading}</h2>
+                    <div style=\"color:{ONYX_MUTED};line-height:1.65;font-size:15px;\">{body_items}</div>
                     {cta_html}
-                    <p style=\"margin-top:20px;color:#6b7280;font-size:12px;line-height:1.6;\">
+                    <p style=\"margin-top:20px;color:{ONYX_MUTED};font-size:12px;line-height:1.6;\">
                       This email was sent by Onyx PM. Please do not reply directly to this email.
                     </p>
                   </td>

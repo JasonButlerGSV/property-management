@@ -96,17 +96,17 @@ function LeaseSigning() {
     }
   };
 
-  if (loading) {
-    return (
-      <Box sx={{ display: "grid", placeItems: "center", minHeight: "100vh", color: "text.primary", bgcolor: "#fff" }}>
+    if (loading) {
+      return (
+        <Box sx={{ display: "grid", placeItems: "center", minHeight: "100vh", color: "text.primary", bgcolor: "background.default" }}>
         <CircularProgress />
       </Box>
     );
   }
 
-  if (error) {
-    return (
-      <Box sx={{ minHeight: "100vh", py: 6, px: 2, bgcolor: "#fff" }}>
+    if (error) {
+      return (
+        <Box sx={{ minHeight: "100vh", py: 6, px: 2, bgcolor: "background.default" }}>
         <Paper sx={{ p: 3, maxWidth: 700, mx: "auto", border: "1px solid", borderColor: "divider" }}>
           <Typography variant="h5" sx={{ fontWeight: 700, mb: 1 }}>
             Lease Signing
@@ -125,8 +125,8 @@ function LeaseSigning() {
   const isSigned = lease?.signature_status === "signed";
 
   return (
-    <Box sx={{ minHeight: "100vh", py: 4, px: 2, bgcolor: "#fff", color: "#1a1a1a" }}>
-      <Paper sx={{ maxWidth: 980, mx: "auto", p: { xs: 2, md: 3 }, border: "1px solid", borderColor: "rgba(226,232,240,0.8)" }}>
+      <Box sx={{ minHeight: "100vh", py: 4, px: 2, bgcolor: "background.default", color: "text.primary" }}>
+       <Paper sx={{ maxWidth: 980, mx: "auto", p: { xs: 2, md: 3 }, border: "1px solid", borderColor: "divider" }}>
         <Typography variant="h4" sx={{ mb: 0.2, fontWeight: 700 }}>
           Tenant Screening Authorization
         </Typography>
@@ -172,8 +172,9 @@ function LeaseSigning() {
             overflow: "auto",
             whiteSpace: "pre-wrap",
             lineHeight: 1.6,
-            border: "1px solid rgba(226,232,240,0.9)",
-            backgroundColor: "#f8fafc",
+            border: "1px solid",
+            borderColor: "divider",
+            backgroundColor: "background.paper",
           }}
         >
           {lease?.content ? <div dangerouslySetInnerHTML={{ __html: lease.content }} /> : "No lease content available."}

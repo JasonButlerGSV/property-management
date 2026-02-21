@@ -65,6 +65,7 @@ const C = {
   blue: "#60a5fa",
 };
 const FS_PRIMARY = "#14b8a6";
+const TASK_FEED_PAGE_SIZE = 15;
 const CHAT_FEED_TIMESTAMP_STYLE = {
   minWidth: "65px",
   display: "inline-flex",
@@ -463,6 +464,24 @@ const AGENT_LIBRARY = {
   },
 };
 
+const getAgentLibraryForVertical = (isFS = false) => {
+  if (!isFS) {
+    return AGENT_LIBRARY;
+  }
+
+  return {
+    ...AGENT_LIBRARY,
+    ACC: {
+      ...AGENT_LIBRARY.ACC,
+      color: FS_PRIMARY,
+    },
+    MKT: {
+      ...AGENT_LIBRARY.MKT,
+      color: FS_PRIMARY,
+    },
+  };
+};
+
 const SKILL_TO_CODE = {
   collections: "COL",
   leasing: "LEA",
@@ -671,10 +690,11 @@ const normalizeAgentConfig = (agentFeedConfig = PM_AGENT_FEED_CONFIG) => {
   };
 };
 
-export const buildAgentDisplayConfig = (agentFeedConfig = PM_AGENT_FEED_CONFIG) => {
+export const buildAgentDisplayConfig = (agentFeedConfig = PM_AGENT_FEED_CONFIG, isFS = false) => {
   const normalized = normalizeAgentConfig(agentFeedConfig);
+  const library = getAgentLibraryForVertical(isFS);
   return normalized.agentTypes.map((agentType) => {
-    const base = AGENT_LIBRARY[agentType.code] || {
+    const base = library[agentType.code] || {
       code: agentType.code,
       label: agentType.tabLabel || agentType.badgeLabel || "Agent",
       icon: IconBookkeeping,
@@ -1442,7 +1462,15 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   const dashboardTextColor = isLight ? "#111118" : C.text;
   const dashboardMutedTextColor = isLight ? "#555566" : C.textSub;
   const fsAccent = isFS ? FS_PRIMARY : C.purple;
+  const agentColorPresets = useMemo(
+    () =>
+      isFS
+        ? [fsAccent, ...AGENT_COLOR_PRESETS.filter((color) => color.toLowerCase() !== fsAccent.toLowerCase())]
+        : AGENT_COLOR_PRESETS,
+    [isFS, fsAccent]
+  );
   const agentCardAnimationStyle = isFS ? AGENT_CARD_ANIMATION_STYLE_FS : AGENT_CARD_ANIMATION_STYLE_PM;
+  const agentLibrary = useMemo(() => getAgentLibraryForVertical(isFS), [isFS]);
   const dashboardConfig = useMemo(() => {
     const normalized = normalizeAgentConfig(agentFeedConfig);
     if (!isFS) {
@@ -1472,7 +1500,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
       }),
     };
   }, [agentFeedConfig, isFS]);
-  const displayConfig = useMemo(() => buildAgentDisplayConfig(dashboardConfig), [dashboardConfig]);
+  const displayConfig = useMemo(() => buildAgentDisplayConfig(dashboardConfig, isFS), [dashboardConfig, isFS]);
   const tabs = isFS ? FS_TABS : PM_TABS;
   const quickActions = isFS ? FS_QUICK_ACTIONS : PM_QUICK_ACTIONS;
   const suggestions = isFS ? FS_SUGGESTIONS : PM_SUGGESTIONS;
@@ -1487,6 +1515,10 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   });
   const [messages] = useState(initialMessages);
   const [taskLoading, setTaskLoading] = useState(true);
+  const [taskPage, setTaskPage] = useState(1);
+  const [taskTotalCount, setTaskTotalCount] = useState(0);
+  const [hasMoreTasks, setHasMoreTasks] = useState(false);
+  const [isLoadingMoreTasks, setIsLoadingMoreTasks] = useState(false);
   const [runAllLoading, setRunAllLoading] = useState(false);
   const [taskFilter, setTaskFilter] = useState("all");
   const [rowBusy, setRowBusy] = useState({});
@@ -1554,11 +1586,15 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   const CHAT_ERROR_MESSAGE = "Sorry, I couldn't process that command. Please try again.";
   const [relativeNow, setRelativeNow] = useState(Date.now());
   const activateTimerRef = useRef(null);
+  const hasLoadedDashboardRef = useRef(false);
+  const dashboardLoadInFlightRef = useRef(false);
+  const taskLoadInFlightRef = useRef(false);
+  const taskLoadMoreInFlightRef = useRef(false);
   const buildAgentFormState = useCallback(
     (profile) => {
       const normalizedChannel = normalizeAgentChannelValue(profile?.channel);
       const fallbackCode = CHANNEL_VALUE_TO_CODE[normalizedChannel] || "ACC";
-      const fallbackColor = AGENT_LIBRARY[fallbackCode]?.color || fsAccent;
+      const fallbackColor = agentLibrary[fallbackCode]?.color || fsAccent;
       return {
         name: `${profile?.name || ""}`,
         channel: normalizedChannel,
@@ -1594,7 +1630,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
         const code =
           CHANNEL_VALUE_TO_CODE[channelValue] ||
           resolveAgentType(profile?.name, channelValue, displayConfig);
-        const base = AGENT_LIBRARY[code] || AGENT_LIBRARY.ACC;
+        const base = agentLibrary[code] || agentLibrary.ACC;
         const icon = CHANNEL_ICON_MAP[channelValue] || base.icon || IconSparkle;
         return {
           id: profile?.id,
@@ -1706,7 +1742,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
       const normalizedStatus = normalizeTaskStatus(task?.status);
       const channel = `${task?.channel || task?.skill_type || ""}`.toLowerCase();
       const agentType = resolveAgentType(task?.skill_name, channel || task?.skill_type, displayConfig);
-      const base = AGENT_LIBRARY[agentType] || AGENT_LIBRARY.ACC;
+      const base = agentLibrary[agentType] || agentLibrary.ACC;
       const suggestedActions = Array.isArray(task?.suggested_actions) ? task.suggested_actions : [];
       const actionMessage = toSafeTaskText(
         task?.result?.result?.message ?? task?.result?.message ?? task?.result?.action,
@@ -1739,34 +1775,87 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     [displayConfig]
   );
 
-  const loadTasks = useCallback(async () => {
-    try {
-      const [taskResponse, summaryResponse] = await Promise.all([
-        getAgentTasks(),
-        getAgentTaskSummary(),
-      ]);
+  const loadTasks = useCallback(
+    async ({ page = 1, append = false, includeSummary = true } = {}) => {
+      if (append) {
+        if (taskLoadMoreInFlightRef.current) return;
+        taskLoadMoreInFlightRef.current = true;
+        setIsLoadingMoreTasks(true);
+      } else {
+        if (taskLoadInFlightRef.current) return;
+        taskLoadInFlightRef.current = true;
+        setTaskLoading(true);
+      }
 
-      const loaded = parseList(taskResponse.data).map(normalizeTask);
-      setTasks((previous) => {
-        const chatEntries = (Array.isArray(previous) ? previous : []).filter((task) => task?.isChat);
-        return [...chatEntries, ...loaded];
-      });
+      try {
+        const requestParams = {
+          page,
+          page_size: TASK_FEED_PAGE_SIZE,
+        };
 
-      const nextSummary = summaryResponse?.data || {};
-      setSummary({
-        pending: Number(nextSummary.pending || 0),
-        awaiting_input: Number(nextSummary.awaiting_input || 0),
-        completed_today: Number(nextSummary.completed_today || 0),
-        total_active: Number(nextSummary.total_active || 0),
-        by_skill: nextSummary.by_skill || {},
-      });
-    } catch (error) {
-      console.error("Failed to load tasks", error);
-      setTasks([]);
-    } finally {
-      setTaskLoading(false);
-    }
-  }, [normalizeTask]);
+        const responses = includeSummary
+          ? await Promise.all([getAgentTasks(requestParams), getAgentTaskSummary()])
+          : await Promise.all([getAgentTasks(requestParams)]);
+
+        const taskResponse = responses[0];
+        const summaryResponse = includeSummary ? responses[1] : null;
+        const taskPayload = taskResponse?.data || {};
+        const loaded = parseList(taskPayload).map(normalizeTask);
+        const nextTotal = Number(taskPayload.count);
+        const taskTotal = Number.isFinite(nextTotal) ? nextTotal : loaded.length;
+        const nextHasMore = Boolean(taskPayload.next);
+
+        setTasks((previous) => {
+          const chatEntries = (Array.isArray(previous) ? previous : []).filter((task) => task?.isChat);
+          if (append) {
+            const nonChatTasks = (Array.isArray(previous) ? previous : []).filter((task) => !task?.isChat);
+            return [...chatEntries, ...nonChatTasks, ...loaded];
+          }
+          return [...chatEntries, ...loaded];
+        });
+
+        setTaskPage(page);
+        setTaskTotalCount(taskTotal);
+        setHasMoreTasks(nextHasMore);
+
+        if (includeSummary) {
+          const currentSummary = summaryResponse?.data || {};
+          setSummary({
+            pending: Number(currentSummary.pending || 0),
+            awaiting_input: Number(currentSummary.awaiting_input || 0),
+            completed_today: Number(currentSummary.completed_today || 0),
+            total_active: Number(currentSummary.total_active || 0),
+            by_skill: currentSummary.by_skill || {},
+          });
+        }
+      } catch (error) {
+        console.error("Failed to load tasks", error);
+        if (!append) {
+          setTasks((previous) => (Array.isArray(previous) ? previous.filter((task) => task?.isChat) : []));
+        }
+      } finally {
+        if (append) {
+          taskLoadMoreInFlightRef.current = false;
+          setIsLoadingMoreTasks(false);
+        } else {
+          taskLoadInFlightRef.current = false;
+          setTaskLoading(false);
+        }
+      }
+    },
+    [normalizeTask]
+  );
+
+  const loadMoreTasks = useCallback(async () => {
+    if (!hasMoreTasks || isLoadingMoreTasks || !isLandlord) return;
+
+    const nextPage = taskPage + 1;
+    await loadTasks({
+      page: nextPage,
+      append: true,
+      includeSummary: false,
+    });
+  }, [hasMoreTasks, isLoadingMoreTasks, isLandlord, taskPage, loadTasks]);
 
   const loadAgentProfiles = useCallback(async () => {
     setProfilesLoading(true);
@@ -1783,12 +1872,67 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   }, []);
 
   const loadDashboardData = useCallback(async () => {
-    await Promise.all([loadTasks(), loadAgentProfiles()]);
-  }, [loadAgentProfiles, loadTasks]);
+    if (!isLandlord || hasLoadedDashboardRef.current || dashboardLoadInFlightRef.current) {
+      return;
+    }
+
+    dashboardLoadInFlightRef.current = true;
+    setTaskLoading(true);
+    setProfilesLoading(true);
+
+    try {
+      const [taskResponse, summaryResponse, profilesResponse] = await Promise.all([
+        getAgentTasks({
+          page: 1,
+          page_size: TASK_FEED_PAGE_SIZE,
+        }),
+        getAgentTaskSummary(),
+        getAgentProfiles(),
+      ]);
+
+      const taskPayload = taskResponse?.data || {};
+      const normalizedLoaded = parseList(taskPayload).map(normalizeTask);
+      const nextTotal = Number(taskPayload.count);
+      const taskTotal = Number.isFinite(nextTotal) ? nextTotal : normalizedLoaded.length;
+
+      setTasks(normalizedLoaded);
+      setTaskPage(1);
+      setTaskTotalCount(taskTotal);
+      setHasMoreTasks(Boolean(taskPayload.next));
+
+      const nextSummary = summaryResponse?.data || {};
+      setSummary({
+        pending: Number(nextSummary.pending || 0),
+        awaiting_input: Number(nextSummary.awaiting_input || 0),
+        completed_today: Number(nextSummary.completed_today || 0),
+        total_active: Number(nextSummary.total_active || 0),
+        by_skill: nextSummary.by_skill || {},
+      });
+
+      setAgentProfiles(parseList(profilesResponse?.data));
+      hasLoadedDashboardRef.current = true;
+    } catch (error) {
+      console.error("Failed to load dashboard data", error);
+      setTaskTotalCount(0);
+      setTasks([]);
+      setSummary({
+        pending: 0,
+        awaiting_input: 0,
+        completed_today: 0,
+        total_active: 0,
+        by_skill: {},
+      });
+      setAgentProfiles([]);
+    } finally {
+      dashboardLoadInFlightRef.current = false;
+      setTaskLoading(false);
+      setProfilesLoading(false);
+    }
+  }, [isLandlord, normalizeTask]);
 
   useEffect(() => {
     if (!isLandlord) return;
-    loadDashboardData();
+    void loadDashboardData();
   }, [isLandlord, loadDashboardData]);
 
   useEffect(() => {
@@ -2102,7 +2246,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     setAgentForm({
       name: "",
       channel: "collections",
-      icon_color: AGENT_COLOR_PRESETS[0],
+      icon_color: agentColorPresets[0],
       description: "",
       scan_interval: "1hour",
       ai_enhanced: false,
@@ -2311,6 +2455,12 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     () => normalizeTasksToLogEntries(tasks, messages, taskFilter),
     [tasks, messages, taskFilter]
   );
+  const taskFeedRows = useMemo(
+    () => logRows.filter((entry) => entry.entryType === "agent-task"),
+    [logRows]
+  );
+  const visibleTaskCount = taskFeedRows.length;
+  const taskFeedTotal = Number.isFinite(taskTotalCount) && taskTotalCount > 0 ? taskTotalCount : visibleTaskCount;
 
   if (userLoading) {
     return (
@@ -2365,16 +2515,28 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
             justifyContent: "space-between",
             gap: 1,
             border: "1px solid",
-            borderColor: isLight ? "rgba(124,58,237,0.25)" : "rgba(124,58,237,0.35)",
-            backgroundColor: isLight ? "rgba(124,58,237,0.08)" : "rgba(124,58,237,0.16)",
+            borderColor: isLight
+              ? isFS
+                ? "rgba(20,184,166,0.25)"
+                : "rgba(124,58,237,0.25)"
+              : isFS
+                ? "rgba(20,184,166,0.35)"
+                : "rgba(124,58,237,0.35)",
+            backgroundColor: isLight
+              ? isFS
+                ? "rgba(20,184,166,0.08)"
+                : "rgba(124,58,237,0.08)"
+              : isFS
+                ? "rgba(20,184,166,0.16)"
+                : "rgba(124,58,237,0.16)",
           }}
         >
-          <Typography component="div" sx={{ color: C.purple, fontSize: 12.5 }}>
+          <Typography component="div" sx={{ color: isFS ? fsAccent : C.purple, fontSize: 12.5 }}>
             AI token budget exceeded for this month.{" "}
             <Button
               size="small"
               onClick={() => navigate("/settings?tab=billing")}
-              sx={{ minWidth: 0, p: 0, ml: 0.3, color: C.purple, fontWeight: 600 }}
+              sx={{ minWidth: 0, p: 0, ml: 0.3, color: isFS ? fsAccent : C.purple, fontWeight: 600 }}
             >
               Manage plan &rarr;
             </Button>
@@ -2677,8 +2839,36 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                   ) : null}
                 </Box>
               );
-            })
+          })
           )}
+          <Box
+            sx={{
+              mt: 1,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 1,
+              borderTop: isFS
+                ? "1px solid rgba(20,184,166,0.18)"
+                : "1px solid rgba(124,58,237,0.18)",
+              paddingTop: 1,
+            }}
+          >
+            <Typography variant="body2" sx={{ color: dashboardMutedTextColor }}>
+              {`Showing ${visibleTaskCount} of ${taskFeedTotal} tasks`}
+            </Typography>
+            {hasMoreTasks ? (
+              <Button
+                size="small"
+                variant="outlined"
+                className="dashboard-run-all"
+                onClick={() => void loadMoreTasks()}
+                disabled={isLoadingMoreTasks || !isLandlord}
+              >
+                {isLoadingMoreTasks ? "Loading..." : "Load more"}
+              </Button>
+            ) : null}
+          </Box>
         </Box>
 
         <Box className="dashboard-chat-box">
@@ -2753,13 +2943,13 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                   <Box sx={{ display: "inline-flex", alignItems: "center", gap: 0.75 }}>
                     <Typography>{channel.label}</Typography>
                     {channel.ai_enhanced ? (
-                      <Box
-                        sx={{
-                          background: "rgba(124, 58, 237, 0.2)",
-                          color: "#a78bfa",
-                          fontSize: "10px",
-                          lineHeight: 1.4,
-                          padding: "1px 6px",
+                  <Box
+                    sx={{
+                      background: isFS ? `${fsAccent}33` : "rgba(124, 58, 237, 0.2)",
+                      color: isFS ? fsAccent : "#a78bfa",
+                      fontSize: "10px",
+                      lineHeight: 1.4,
+                      padding: "1px 6px",
                           borderRadius: "8px",
                           fontWeight: 700,
                           letterSpacing: "0.02em",
@@ -2856,7 +3046,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
           <Box className="agent-builder-color-section">
             <Typography className="agent-builder-field-label">Icon Color</Typography>
             <Box className="agent-color-presets">
-              {AGENT_COLOR_PRESETS.map((color) => {
+              {agentColorPresets.map((color) => {
                 const selected = agentForm.icon_color === color;
                 return (
                   <button

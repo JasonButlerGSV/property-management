@@ -793,7 +793,7 @@ function FSJobs() {
         </Paper>
         <Paper sx={{ flex: 1, p: 2, border: "1px solid rgba(20,184,166,0.35)", backgroundColor: "rgba(20,184,166,0.08)" }}>
           <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
-            <Box sx={{ width: 28, height: 28, borderRadius: "6px", display: "grid", placeItems: "center", color: "#a78bfa" }}>
+            <Box sx={{ width: 28, height: 28, borderRadius: "6px", display: "grid", placeItems: "center", color: "#14b8a6" }}>
               <LucideDollar sx={{ fontSize: 16 }} />
             </Box>
             <Box>
@@ -805,7 +805,7 @@ function FSJobs() {
               </Typography>
             </Box>
           </Stack>
-          <Typography sx={{ mt: 0.25, fontSize: 24, color: "#a78bfa", fontWeight: 700 }}>
+          <Typography sx={{ mt: 0.25, fontSize: 24, color: "#14b8a6", fontWeight: 700 }}>
             {summaryLoading ? <CircularProgress size={18} /> : formatMoney(summary.total_cost_this_month)}
           </Typography>
         </Paper>

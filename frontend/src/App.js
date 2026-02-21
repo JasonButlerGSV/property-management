@@ -108,12 +108,25 @@ const SPRegisterPage = React.lazy(() => import("./pages/SPRegisterPage"));
 const TermsOfService = React.lazy(() => import("./pages/TermsOfService"));
 const PrivacyPolicy = React.lazy(() => import("./pages/PrivacyPolicy"));
 
-const createAppTheme = (mode) => {
+const PM_LIGHT_PRIMARY = "#7c3aed";
+const PM_DARK_PRIMARY = "#7c5cfc";
+const SP_PRIMARY = "#14b8a6";
+
+const getPrimaryColor = (mode, isFieldService = false) => {
+  if (isFieldService) {
+    return SP_PRIMARY;
+  }
+  return mode === "light" ? PM_LIGHT_PRIMARY : PM_DARK_PRIMARY;
+};
+
+const createAppTheme = (mode, isFieldService = false) => {
+  const primary = getPrimaryColor(mode, isFieldService);
+
   const isLight = mode === "light";
   return createTheme({
     palette: {
       mode,
-      primary: { main: isLight ? "#7c3aed" : "#7c5cfc" },
+      primary: { main: primary },
       secondary: { main: "#878C9E" },
       success: { main: "#22c55e" },
       warning: { main: "#f59e0b" },
@@ -363,16 +376,16 @@ function RegisterRoute() {
 
 function AppContent() {
   const { mode } = useThemeMode();
-  const theme = createAppTheme(mode);
+  const { isFS } = useUser();
   const showSPDomain = isSPDomain();
+  const theme = createAppTheme(mode, isFS || showSPDomain);
   const showCorporateDomain = isCorporateDomain();
 
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
       <Box sx={{ minHeight: "100vh", bgcolor: "background.default", color: "text.primary", transition: "background-color 0.3s ease, color 0.3s ease" }}>
-        <UserProvider>
-            <BrowserRouter>
+        <BrowserRouter>
               <Suspense fallback={<CircularProgress size={20} />}>
                 <Routes>
                 <Route
@@ -581,7 +594,6 @@ function AppContent() {
                 </Routes>
               </Suspense>
           </BrowserRouter>
-        </UserProvider>
       </Box>
     </ThemeProvider>
   );
@@ -614,9 +626,11 @@ function App() {
   return (
     <ThemeModeProvider>
       <HelmetProvider>
-        <Sentry.ErrorBoundary fallback={<SentryFallback />}>
+        <UserProvider>
+          <Sentry.ErrorBoundary fallback={<SentryFallback />}>
           <AppContent />
-        </Sentry.ErrorBoundary>
+          </Sentry.ErrorBoundary>
+        </UserProvider>
       </HelmetProvider>
     </ThemeModeProvider>
   );

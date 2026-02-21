@@ -9,12 +9,13 @@ import PublicFooter from "../components/PublicFooter";
 import PublicNavBar from "../components/PublicNavBar";
 import SEO from "../components/SEO";
 
-const mutedText = "rgba(255,255,255,0.55)";
+const mutedText = "text.secondary";
 const TEAL = "#14B8A6";
+const ONYX_ACCENT = "#7C3AED";
 
 const comingSoonChipSx = {
-  backgroundColor: "rgba(20,184,166,0.15)",
-  color: TEAL,
+  backgroundColor: "rgba(124,58,237,0.15)",
+  color: ONYX_ACCENT,
   fontWeight: 700,
   fontSize: "0.6rem",
   height: 18,
@@ -22,8 +23,9 @@ const comingSoonChipSx = {
 };
 
 const featureCardsSx = {
-  backgroundColor: "rgba(255, 255, 255, 0.03)",
-  border: "1px solid rgba(255, 255, 255, 0.06)",
+  backgroundColor: "background.paper",
+  border: "1px solid",
+  borderColor: "divider",
   borderRadius: "16px",
   p: 4,
   height: "100%",
@@ -38,7 +40,7 @@ export default function WhyOnyxSP() {
   }, []);
 
   return (
-    <Box sx={{ bgcolor: "#0a0a0f", color: "#fff", fontFamily: "Inter, Roboto, sans-serif" }}>
+    <Box sx={{ bgcolor: "background.default", color: "text.primary", fontFamily: "Inter, Roboto, sans-serif" }}>
       <SEO title="Why Onyx SP" url="https://www.onyx-sp.com/why-onyx" />
 
       <PublicNavBar />
@@ -58,7 +60,7 @@ export default function WhyOnyxSP() {
               variant="h3"
               sx={{
                 fontWeight: 800,
-                color: "#fff",
+                color: "text.primary",
                 display: "inline-flex",
                 alignItems: "center",
               }}
@@ -130,34 +132,34 @@ export default function WhyOnyxSP() {
                     filter: "drop-shadow(0 0 8px rgba(20,184,166,0.6))",
                   }}
                 />
-                <Typography variant="subtitle1" sx={{ mt: 2, fontWeight: 700, color: "#fff" }}>
+                <Typography variant="subtitle1" sx={{ mt: 2, fontWeight: 700, color: "text.primary" }}>
                   Native Agentic AI
                 </Typography>
                 <Typography variant="body2" sx={{ mt: 1, color: mutedText, lineHeight: 1.7 }}>
                   Intelligence isn't a feature we bolt on -- it's the foundation. Every workflow is designed with AI at its core.
                 </Typography>
                 <Box sx={{ mt: 3, display: "flex", flexDirection: "column", gap: 1.5 }}>
-                  <Box sx={{ display: "flex", alignItems: "center", gap: 1, color: "#fff" }}>
+                  <Box sx={{ display: "flex", alignItems: "center", gap: 1, color: "text.primary" }}>
                     <CheckCircleIcon sx={{ fontSize: 16, color: TEAL, flexShrink: 0 }} />
-                    <Typography variant="body2" sx={{ color: "#fff", fontWeight: 500 }}>
+                    <Typography variant="body2" sx={{ color: "text.primary", fontWeight: 500 }}>
                       AI scheduling agent
                     </Typography>
                   </Box>
-                  <Box sx={{ display: "flex", alignItems: "center", gap: 1, color: "#fff" }}>
+                  <Box sx={{ display: "flex", alignItems: "center", gap: 1, color: "text.primary" }}>
                     <CheckCircleIcon sx={{ fontSize: 16, color: TEAL, flexShrink: 0 }} />
-                    <Typography variant="body2" sx={{ color: "#fff", fontWeight: 500 }}>
+                    <Typography variant="body2" sx={{ color: "text.primary", fontWeight: 500 }}>
                       Intelligent bookkeeping
                     </Typography>
                   </Box>
-                  <Box sx={{ display: "flex", alignItems: "center", gap: 1, color: "#fff" }}>
+                  <Box sx={{ display: "flex", alignItems: "center", gap: 1, color: "text.primary" }}>
                     <CheckCircleIcon sx={{ fontSize: 16, color: TEAL, flexShrink: 0 }} />
-                    <Typography variant="body2" sx={{ color: "#fff", fontWeight: 500 }}>
+                    <Typography variant="body2" sx={{ color: "text.primary", fontWeight: 500 }}>
                       24/7 Job triage
                     </Typography>
                   </Box>
-                  <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap", color: "#fff" }}>
+                  <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap", color: "text.primary" }}>
                     <CheckCircleIcon sx={{ fontSize: 16, color: TEAL, flexShrink: 0 }} />
-                    <Typography variant="body2" sx={{ color: "#fff", fontWeight: 500 }}>
+                    <Typography variant="body2" sx={{ color: "text.primary", fontWeight: 500 }}>
                       Revenue management
                     </Typography>
                     <Chip size="small" label="Coming Soon" sx={comingSoonChipSx} />
@@ -175,34 +177,34 @@ export default function WhyOnyxSP() {
                     filter: "drop-shadow(0 0 8px rgba(20,184,166,0.6))",
                   }}
                 />
-                <Typography variant="subtitle1" sx={{ mt: 2, fontWeight: 700, color: "#fff" }}>
+                <Typography variant="subtitle1" sx={{ mt: 2, fontWeight: 700, color: "text.primary" }}>
                   Modern Stack, Zero Legacy
                 </Typography>
                 <Typography variant="body2" sx={{ mt: 1, color: mutedText, lineHeight: 1.7 }}>
                   Built in 2026 with Django, React, and Material UI. No decade-old codebases. No technical debt. We move fast.
                 </Typography>
                 <Box sx={{ mt: 3, display: "flex", flexDirection: "column", gap: 1.5 }}>
-                  <Box sx={{ display: "flex", alignItems: "center", gap: 1, color: "#fff" }}>
+                  <Box sx={{ display: "flex", alignItems: "center", gap: 1, color: "text.primary" }}>
                     <CheckCircleIcon sx={{ fontSize: 16, color: TEAL, flexShrink: 0 }} />
-                    <Typography variant="body2" sx={{ color: "#fff", fontWeight: 500 }}>
+                    <Typography variant="body2" sx={{ color: "text.primary", fontWeight: 500 }}>
                       Dark-mode interface designed for daily use
                     </Typography>
                   </Box>
-                  <Box sx={{ display: "flex", alignItems: "center", gap: 1, color: "#fff" }}>
+                  <Box sx={{ display: "flex", alignItems: "center", gap: 1, color: "text.primary" }}>
                     <CheckCircleIcon sx={{ fontSize: 16, color: TEAL, flexShrink: 0 }} />
-                    <Typography variant="body2" sx={{ color: "#fff", fontWeight: 500 }}>
+                    <Typography variant="body2" sx={{ color: "text.primary", fontWeight: 500 }}>
                       Mobile-responsive across every screen
                     </Typography>
                   </Box>
-                  <Box sx={{ display: "flex", alignItems: "center", gap: 1, color: "#fff" }}>
+                  <Box sx={{ display: "flex", alignItems: "center", gap: 1, color: "text.primary" }}>
                     <CheckCircleIcon sx={{ fontSize: 16, color: TEAL, flexShrink: 0 }} />
-                    <Typography variant="body2" sx={{ color: "#fff", fontWeight: 500 }}>
+                    <Typography variant="body2" sx={{ color: "text.primary", fontWeight: 500 }}>
                       Real-time updates with no page refreshes
                     </Typography>
                   </Box>
-                  <Box sx={{ display: "flex", alignItems: "center", gap: 1, color: "#fff" }}>
+                  <Box sx={{ display: "flex", alignItems: "center", gap: 1, color: "text.primary" }}>
                     <CheckCircleIcon sx={{ fontSize: 16, color: TEAL, flexShrink: 0 }} />
-                    <Typography variant="body2" sx={{ color: "#fff", fontWeight: 500 }}>
+                    <Typography variant="body2" sx={{ color: "text.primary", fontWeight: 500 }}>
                       Intuitive navigation with zero learning curve
                     </Typography>
                   </Box>
@@ -219,7 +221,7 @@ export default function WhyOnyxSP() {
                     filter: "drop-shadow(0 0 8px rgba(20,184,166,0.6))",
                   }}
                 />
-                <Typography variant="subtitle1" sx={{ mt: 2, fontWeight: 700, color: "#fff" }}>
+                <Typography variant="subtitle1" sx={{ mt: 2, fontWeight: 700, color: "text.primary" }}>
                   Aligned Incentives
                 </Typography>
                 <Typography variant="body2" sx={{ mt: 1, color: mutedText, lineHeight: 1.7 }}>
@@ -231,7 +233,8 @@ export default function WhyOnyxSP() {
                       display: "flex",
                       justifyContent: "space-between",
                       py: 1,
-                      borderBottom: "1px solid rgba(255,255,255,0.06)",
+                      borderBottom: "1px solid",
+                      borderColor: "divider",
                     }}
                   >
                     <Typography variant="body2" sx={{ color: mutedText }}>
@@ -246,13 +249,14 @@ export default function WhyOnyxSP() {
                       display: "flex",
                       justifyContent: "space-between",
                       py: 1,
-                      borderBottom: "1px solid rgba(255,255,255,0.06)",
+                      borderBottom: "1px solid",
+                      borderColor: "divider",
                     }}
                   >
                     <Typography variant="body2" sx={{ color: mutedText }}>
                       Payment Processing
                     </Typography>
-                    <Typography variant="body2" sx={{ color: "#fff" }}>
+                    <Typography variant="body2" sx={{ color: "text.primary" }}>
                       2.9% + 30�
                     </Typography>
                   </Box>
@@ -261,13 +265,14 @@ export default function WhyOnyxSP() {
                       display: "flex",
                       justifyContent: "space-between",
                       py: 1,
-                      borderBottom: "1px solid rgba(255,255,255,0.06)",
+                      borderBottom: "1px solid",
+                      borderColor: "divider",
                     }}
                   >
                     <Typography variant="body2" sx={{ color: mutedText }}>
                       Enterprise Features
                     </Typography>
-                    <Typography variant="body2" sx={{ color: "#fff" }}>
+                    <Typography variant="body2" sx={{ color: "text.primary" }}>
                       $49/mo
                     </Typography>
                   </Box>
@@ -286,7 +291,7 @@ export default function WhyOnyxSP() {
             textAlign: "center",
           }}
         >
-          <Typography variant="h5" sx={{ fontWeight: 600, color: "#fff" }}>
+          <Typography variant="h5" sx={{ fontWeight: 600, color: "text.primary" }}>
             Ready to modernize your service business?
           </Typography>
           <Typography variant="body1" sx={{ mt: 1, color: mutedText }}>
@@ -312,4 +317,3 @@ export default function WhyOnyxSP() {
     </Box>
   );
 }
-

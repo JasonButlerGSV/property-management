@@ -47,7 +47,7 @@ import {
   updatePricebookItem,
 } from "../../services/api";
 
-const ACCENT = "#7c5cfc";
+const ACCENT = "#14B8A6";
 const ALL_CATEGORIES_ID = "all";
 const UNCATEGORIZED_ID = "uncategorized";
 
@@ -646,7 +646,7 @@ function FSPricebook() {
                   sx={{
                     border: `1px solid ${
                       selectedCategory === category.id
-                        ? "rgba(124,92,252,0.45)"
+                        ? "rgba(20,184,166,0.45)"
                         : "rgba(255,255,255,0.08)"
                     }`,
                     borderRadius: 1.5,
@@ -657,12 +657,12 @@ function FSPricebook() {
                     alignItems: "center",
                     gap: 1,
                     cursor: "pointer",
-                    borderLeft: selectedCategory === category.id ? "4px solid #7c5cfc" : "4px solid transparent",
+                    borderLeft: selectedCategory === category.id ? `4px solid ${ACCENT}` : "4px solid transparent",
                     backgroundColor:
-                      selectedCategory === category.id ? "rgba(124,92,252,0.12)" : "rgba(255,255,255,0.02)",
+                      selectedCategory === category.id ? "rgba(20,184,166,0.12)" : "rgba(255,255,255,0.02)",
                     "&:hover": {
-                      borderColor: "rgba(124,92,252,0.35)",
-                      backgroundColor: "rgba(124,92,252,0.08)",
+                      borderColor: "rgba(20,184,166,0.35)",
+                      backgroundColor: "rgba(20,184,166,0.08)",
                     },
                   }}
                 >

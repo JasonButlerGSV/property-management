@@ -1,6 +1,8 @@
 import { useState } from "react";
+import { useTheme } from "@mui/material/styles";
 
 function FloatingStone({ onClick }) {
+  const theme = useTheme();
   const [hovered, setHovered] = useState(false);
 
   return (
@@ -34,6 +36,7 @@ function FloatingStone({ onClick }) {
         placeItems: "center",
         transform: hovered ? "scale(1.05)" : "scale(1)",
         transition: "transform 0.15s ease",
+        color: theme.palette.primary.main,
       }}
     >
       <svg width="40" height="40" viewBox="0 0 40 40" fill="none" aria-hidden="true" style={{ background: "transparent" }}>
@@ -44,7 +47,7 @@ function FloatingStone({ onClick }) {
           height="18"
           rx="2.5"
           transform="rotate(45 17 17)"
-          fill="#7c3aed"
+          fill="currentColor"
           style={{
             filter: hovered ? "drop-shadow(0 3px 10px rgba(0,0,0,0.24))" : "drop-shadow(0 2px 8px rgba(0,0,0,0.2))",
           }}

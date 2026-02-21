@@ -252,7 +252,7 @@ const jobStatusDisplay = (status) => {
     accepted: { label: "Accepted", color: "#f59e0b" },
     in_progress: { label: "In Progress", color: "#3b82f6" },
     completed: { label: "Completed", color: "#22c55e" },
-    en_route: { label: "En Route", color: "#a78bfa" },
+    en_route: { label: "En Route", color: "#14b8a6" },
     cancelled: { label: "Cancelled", color: "#64748b" },
     rejected: { label: "Rejected", color: "#64748b" },
   };

@@ -69,7 +69,7 @@ import {
   resumeServiceAgreement,
 } from "../../services/api";
 
-const ACCENT = "#7C5CFC";
+const ACCENT = "#14B8A6";
 const FS_ACCENT = "rgba(20, 184, 166, 0.72)";
 const MUTED = "rgba(255,255,255,0.55)";
 const PANEL_BG = "rgba(255,255,255,0.03)";

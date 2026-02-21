@@ -14,7 +14,8 @@ import PublicFooter from "../components/PublicFooter";
 import PublicNavBar from "../components/PublicNavBar";
 import { getBlogPost, getBlogPosts } from "../services/api";
 
-const mutedText = "rgba(255,255,255,0.55)";
+const ONYX_ACCENT = "#7C3AED";
+const mutedText = "text.secondary";
 const categoryDisplay = {
   product_updates: "Product Updates",
   property_management: "Property Management",
@@ -58,7 +59,7 @@ const renderStyledText = (line, keyPrefix = "line") => {
 
 const parseLineWithBold = (line, key) => {
   return (
-    <Typography key={key} variant="body1" sx={{ color: "rgba(255,255,255,0.7)", lineHeight: 1.8, mb: 2 }}>
+    <Typography key={key} variant="body1" sx={{ color: "text.secondary", lineHeight: 1.8, mb: 2 }}>
       {renderStyledText(line, key)}
     </Typography>
   );
@@ -79,7 +80,7 @@ const parseMarkdown = (content) => {
         <Typography
           key={`h2-${index}`}
           variant="h6"
-          sx={{ fontWeight: 700, mt: 4, mb: 2, color: "#fff" }}
+          sx={{ fontWeight: 700, mt: 4, mb: 2, color: "text.primary" }}
         >
           {trimmed.replace(/^##\s+/, "")}
         </Typography>
@@ -91,7 +92,7 @@ const parseMarkdown = (content) => {
         <Typography
           key={`h3-${index}`}
           variant="subtitle1"
-          sx={{ fontWeight: 600, mt: 3, mb: 1, color: "#fff" }}
+          sx={{ fontWeight: 600, mt: 3, mb: 1, color: "text.primary" }}
         >
           {trimmed.replace(/^###\s+/, "")}
         </Typography>
@@ -102,11 +103,11 @@ const parseMarkdown = (content) => {
       const text = trimmed.replace(/^- /, "");
       return (
         <Box key={`bullet-${index}`} sx={{ display: "flex", alignItems: "flex-start", gap: 1.2, mb: 1.2 }}>
-          <Box
-            sx={{ width: 6, height: 6, borderRadius: "50%", backgroundColor: "#7C5CFC", mt: 0.8, flexShrink: 0 }}
+            <Box
+            sx={{ width: 6, height: 6, borderRadius: "50%", backgroundColor: ONYX_ACCENT, mt: 0.8, flexShrink: 0 }}
           />
           <Box
-            sx={{ color: "rgba(255,255,255,0.7)", lineHeight: 1.8, fontSize: "0.95rem" }}
+            sx={{ color: "text.secondary", lineHeight: 1.8, fontSize: "0.95rem" }}
             component="span"
           >
             {renderStyledText(text, `bullet-text-${index}`)}
@@ -156,12 +157,12 @@ export default function BlogPost() {
 
   if (loading) {
     return (
-      <Box sx={{ bgcolor: "#0a0a0f", color: "#fff", minHeight: "100vh" }}>
+      <Box sx={{ bgcolor: "background.default", color: "text.primary", minHeight: "100vh" }}>
         <PublicNavBar />
         <Box
           sx={{ pt: "64px", display: "flex", justifyContent: "center", alignItems: "center", py: 12 }}
         >
-          <CircularProgress sx={{ color: "#7C5CFC" }} />
+          <CircularProgress sx={{ color: ONYX_ACCENT }} />
         </Box>
         <PublicFooter />
       </Box>
@@ -170,16 +171,16 @@ export default function BlogPost() {
 
   if (error || !post) {
     return (
-      <Box sx={{ bgcolor: "#0a0a0f", color: "#fff", minHeight: "100vh" }}>
+      <Box sx={{ bgcolor: "background.default", color: "text.primary", minHeight: "100vh" }}>
         <PublicNavBar />
         <Container maxWidth="md" sx={{ pt: 16, pb: 12, px: { xs: 2, md: 3 }, mt: 3 }}>
-          <Typography variant="h5" sx={{ fontWeight: 700, color: "#fff", mb: 2 }}>
+          <Typography variant="h5" sx={{ fontWeight: 700, color: "text.primary", mb: 2 }}>
             Post not found
           </Typography>
           <MuiLink
             component={Link}
             to="/blog"
-            sx={{ color: "#7C5CFC", textDecoration: "none" }}
+            sx={{ color: ONYX_ACCENT, textDecoration: "none" }}
           >
             &#8592; Back to Blog
           </MuiLink>
@@ -205,7 +206,7 @@ export default function BlogPost() {
     : [];
 
   return (
-    <Box sx={{ bgcolor: "#0a0a0f", color: "#fff", minHeight: "100vh" }}>
+    <Box sx={{ bgcolor: "background.default", color: "text.primary", minHeight: "100vh" }}>
       <PublicNavBar />
       <Box sx={{ pt: "64px" }}>
         <Container maxWidth="md" sx={{ px: { xs: 2, md: 3 }, pt: 16 }}>
@@ -213,20 +214,20 @@ export default function BlogPost() {
             label={categoryDisplay[category] || category || "Blog"}
             size="small"
             sx={{
-              backgroundColor: "rgba(124,92,252,0.15)",
-              color: "#7C5CFC",
+              backgroundColor: "rgba(124,58,237,0.15)",
+              color: ONYX_ACCENT,
               fontSize: "0.65rem",
               fontWeight: 600,
               height: "20px",
             }}
           />
-          <Typography variant="h4" sx={{ mt: 2, fontWeight: 800, color: "#fff" }}>
+          <Typography variant="h4" sx={{ mt: 2, fontWeight: 800, color: "text.primary" }}>
             {title}
           </Typography>
           <Typography variant="body2" sx={{ mt: 2, color: mutedText }}>
             {author} &#8226; {date || "Date unavailable"} &#8226; {readTime}
           </Typography>
-          <Divider sx={{ mt: 3, mb: 4, borderBottom: "1px solid rgba(255,255,255,0.06)" }} />
+          <Divider sx={{ mt: 3, mb: 4, borderBottom: "1px solid", borderColor: "divider" }} />
         </Container>
 
         <Container maxWidth="md" sx={{ px: { xs: 2, md: 3 } }}>
@@ -235,9 +236,9 @@ export default function BlogPost() {
 
         <Container maxWidth="md" sx={{ px: { xs: 2, md: 3 }, mt: 4 }}>
           <Box sx={{ mt: 4 }}>
-            <Typography variant="h6" sx={{ fontWeight: 600, color: "#fff", mb: 1.5 }}>
-              Tags
-            </Typography>
+          <Typography variant="h6" sx={{ fontWeight: 600, color: "text.primary", mb: 1.5 }}>
+            Tags
+          </Typography>
             <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
               {tags.length ? (
                 tags.map((tag) => (
@@ -247,8 +248,8 @@ export default function BlogPost() {
                     variant="outlined"
                     size="small"
                     sx={{
-                      color: mutedText,
-                      borderColor: "rgba(255,255,255,0.2)",
+                    color: mutedText,
+                      borderColor: "divider",
                       fontSize: "0.7rem",
                     }}
                   />
@@ -264,14 +265,14 @@ export default function BlogPost() {
           <MuiLink
             component={Link}
             to="/blog"
-            sx={{ display: "inline-block", mt: 4, color: "#7C5CFC", textDecoration: "none" }}
+            sx={{ display: "inline-block", mt: 4, color: ONYX_ACCENT, textDecoration: "none" }}
           >
             &#8592; Back to Blog
           </MuiLink>
         </Container>
 
         <Container maxWidth="md" sx={{ px: { xs: 2, md: 3 }, mt: 6, mb: 8 }}>
-          <Typography variant="h6" sx={{ fontWeight: 600, color: "#fff", mb: 3 }}>
+            <Typography variant="h6" sx={{ fontWeight: 600, color: "text.primary", mb: 3 }}>
             More from the Blog
           </Typography>
           {relatedPosts.length ? (
@@ -284,14 +285,16 @@ export default function BlogPost() {
                     sx={{
                       display: "block",
                       textDecoration: "none",
-                      backgroundColor: "rgba(255,255,255,0.03)",
-                      border: "1px solid rgba(255,255,255,0.06)",
+                      backgroundColor: "background.paper",
+                      border: "1px solid",
+                      borderColor: "divider",
                       borderRadius: "12px",
                       p: 2.5,
                       height: "100%",
                       transition: "all 0.2s",
                       "&:hover": {
-                        border: "1px solid rgba(124, 92, 252, 0.2)",
+                        border: "1px solid",
+                        borderColor: ONYX_ACCENT,
                         transform: "translateY(-2px)",
                       },
                     }}
@@ -300,7 +303,7 @@ export default function BlogPost() {
                       variant="subtitle2"
                       sx={{
                         fontWeight: 600,
-                        color: "#fff",
+                        color: "text.primary",
                         mb: 1,
                         display: "-webkit-box",
                         overflow: "hidden",

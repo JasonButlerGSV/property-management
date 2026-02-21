@@ -58,7 +58,7 @@ import {
   sendEstimate,
 } from "../../services/api";
 
-const ACCENT = "#7C5CFC";
+const ACCENT = "#14B8A6";
 const MUTED = "rgba(255,255,255,0.55)";
 const PANEL_BG = "rgba(255,255,255,0.03)";
 const PANEL_BORDER = "1px solid rgba(255,255,255,0.06)";
@@ -1075,7 +1075,7 @@ function FSEstimates() {
       ) : (
         <>
           <Box sx={{ display: "flex", gap: 2, mb: 2, flexWrap: "wrap" }}>
-            <StatCard label="Total Estimates" value={stats.total} color="#7c5cfc" />
+            <StatCard label="Total Estimates" value={stats.total} color={ACCENT} />
             <StatCard label="Draft" value={stats.draft} color="#6b7280" />
             <StatCard label="Sent/Pending" value={stats.sentOrPending} color="#3b82f6" />
             <StatCard label="Approved" value={stats.approved} color="#22c55e" />

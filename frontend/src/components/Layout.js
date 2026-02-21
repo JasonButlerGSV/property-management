@@ -73,8 +73,6 @@ import verticalConfig from "../services/verticalConfig";
 import FloatingStone from "./FloatingStone";
 
 const drawerWidth = 190;
-const FS_NAV_ACTIVE_BG = "rgba(20,184,166,0.12)";
-const FS_NAV_ACTIVE_BORDER = "#14B8A6";
 const ACCOUNTING_FINANCE_LABELS = new Set([
   "accounting",
   "chart of accounts",
@@ -293,6 +291,9 @@ function Layout({ children }) {
   const isDark = mode === "dark";
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("md"));
+  const vertical = String(organization?.vertical || "property_management").toLowerCase();
+  const verticalSettings = verticalConfig[vertical] || verticalConfig.property_management;
+  const navAccentColor = isFS ? verticalSettings.accentColor : theme.palette.primary.main;
   const sidebarColors = useMemo(
     () => ({
       background: isDark ? "#0d0d14" : "#ffffff",
@@ -301,14 +302,18 @@ function Layout({ children }) {
       sectionLabel: isDark ? "#666666" : "#888888",
       border: isDark ? "rgba(255,255,255,0.06)" : "#e0e0e4",
       hover: isDark ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.02)",
-      activeBackground: isDark ? "rgba(124,58,237,0.12)" : "rgba(124,58,237,0.06)",
-      activeText: isDark ? "#c4b5fd" : "#7c3aed",
+      activeBackground: isDark
+        ? isFS
+          ? alpha(navAccentColor, 0.12)
+          : "rgba(124,58,237,0.12)"
+        : isFS
+          ? alpha(navAccentColor, 0.06)
+          : "rgba(124,58,237,0.06)",
+      activeText: isFS ? navAccentColor : isDark ? "#c4b5fd" : "#7c3aed",
       muted: isDark ? "rgba(255,255,255,0.25)" : "rgba(17,17,24,0.45)",
     }),
-    [isDark]
+    [isDark, isFS, navAccentColor]
   );
-  const vertical = String(organization?.vertical || "property_management").toLowerCase();
-  const verticalSettings = verticalConfig[vertical] || verticalConfig.property_management;
   const isTenant = role === "tenant";
   const isOwner = role === "owner";
   const isAdminRole = role === "admin";
@@ -474,13 +479,13 @@ function Layout({ children }) {
     alignItems: "center",
     backgroundColor: active
       ? useFSAccent
-        ? FS_NAV_ACTIVE_BG
+        ? alpha(navAccentColor, isDark ? 0.12 : 0.06)
         : accentColor === theme.palette.primary.main
         ? sidebarColors.activeBackground
         : alpha(accentColor, isDark ? 0.1 : 0.08)
       : "transparent",
     borderLeft: active ? "2px solid" : "2px solid transparent",
-    borderColor: active ? (useFSAccent ? FS_NAV_ACTIVE_BORDER : accentColor) : "transparent",
+    borderColor: active ? (useFSAccent ? navAccentColor : accentColor) : "transparent",
     "&:hover": {
       backgroundColor: sidebarColors.hover,
       "& .MuiListItemIcon-root": { color: sidebarColors.textPrimary },
@@ -604,9 +609,13 @@ function Layout({ children }) {
                         fontWeight: 500,
                       },
                       backgroundColor: isDark
-                        ? "rgba(124,58,237,0.24)"
-                        : "rgba(124,58,237,0.12)",
-                      color: isDark ? "#c4b5fd" : "#7c3aed",
+                        ? isFS
+                          ? alpha(navAccentColor, 0.24)
+                          : "rgba(124,58,237,0.24)"
+                        : isFS
+                          ? alpha(navAccentColor, 0.12)
+                          : "rgba(124,58,237,0.12)",
+                      color: isFS ? navAccentColor : isDark ? "#c4b5fd" : "#7c3aed",
                     }}
                   />
                 ) : null}
@@ -983,7 +992,12 @@ function Layout({ children }) {
                   alignItems: "center",
                   justifyContent: "center",
                   border: "1px solid",
-                  borderColor: showCommandCenter && commandCenterOpen ? "rgba(124,58,237,0.5)" : "transparent",
+                  borderColor:
+                    showCommandCenter && commandCenterOpen
+                      ? isFS
+                        ? alpha(navAccentColor, 0.5)
+                        : "rgba(124,58,237,0.5)"
+                      : "transparent",
                   transition: "border-color 0.2s ease, background-color 0.2s ease",
                   "&:hover": {
                     backgroundColor: showCommandCenter ? sidebarColors.hover : "transparent",
@@ -1005,7 +1019,7 @@ function Layout({ children }) {
                       height="34"
                       rx="5"
                       transform="rotate(45 28 4)"
-                      fill={isDark ? "#111827" : "#7C3AED"}
+                      fill={isFS ? navAccentColor : isDark ? "#111827" : "#7C3AED"}
                     />
                     <rect
                       x="28"

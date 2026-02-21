@@ -17,6 +17,7 @@ import {
   Tooltip,
   Typography,
   InputAdornment,
+  alpha,
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import CalendarTodayIcon from "@mui/icons-material/CalendarToday";
@@ -67,6 +68,8 @@ function getAddress(listing) {
   return listing.full_address || "";
 }
 
+const ONYX_ACCENT = "#7C3AED";
+
 const SYNDICATION_PLATFORMS = [
   { value: "zillow", label: "Zillow" },
   { value: "apartments_com", label: "Apartments.com" },
@@ -101,7 +104,10 @@ function ListingCard({ listing, onCopy, onSyndicate }) {
   const hasApplicationMetric =
     listing?.application_count !== undefined || listing?.applications_count !== undefined;
   const applicationCount = Number(listing?.application_count ?? listing?.applications_count ?? 0);
-  const propertyTypeGradient = "linear-gradient(145deg, rgba(30,30,40,0.9) 0%, rgba(20,20,28,0.95) 100%)";
+  const propertyTypeGradient = (theme) =>
+    theme.palette.mode === "dark"
+      ? "linear-gradient(145deg, rgba(30,30,40,0.9) 0%, rgba(20,20,28,0.95) 100%)"
+      : `linear-gradient(145deg, ${alpha(ONYX_ACCENT, 0.2)} 0%, rgba(236, 238, 255, 0.72) 100%)`;
 
   const copyToClipboard = async () => {
     if (!publicUrl) return;
@@ -115,17 +121,18 @@ function ListingCard({ listing, onCopy, onSyndicate }) {
         height: "100%",
         display: "flex",
         flexDirection: "column",
-        backgroundColor: (theme) => (theme.palette.mode === "dark" ? "#1a1a2e" : "#ffffff"),
-        border: (theme) =>
-          theme.palette.mode === "dark" ? "1px solid rgba(255,255,255,0.06)" : "1px solid rgba(15,23,42,0.08)",
+        backgroundColor: "background.paper",
+        border: (theme) => `1px solid ${theme.palette.divider}`,
         borderRadius: "16px",
         overflow: "hidden",
         transition: "all 0.2s",
         "&:hover": {
-          border: (theme) =>
-            theme.palette.mode === "dark" ? "1px solid rgba(124,92,252,0.2)" : "1px solid rgba(124,92,252,0.35)",
+          border: "1px solid rgba(124,92,237,0.35)",
           transform: "translateY(-2px)",
-          boxShadow: "0 8px 24px rgba(0,0,0,0.3)",
+          boxShadow: (theme) =>
+            theme.palette.mode === "dark"
+              ? "0 8px 24px rgba(0,0,0,0.3)"
+              : "0 8px 24px rgba(124,92,237,0.16)",
         },
       }}
     >
@@ -134,7 +141,7 @@ function ListingCard({ listing, onCopy, onSyndicate }) {
           height: 200,
           position: "relative",
           overflow: "hidden",
-          background: propertyTypeGradient,
+              background: (theme) => propertyTypeGradient(theme),
         }}
       >
         {photo ? (
@@ -164,23 +171,19 @@ function ListingCard({ listing, onCopy, onSyndicate }) {
             fontSize: "0.64rem",
             bgcolor: (theme) =>
               listing?.is_listed
-                ? theme.palette.mode === "dark"
-                  ? "rgba(39, 202, 64, 0.25)"
-                  : "rgba(34,197,94,0.14)"
+                ? "rgba(34,197,94,0.14)"
                 : theme.palette.mode === "dark"
                 ? "rgba(255,255,255,0.14)"
                 : "rgba(15,23,42,0.06)",
             color: (theme) =>
               listing?.is_listed
                 ? theme.palette.mode === "dark"
-                  ? "#86efac"
-                  : "#15803d"
+                  ? "success.light"
+                  : "success.main"
                 : theme.palette.text.primary,
             border: (theme) =>
               listing?.is_listed
-                ? theme.palette.mode === "dark"
-                  ? "1px solid rgba(39, 202, 64, 0.55)"
-                  : "1px solid rgba(21,128,61,0.35)"
+                ? "1px solid rgba(21,128,61,0.35)"
                 : theme.palette.mode === "dark"
                 ? "1px solid rgba(255,255,255,0.3)"
                 : "1px solid rgba(15,23,42,0.12)",
@@ -214,7 +217,10 @@ function ListingCard({ listing, onCopy, onSyndicate }) {
               height: 200,
               width: "100%",
               background:
-                "linear-gradient(160deg, rgba(26,26,38,0.95) 0%, rgba(18,18,30,0.96) 48%, rgba(124,92,252,0.28) 100%)",
+                (theme) =>
+                  theme.palette.mode === "dark"
+                    ? "linear-gradient(160deg, rgba(26,26,38,0.95) 0%, rgba(18,18,30,0.96) 48%, rgba(124,58,237,0.28) 100%)"
+                    : "linear-gradient(160deg, rgba(246,244,255,0.95) 0%, rgba(233,232,255,0.96) 48%, rgba(124,58,237,0.28) 100%)",
               display: "flex",
               flexDirection: "column",
               justifyContent: "space-between",
@@ -243,12 +249,12 @@ function ListingCard({ listing, onCopy, onSyndicate }) {
                   px: 1.2,
                   py: 0.45,
                   minHeight: 0,
-                  color: "#f0ebff",
-                  border: "1px solid rgba(216,204,255,0.45)",
-                  backgroundColor: "rgba(124,92,252,0.2)",
+                  color: "common.white",
+                  border: "1px solid rgba(124,58,237,0.45)",
+                  backgroundColor: "rgba(124,58,237,0.2)",
                   "&:hover": {
-                    backgroundColor: "rgba(124,92,252,0.28)",
-                    borderColor: "rgba(216,204,255,0.65)",
+                    backgroundColor: "rgba(124,58,237,0.28)",
+                    borderColor: "rgba(124,58,237,0.65)",
                   },
                 }}
               >
@@ -297,7 +303,7 @@ function ListingCard({ listing, onCopy, onSyndicate }) {
             alignItems: "center",
             justifyContent: "space-between",
             gap: 1,
-            borderTop: "1px solid rgba(255,255,255,0.06)",
+            borderTop: (theme) => `1px solid ${theme.palette.divider}`,
           }}
         >
           <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
@@ -329,13 +335,13 @@ function ListingCard({ listing, onCopy, onSyndicate }) {
                 startIcon={<ShareIcon fontSize="small" />}
                 onClick={() => onSyndicate(listing)}
                 sx={{
-                  borderColor: "rgba(39,202,64,0.5)",
-                  color: "#6ad97b",
+                  borderColor: "rgba(124,58,237,0.5)",
+                  color: ONYX_ACCENT,
                   borderRadius: "8px",
                   textTransform: "none",
                   "&:hover": {
-                    borderColor: "#6ad97b",
-                    backgroundColor: "rgba(39,202,64,0.12)",
+                    borderColor: ONYX_ACCENT,
+                    backgroundColor: "rgba(124,58,237,0.12)",
                   },
                 }}
               >
@@ -351,13 +357,13 @@ function ListingCard({ listing, onCopy, onSyndicate }) {
               size="small"
               disabled={!publicUrl}
               sx={{
-                borderColor: "rgba(124,92,252,0.5)",
-                color: "#7c5cfc",
+                borderColor: "rgba(124,58,237,0.5)",
+                color: ONYX_ACCENT,
                 borderRadius: "8px",
                 textTransform: "none",
                 "&:hover": {
-                  borderColor: "#7c5cfc",
-                  backgroundColor: "rgba(124,92,252,0.08)",
+                  borderColor: ONYX_ACCENT,
+                  backgroundColor: "rgba(124,58,237,0.08)",
                 },
               }}
             >
@@ -474,7 +480,7 @@ function MyListings() {
   };
 
   return (
-    <Box sx={{ backgroundColor: "#0a0a0f", minHeight: "100vh", px: { xs: 2, md: 3 }, py: 3, color: "#fff" }}>
+    <Box sx={{ backgroundColor: "background.default", minHeight: "100vh", px: { xs: 2, md: 3 }, py: 3 }}>
       <Box sx={{ maxWidth: 1200, mx: "auto" }}>
         <PageHeader
           title="Listings"
@@ -488,17 +494,17 @@ function MyListings() {
                 placeholder="Search listings..."
                 InputProps={{
                   startAdornment: (
-                    <InputAdornment position="start">
-                      <SearchIcon sx={{ color: "rgba(255,255,255,0.45)" }} />
+                  <InputAdornment position="start">
+                      <SearchIcon sx={{ color: "text.secondary" }} />
                     </InputAdornment>
                   ),
                 }}
                 sx={{
                   width: 250,
                   "& .MuiOutlinedInput-root": {
-                    backgroundColor: "rgba(255,255,255,0.03)",
+                    backgroundColor: (theme) => alpha(theme.palette.text.primary, theme.palette.mode === "dark" ? 0.04 : 0.03),
                     borderRadius: "999px",
-                    color: "#fff",
+                    color: "text.primary",
                   },
                 }}
               />
@@ -511,8 +517,8 @@ function MyListings() {
                 sx={{
                   textTransform: "none",
                   borderRadius: "8px",
-                  backgroundColor: "#7C5CFC",
-                  "&:hover": { backgroundColor: "#6B4FD8" },
+                  backgroundColor: ONYX_ACCENT,
+                  "&:hover": { backgroundColor: "#6d50ea" },
                   px: 3,
                   whiteSpace: "nowrap",
                 }}
@@ -528,9 +534,9 @@ function MyListings() {
             label="All"
             onClick={() => setStatusFilter("All")}
             sx={{
-              color: statusFilter === "All" ? "#fff" : "rgba(255,255,255,0.6)",
-              borderColor: statusFilter === "All" ? "rgba(124,92,252,0.9)" : "rgba(255,255,255,0.25)",
-              bgcolor: statusFilter === "All" ? "#7C5CFC" : "transparent",
+              color: statusFilter === "All" ? "common.white" : "text.secondary",
+              borderColor: statusFilter === "All" ? ONYX_ACCENT : "divider",
+              bgcolor: statusFilter === "All" ? ONYX_ACCENT : "transparent",
               borderRadius: "999px",
               "& .MuiChip-label": { px: 0.6 },
             }}
@@ -540,9 +546,10 @@ function MyListings() {
             label="Listed"
             onClick={() => setStatusFilter("Listed")}
             sx={{
-              color: statusFilter === "Listed" ? "#fff" : "rgba(255,255,255,0.6)",
-              borderColor: statusFilter === "Listed" ? "rgba(39,202,64,0.9)" : "rgba(255,255,255,0.25)",
-              bgcolor: statusFilter === "Listed" ? "rgba(39,202,64,0.2)" : "transparent",
+              color: statusFilter === "Listed" ? "success.main" : "text.secondary",
+              borderColor:
+                statusFilter === "Listed" ? "success.main" : "divider",
+              bgcolor: statusFilter === "Listed" ? (theme) => alpha(theme.palette.success.main, 0.18) : "transparent",
               borderRadius: "999px",
               "& .MuiChip-label": { px: 0.6 },
             }}
@@ -552,22 +559,22 @@ function MyListings() {
             label="Unlisted"
             onClick={() => setStatusFilter("Unlisted")}
             sx={{
-              color: statusFilter === "Unlisted" ? "#fff" : "rgba(255,255,255,0.6)",
+              color: statusFilter === "Unlisted" ? "text.primary" : "text.secondary",
               borderColor:
-                statusFilter === "Unlisted" ? "rgba(255,255,255,0.6)" : "rgba(255,255,255,0.25)",
-              bgcolor: statusFilter === "Unlisted" ? "rgba(255,255,255,0.16)" : "transparent",
+                statusFilter === "Unlisted" ? "text.secondary" : "divider",
+              bgcolor: statusFilter === "Unlisted" ? (theme) => alpha(theme.palette.text.primary, 0.08) : "transparent",
               borderRadius: "999px",
               "& .MuiChip-label": { px: 0.6 },
             }}
             variant={statusFilter === "Unlisted" ? "filled" : "outlined"}
           />
-          <Typography sx={{ ml: "auto", color: "rgba(255,255,255,0.6)", fontSize: "0.9rem" }}>
+          <Typography sx={{ ml: "auto", color: "text.secondary", fontSize: "0.9rem" }}>
             {countLabel}
           </Typography>
         </Box>
 
         {loading ? (
-          <Typography sx={{ color: "rgba(255,255,255,0.72)" }}>Loading listings...</Typography>
+          <Typography sx={{ color: "text.secondary" }}>Loading listings...</Typography>
         ) : error ? (
           <Alert severity="error">{error}</Alert>
         ) : filteredListings.length === 0 ? (
@@ -575,16 +582,17 @@ function MyListings() {
             sx={{
               p: 6,
               textAlign: "center",
-              border: "1px dashed rgba(255,255,255,0.18)",
+              border: "1px dashed",
               borderRadius: "16px",
-              backgroundColor: "rgba(255,255,255,0.03)",
+              borderColor: "divider",
+              backgroundColor: (theme) => alpha(theme.palette.background.paper, 0.8),
             }}
           >
-            <HomeWorkIcon sx={{ fontSize: 64, color: "rgba(255,255,255,0.35)", mb: 1.2 }} />
-            <Typography variant="h6" sx={{ color: "#fff", mb: 1.2 }}>
+            <HomeWorkIcon sx={{ fontSize: 64, color: "text.secondary", mb: 1.2 }} />
+            <Typography variant="h6" sx={{ color: "text.primary", mb: 1.2 }}>
               No listings yet
             </Typography>
-            <Typography sx={{ color: "rgba(255,255,255,0.6)", mb: 2.2 }}>
+            <Typography sx={{ color: "text.secondary", mb: 2.2 }}>
               List your first unit to start attracting tenants
             </Typography>
             <Button component={Link} to="/properties" variant="contained" sx={{ borderRadius: "8px" }}>

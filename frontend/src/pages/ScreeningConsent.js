@@ -175,12 +175,13 @@ function ScreeningConsent() {
       <Paper
         sx={{
           p: { xs: 2.4, md: 3.5 },
-          bgcolor: "#fff",
-          color: "#111827",
+          bgcolor: "background.paper",
+          color: "text.primary",
           maxWidth: 760,
           mx: "auto",
           borderRadius: 2,
-          border: "1px solid #e5e7eb",
+          border: "1px solid",
+          borderColor: "divider",
         }}
       >
         <Box sx={{ textAlign: "center", mb: 1.5 }}>
@@ -212,7 +213,7 @@ function ScreeningConsent() {
                 fontWeight: 700,
                 letterSpacing: "0.08em",
                 textTransform: "uppercase",
-                color: "#111827",
+                color: "text.primary",
                 lineHeight: 1,
               }}
             >
@@ -224,8 +225,8 @@ function ScreeningConsent() {
                 fontFamily: "'Syne', sans-serif",
                 fontWeight: 600,
                 letterSpacing: "0.05em",
-                backgroundColor: "rgba(124,92,252,0.15)",
-                color: "#7c5cfc",
+                backgroundColor: "rgba(124,58,237,0.15)",
+                color: "#7C3AED",
                 px: "10px",
                 py: "3px",
                 borderRadius: "6px",
@@ -263,11 +264,11 @@ function ScreeningConsent() {
             InputProps={{ readOnly: true }}
             sx={{
               "& .MuiInputBase-root.Mui-disabled": {
-                backgroundColor: "#f5f5f5",
+                backgroundColor: "action.disabledBackground",
                 cursor: "default",
               },
               "& .MuiInputBase-input.Mui-disabled": {
-                color: "#1a1a1a",
+                color: "text.primary",
               },
             }}
             disabled
@@ -295,7 +296,7 @@ function ScreeningConsent() {
           />
 
           <Box sx={{ display: "grid", gap: 0.8, mt: 0.6 }}>
-            <Typography sx={{ fontSize: 14, color: "#374151" }}>
+            <Typography sx={{ fontSize: 14, color: "text.secondary" }}>
               I authorize {company} to obtain a consumer report including credit, criminal
               background, and eviction history for the purpose of evaluating my rental
               application. I understand this may affect my credit score.

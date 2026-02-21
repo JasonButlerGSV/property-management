@@ -8,6 +8,7 @@ from django.db.models import Count, Q, Sum
 from django.utils import timezone
 from django_ratelimit.core import is_ratelimited
 from rest_framework import status
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -1023,6 +1024,9 @@ class AgentChatHistoryView(APIView):
 
 class AgentTaskListView(APIView):
     permission_classes = [IsAuthenticated, IsLandlord]
+    pagination_class = PageNumberPagination
+    page_size = 15
+    page_size_query_param = "page_size"
 
     def get(self, request):
         organization = resolve_request_organization(request)
@@ -1047,6 +1051,14 @@ class AgentTaskListView(APIView):
             queryset = queryset.filter(Q(skill__skill_type=channel) | Q(proposed_action__channel=channel))
 
         tasks = queryset.order_by("-created_at")
+        paginator = self.pagination_class()
+        paginator.page_size_query_param = self.page_size_query_param
+        paginator.page_size = self.page_size
+        paginated_tasks = paginator.paginate_queryset(tasks, request, view=self)
+        if paginated_tasks is not None:
+            serializer = AgentTaskSerializer(paginated_tasks, many=True)
+            return paginator.get_paginated_response(serializer.data)
+
         serializer = AgentTaskSerializer(tasks, many=True)
         return Response({"results": serializer.data}, status=status.HTTP_200_OK)
 

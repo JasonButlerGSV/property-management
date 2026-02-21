@@ -9,6 +9,13 @@ from django.utils import timezone
 
 logger = logging.getLogger(__name__)
 
+ONYX_ACCENT = "#7C3AED"
+ONYX_BG = "#f5f5f5"
+ONYX_SURFACE = "#ffffff"
+ONYX_TEXT = "#1a1a1a"
+ONYX_MUTED = "#333333"
+ONYX_SUBTLE_TEXT = "#6b7280"
+
 
 def generate_verification_token():
     import secrets
@@ -20,74 +27,42 @@ def send_verification_email(user, token):
     verify_url = f"{settings.FRONTEND_URL}/verify-email/{token}"
     subject = "Verify your Onyx PM account"
     heading = "Verify your email address"
-    body = [
+    paragraphs = [
         "Thanks for signing up! Click the button below to verify your email and get started.",
-        "If you didn't create this account, ignore this message.",
+        "If you didn't create this account, you can ignore this message.",
         "This link expires in 24 hours.",
     ]
-    html_message = f"""
-    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #1a1a2e; color: #ffffff; padding: 40px; border-radius: 8px;">
-        <div style="text-align: center; margin-bottom: 30px;">
-            <h1 style="color: #7c3aed;">Onyx PM</h1>
-        </div>
-        <h2>{heading}</h2>
-        <p>Thanks for signing up! Click the button below to verify your email and get started.</p>
-        <div style="text-align: center; margin: 30px 0;">
-            <a href="{verify_url}" style="background: #7c3aed; color: white; padding: 14px 32px; text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block;">Verify Email</a>
-        </div>
-        <p style="color: #888; font-size: 14px;">If you didn't create an account, you can ignore this email.</p>
-        <p style="color: #888; font-size: 12px;">This link expires in 24 hours.</p>
-    </div>
-    """
     plain_message = f"Verify your Onyx PM account: {verify_url}"
 
-    try:
-        send_mail(
-            subject=subject,
-            message=plain_message,
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            recipient_list=[user.email],
-            html_message=html_message,
-            fail_silently=False,
-        )
-        return True
-    except Exception:
-        logger.exception("Failed sending verification email to %s", user.email)
-        return False
+    return _send_templated_email(
+        subject=subject,
+        recipient_email=getattr(user, "email", ""),
+        heading=heading,
+        paragraphs=paragraphs,
+        cta_text="Verify Email",
+        cta_url=verify_url,
+        footer_text="If you didn't create an account, you can ignore this message.",
+        plain_message=plain_message,
+    )
 
 
 def send_password_reset_email(user, uid, token):
     reset_url = f"{settings.FRONTEND_URL}/reset-password/{uid}/{token}"
     subject = "Reset your Onyx password"
     heading = "Reset your Onyx password"
-    html_message = f"""
-    <div style="font-family: Arial, Helvetica, sans-serif; max-width: 600px; margin: 0 auto; background: #1a1a2e; color: #ffffff; padding: 40px; border-radius: 8px;">
-        <div style="text-align: center; margin-bottom: 30px;">
-            <h1 style="color: #7c3aed;">Onyx PM</h1>
-        </div>
-        <h2>{heading}</h2>
-        <p>Click the link below to reset your password. This link expires in 1 hour.</p>
-        <div style="text-align: center; margin: 30px 0;">
-            <a href="{reset_url}" style="background: #7c3aed; color: white; padding: 14px 32px; text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block;">Reset Password</a>
-        </div>
-        <p style="color: #888; font-size: 14px;">If you didn't request a password reset, you can ignore this email.</p>
-    </div>
-    """
+    paragraphs = ["Click the link below to reset your password. This link expires in 1 hour."]
     plain_message = f"Reset your Onyx password: {reset_url}"
 
-    try:
-        send_mail(
-            subject=subject,
-            message=plain_message,
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            recipient_list=[user.email],
-            html_message=html_message,
-            fail_silently=False,
-        )
-        return True
-    except Exception:
-        logger.exception("Failed sending password reset email to %s", user.email)
-        return False
+    return _send_templated_email(
+        subject=subject,
+        recipient_email=getattr(user, "email", ""),
+        heading=heading,
+        paragraphs=paragraphs,
+        cta_text="Reset Password",
+        cta_url=reset_url,
+        footer_text="If you didn't request a password reset, you can ignore this email.",
+        plain_message=plain_message,
+    )
 
 
 def _clean_text(value, fallback=""):
@@ -131,19 +106,34 @@ def _build_onyx_html(heading, paragraphs, cta_text, cta_url, footer_text, extra_
     if cta_text and cta_url:
         cta_html = f"""
         <div style="text-align: center; margin: 30px 0;">
-            <a href="{escape(_clean_text(cta_url))}" style="background: #7c3aed; color: white; padding: 14px 32px; text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block;">{escape(_clean_text(cta_text))}</a>
+            <a href="{escape(_clean_text(cta_url))}" style="background: {ONYX_ACCENT}; color: #ffffff; padding: 14px 32px; text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block;">{escape(_clean_text(cta_text))}</a>
         </div>
         """
     return f"""
-    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #1a1a2e; color: #ffffff; padding: 40px; border-radius: 8px;">
-        <div style="text-align: center; margin-bottom: 30px;">
-            <h1 style="color: #7c3aed;">Onyx PM</h1>
-        </div>
-        <h2>{escape(_clean_text(heading))}</h2>
-        {paragraph_html}
-        {extra_html}
-        {cta_html}
-        <p style="color: #888; font-size: 14px;">{escape(_clean_text(footer_text))}</p>
+    <div style="background:{ONYX_BG};padding:24px 0;margin:0 auto;font-family:Arial, Helvetica, sans-serif;color:{ONYX_TEXT};">
+      <table role="presentation" width="100%" style="margin: 0; background:{ONYX_BG};padding:24px 0;">
+        <tr>
+          <td align="center">
+            <table role="presentation" width="100%" style="max-width:640px;background:{ONYX_SURFACE};border:1px solid #e5e7eb;border-radius:12px;overflow:hidden;font-family:Arial, Helvetica, sans-serif;color:{ONYX_TEXT};">
+              <tr>
+                <td style="background:{ONYX_ACCENT};padding:18px 24px;font-size:20px;font-weight:700;color:#ffffff;letter-spacing:0.08em;">
+                  ONYX PM
+                </td>
+              </tr>
+              <tr>
+                <td style="padding:28px;">
+                  <h2 style="margin:0 0 12px 0;color:{ONYX_TEXT};font-size:28px;line-height:1.35;font-weight:700;">{escape(_clean_text(heading))}</h2>
+                  <div style="color:{ONYX_MUTED};line-height:1.65;font-size:15px;">{paragraph_html}</div>
+                  {extra_html}
+                  {cta_html}
+                  <p style="margin-top:24px;color:{ONYX_SUBTLE_TEXT};font-size:12px;line-height:1.6;">{escape(_clean_text(footer_text))}</p>
+                  <p style="margin-top:4px;color:{ONYX_SUBTLE_TEXT};font-size:11px;line-height:1.6;">This email was sent by Onyx PM.</p>
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+      </table>
     </div>
     """
 
@@ -296,9 +286,9 @@ def send_lease_welcome_email(tenant, lease):
     links_html = f"""
     <div style="margin-top: 18px; margin-bottom: 10px;">
         <p style="margin-bottom: 10px;">Quick links:</p>
-        <p><a href="{escape(my_lease_url)}" style="color: #c4b5fd;">My Lease</a></p>
-        <p><a href="{escape(pay_rent_url)}" style="color: #c4b5fd;">Pay Rent</a></p>
-        <p><a href="{escape(maintenance_url)}" style="color: #c4b5fd;">Maintenance</a></p>
+        <p><a href="{escape(my_lease_url)}" style="color: {ONYX_ACCENT};">My Lease</a></p>
+        <p><a href="{escape(pay_rent_url)}" style="color: {ONYX_ACCENT};">Pay Rent</a></p>
+        <p><a href="{escape(maintenance_url)}" style="color: {ONYX_ACCENT};">Maintenance</a></p>
     </div>
     """
     plain_message = (
