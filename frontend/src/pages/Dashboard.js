@@ -1768,10 +1768,6 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     }
   }, [normalizeTask]);
 
-  const loadDashboardData = useCallback(async () => {
-    await Promise.all([loadTasks(), loadAgentProfiles()]);
-  }, [loadAgentProfiles, loadTasks]);
-
   const loadAgentProfiles = useCallback(async () => {
     setProfilesLoading(true);
     try {
@@ -1785,6 +1781,10 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
       setProfilesLoading(false);
     }
   }, []);
+
+  const loadDashboardData = useCallback(async () => {
+    await Promise.all([loadTasks(), loadAgentProfiles()]);
+  }, [loadAgentProfiles, loadTasks]);
 
   useEffect(() => {
     if (!isLandlord) return;

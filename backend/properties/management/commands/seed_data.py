@@ -7,10 +7,17 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
+from properties.utils import seed_chart_of_accounts
 from properties.models import (
     AgentTask,
+    AccountingCategory,
+    BankAccount,
     Document,
     Expense,
+    ImportedTransaction,
+    ListingSyndication,
+    JournalEntry,
+    JournalEntryLine,
     LateFeeRule,
     Lease,
     Lead,
@@ -21,6 +28,7 @@ from properties.models import (
     Payment,
     Property,
     RentLedgerEntry,
+    TransactionImport,
     RentalApplication,
     ScreeningRequest,
     Tenant,
@@ -148,6 +156,31 @@ class Command(BaseCommand):
 
             messages = self._create_messages(actor, tenant_users, organization, today)
             self.stdout.write(self.style.SUCCESS(f"Created {len(messages)} messages"))
+
+            accounting_entries = self._create_accounting_journal_entries(
+                actor, organization, properties, today
+            )
+            self.stdout.write(
+                self.style.SUCCESS(
+                    f"Created {len(accounting_entries)} accounting journal entries"
+                )
+            )
+
+            syndication_entries = self._create_syndication_listings(units, organization)
+            self.stdout.write(
+                self.style.SUCCESS(
+                    f"Created {len(syndication_entries)} syndication listings"
+                )
+            )
+
+            imported_transactions = self._create_bank_import_seed_data(
+                actor, organization, properties, units, today
+            )
+            self.stdout.write(
+                self.style.SUCCESS(
+                    f"Seeded {len(imported_transactions)} imported bank transactions"
+                )
+            )
 
             rental_applications = self._create_rental_applications(
                 units, organization, actor
@@ -313,6 +346,12 @@ class Command(BaseCommand):
         Payment.objects.filter(organization=organization).delete()
         MaintenanceRequest.objects.filter(organization=organization).delete()
         Lease.objects.filter(organization=organization).delete()
+        ListingSyndication.objects.filter(organization=organization).delete()
+        JournalEntry.objects.filter(organization=organization).delete()
+        JournalEntryLine.objects.filter(organization=organization).delete()
+        TransactionImport.objects.filter(organization=organization).delete()
+        ImportedTransaction.objects.filter(organization=organization).delete()
+        BankAccount.objects.filter(organization=organization).delete()
         Unit.objects.filter(organization=organization).delete()
         Property.objects.filter(organization=organization).delete()
         Tenant.objects.filter(organization=organization).delete()
@@ -366,9 +405,14 @@ class Command(BaseCommand):
         profile.save(update_fields=["role", "is_org_admin", "tenant"])
 
         organization = Organization.objects.filter(
-            name="Demo Properties",
             owner=admin,
+            name="Onyx Properties",
         ).first()
+        if not organization:
+            organization = Organization.objects.filter(
+                name="Demo Properties",
+                owner=admin,
+            ).first()
         if not organization:
             organization = Organization.objects.create(
                 name="Demo Properties",
@@ -1221,38 +1265,457 @@ class Command(BaseCommand):
         return notifications
 
     def _create_messages(self, landlord, tenant_users, organization, today):
+        if not tenant_users:
+            return []
+
         messages = []
-        subjects = [
-            "Lease renewal reminder",
-            "Maintenance follow-up",
-            "Payment confirmation",
-            "Community notice",
-            "Inspection scheduling",
-        ]
-        recipients = tenant_users[:10]
-        for recipient in recipients:
-            subject = random.choice(subjects)
-            parent = Message.objects.create(
-                sender=landlord,
-                recipient=recipient,
+        tenant_count = len(tenant_users)
+
+        tenant_one = tenant_users[0]
+        tenant_two = tenant_users[1 % tenant_count]
+        tenant_three = tenant_users[2 % tenant_count]
+
+        maintenance = self._ensure_message(
+            organization=organization,
+            sender=landlord,
+            recipient=tenant_one,
+            subject="Maintenance update",
+            body=(
+                "Hi, plumber is scheduled for tomorrow at 9:30 AM for the hot water "
+                "line issue in Unit 204."
+            ),
+            is_read=True,
+        )
+        messages.append(maintenance)
+
+        maintenance_reply = self._ensure_message(
+            organization=organization,
+            sender=tenant_one,
+            recipient=landlord,
+            subject="Re: Maintenance update",
+            body=(
+                "Received, thanks for the timing. I'll be out of town until Thursday "
+                "afternoon, but tenant will be home."
+            ),
+            is_read=True,
+            parent=maintenance,
+        )
+        messages.append(maintenance_reply)
+
+        messages.append(
+            self._ensure_message(
                 organization=organization,
-                subject=subject,
-                body="Please review this update and reply with any questions.",
-                is_read=random.random() > 0.4,
+                sender=landlord,
+                recipient=tenant_two,
+                subject="Lease renewal reminder",
+                body=(
+                    "Just a reminder that your lease renewal window opens next month. "
+                    "Please let me know if you are interested in a 12-month extension."
+                ),
+                is_read=False,
             )
-            messages.append(parent)
-            if random.random() > 0.35:
-                reply = Message.objects.create(
-                    sender=recipient,
-                    recipient=landlord,
-                    organization=organization,
-                    subject=f"Re: {subject}",
-                    body="Thanks for the update. I have received this message.",
-                    is_read=random.random() > 0.5,
-                    parent=parent,
-                )
-                messages.append(reply)
+        )
+
+        messages.append(
+            self._ensure_message(
+                organization=organization,
+                sender=landlord,
+                recipient=tenant_three,
+                subject="Package delivery notice",
+                body=(
+                    "A package for your unit is at the front desk and can be picked up "
+                    "using the tenant portal."
+                ),
+                is_read=False,
+            )
+        )
+
+        messages.append(
+            self._ensure_message(
+                organization=organization,
+                sender=tenant_two,
+                recipient=landlord,
+                subject="Rent payment confirmation",
+                body=(
+                    "I just uploaded a copy of my rent transfer confirmation for last month."
+                ),
+                is_read=True,
+                parent=None,
+            )
+        )
+
         return messages
+
+    def _ensure_message(
+        self,
+        organization,
+        sender,
+        recipient,
+        subject,
+        body,
+        is_read,
+        parent=None,
+    ):
+        message, created = Message.objects.get_or_create(
+            organization=organization,
+            sender=sender,
+            recipient=recipient,
+            subject=subject,
+            body=body,
+            defaults={"is_read": is_read, "parent": parent},
+        )
+        if not created:
+            changed = []
+            if message.is_read != is_read:
+                message.is_read = is_read
+                changed.append("is_read")
+            if message.parent_id != (parent.id if parent else None):
+                message.parent = parent
+                changed.append("parent")
+            if changed:
+                message.save(update_fields=changed)
+        return message
+
+    def _create_accounting_journal_entries(self, actor, organization, properties, today):
+        seed_chart_of_accounts(organization)
+
+        seed_property = properties[0] if properties else None
+
+        entries = [
+            {
+                "memo": "Rent payment received",
+                "entry_date": today - timedelta(days=4),
+                "debit_account": "1020",
+                "credit_account": "4100",
+                "amount": Decimal("1500.00"),
+                "description": "Tenant rent payment",
+            },
+            {
+                "memo": "Property insurance paid",
+                "entry_date": today - timedelta(days=10),
+                "debit_account": "5200",
+                "credit_account": "1020",
+                "amount": Decimal("200.00"),
+                "description": "Insurance premium payment",
+            },
+            {
+                "memo": "Maintenance expense",
+                "entry_date": today - timedelta(days=12),
+                "debit_account": "5100",
+                "credit_account": "1020",
+                "amount": Decimal("350.00"),
+                "description": "Repair contractor payment",
+            },
+            {
+                "memo": "Security deposit received",
+                "entry_date": today - timedelta(days=2),
+                "debit_account": "1020",
+                "credit_account": "2200",
+                "amount": Decimal("2000.00"),
+                "description": "Tenant security deposit received",
+            },
+            {
+                "memo": "Property management fee",
+                "entry_date": today - timedelta(days=3),
+                "debit_account": "1020",
+                "credit_account": "5500",
+                "amount": Decimal("150.00"),
+                "description": "Monthly property management fee",
+            },
+        ]
+
+        posted_entries = []
+        for entry in entries:
+            posted = self._create_posted_journal_entry(
+                actor=actor,
+                organization=organization,
+                entry_date=entry["entry_date"],
+                memo=entry["memo"],
+                source_type="seed_data",
+                debit_account_code=entry["debit_account"],
+                credit_account_code=entry["credit_account"],
+                amount=entry["amount"],
+                description=entry["description"],
+                property_obj=seed_property,
+            )
+            if posted:
+                posted_entries.append(posted)
+
+        return posted_entries
+
+    def _create_posted_journal_entry(
+        self,
+        actor,
+        organization,
+        entry_date,
+        memo,
+        source_type,
+        debit_account_code,
+        credit_account_code,
+        amount,
+        description,
+        property_obj=None,
+    ):
+        debit_account = self._resolve_chart_account(
+            organization,
+            debit_account_code,
+        )
+        credit_account = self._resolve_chart_account(
+            organization,
+            credit_account_code,
+            fallback_names=["Security Deposits Liability", "Security Deposits Held", "Security Deposits"],
+        )
+        if not debit_account or not credit_account:
+            return None
+
+        entry, created = JournalEntry.objects.get_or_create(
+            organization=organization,
+            entry_date=entry_date,
+            memo=memo,
+            source_type=source_type,
+            defaults={
+                "status": JournalEntry.STATUS_POSTED,
+                "created_by": actor,
+                "posted_at": timezone.now(),
+            },
+        )
+        if not created and entry.status != JournalEntry.STATUS_POSTED:
+            entry.status = JournalEntry.STATUS_POSTED
+            entry.posted_at = timezone.now()
+            entry.created_by = actor
+            entry.save(update_fields=["status", "posted_at", "created_by"])
+
+        JournalEntryLine.objects.filter(journal_entry=entry).delete()
+        JournalEntryLine.objects.create(
+            journal_entry=entry,
+            organization=organization,
+            account=debit_account,
+            debit_amount=amount,
+            credit_amount=Decimal("0.00"),
+            description=description,
+            property=property_obj,
+        )
+        JournalEntryLine.objects.create(
+            journal_entry=entry,
+            organization=organization,
+            account=credit_account,
+            debit_amount=Decimal("0.00"),
+            credit_amount=amount,
+            description=description,
+            property=property_obj,
+        )
+        return entry
+
+    def _resolve_chart_account(self, organization, account_code, fallback_names=None):
+        account = AccountingCategory.objects.filter(
+            organization=organization,
+            account_code=account_code,
+        ).first()
+        if account:
+            return account
+
+        for fallback in fallback_names or []:
+            account = AccountingCategory.objects.filter(
+                organization=organization,
+                name=fallback,
+            ).first()
+            if account:
+                return account
+
+        return None
+
+    def _create_syndication_listings(self, units, organization):
+        listed_units = [unit for unit in units if unit.is_listed]
+        unit_pool = listed_units if listed_units else units
+        if not unit_pool:
+            return []
+
+        listings = [
+            {
+                "platform": ListingSyndication.PLATFORM_ZILLOW,
+                "status": ListingSyndication.STATUS_ACTIVE,
+                "external_listing_id": "ZL-2026-001",
+                "external_url": "https://www.zillow.com/example-listing-101",
+                "views": 72,
+                "inquiries": 4,
+            },
+            {
+                "platform": ListingSyndication.PLATFORM_APARTMENTS,
+                "status": ListingSyndication.STATUS_PAUSED,
+                "external_listing_id": "APT-2026-011",
+                "external_url": "https://www.apartments.com/example-listing-203",
+                "views": 41,
+                "inquiries": 2,
+            },
+            {
+                "platform": ListingSyndication.PLATFORM_REALTOR,
+                "status": ListingSyndication.STATUS_ACTIVE,
+                "external_listing_id": "REALTOR-2026-030",
+                "external_url": "https://www.realtor.com/real-estate/204",
+                "views": 59,
+                "inquiries": 6,
+            },
+        ]
+
+        seeded_listings = []
+        for index, payload in enumerate(listings):
+            unit = unit_pool[index % len(unit_pool)]
+            listing, created = ListingSyndication.objects.get_or_create(
+                organization=organization,
+                unit=unit,
+                platform=payload["platform"],
+                defaults={
+                    "status": payload["status"],
+                    "external_listing_id": payload["external_listing_id"],
+                    "external_url": payload["external_url"],
+                    "views": payload["views"],
+                    "inquiries": payload["inquiries"],
+                    "auto_sync": True,
+                },
+            )
+            if not created:
+                listing.status = payload["status"]
+                listing.external_listing_id = payload["external_listing_id"]
+                listing.external_url = payload["external_url"]
+                listing.views = payload["views"]
+                listing.inquiries = payload["inquiries"]
+                listing.auto_sync = True
+                listing.save(
+                    update_fields=[
+                        "status",
+                        "external_listing_id",
+                        "external_url",
+                        "views",
+                        "inquiries",
+                        "auto_sync",
+                    ]
+                )
+            seeded_listings.append(listing)
+        return seeded_listings
+
+    def _create_bank_import_seed_data(self, actor, organization, properties, units, today):
+        cash_account = self._resolve_chart_account(organization, "1020", ["Cash in Bank", "Cash on Hand"])
+        bank_account, _ = BankAccount.objects.get_or_create(
+            organization=organization,
+            name="Onyx Operations Checking",
+            defaults={
+                "institution_name": "Blue Ridge Credit Union",
+                "account_type": BankAccount.TYPE_CHECKING,
+                "mask": "9012",
+                "current_balance": Decimal("25000.00"),
+                "accounting_category": cash_account,
+                "is_connected": True,
+            },
+        )
+
+        if bank_account.accounting_category_id != (cash_account.id if cash_account else None):
+            bank_account.accounting_category = cash_account
+            bank_account.save(update_fields=["accounting_category"])
+
+        transaction_import, created = TransactionImport.objects.get_or_create(
+            organization=organization,
+            filename="seed-demo-transactions.csv",
+            defaults={
+                "uploaded_by": actor,
+                "status": TransactionImport.STATUS_PENDING,
+                "row_count": 0,
+            },
+        )
+        if not created:
+            transaction_import.uploaded_by = actor
+            transaction_import.status = TransactionImport.STATUS_PENDING
+
+        imported_transactions = [
+            {
+                "date": today,
+                "description": "DEPOSIT - Tenant Rent",
+                "amount": Decimal("1500.00"),
+                "reference": "RN-2026-APR",
+                "status": ImportedTransaction.STATUS_PENDING,
+                "source": "csv",
+            },
+            {
+                "date": today - timedelta(days=2),
+                "description": "ACH PAYMENT - Insurance Co",
+                "amount": Decimal("-200.00"),
+                "reference": "ACH-INS-4455",
+                "status": ImportedTransaction.STATUS_APPROVED,
+                "source": "csv",
+            },
+            {
+                "date": today - timedelta(days=4),
+                "description": "CHECK #1234 - Maintenance",
+                "amount": Decimal("-350.00"),
+                "reference": "CHK-1234",
+                "status": ImportedTransaction.STATUS_MATCHED,
+                "source": "csv",
+            },
+            {
+                "date": today - timedelta(days=5),
+                "description": "POS - Home Depot Supplies",
+                "amount": Decimal("-87.42"),
+                "reference": "POS-8842",
+                "status": ImportedTransaction.STATUS_PENDING,
+                "source": "csv",
+            },
+            {
+                "date": today - timedelta(days=7),
+                "description": "TRANSFER - Management Fee",
+                "amount": Decimal("-150.00"),
+                "reference": "TR-MF-9921",
+                "status": ImportedTransaction.STATUS_APPROVED,
+                "source": "csv",
+            },
+            {
+                "date": today - timedelta(days=10),
+                "description": "SERVICE FEE - Monthly Platform",
+                "amount": Decimal("-14.00"),
+                "reference": "SV-PLAT-100",
+                "status": ImportedTransaction.STATUS_MATCHED,
+                "source": "csv",
+            },
+        ]
+
+        seeded_transactions = []
+        property_link = properties[0] if properties else None
+        for payload in imported_transactions:
+            transaction, created = ImportedTransaction.objects.get_or_create(
+                organization=organization,
+                transaction_import=transaction_import,
+                bank_account=bank_account,
+                date=payload["date"],
+                description=payload["description"],
+                amount=payload["amount"],
+                defaults={
+                    "reference": payload["reference"],
+                    "category": cash_account,
+                    "status": payload["status"],
+                    "property_link": property_link,
+                    "source": payload["source"],
+                    "raw_data": {"seed": "seed_data"},
+                    "is_duplicate": False,
+                },
+            )
+            if not created:
+                transaction.reference = payload["reference"]
+                transaction.status = payload["status"]
+                transaction.source = payload["source"]
+                transaction.raw_data = {"seed": "seed_data"}
+                transaction.is_duplicate = False
+                transaction.save(
+                    update_fields=[
+                        "reference",
+                        "status",
+                        "source",
+                        "raw_data",
+                        "is_duplicate",
+                    ]
+                )
+            seeded_transactions.append(transaction)
+
+        transaction_import.row_count = len(imported_transactions)
+        transaction_import.save(update_fields=["uploaded_by", "status", "row_count"])
+        return seeded_transactions
 
     def _create_rental_applications(self, units, organization, actor):
         available_units = [unit for unit in units if unit.is_available]

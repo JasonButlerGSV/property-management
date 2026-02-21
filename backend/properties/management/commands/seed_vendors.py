@@ -1,6 +1,5 @@
-from decimal import Decimal
-import random
 from datetime import timedelta
+from decimal import Decimal
 
 from django.contrib.auth.models import User
 from django.core.management.base import BaseCommand, CommandError
@@ -15,46 +14,187 @@ from properties.models import (
     Property,
     Unit,
     Vendor,
+    WorkOrder,
 )
 
 
 class Command(BaseCommand):
-    help = "Seed demo vendors and bills."
+    help = "Seed demo vendors, bills, and work orders."
 
     VENDORS = [
-        {"name": "Knox Plumbing Co.", "category": "plumbing", "is_1099_eligible": True},
-        {"name": "Volunteer Electric", "category": "electrical", "is_1099_eligible": True},
-        {"name": "Smoky Mountain HVAC", "category": "hvac", "is_1099_eligible": True},
-        {"name": "Green Thumb Landscaping", "category": "landscaping", "is_1099_eligible": True},
-        {"name": "Sparkle Clean Services", "category": "cleaning", "is_1099_eligible": True},
-        {"name": "Tennessee Roofing Pros", "category": "roofing", "is_1099_eligible": True},
-        {"name": "State Farm Insurance", "category": "insurance", "is_1099_eligible": False},
-        {"name": "First Tennessee Mortgage", "category": "mortgage", "is_1099_eligible": False},
-        {"name": "Harbor View HOA", "category": "hoa", "is_1099_eligible": False},
-        {"name": "KUB Utilities", "category": "utility", "is_1099_eligible": False},
+        {
+            "name": "ABC Plumbing",
+            "category": "plumbing",
+            "specialty": "plumbing",
+            "is_1099_eligible": True,
+            "contact_name": "Ava Brooks",
+            "email": "dispatch@abcplumbing.com",
+            "phone": "(800) 555-1024",
+            "address": "1240 Market Street, Knoxville, TN 37902",
+            "notes": "Main plumbing partner for emergency and preventative work.",
+            "is_active": True,
+        },
+        {
+            "name": "QuickFix Electrical",
+            "category": "electrical",
+            "specialty": "electrical",
+            "is_1099_eligible": True,
+            "contact_name": "Daniel Reyes",
+            "email": "dispatch@quickfixelectric.com",
+            "phone": "(800) 555-1133",
+            "address": "3318 River Road, Knoxville, TN 37917",
+            "notes": "Licensed electrician for all emergency service calls.",
+            "is_active": True,
+        },
+        {
+            "name": "Green Lawn Landscaping",
+            "category": "landscaping",
+            "specialty": "landscaping",
+            "is_1099_eligible": True,
+            "contact_name": "Maya Patel",
+            "email": "hello@greenlawnlandscaping.com",
+            "phone": "(800) 555-2247",
+            "address": "892 Oak Ridge Road, Knoxville, TN 37919",
+            "notes": "Provides recurring lawn care and snow removal.",
+            "is_active": True,
+        },
+        {
+            "name": "Summit Appliance Care",
+            "category": "general_maintenance",
+            "specialty": "general",
+            "is_1099_eligible": False,
+            "contact_name": "Marcus Doyle",
+            "email": "service@summitappliancecare.com",
+            "phone": "(800) 555-4462",
+            "address": "5059 Main Street, Knoxville, TN 37920",
+            "notes": "Reliable tenant-communication backup vendor for common repairs.",
+            "is_active": True,
+        },
     ]
 
-    PAYMENT_METHODS = [
-        BillPayment.PAYMENT_METHOD_BANK_TRANSFER,
-        BillPayment.PAYMENT_METHOD_CHECK,
-        BillPayment.PAYMENT_METHOD_CREDIT_CARD,
-        BillPayment.PAYMENT_METHOD_CASH,
-        BillPayment.PAYMENT_METHOD_OTHER,
+    VENDOR_BILLS = [
+        {
+            "vendor": "ABC Plumbing",
+            "bill_number": "ABC-PLUMB-2026-001",
+            "description": "Emergency pipe repair on unit 2B",
+            "amount": Decimal("650.00"),
+            "tax_amount": Decimal("52.00"),
+            "days_ago": 3,
+            "due_days": 14,
+            "status": "paid",
+            "category_name": "Repairs & Maintenance",
+            "is_recurring": False,
+            "payment_amount": Decimal("702.00"),
+            "payment_method": BillPayment.PAYMENT_METHOD_CHECK,
+        },
+        {
+            "vendor": "QuickFix Electrical",
+            "bill_number": "QFIX-ELEC-2026-002",
+            "description": "Monthly electrical inspection + service",
+            "amount": Decimal("280.00"),
+            "tax_amount": Decimal("22.40"),
+            "days_ago": 10,
+            "due_days": 30,
+            "status": "pending",
+            "category_name": "Repairs & Maintenance",
+            "is_recurring": True,
+            "recurring_frequency": Bill.BILL_RECURRENCE_MONTHLY,
+        },
+        {
+            "vendor": "Green Lawn Landscaping",
+            "bill_number": "GREEN-LAWN-2026-001",
+            "description": "Monthly landscaping service",
+            "amount": Decimal("420.00"),
+            "tax_amount": Decimal("33.60"),
+            "days_ago": 7,
+            "due_days": 20,
+            "status": "partial",
+            "category_name": "Landscaping",
+            "is_recurring": True,
+            "recurring_frequency": Bill.BILL_RECURRENCE_MONTHLY,
+            "payment_amount": Decimal("226.80"),
+            "payment_method": BillPayment.PAYMENT_METHOD_BANK_TRANSFER,
+        },
+        {
+            "vendor": "Green Lawn Landscaping",
+            "bill_number": "GREEN-LAWN-2026-002",
+            "description": "Quarterly leaf clean-up and mulch refresh",
+            "amount": Decimal("190.00"),
+            "tax_amount": Decimal("15.20"),
+            "days_ago": 25,
+            "due_days": 18,
+            "status": Bill.STATUS_OVERDUE,
+            "category_name": "Landscaping",
+            "is_recurring": False,
+        },
+        {
+            "vendor": "Summit Appliance Care",
+            "bill_number": "SUMMIT-2026-003",
+            "description": "Repair invoice for appliance diagnostics",
+            "amount": Decimal("310.00"),
+            "tax_amount": Decimal("24.80"),
+            "days_ago": 14,
+            "due_days": 21,
+            "status": Bill.STATUS_PAID,
+            "category_name": "Repairs & Maintenance",
+            "is_recurring": False,
+            "payment_amount": Decimal("334.80"),
+            "payment_method": BillPayment.PAYMENT_METHOD_CASH,
+        },
     ]
 
-    ACCOUNT_CATEGORY_BY_VENDOR = {
-        "plumbing": "Repairs & Maintenance",
-        "electrical": "Repairs & Maintenance",
-        "hvac": "Repairs & Maintenance",
-        "landscaping": "Landscaping",
-        "cleaning": "Cleaning",
-        "roofing": "Repairs & Maintenance",
-        "insurance": "Insurance",
-        "mortgage": "Mortgage Interest",
-        "hoa": "HOA Fees",
-        "utility": "Utilities",
-        "other": "Other Expense",
-    }
+    VENDOR_WORK_ORDERS = [
+        {
+            "vendor": "ABC Plumbing",
+            "title": "Emergency pipe repair - Unit 204",
+            "description": "Emergency pipe leak in tenant bathroom requiring same-day repair.",
+            "status": WorkOrder.STATUS_IN_PROGRESS,
+            "priority": WorkOrder.PRIORITY_HIGH,
+            "job_type": WorkOrder.JOB_TYPE_REPAIR,
+            "property_index": 0,
+            "unit_index": 0,
+            "bill_number": "ABC-PLUMB-2026-001",
+            "estimated_cost": Decimal("650.00"),
+            "actual_cost": Decimal("520.00"),
+        },
+        {
+            "vendor": "QuickFix Electrical",
+            "title": "Replace breaker panel in Unit 101",
+            "description": "Replace tripped breaker and inspect wiring in hallway closet.",
+            "status": WorkOrder.STATUS_ASSIGNED,
+            "priority": WorkOrder.PRIORITY_MEDIUM,
+            "job_type": WorkOrder.JOB_TYPE_REPAIR,
+            "property_index": 0,
+            "unit_index": 1,
+            "bill_number": "QFIX-ELEC-2026-002",
+            "estimated_cost": Decimal("280.00"),
+        },
+        {
+            "vendor": "Green Lawn Landscaping",
+            "title": "Monthly grounds maintenance",
+            "description": "Routine lawn and pathway care for Building A common areas.",
+            "status": WorkOrder.STATUS_COMPLETED,
+            "priority": WorkOrder.PRIORITY_LOW,
+            "job_type": WorkOrder.JOB_TYPE_SERVICE,
+            "property_index": 0,
+            "unit_index": None,
+            "bill_number": "GREEN-LAWN-2026-001",
+            "estimated_cost": Decimal("420.00"),
+            "actual_cost": Decimal("405.00"),
+        },
+        {
+            "vendor": "Green Lawn Landscaping",
+            "title": "Apply winter mulch and leaf sweep",
+            "description": "Quarterly outdoor maintenance and cleanup for drive lanes.",
+            "status": WorkOrder.STATUS_ASSIGNED,
+            "priority": WorkOrder.PRIORITY_LOW,
+            "job_type": WorkOrder.JOB_TYPE_MAINTENANCE,
+            "property_index": 1,
+            "unit_index": None,
+            "bill_number": "GREEN-LAWN-2026-002",
+            "estimated_cost": Decimal("190.00"),
+        },
+    ]
 
     def handle(self, *args, **options):
         with transaction.atomic():
@@ -62,62 +202,123 @@ class Command(BaseCommand):
             if not organization:
                 raise CommandError("No organization available for seeding vendors.")
 
+            today = timezone.now().date()
             properties = list(Property.objects.filter(organization=organization).order_by("id"))
-            if not properties:
-                self.stdout.write(self.style.WARNING("No properties found for selected organization."))
 
             vendors_created = 0
             bills_created = 0
+            work_orders_created = 0
             for vendor_payload in self.VENDORS:
                 vendor, created_vendor = Vendor.objects.get_or_create(
                     organization=organization,
                     name=vendor_payload["name"],
                     defaults={
                         "category": vendor_payload["category"],
+                        "specialty": vendor_payload["specialty"],
                         "is_1099_eligible": vendor_payload["is_1099_eligible"],
-                        "contact_name": "Accounts",
-                        "email": f"{vendor_payload['name'].replace(' ', '').lower()}@example.com",
+                        "contact_name": vendor_payload["contact_name"],
+                        "email": vendor_payload["email"],
+                        "phone": vendor_payload["phone"],
+                        "address": vendor_payload["address"],
+                        "notes": vendor_payload["notes"],
+                        "is_active": vendor_payload["is_active"],
                     },
                 )
                 if created_vendor:
                     vendors_created += 1
+
                 vendor.category = vendor_payload["category"]
+                vendor.specialty = vendor_payload["specialty"]
                 vendor.is_1099_eligible = vendor_payload["is_1099_eligible"]
-                vendor.save(update_fields=["category", "is_1099_eligible"])
+                vendor.contact_name = vendor_payload["contact_name"]
+                vendor.email = vendor_payload["email"]
+                vendor.phone = vendor_payload["phone"]
+                vendor.address = vendor_payload["address"]
+                vendor.notes = vendor_payload["notes"]
+                vendor.is_active = vendor_payload["is_active"]
+                vendor.save(
+                    update_fields=[
+                        "category",
+                        "specialty",
+                        "is_1099_eligible",
+                        "contact_name",
+                        "email",
+                        "phone",
+                        "address",
+                        "notes",
+                        "is_active",
+                    ]
+                )
 
-                bills_created += self._create_vendor_bills(vendor, organization, properties)
+                for bill in self._bills_for_vendor(vendor_payload["name"]):
+                    bills_created += self._create_vendor_bill(
+                        vendor,
+                        organization,
+                        properties,
+                        bill,
+                        today,
+                    )
 
-            self.stdout.write(self.style.SUCCESS(f"Seeded {vendors_created} vendors and {bills_created} bills."))
+                for work_order_seed in self._work_orders_for_vendor(vendor_payload["name"]):
+                    work_orders_created += self._create_vendor_work_order(
+                        vendor,
+                        organization,
+                        properties,
+                        work_order_seed,
+                        today,
+                    )
+
+            self.stdout.write(
+                self.style.SUCCESS(
+                    f"Seeded {vendors_created} vendors, {bills_created} bills, and "
+                    f"{work_orders_created} work orders"
+                )
+            )
 
     def _resolve_organization(self):
-        first_property = Property.objects.select_related("organization").order_by("id").first()
-        if first_property and first_property.organization:
-            return first_property.organization
+        superuser = User.objects.filter(is_superuser=True).order_by("id").first()
+        if superuser:
+            organization = Organization.objects.filter(owner=superuser, name="Onyx Properties").first()
+            if organization:
+                return organization
+            organization = Organization.objects.filter(owner=superuser, name="Demo Properties").first()
+            if organization:
+                return organization
+            organization = Organization.objects.filter(owner=superuser).first()
+            if organization:
+                return organization
+
+        organization = Organization.objects.filter(name__in=["Demo Properties", "Onyx Properties"]).order_by("id").first()
+        if organization:
+            return organization
+
         organization = Organization.objects.order_by("id").first()
         if organization:
             return organization
-        admin = User.objects.filter(is_superuser=True).order_by("id").first()
-        if not admin:
-            admin = User.objects.create_superuser(
+
+        if not superuser:
+            superuser = User.objects.create_superuser(
                 username="admin",
                 email="admin@onyx-pm.com",
                 password="Admin2026!",
             )
-        organization = Organization.objects.create(name="Onyx Demo Property Management", owner=admin)
-        return organization
+        return Organization.objects.create(name="Onyx Properties", owner=superuser)
 
-    def _bill_category(self, organization, vendor_key):
-        category_name = self.ACCOUNT_CATEGORY_BY_VENDOR.get(vendor_key, "Other Expense")
-        category = (
-            AccountingCategory.objects.filter(
-                organization=organization,
-                name=category_name,
-                is_system=True,
-            ).first()
-            or AccountingCategory.objects.filter(name=category_name, organization__isnull=True, is_system=True).first()
-        )
+    def _bill_category(self, organization, category_name):
+        # Use chart entries where available, fallback to custom non-system categories if missing.
+        category = AccountingCategory.objects.filter(
+            organization=organization,
+            name=category_name,
+            is_system=True,
+        ).first() or AccountingCategory.objects.filter(
+            organization=organization,
+            name=category_name,
+            is_system=False,
+        ).first()
+
         if category:
             return category
+
         return AccountingCategory.objects.create(
             organization=organization,
             name=category_name,
@@ -126,90 +327,191 @@ class Command(BaseCommand):
             is_active=True,
         )
 
-    def _random_unit(self, property_obj):
+    def _bills_for_vendor(self, vendor_name):
+        return [
+            bill for bill in self.VENDOR_BILLS if bill.get("vendor") == vendor_name
+        ]
+
+    def _work_orders_for_vendor(self, vendor_name):
+        return [
+            work_order for work_order in self.VENDOR_WORK_ORDERS if work_order.get("vendor") == vendor_name
+        ]
+
+    def _property_by_index(self, properties, index):
+        if not properties:
+            return None
+        return properties[index % len(properties)]
+
+    def _unit_for_property(self, property_obj, index):
         if not property_obj:
             return None
         units = list(Unit.objects.filter(property=property_obj).order_by("id"))
         if not units:
             return None
-        return random.choice(units)
+        return units[index % len(units)]
 
-    def _create_vendor_bills(self, vendor, organization, properties):
-        today = timezone.now().date()
-        created_count = 0
-        status_weights = [
-            (Bill.STATUS_PAID, 0.45),
-            (Bill.STATUS_PENDING, 0.3),
-            (Bill.STATUS_PARTIAL, 0.1),
-            (Bill.STATUS_OVERDUE, 0.15),
-        ]
+    def _create_vendor_bill(self, vendor, organization, properties, payload, today):
+        bill_date = today - timedelta(days=payload["days_ago"])
+        due_date = bill_date + timedelta(days=payload["due_days"])
+        total_amount = payload["amount"] + payload["tax_amount"]
+        payment_amount = payload.get("payment_amount") or Decimal("0.00")
 
-        for _ in range(random.randint(2, 4)):
-            bill_date = today - timedelta(days=random.randint(0, 85))
-            amount = Decimal(random.randint(180, 1200)) + Decimal(f"0.{random.randint(0, 99):02d}")
-            tax_amount = (amount * Decimal("0.08")).quantize(Decimal("0.01"))
-            prop = random.choice(properties) if properties else None
-            unit = self._random_unit(prop) if prop else None
-            status = random.choices(
-                population=[choice for choice, _ in status_weights],
-                weights=[weight for _, weight in status_weights],
-                k=1,
-            )[0]
+        property_obj = self._property_by_index(properties, len(payload.get("bill_number", "")) % max(len(properties), 1))
+        unit_obj = (
+            self._unit_for_property(property_obj, len(payload.get("bill_number", "")))
+            if property_obj
+            else None
+        )
 
-            if status == Bill.STATUS_OVERDUE:
-                due_date = bill_date + timedelta(days=-random.randint(2, 45))
-            elif status == Bill.STATUS_PENDING:
-                due_date = bill_date + timedelta(days=random.randint(0, 35))
-            else:
-                due_date = bill_date + timedelta(days=random.randint(-20, 20))
-
-            is_recurring = random.choice([True, False])
-            recurring_frequency = (
-                random.choice([Bill.BILL_RECURRENCE_MONTHLY, Bill.BILL_RECURRENCE_QUARTERLY, Bill.BILL_RECURRENCE_ANNUALLY])
-                if is_recurring
-                else ""
-            )
-
-            bill = Bill.objects.create(
-                organization=organization,
-                vendor=vendor,
-                property=prop,
-                unit=unit,
-                bill_number=f"V-{vendor.id:04d}-{random.randint(1000, 9999)}",
-                description=f"Service invoice from {vendor.name}",
-                category=self._bill_category(organization, vendor.category),
-                amount=amount,
-                tax_amount=tax_amount,
-                bill_date=bill_date,
-                due_date=due_date,
-                status=status,
-                is_recurring=is_recurring,
-                recurring_frequency=recurring_frequency,
-                notes="Seeded bill data",
-            )
-            created_count += 1
-
-            if status == Bill.STATUS_PARTIAL:
-                first_payment = (bill.total_amount * Decimal(random.choice([25, 40, 55])) / Decimal("100")).quantize(Decimal("0.01"))
-                if first_payment <= bill.total_amount:
-                    BillPayment.objects.create(
-                        organization=organization,
-                        bill=bill,
-                        amount=first_payment,
-                        payment_date=max(bill.bill_date, today - timedelta(days=random.randint(0, 20))),
-                        payment_method=random.choice(self.PAYMENT_METHODS),
-                        reference=f"Seed payment partial {vendor.name}",
-                        notes="Seed payment",
-                    )
-            elif status == Bill.STATUS_PAID:
-                BillPayment.objects.create(
-                    organization=organization,
-                    bill=bill,
-                    amount=bill.total_amount,
-                    payment_date=max(bill.bill_date, today - timedelta(days=random.randint(0, 10))),
-                    payment_method=random.choice(self.PAYMENT_METHODS),
-                    reference=f"Seed payment full {vendor.name}",
-                    notes="Seed payment",
+        bill, created = Bill.objects.get_or_create(
+            organization=organization,
+            vendor=vendor,
+            bill_number=payload["bill_number"],
+            defaults={
+                "property": property_obj,
+                "unit": unit_obj,
+                "description": payload["description"],
+                "category": self._bill_category(organization, payload["category_name"]),
+                "amount": payload["amount"],
+                "tax_amount": payload["tax_amount"],
+                "total_amount": total_amount,
+                "amount_paid": payment_amount,
+                "balance_due": total_amount - payment_amount,
+                "bill_date": bill_date,
+                "due_date": due_date,
+                "status": payload["status"],
+                "is_recurring": payload.get("is_recurring", False),
+                "recurring_frequency": payload.get(
+                    "recurring_frequency", Bill.BILL_RECURRING_CHOICES[0][0]
                 )
+                if payload.get("is_recurring", False)
+                else "",
+                "notes": "Seeded vendor bill",
+            },
+        )
 
-        return created_count
+        if not created:
+            updates = {
+                "property": property_obj,
+                "unit": unit_obj,
+                "description": payload["description"],
+                "category": self._bill_category(organization, payload["category_name"]),
+                "amount": payload["amount"],
+                "tax_amount": payload["tax_amount"],
+                "total_amount": total_amount,
+                "amount_paid": payment_amount,
+                "balance_due": total_amount - payment_amount,
+                "bill_date": bill_date,
+                "due_date": due_date,
+                "status": payload["status"],
+                "is_recurring": payload.get("is_recurring", False),
+                "recurring_frequency": payload.get(
+                    "recurring_frequency", Bill.BILL_RECURRING_CHOICES[0][0]
+                ) if payload.get("is_recurring", False) else "",
+                "notes": "Seeded vendor bill",
+            }
+            dirty_fields = [
+                field
+                for field, value in updates.items()
+                if getattr(bill, field) != value
+            ]
+            if dirty_fields:
+                for field in dirty_fields:
+                    setattr(bill, field, updates[field])
+                bill.save(update_fields=dirty_fields)
+
+        payment_amount = payload.get("payment_amount")
+        if not payment_amount:
+            return int(created)
+
+        payment_ref = f"SEED-{payload['bill_number']}"
+        payment_method = payload.get(
+            "payment_method",
+            BillPayment.PAYMENT_METHOD_BANK_TRANSFER,
+        )
+        payment_date = bill_date + timedelta(days=min(payload["days_ago"], 3))
+
+        payment, payment_created = BillPayment.objects.get_or_create(
+            organization=organization,
+            bill=bill,
+            reference=payment_ref,
+            defaults={
+                "amount": payment_amount,
+                "payment_date": payment_date,
+                "payment_method": payment_method,
+                "notes": "Seeded bill payment",
+            },
+        )
+        if not payment_created:
+            payment.amount = payment_amount
+            payment.payment_date = payment_date
+            payment.payment_method = payment_method
+            payment.save(update_fields=["amount", "payment_date", "payment_method"])
+
+        bill.refresh_from_db()
+        return int(created) + (1 if payment_created else 0)
+
+    def _create_vendor_work_order(
+        self,
+        vendor,
+        organization,
+        properties,
+        payload,
+        today,
+    ):
+        property_obj = self._property_by_index(properties, payload.get("property_index", 0))
+        unit_obj = None
+        if payload.get("unit_index") is not None:
+            unit_obj = self._unit_for_property(property_obj, payload["unit_index"])
+
+        bill_number = payload.get("bill_number")
+        bill = None
+        if bill_number:
+            bill = Bill.objects.filter(
+                organization=organization,
+                bill_number=bill_number,
+            ).first()
+
+        work_order, created = WorkOrder.objects.get_or_create(
+            organization=organization,
+            vendor=vendor,
+            title=payload["title"],
+            defaults={
+                "description": payload["description"],
+                "status": payload["status"],
+                "priority": payload["priority"],
+                "job_type": payload["job_type"],
+                "property": property_obj,
+                "unit": unit_obj,
+                "bill": bill,
+                "estimated_cost": payload["estimated_cost"],
+                "actual_cost": payload.get("actual_cost"),
+                "vendor_notes": "Seeded work order for demo data.",
+                "scheduled_date": timezone.now(),
+                "completed_date": timezone.now() if payload["status"] == WorkOrder.STATUS_COMPLETED else None,
+            },
+        )
+
+        if not created:
+            updates = {
+                "description": payload["description"],
+                "status": payload["status"],
+                "priority": payload["priority"],
+                "job_type": payload["job_type"],
+                "property": property_obj,
+                "unit": unit_obj,
+                "bill": bill,
+                "estimated_cost": payload["estimated_cost"],
+                "actual_cost": payload.get("actual_cost"),
+            }
+            dirty_fields = [
+                field
+                for field, value in updates.items()
+                if getattr(work_order, field) != value
+            ]
+            if dirty_fields:
+                for field in dirty_fields:
+                    setattr(work_order, field, updates[field])
+                work_order.save(update_fields=dirty_fields)
+
+        return int(created)
