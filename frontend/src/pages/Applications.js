@@ -3,8 +3,6 @@ import CancelIcon from "@mui/icons-material/Cancel";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import CloseIcon from "@mui/icons-material/Close";
 import DescriptionIcon from "@mui/icons-material/Description";
-import ViewColumnIcon from "@mui/icons-material/ViewColumn";
-import ViewHeadlineIcon from "@mui/icons-material/ViewHeadline";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
 import PendingActionsIcon from "@mui/icons-material/PendingActions";
 import SearchIcon from "@mui/icons-material/Search";
@@ -38,8 +36,6 @@ import {
   Tab,
   Tabs,
   TextField,
-  ToggleButton,
-  ToggleButtonGroup,
   Tooltip,
   Typography,
 } from "@mui/material";
@@ -278,81 +274,115 @@ function SubtleCardList({ items, title }) {
   );
 }
 
-function KanbanCard({ application, onView, onApprove, onDeny }) {
+function KanbanCard({ application, onView }) {
   const { propertyName, unitNumber, rentAmount } = getUnitMeta(application);
   const ratio = ratioMeta(application.monthly_income, rentAmount);
   const hasScreening = Boolean(application.screening_id || application.screening);
+  const screeningDotColor = hasScreening ? "#27ca40" : "#cbd5e1";
 
   return (
-    <Card
-      variant="outlined"
+    <Box
       onClick={() => onView?.(application)}
       sx={{
-        p: 1.5,
-        cursor: "pointer",
+        p: "9px 11px 8px",
+        borderRadius: 2,
         border: "1px solid",
-        borderColor: "divider",
-        borderRadius: 1.5,
+        borderColor: "rgba(0,0,0,0.06)",
         backgroundColor: "background.paper",
+        cursor: "pointer",
+        transition: "all 0.12s ease",
         "&:hover": {
-          borderColor: "rgba(124,92,252,0.4)",
-          boxShadow: "0 2px 8px rgba(0,0,0,0.08)",
+          borderColor: "rgba(124,92,252,0.25)",
+          backgroundColor: "rgba(124,92,252,0.02)",
         },
-        transition: "border-color 0.15s, box-shadow 0.15s",
       }}
     >
-      <Typography sx={{ fontWeight: 600, fontSize: 13, color: "text.primary" }}>
-        {getApplicantName(application)}
-      </Typography>
-      <Typography sx={{ fontSize: 12, color: "text.secondary", mt: 0.3 }}>
-        {application.email || "-"}
-      </Typography>
+      <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+        <Box sx={{ minWidth: 0, flex: 1 }}>
+          <Typography
+            sx={{
+              fontSize: "0.78rem",
+              fontWeight: 650,
+              color: "text.primary",
+              lineHeight: 1.15,
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {getApplicantName(application)}
+          </Typography>
+          <Typography
+            sx={{
+              fontSize: "0.66rem",
+              color: "text.secondary",
+              mt: 0.25,
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {propertyName && unitNumber ? `${propertyName} · Unit ${unitNumber}` : propertyName || "-"}
+          </Typography>
+        </Box>
+        <Box
+          sx={{
+            width: 7,
+            height: 7,
+            borderRadius: "50%",
+            backgroundColor: screeningDotColor,
+            flexShrink: 0,
+            mt: 0.4,
+            ml: 0.75,
+          }}
+        />
+      </Box>
 
-      <Box sx={{ mt: 1, display: "flex", alignItems: "center", gap: 0.5 }}>
-        <Typography sx={{ fontSize: 11, color: "text.secondary" }}>
-          {propertyName && unitNumber ? `${propertyName} · Unit ${unitNumber}` : propertyName || "-"}
+      <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, mt: 0.75, flexWrap: "wrap" }}>
+        {ratio.value ? (
+          <Typography
+            sx={{
+              fontSize: "0.56rem",
+              fontWeight: 650,
+              px: 0.6,
+              py: "1px",
+              borderRadius: 0.5,
+              backgroundColor: (theme) =>
+                theme.palette.mode === "dark" ? "rgba(255,255,255,0.06)" : "#f3f4f6",
+              color: ratio.color,
+              letterSpacing: "0.01em",
+            }}
+          >
+            {ratio.text.replace(" ?", "")}
+          </Typography>
+        ) : null}
+        {hasScreening ? (
+          <Typography
+            sx={{
+              fontSize: "0.56rem",
+              fontWeight: 650,
+              px: 0.6,
+              py: "1px",
+              borderRadius: 0.5,
+              backgroundColor: "rgba(124,92,252,0.08)",
+              color: "#7C5CFC",
+            }}
+          >
+            Screened
+          </Typography>
+        ) : null}
+        <Typography
+          sx={{
+            fontSize: "0.6rem",
+            ml: "auto",
+            color: "text.disabled",
+            fontVariantNumeric: "tabular-nums",
+          }}
+        >
+          {formatRelative(application.created_at)}
         </Typography>
       </Box>
-
-      <Box sx={{ mt: 1, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <Box>
-          <Typography sx={{ fontSize: 12, fontWeight: 600, color: "text.primary" }}>
-            {formatCurrency(application.monthly_income)}
-          </Typography>
-          {ratio.value ? <Typography sx={{ fontSize: 11, color: ratio.color }}>{ratio.text}</Typography> : null}
-        </Box>
-
-        <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-          {hasScreening ? (
-            <Chip
-              size="small"
-              label="Screened"
-              sx={{
-                height: 18,
-                fontSize: "0.6rem",
-                backgroundColor: "rgba(124,92,252,0.12)",
-                color: "#7C5CFC",
-              }}
-            />
-          ) : (
-            <Chip
-              size="small"
-              label="No screening"
-              sx={{
-                height: 18,
-                fontSize: "0.6rem",
-                backgroundColor: "rgba(158,158,158,0.12)",
-                color: "#9e9e9e",
-              }}
-            />
-          )}
-        </Box>
-      </Box>
-
-      <Typography sx={{ fontSize: 11, color: "text.disabled", mt: 0.8 }}>
-        Applied {formatRelative(application.created_at)}
-      </Typography>
-    </Card>
+    </Box>
   );
 }
 
@@ -777,35 +807,38 @@ function Applications() {
             </Select>
           </FormControl>
 
-          <ToggleButtonGroup
-            size="small"
-            exclusive
-            value={viewMode}
-            onChange={(event, value) => {
-              if (value) setViewMode(value);
-            }}
+          <Box
             sx={{
-              "& .MuiToggleButton-root": {
-                border: "1px solid",
-                borderColor: "divider",
-                color: "text.secondary",
-                px: 1,
-                py: 0.5,
-              },
-              "& .MuiToggleButton-root.Mui-selected": {
-                backgroundColor: "rgba(124,92,252,0.15)",
-                color: "#7C5CFC",
-                borderColor: "rgba(124,92,252,0.4)",
-              },
+              ml: "auto",
+              display: "flex",
+              borderRadius: 2,
+              overflow: "hidden",
+              border: "1px solid",
+              borderColor: (theme) =>
+                theme.palette.mode === "dark" ? "rgba(255,255,255,0.1)" : "#e0e0e0",
             }}
           >
-            <ToggleButton value="table">
-              <ViewHeadlineIcon fontSize="small" />
-            </ToggleButton>
-            <ToggleButton value="kanban">
-              <ViewColumnIcon fontSize="small" />
-            </ToggleButton>
-          </ToggleButtonGroup>
+            {[{ value: "kanban", label: "BOARD" }, { value: "table", label: "TABLE" }].map((m) => (
+              <Box
+                key={m.value}
+                onClick={() => setViewMode(m.value)}
+                sx={{
+                  px: 2,
+                  py: 0.7,
+                  fontSize: "0.72rem",
+                  fontWeight: 650,
+                  letterSpacing: "0.03em",
+                  cursor: "pointer",
+                  backgroundColor: viewMode === m.value ? "#7C5CFC" : "background.paper",
+                  color: viewMode === m.value ? "#fff" : "text.secondary",
+                  transition: "all 0.1s",
+                  userSelect: "none",
+                }}
+              >
+                {m.label}
+              </Box>
+            ))}
+          </Box>
         </Box>
 
       {error ? <Alert severity="error" sx={{ mb: 1.5 }}>{error}</Alert> : null}
@@ -1026,96 +1059,111 @@ function Applications() {
       ) : (
         <Box
           sx={{
-            display: "flex",
-            gap: 2,
-            overflowX: "auto",
-            pb: 2,
-            minHeight: 500,
+            display: "grid",
+            gridTemplateColumns: "repeat(5, 1fr)",
+            gap: 1.5,
           }}
         >
           {loading ? (
-            <Box sx={{ borderRadius: 2, border: "1px solid", borderColor: "divider", backgroundColor: "background.paper", minHeight: 500, flex: 1, display: "grid", placeItems: "center" }}>
+            <Box
+              sx={{
+                gridColumn: "1 / -1",
+                borderRadius: 2,
+                border: "1px solid",
+                borderColor: "divider",
+                backgroundColor: "background.paper",
+                minHeight: "calc(100vh - 280px)",
+                display: "grid",
+                placeItems: "center",
+              }}
+            >
               <CircularProgress size={24} />
             </Box>
           ) : (
-            kanbanColumns.map((column) => (
-              <Box
-                key={column.key}
-                sx={{
-                  minWidth: 280,
-                  maxWidth: 320,
-                  flex: "1 1 280px",
-                  display: "flex",
-                  flexDirection: "column",
-                }}
-              >
-                <Box
-                  sx={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    mb: 1.5,
-                    px: 0.5,
-                  }}
-                >
-                  <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-                    <Box sx={{ width: 8, height: 8, borderRadius: "50%", backgroundColor: column.color }} />
-                    <Typography
-                      sx={{
-                        fontWeight: 600,
-                        fontSize: 13,
-                        color: "text.primary",
-                        textTransform: "uppercase",
-                        letterSpacing: "0.04em",
-                      }}
-                    >
-                      {column.label}
-                    </Typography>
-                  </Box>
-                  <Chip
-                    size="small"
-                    label={column.items.length}
-                    sx={{
-                      height: 20,
-                      fontSize: "0.7rem",
-                      backgroundColor: "action.hover",
-                      color: "text.secondary",
-                    }}
-                  />
-                </Box>
+            kanbanColumns.map((column) => {
+              const hasItems = column.items.length > 0;
 
+              return (
                 <Box
+                  key={column.key}
                   sx={{
-                    flex: 1,
-                    backgroundColor: (theme) => (theme.palette.mode === "dark" ? "rgba(255,255,255,0.02)" : "rgba(0,0,0,0.02)"),
-                    borderRadius: 2,
+                    backgroundColor: "background.paper",
                     border: "1px solid",
-                    borderColor: "divider",
-                    p: 1,
+                    borderColor: (theme) =>
+                      theme.palette.mode === "dark" ? "rgba(255,255,255,0.14)" : "rgba(0,0,0,0.08)",
+                    borderRadius: 2.5,
+                    minHeight: 300,
+                    maxHeight: "calc(100vh - 280px)",
+                    overflow: "hidden",
                     display: "flex",
                     flexDirection: "column",
-                    gap: 1,
-                    overflowY: "auto",
-                    maxHeight: 600,
                   }}
                 >
-                  {column.items.map((application) => (
-                    <KanbanCard
-                      key={application.id}
-                      application={application}
-                      onView={openDrawer}
-                      onApprove={handleApprove}
-                      onDeny={handleDeny}
-                    />
-                  ))}
-                  {column.items.length === 0 && (
-                    <Typography sx={{ color: "text.disabled", fontSize: 12, textAlign: "center", py: 4 }}>
-                      No applications
+                  <Box
+                    sx={{
+                      p: "9px 11px",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      borderBottom: "2px solid",
+                      borderBottomColor: hasItems ? `${column.color}28` : "divider",
+                      background: hasItems
+                        ? `linear-gradient(180deg, ${column.color}05 0%, transparent 100%)`
+                        : "transparent",
+                    }}
+                  >
+                    <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
+                      <Box
+                        sx={{ width: 6, height: 6, borderRadius: "50%", backgroundColor: column.color }}
+                      />
+                      <Typography sx={{ fontSize: "0.72rem", fontWeight: 700, color: "text.primary" }}>
+                        {column.label}
+                      </Typography>
+                    </Box>
+                    <Typography
+                      sx={{
+                        fontSize: "0.62rem",
+                        fontWeight: 700,
+                        color: hasItems ? column.color : "text.disabled",
+                        backgroundColor: hasItems
+                          ? `${column.color}10`
+                          : (theme) =>
+                              theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "#f3f4f6",
+                        px: 0.9,
+                        py: "1px",
+                        borderRadius: 1.5,
+                        minWidth: 16,
+                        textAlign: "center",
+                      }}
+                    >
+                      {column.items.length}
                     </Typography>
-                  )}
+                  </Box>
+
+                  <Box
+                    sx={{
+                      flex: 1,
+                      overflowY: "auto",
+                      p: 0.75,
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 1,
+                      borderTop: "1px solid",
+                      borderColor: "divider",
+                    }}
+                  >
+                    {column.items.map((application) => (
+                      <KanbanCard key={application.id} application={application} onView={openDrawer} />
+                    ))}
+                    {column.items.length === 0 && (
+                      <Box sx={{ py: 2, textAlign: "center", color: "text.secondary", fontSize: 11 }}>
+                        No applications
+                      </Box>
+                    )}
+                  </Box>
                 </Box>
-              </Box>
-            ))
+              );
+            })
           )}
         </Box>
       )}
