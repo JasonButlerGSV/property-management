@@ -107,7 +107,38 @@ def scan_collections(org, with_ai=False):
             )
         except Exception:
             pass
-        # TODO: Check AgentProfile.auto_execute for automatic task approval
+        try:
+            auto_exec_profiles = AgentProfile.objects.filter(
+                organization=org,
+                is_active=True,
+                auto_execute=True,
+            )
+            if auto_exec_profiles.exists():
+                LOW_RISK_TASK_TYPES = [
+                    "lead_follow_up",
+                    "categorize_transaction",
+                ]
+                if task.task_type in LOW_RISK_TASK_TYPES:
+                    task.status = AgentTask.STATUS_APPROVED
+                    task.save(update_fields=["status"])
+                    try:
+                        AgentActivityLog.objects.create(
+                            organization=org,
+                            event_type="action_executed",
+                            actor="auto_execute",
+                            target_type="AgentTask",
+                            target_id=str(task.id),
+                            metadata={
+                                "task_type": task.task_type,
+                                "title": task.title,
+                                "action": "auto_approved",
+                                "reason": "Low-risk task type with auto_execute enabled",
+                            },
+                        )
+                    except Exception:
+                        pass
+        except Exception:
+            pass
         if with_ai:
             enhance_task_with_ai(task)
         created_count += 1
@@ -181,7 +212,38 @@ def scan_compliance(org, with_ai=False):
             )
         except Exception:
             pass
-        # TODO: Check AgentProfile.auto_execute for automatic task approval
+        try:
+            auto_exec_profiles = AgentProfile.objects.filter(
+                organization=org,
+                is_active=True,
+                auto_execute=True,
+            )
+            if auto_exec_profiles.exists():
+                LOW_RISK_TASK_TYPES = [
+                    "lead_follow_up",
+                    "categorize_transaction",
+                ]
+                if task.task_type in LOW_RISK_TASK_TYPES:
+                    task.status = AgentTask.STATUS_APPROVED
+                    task.save(update_fields=["status"])
+                    try:
+                        AgentActivityLog.objects.create(
+                            organization=org,
+                            event_type="action_executed",
+                            actor="auto_execute",
+                            target_type="AgentTask",
+                            target_id=str(task.id),
+                            metadata={
+                                "task_type": task.task_type,
+                                "title": task.title,
+                                "action": "auto_approved",
+                                "reason": "Low-risk task type with auto_execute enabled",
+                            },
+                        )
+                    except Exception:
+                        pass
+        except Exception:
+            pass
         if with_ai:
             enhance_task_with_ai(task)
         created_count += 1
@@ -249,7 +311,38 @@ def scan_maintenance(org, with_ai=False):
             )
         except Exception:
             pass
-        # TODO: Check AgentProfile.auto_execute for automatic task approval
+        try:
+            auto_exec_profiles = AgentProfile.objects.filter(
+                organization=org,
+                is_active=True,
+                auto_execute=True,
+            )
+            if auto_exec_profiles.exists():
+                LOW_RISK_TASK_TYPES = [
+                    "lead_follow_up",
+                    "categorize_transaction",
+                ]
+                if task.task_type in LOW_RISK_TASK_TYPES:
+                    task.status = AgentTask.STATUS_APPROVED
+                    task.save(update_fields=["status"])
+                    try:
+                        AgentActivityLog.objects.create(
+                            organization=org,
+                            event_type="action_executed",
+                            actor="auto_execute",
+                            target_type="AgentTask",
+                            target_id=str(task.id),
+                            metadata={
+                                "task_type": task.task_type,
+                                "title": task.title,
+                                "action": "auto_approved",
+                                "reason": "Low-risk task type with auto_execute enabled",
+                            },
+                        )
+                    except Exception:
+                        pass
+        except Exception:
+            pass
         if with_ai:
             enhance_task_with_ai(task)
         created_count += 1
@@ -314,7 +407,38 @@ def scan_leasing(org, with_ai=False):
             )
         except Exception:
             pass
-        # TODO: Check AgentProfile.auto_execute for automatic task approval
+        try:
+            auto_exec_profiles = AgentProfile.objects.filter(
+                organization=org,
+                is_active=True,
+                auto_execute=True,
+            )
+            if auto_exec_profiles.exists():
+                LOW_RISK_TASK_TYPES = [
+                    "lead_follow_up",
+                    "categorize_transaction",
+                ]
+                if task.task_type in LOW_RISK_TASK_TYPES:
+                    task.status = AgentTask.STATUS_APPROVED
+                    task.save(update_fields=["status"])
+                    try:
+                        AgentActivityLog.objects.create(
+                            organization=org,
+                            event_type="action_executed",
+                            actor="auto_execute",
+                            target_type="AgentTask",
+                            target_id=str(task.id),
+                            metadata={
+                                "task_type": task.task_type,
+                                "title": task.title,
+                                "action": "auto_approved",
+                                "reason": "Low-risk task type with auto_execute enabled",
+                            },
+                        )
+                    except Exception:
+                        pass
+        except Exception:
+            pass
         if with_ai:
             enhance_task_with_ai(task)
         created_count += 1
@@ -389,7 +513,38 @@ def scan_bookkeeping(org, with_ai=False):
             )
         except Exception:
             pass
-        # TODO: Check AgentProfile.auto_execute for automatic task approval
+        try:
+            auto_exec_profiles = AgentProfile.objects.filter(
+                organization=org,
+                is_active=True,
+                auto_execute=True,
+            )
+            if auto_exec_profiles.exists():
+                LOW_RISK_TASK_TYPES = [
+                    "lead_follow_up",
+                    "categorize_transaction",
+                ]
+                if task.task_type in LOW_RISK_TASK_TYPES:
+                    task.status = AgentTask.STATUS_APPROVED
+                    task.save(update_fields=["status"])
+                    try:
+                        AgentActivityLog.objects.create(
+                            organization=org,
+                            event_type="action_executed",
+                            actor="auto_execute",
+                            target_type="AgentTask",
+                            target_id=str(task.id),
+                            metadata={
+                                "task_type": task.task_type,
+                                "title": task.title,
+                                "action": "auto_approved",
+                                "reason": "Low-risk task type with auto_execute enabled",
+                            },
+                        )
+                    except Exception:
+                        pass
+        except Exception:
+            pass
         if with_ai:
             enhance_task_with_ai(task)
         created_count += 1

@@ -1757,6 +1757,122 @@ def execute_send_rent_reminder_bulk(organization, user):
     return _append_email_warning(result)
 
 
+def execute_pipeline_insights(organization, user, **params):
+    """Surface insights for the current leasing pipeline."""
+    from .models import Lead, RentalApplication, Lease
+
+    total_leads = Lead.objects.filter(organization=organization).count()
+    new_leads = Lead.objects.filter(organization=organization, stage="new").count()
+    contacted = Lead.objects.filter(organization=organization, stage="contacted").count()
+    qualified = Lead.objects.filter(organization=organization, stage="qualified").count()
+
+    total_apps = RentalApplication.objects.filter(organization=organization).count()
+    pending_apps = RentalApplication.objects.filter(
+        organization=organization, status__in=["submitted", "pending", "under_review"]
+    ).count()
+    approved_apps = RentalApplication.objects.filter(
+        organization=organization, status="approved"
+    ).count()
+    denied_apps = RentalApplication.objects.filter(
+        organization=organization, status="denied"
+    ).count()
+
+    active_leases = Lease.objects.filter(
+        organization=organization, is_active=True
+    ).count()
+
+    conversion_rate = round((approved_apps / total_apps * 100), 1) if total_apps > 0 else 0
+
+    return {
+        "pipeline_summary": {
+            "total_leads": total_leads,
+            "new_leads": new_leads,
+            "contacted": contacted,
+            "qualified": qualified,
+        },
+        "applications": {
+            "total": total_apps,
+            "pending": pending_apps,
+            "approved": approved_apps,
+            "denied": denied_apps,
+            "conversion_rate": f"{conversion_rate}%",
+        },
+        "active_leases": active_leases,
+        "message": f"Pipeline: {total_leads} leads, {pending_apps} pending applications, {approved_apps} approved, {active_leases} active leases. Conversion rate: {conversion_rate}%.",
+    }
+
+
+def execute_expense_categorizer(organization, user, **params):
+    """Suggest category for an expense or transaction description."""
+    description = str(params.get("description", "")).strip()
+    amount = params.get("amount", None)
+
+    if not description:
+        return {"error": "Please provide a description to categorize."}
+
+    from .models import AccountingCategory
+
+    categories = AccountingCategory.objects.filter(
+        organization=organization,
+        account_type="expense",
+        is_header=False,
+    ).values_list("name", "account_code")
+
+    category_list = [{"name": name, "code": code} for name, code in categories]
+
+    if not category_list:
+        return {
+            "error": "No expense categories found. Please set up your chart of accounts first."
+        }
+
+    description_lower = description.lower()
+    suggestions = []
+
+    keyword_map = {
+        "repair": ["Repairs & Maintenance", "5300"],
+        "maintenance": ["Repairs & Maintenance", "5300"],
+        "plumbing": ["Repairs & Maintenance", "5300"],
+        "electric": ["Utilities", "5200"],
+        "water": ["Utilities", "5200"],
+        "gas": ["Utilities", "5200"],
+        "utility": ["Utilities", "5200"],
+        "insurance": ["Insurance", "5400"],
+        "tax": ["Property Taxes", "5500"],
+        "mortgage": ["Mortgage Interest", "5100"],
+        "interest": ["Mortgage Interest", "5100"],
+        "legal": ["Professional Services", "5600"],
+        "accounting": ["Professional Services", "5600"],
+        "advertising": ["Advertising", "5700"],
+        "marketing": ["Advertising", "5700"],
+        "cleaning": ["Cleaning & Janitorial", "5350"],
+        "landscaping": ["Landscaping", "5360"],
+        "pest": ["Pest Control", "5370"],
+        "supplies": ["Supplies", "5800"],
+        "office": ["Office Expense", "5850"],
+        "travel": ["Travel", "5900"],
+        "management": ["Management Fees", "5150"],
+    }
+
+    for keyword, (cat_name, cat_code) in keyword_map.items():
+        if keyword in description_lower:
+            suggestions.append({"name": cat_name, "code": cat_code, "confidence": "high", "match": keyword})
+
+    if not suggestions:
+        return {
+            "description": description,
+            "suggestions": [],
+            "all_categories": category_list[:20],
+            "message": f"No automatic match found for '{description}'. Here are your available expense categories.",
+        }
+
+    return {
+        "description": description,
+        "amount": amount,
+        "suggestions": suggestions,
+        "message": f"Suggested category for '{description}': {suggestions[0]['name']} ({suggestions[0]['code']})",
+    }
+
+
 def execute_create_task_only(organization, user):
     return {"message": "Task placeholder acknowledged."}
 
@@ -1992,6 +2108,27 @@ SKILL_REGISTRY = {
         "description": "Send payment reminders to all tenants with outstanding balances",
         "parameters": {},
         "handler": "execute_send_rent_reminder_bulk",
+    },
+    "pipeline_insights": {
+        "description": "Surface insights for the current leasing pipeline including leads, applications, and conversion rates.",
+        "parameters": {},
+        "handler": "execute_pipeline_insights",
+    },
+    "expense_categorizer": {
+        "description": "Suggest category for expense and transaction items based on description.",
+        "parameters": {
+            "description": {
+                "type": "string",
+                "required": True,
+                "description": "Expense or transaction description to categorize",
+            },
+            "amount": {
+                "type": "number",
+                "required": False,
+                "description": "Transaction amount",
+            },
+        },
+        "handler": "execute_expense_categorizer",
     },
 }
 

@@ -57,7 +57,7 @@ Industry-horizontal capabilities integrated with the application data layer.
 | 16 | `get_revenue_summary` | Get Revenue Summary | ? | ? Live | Payment aggregation by month. |
 | 17 | `create_journal_entry` | Create Journal Entry | ? | ? Live | Balanced double-entry JE creation. |
 | 18 | `send_rent_reminder_bulk` | Send Rent Reminders | ? | ? Live | Notifications to tenants with balances. |
-| 19 | `expense_categorizer` | Expense Categorizer | ? | ?? Catalog-only | Could wrap AutoClassifyView logic. |
+| 19 | `expense_categorizer` | Expense Categorizer | ? | ? Live | Could wrap AutoClassifyView logic. |
 | 20 | `reconciliation_helper` | Reconciliation Helper | ? | ?? Catalog-only | Banking module has reconciliation. Could wrap. |
 | 21 | `owner_report_narrator` | Owner Report Narrator | ? | ?? Catalog-only | LLM narration of owner statements. |
 | 22 | `collection_drafter` | Collection Drafter | ? | ?? Catalog-only | LLM-drafted collection messages. |
@@ -80,7 +80,7 @@ Industry-horizontal capabilities integrated with the application data layer.
 | # | ID | Name | In Registry? | Status | Notes |
 |---|---|---|---|---|---|
 | 31 | `lead_scoring` | Lead Scoring | ? | ?? Catalog-only | Lead model exists. Rule-based or LLM scoring. |
-| 32 | `pipeline_insights` | Pipeline Insights | ? | ?? Catalog-only | Query Lead model for pipeline stats. Buildable. |
+| 32 | `pipeline_insights` | Pipeline Insights | ? | ? Live | Query Lead model for pipeline stats. Buildable. |
 | 33 | `followup_scheduler` | Follow-up Scheduler | ? | ?? Catalog-only | Custom skills support schedule_followup. Could promote. |
 
 ### Marketing
@@ -175,10 +175,10 @@ PM-specific capabilities extending ERP with vertical business logic.
 | Metric | Count |
 |---|---|
 | Total skills in catalog (UI) | 58 |
-| Total skills in SKILL_REGISTRY (executable) | 25 |
-| Skills that are Live (registry + catalog aligned + active) | 22 |
+| Total skills in SKILL_REGISTRY (executable) | 27 |
+| Skills that are Live (registry + catalog aligned + active) | 24 |
 | Skills that are Partial (working but email/config dependent) | 5 |
-| Skills that are Catalog-only (no handler) | 27 |
+| Skills that are Catalog-only (no handler) | 25 |
 | Skills planned but not yet in catalog | 0 |
 
 ---

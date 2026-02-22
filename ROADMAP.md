@@ -315,7 +315,11 @@
 
 
 ### Agent Enhancements
-- [ ] Auto-execute mode for low-risk skills (skip approval for read-only actions)
+- [ ] Scan frequency scheduler (celery/cron to run agent scans on configured intervals)
+- [ ] Auto-execute expansion (add more task types to low-risk auto-approve list)
+- [ ] Agent-level skill permission enforcement (hard gate instead of soft log)
+- [ ] Skill execution audit trail with detailed input/output logging
+- [ ] Custom skill testing sandbox (test custom skills before activating)
 - [ ] Skill-level permission tiers (auto-execute vs requires-approval per skill)
 - [ ] Agent memory / conversation persistence across sessions
 - [ ] Multi-step skill chains (skill A output feeds into skill B)

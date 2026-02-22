@@ -1264,6 +1264,21 @@ class AgentTaskScanView(APIView):
             tasks = _apply_ai_enhancement_by_channel(organization, channel, tasks, user=request.user)
 
         created_tasks = _persist_scanned_tasks(organization, request.user, tasks, source="scan")
+        # Auto-approve low-risk tasks if auto_execute is enabled
+        try:
+            auto_exec_profiles = AgentProfile.objects.filter(
+                organization=organization,
+                is_active=True,
+                auto_execute=True,
+            )
+            if auto_exec_profiles.exists():
+                LOW_RISK_TASK_TYPES = ["lead_follow_up", "categorize_transaction"]
+                for task in created_tasks:
+                    if hasattr(task, "task_type") and task.task_type in LOW_RISK_TASK_TYPES:
+                        task.status = AgentTask.STATUS_APPROVED
+                        task.save(update_fields=["status"])
+        except Exception:
+            pass
         ai_budget_warning = _organization_ai_over_budget(organization)
         if channel == "all":
             AgentProfile.objects.filter(organization=organization, is_active=True).update(
