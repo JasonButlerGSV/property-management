@@ -460,9 +460,24 @@ def _persist_scanned_tasks(organization, user, task_data_list, source="scan"):
         if has_metadata:
             create_payload["metadata"] = metadata
 
-        created_tasks.append(
-            AgentTask.objects.create(**create_payload)
-        )
+        task = AgentTask.objects.create(**create_payload)
+        created_tasks.append(task)
+        try:
+            AgentActivityLog.objects.create(
+                organization=organization,
+                event_type="task_created",
+                actor=source or "scan",
+                target_type="AgentTask",
+                target_id=str(task.id),
+                metadata={
+                    "task_type": task.task_type or "",
+                    "title": task.title or "",
+                    "priority": task.priority or "",
+                    "source": source or "scan",
+                },
+            )
+        except Exception:
+            pass
 
     return created_tasks
 
@@ -1183,6 +1198,16 @@ class AgentTaskScanView(APIView):
         ):
             return _rate_limit_exceeded_response()
 
+        try:
+            AgentActivityLog.objects.create(
+                organization=organization,
+                event_type="scan_started",
+                actor=request.user.get_full_name() or request.user.username or "user",
+                metadata={"trigger": "manual", "channel": channel},
+            )
+        except Exception:
+            pass
+
         scanner = AgentScanner(organization)
 
         if channel == "all":
@@ -1201,6 +1226,19 @@ class AgentTaskScanView(APIView):
             AgentProfile.objects.filter(organization=organization, is_active=True).update(
                 last_scanned_at=timezone.now()
             )
+        try:
+            AgentActivityLog.objects.create(
+                organization=organization,
+                event_type="scan_completed",
+                actor=request.user.get_full_name() or request.user.username or "user",
+                metadata={
+                    "trigger": "manual",
+                    "channel": channel,
+                    "tasks_created": len(created_tasks),
+                },
+            )
+        except Exception:
+            pass
         return Response(
             {
                 "scanned": channel,
