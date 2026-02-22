@@ -15,6 +15,10 @@ import {
   Menu,
   MenuItem,
   Paper,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   Select,
   Snackbar,
   Table,
@@ -41,8 +45,10 @@ import FileDownload from "@mui/icons-material/FileDownload";
 import {
   deletePayment,
   extractList,
+  createPayment,
   getPayments,
   getProperties,
+  getLeases,
   getTenants,
   getTransactions,
 } from "../services/api";
@@ -65,6 +71,31 @@ const METHOD_OPTIONS = {
   cash: { label: "Cash", icon: <AttachMoney fontSize="small" /> },
   other: { label: "Other", icon: <Receipt fontSize="small" /> },
 };
+
+const PAYMENT_METHOD_OPTIONS = [
+  { value: "bank_transfer", label: "Bank Transfer" },
+  { value: "credit_card", label: "Credit Card" },
+  { value: "check", label: "Check" },
+  { value: "cash", label: "Cash" },
+  { value: "other", label: "Other" },
+];
+
+const PAYMENT_STATUS_OPTIONS = [
+  { value: "pending", label: "Pending" },
+  { value: "completed", label: "Completed" },
+  { value: "failed", label: "Failed" },
+  { value: "refunded", label: "Refunded" },
+];
+
+const defaultRecordPaymentDate = () => new Date().toISOString().slice(0, 10);
+const emptyRecordPaymentValues = () => ({
+  lease: "",
+  amount: "",
+  payment_date: defaultRecordPaymentDate(),
+  payment_method: "",
+  status: "",
+  notes: "",
+});
 
 const STATUS_FILTERS = [
   { value: "all", label: "All" },
@@ -372,6 +403,12 @@ function PaymentsList() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTransactions, setDrawerTransactions] = useState([]);
   const [drawerLoading, setDrawerLoading] = useState(false);
+  const [recordPaymentOpen, setRecordPaymentOpen] = useState(false);
+  const [recordPaymentValues, setRecordPaymentValues] = useState(emptyRecordPaymentValues());
+  const [recordPaymentErrors, setRecordPaymentErrors] = useState({});
+  const [recordPaymentLeases, setRecordPaymentLeases] = useState([]);
+  const [recordPaymentLeaseLoading, setRecordPaymentLeaseLoading] = useState(false);
+  const [recordPaymentSubmitting, setRecordPaymentSubmitting] = useState(false);
 
   const showSnackbar = (message, severity = "success") => {
     setSnackbar({ open: true, message, severity });
@@ -720,6 +757,101 @@ function PaymentsList() {
     }
   };
 
+  const getRecordPaymentLeaseLabel = (lease) => {
+    if (!lease) {
+      return "";
+    }
+    const tenantName = lease.tenant_detail
+      ? `${lease.tenant_detail.first_name || ""} ${lease.tenant_detail.last_name || ""}`.trim() || `Tenant #${lease.tenant || ""}`
+      : `Tenant #${lease.tenant || ""}`;
+    const unit = lease.unit_detail;
+    const propertyName = unit?.property_detail?.name || propertyMap[unit?.property] || `Property #${unit?.property || ""}`;
+    const unitName = unit ? `Unit ${unit.unit_number || ""}` : `Unit #${lease.unit || ""}`;
+    return `${tenantName} - ${propertyName} - ${unitName}`.trim();
+  };
+
+  const closeRecordPaymentDialog = () => {
+    setRecordPaymentOpen(false);
+    setRecordPaymentErrors({});
+    setRecordPaymentValues(emptyRecordPaymentValues());
+  };
+
+  const openRecordPaymentDialog = async () => {
+    setRecordPaymentErrors({});
+    setRecordPaymentValues(emptyRecordPaymentValues());
+    setRecordPaymentOpen(true);
+    if (recordPaymentLeases.length > 0) {
+      return;
+    }
+    setRecordPaymentLeaseLoading(true);
+    try {
+      const leasesRes = await getLeases();
+      setRecordPaymentLeases(extractList(leasesRes?.data));
+    } catch (error) {
+      showSnackbar("Unable to load leases for manual payment.", "error");
+      setRecordPaymentLeases([]);
+    } finally {
+      setRecordPaymentLeaseLoading(false);
+    }
+  };
+
+  const updateRecordPaymentField = (field) => (event) => {
+    setRecordPaymentValues((prev) => ({ ...prev, [field]: event.target.value }));
+    if (recordPaymentErrors[field]) {
+      setRecordPaymentErrors((prev) => ({ ...prev, [field]: "" }));
+    }
+  };
+
+  const validateRecordPayment = () => {
+    const nextErrors = {};
+    if (!String(recordPaymentValues.lease || "").trim()) {
+      nextErrors.lease = "This field is required.";
+    }
+    const amount = Number(recordPaymentValues.amount);
+    if (!recordPaymentValues.amount || Number.isNaN(amount) || amount <= 0) {
+      nextErrors.amount = "Amount must be greater than 0.";
+    }
+    if (!String(recordPaymentValues.payment_date || "").trim()) {
+      nextErrors.payment_date = "This field is required.";
+    }
+    if (!String(recordPaymentValues.payment_method || "").trim()) {
+      nextErrors.payment_method = "This field is required.";
+    }
+    if (!String(recordPaymentValues.status || "").trim()) {
+      nextErrors.status = "This field is required.";
+    }
+    return nextErrors;
+  };
+
+  const submitRecordPayment = async () => {
+    const nextErrors = validateRecordPayment();
+    if (Object.keys(nextErrors).length > 0) {
+      setRecordPaymentErrors(nextErrors);
+      return;
+    }
+
+    setRecordPaymentSubmitting(true);
+    try {
+      const payload = {
+        lease: Number(recordPaymentValues.lease),
+        amount: Number(recordPaymentValues.amount),
+        payment_date: recordPaymentValues.payment_date,
+        payment_method: recordPaymentValues.payment_method,
+        status: recordPaymentValues.status,
+        notes: recordPaymentValues.notes || "",
+      };
+      await createPayment(payload);
+      showSnackbar("Payment recorded and posted to accounting.", "success");
+      setRecordPaymentOpen(false);
+      setRecordPaymentValues(emptyRecordPaymentValues());
+      await loadPayments();
+    } catch (error) {
+      showSnackbar("Unable to record payment.", "error");
+    } finally {
+      setRecordPaymentSubmitting(false);
+    }
+  };
+
   const selectedTenant = useMemo(() => {
     if (!selectedPayment) {
       return null;
@@ -910,8 +1042,7 @@ function PaymentsList() {
           <Button
             variant="contained"
             startIcon={<Add />}
-            component={RouterLink}
-            to="/payments/new"
+            onClick={openRecordPaymentDialog}
             sx={{ backgroundColor: "#7c5cfc", textTransform: "none", px: 2 }}
           >
             Record Payment
@@ -997,10 +1128,14 @@ function PaymentsList() {
             native
             value={methodFilter}
             onChange={(event) => setMethodFilter(event.target.value)}
-            sx={{ color: "#fff", backgroundColor: "rgba(255,255,255,0.03)" }}
+            sx={{
+              color: "text.primary",
+              backgroundColor: (theme) =>
+                theme.palette.mode === "dark" ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.03)",
+            }}
           >
             {METHOD_FILTERS.map((method) => (
-              <option style={{ color: "#111" }} key={method.value} value={method.value}>
+              <option style={{ color: "inherit" }} key={method.value} value={method.value}>
                 {method.label}
               </option>
             ))}
@@ -1012,10 +1147,14 @@ function PaymentsList() {
             native
             value={datePreset}
             onChange={(event) => setDatePreset(event.target.value)}
-            sx={{ color: "#fff", backgroundColor: "rgba(255,255,255,0.03)" }}
+            sx={{
+              color: "text.primary",
+              backgroundColor: (theme) =>
+                theme.palette.mode === "dark" ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.03)",
+            }}
           >
             {DATE_PRESETS.map((preset) => (
-              <option style={{ color: "#111" }} key={preset.value} value={preset.value}>
+              <option style={{ color: "inherit" }} key={preset.value} value={preset.value}>
                 {preset.label}
               </option>
             ))}
@@ -1141,8 +1280,7 @@ function PaymentsList() {
           <Button
             variant="contained"
             startIcon={<Add />}
-            component={RouterLink}
-            to="/payments/new"
+            onClick={openRecordPaymentDialog}
             sx={{ mt: 2, backgroundColor: "#7C5CFC" }}
           >
             + Record Payment
@@ -1675,6 +1813,123 @@ function PaymentsList() {
           </Box>
         ) : null}
       </Drawer>
+
+      <Dialog open={recordPaymentOpen} onClose={closeRecordPaymentDialog} maxWidth="sm" fullWidth>
+        <DialogTitle>Record Payment</DialogTitle>
+        <DialogContent>
+          <Box sx={{ mt: 1, display: "grid", gap: 1.6 }}>
+            <TextField
+              select
+              fullWidth
+              size="small"
+              label="Lease"
+              value={recordPaymentValues.lease}
+              onChange={updateRecordPaymentField("lease")}
+              error={Boolean(recordPaymentErrors.lease)}
+              helperText={recordPaymentErrors.lease}
+              required
+            >
+              <MenuItem value="" disabled>
+                {recordPaymentLeaseLoading ? "Loading leases..." : "Select a lease"}
+              </MenuItem>
+              {recordPaymentLeases.map((lease) => (
+                <MenuItem key={lease.id} value={lease.id}>
+                  {getRecordPaymentLeaseLabel(lease)}
+                </MenuItem>
+              ))}
+            </TextField>
+            <TextField
+              fullWidth
+              size="small"
+              label="Amount"
+              type="number"
+              inputProps={{ min: 0.01, step: "0.01" }}
+              value={recordPaymentValues.amount}
+              onChange={updateRecordPaymentField("amount")}
+              error={Boolean(recordPaymentErrors.amount)}
+              helperText={recordPaymentErrors.amount}
+              required
+            />
+            <TextField
+              fullWidth
+              size="small"
+              type="date"
+              label="Payment Date"
+              value={recordPaymentValues.payment_date}
+              onChange={updateRecordPaymentField("payment_date")}
+              InputLabelProps={{ shrink: true }}
+              error={Boolean(recordPaymentErrors.payment_date)}
+              helperText={recordPaymentErrors.payment_date}
+              required
+            />
+            <TextField
+              select
+              fullWidth
+              size="small"
+              label="Payment Method"
+              value={recordPaymentValues.payment_method}
+              onChange={updateRecordPaymentField("payment_method")}
+              error={Boolean(recordPaymentErrors.payment_method)}
+              helperText={recordPaymentErrors.payment_method}
+              required
+            >
+              <MenuItem value="" disabled>
+                Select method
+              </MenuItem>
+              {PAYMENT_METHOD_OPTIONS.map((method) => (
+                <MenuItem key={method.value} value={method.value}>
+                  {method.label}
+                </MenuItem>
+              ))}
+            </TextField>
+            <TextField
+              select
+              fullWidth
+              size="small"
+              label="Status"
+              value={recordPaymentValues.status}
+              onChange={updateRecordPaymentField("status")}
+              error={Boolean(recordPaymentErrors.status)}
+              helperText={recordPaymentErrors.status}
+              required
+            >
+              <MenuItem value="" disabled>
+                Select status
+              </MenuItem>
+              {PAYMENT_STATUS_OPTIONS.map((status) => (
+                <MenuItem key={status.value} value={status.value}>
+                  {status.label}
+                </MenuItem>
+              ))}
+            </TextField>
+            <TextField
+              fullWidth
+              size="small"
+              label="Notes"
+              multiline
+              minRows={3}
+              value={recordPaymentValues.notes}
+              onChange={updateRecordPaymentField("notes")}
+            />
+          </Box>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={closeRecordPaymentDialog} color="inherit">
+            Cancel
+          </Button>
+          <Button
+            variant="contained"
+            sx={{ backgroundColor: "#7C5CFC" }}
+            onClick={submitRecordPayment}
+            disabled={recordPaymentSubmitting || recordPaymentLeaseLoading}
+            startIcon={
+              recordPaymentSubmitting ? <CircularProgress color="inherit" size={14} thickness={6} /> : null
+            }
+          >
+            {recordPaymentSubmitting ? "Processing..." : "Record Payment"}
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={closeMenu}>
         <MenuItem onClick={() => handleMenuAction("tenant")}>View Tenant</MenuItem>
