@@ -33,18 +33,18 @@ Primary references for onboarding and planning:
 
 | Item | Status | Notes |
 |------|--------|-------|
-| `SECRET_KEY` | ? Fixed | Regenerated as proper Django signing key (was previously misconfigured with Stripe key) |
-| `STRIPE_SECRET_KEY` | ? Fixed | Now contains real `sk_test_...` value (was previously placeholder) |
-| `STRIPE_PUBLISHABLE_KEY` | ? Set | Correct `pk_test_...` value |
-| Email (Resend) | ? Functional | Via SMTP config: `EMAIL_HOST=smtp.resend.com`, API key in `EMAIL_HOST_PASSWORD`. Domain verification/DNS hardening still pending. |
-| `OPENAI_API_KEY` | ? Set | Agent chat uses OpenAI as fallback LLM |
-| `ANTHROPIC_API_KEY` | ? Not set | Agent system defaults to OpenAI fallback; Anthropic is primary when available |
-| `SENTRY_DSN` | ? Not configured | Code integration exists (backend + frontend, env-var gated) but no Sentry project/DSN set in Railway |
-| `STRIPE_WEBHOOK_SECRET` | ? Not configured | Webhook handler code exists but cannot validate events without this secret |
-| `STRIPE_*_PRICE_ID` (x4) | ? Not configured | Pro/Enterprise monthly/yearly price IDs not created in Stripe Dashboard |
-| Resend domain verification | ? Pending | Emails send but deliverability at scale unverified |
+| `SECRET_KEY` | ✅ Fixed | Regenerated as proper Django signing key (was previously misconfigured with Stripe key) |
+| `STRIPE_SECRET_KEY` | ✅ Fixed | Now contains real `sk_test_...` value (was previously placeholder) |
+| `STRIPE_PUBLISHABLE_KEY` | ✅ Set | Correct `pk_test_...` value |
+| Email (Resend) | ✅ Functional | Via SMTP config: `EMAIL_HOST=smtp.resend.com`, API key in `EMAIL_HOST_PASSWORD`. Domain verification/DNS hardening still pending. |
+| `OPENAI_API_KEY` | ✅ Set | Agent chat uses OpenAI as fallback LLM |
+| `ANTHROPIC_API_KEY` | ⚠️ Not set | Agent system defaults to OpenAI fallback; Anthropic is primary when available |
+| `SENTRY_DSN` | ⚠️ Not configured | Code integration exists (backend + frontend, env-var gated) but no Sentry project/DSN set in Railway |
+| `STRIPE_WEBHOOK_SECRET` | ⚠️ Not configured | Webhook handler code exists but cannot validate events without this secret |
+| `STRIPE_*_PRICE_ID` (x4) | ⚠️ Not configured | Pro/Enterprise monthly/yearly price IDs not created in Stripe Dashboard |
+| Resend domain verification | ⚠️ Pending | Emails send but deliverability at scale unverified |
 
-### Known production issues (as of February 21, 2026)
+### Known production issues (as of February 22, 2026)
 
 1. **Onboarding flow broken**: "Go to Dashboard" button loops back to step 1; "Skip setup for now" does not navigate away. Every new user hits this.
 2. **Email verification not enforced**: Users can log in without verifying email. Verification email may not be sending on initial registration (user reported no email received, then "already verified" on resend).
@@ -53,6 +53,7 @@ Primary references for onboarding and planning:
 5. **Stripe subscription billing not functional**: Missing price IDs and webhook secret means Pro/Enterprise upgrades will fail.
 6. **Missing seed data in PM areas**: Syndication, Vendors, Messages, Bills, Accounting Transactions, Bank Accounts/Transactions are empty in demo account.
 7. **SP seed data unverified**: Could not fully check due to onboarding loop; likely sparse.
+
 ## Backend architecture
 
 ### Core domains
@@ -83,9 +84,19 @@ Primary references for onboarding and planning:
 - `backend/properties/fs_views.py`
   - SP-specific ViewSets (customers, work orders, pricebook, estimates, agreements, technicians, leads, reviews, campaigns)
 - `backend/properties/agent_views.py`
-  - Agent chat endpoint, scanning, task management, and skills execution
+  - Agent chat endpoint, scanning, task management, skills execution, activity log API
+  - Specific error messages for missing API keys, rate limits, and connection issues
+  - Auto-execute logic for low-risk tasks (lead_follow_up, categorize_transaction)
+  - `_ensure_dismiss_action()` normalizes suggested_actions on persisted tasks
 - `backend/properties/agent_skills.py`
-  - Agent skills registry for tool-call execution
+  - Unified skill registry (27 skills) for tool-call execution
+  - Email config warnings on email-dependent skills (non-blocking)
+  - `_check_email_config()` and `_append_email_warning()` helpers
+  - `pipeline_insights` and `expense_categorizer` skills
+- `backend/properties/agent_scanner.py`
+  - Scan engine that detects actionable conditions across the portfolio
+- `backend/properties/agent_utils.py`
+  - Utility helpers for agent skill seeding
 - `backend/properties/mixins.py`
   - `OrganizationQuerySetMixin` for org-scoped queryset filtering
   - `resolve_request_organization` helper
@@ -209,7 +220,7 @@ Protected/admin endpoints are under `/api/` (JWT required unless noted), served 
 | Photos | `/api/properties/{id}/photos/`, `/api/listing-photos/` | CRUD | JWT | Property and listing photo management |
 | Leads & tasks | `/api/leads/`, `/api/leads/{id}/schedule_tour/`, `/api/agent/tasks/{id}/approve/`, `/api/agent/tasks/{id}/execute/` | CRUD / action routes | Landlord | Lead conversion and AI task orchestration |
 | AI Agents | `/api/agent/chat/`, `/api/agent/tasks/`, `/api/agent/tasks/summary/`, `/api/agent-profiles/`, `/api/agent/scan-all/`, `/api/skills-library/` | GET / POST / PATCH / DELETE | JWT | Agent chat, task CRUD, scanning, profiles |
-| Billing | `/api/plans/`, `/api/billing/checkout/`, `/api/billing/portal/`, `/api/billing/webhook/` | GET / POST | JWT / Public (webhook) | Stripe subscription billing (?? price IDs and webhook secret not yet configured) |
+| Billing | `/api/plans/`, `/api/billing/checkout/`, `/api/billing/portal/`, `/api/billing/webhook/` | GET / POST | JWT / Public (webhook) | Stripe subscription billing (⚠️ price IDs and webhook secret not yet configured) |
 | SP customers | `/api/fs/customers/`, `/api/fs/customers/{id}/summary/` | CRUD + action routes | JWT | SP customer registry |
 | SP work orders | `/api/fs/work-orders/`, `/api/fs/work-orders/{id}/status/`, `/api/fs/work-orders/{id}/schedule/` | CRUD + action routes | JWT | Work order lifecycle and dispatch operations for SP field teams |
 | SP pricebook | `/api/fs/pricebook-categories/`, `/api/fs/pricebook-items/` | CRUD | JWT | Service catalog and pricing management |
@@ -311,17 +322,9 @@ graph TD
 ### Authenticated routes (shared layout)
 - `/dashboard` -> `Dashboard`
 - `/welcome` -> `Welcome`
-- `/onboarding` -> `Onboarding` ?? **Known broken: loop on completion + skip**
+- `/onboarding` -> `Onboarding` ⚠️ **Known broken: loop on completion + skip**
 - `/leads` -> `Leads`
 - `/agent-manager` -> `AgentManager`
-
-- `frontend/src/pages/AgentManager.js`
-  - Agent Manager dashboard with tabs: Chat, Tasks, Skills Library, Activity Log
-  - Chat tab: tool-calling LLM chat with skill execution
-  - Tasks tab: scan results with approve/dismiss/execute actions
-  - Skills Library tab: three-tier skill catalog (primitive, ERP, industry cloud)
-- `frontend/src/components/SkillBuilder.js`
-  - Custom skill creation UI for user-defined automations
 - `/vendor-portal/*` -> `VendorPortal`
 - `/properties`, `/properties/new`, `/properties/:id`, `/properties/:id/edit` -> Property CRUD
 - `/properties/:id/units/new`, `/properties/:id/units/:unitId/edit` -> Unit CRUD
@@ -424,7 +427,40 @@ Lead Drawer → compose email → POST /api/leads/{id}/send-email/
   -> Drawer refresh includes new timeline entry
 ```
 
-### 11) Org request context flow
+### 7) Agent task lifecycle
+```text
+Scanner detects condition -> AgentTask created (status=pending, suggested_actions include dismiss)
+  -> User approves/executes -> execute_skill() called -> task status=completed
+  -> Or user dismisses -> task status=dismissed -> activity log entry
+  -> Auto-execute: low-risk tasks (lead_follow_up, categorize_transaction) auto-approved when AgentProfile.auto_execute=True
+```
+
+### 8) Dashboard command center flow
+```text
+Dashboard user types command / reviews feed
+  -> handleAgentCommand or message action
+  -> optional api.runAgentSkill(skillId) for scans, or api.executeAgentTask(taskId) / api.dismissAgentTask(taskId)
+  -> api.getAgentTaskFeed refreshes pending queue
+  -> optional api.previewAgentTask(taskId) for inline preview before execution
+  -> Task execution: green slide-right animation, status badge shows "Ran"
+  -> Task dismissal: red slide-left animation, status badge shows "Dismissed"
+  -> Keyboard: R=Run, D=Dismiss, ↑↓=Navigate, →=Expand
+```
+
+### 9) Reporting from posted lines
+```text
+JournalEntry(status=posted)
+  -> JournalEntryLine (account, debit_amount, credit_amount)
+  -> _posted_line_queryset(org, filters)
+  -> reporting endpoints:
+    - /api/accounting/categories/{id}/ledger/
+    - /api/accounting/reports/trial-balance/
+    - /api/accounting/reports/balance-sheet/
+    - /api/accounting/reports/general-ledger/
+  -> running balances use account.normal_balance
+```
+
+### 10) Org request context flow
 ```text
 Request -> token/role middleware -> resolve_request_organization
   -> querysets scoped to organization -> permissions + action-level rules
@@ -451,11 +487,9 @@ Management commands (callable manually or via scheduler):
 - `run_recurring_transactions.py` - recurring accounting templates
 - `process_autopay.py` - automated autopay charges
 - `send_rent_reminders.py` - 3-day, due-day, and overdue rent emails
-- `run_agents.py` - scans database records, evaluates conditions, renders templates, and executes custom skills
-- `run_agents.py` (stock skills package) — lease renewal scanner, late payment detector, maintenance prioritizer, vacancy alert, document expiry check, rent roll reconciliation
-- `backend/properties/management/commands/run_agents.py` - runs all active agent scanners for every organization, creates AgentTask records for detected conditions, and optional `--with-ai` flag to enhance tasks with AI-generated content
+- `run_agents.py` - scans database records, evaluates conditions, renders templates, executes custom skills; includes dismiss action generation for all scanner-created tasks
 - `cleanup_accounts.py` - duplicate COA category cleanup
-- `seed_data.py` - PM demo dataset
+- `seed_data.py` - PM demo dataset (includes agent profile creation with `is_default=True`, uses `name` as lookup key to handle multiple profiles per channel)
 - `seed_fs_data.py` - SP demo data (with `--only` scoping)
 - `seed_agent_tasks.py` - command center tasks (supports `--vertical=fs`)
 - `seed_vendors.py`, `seed_leads.py`, `seed_work_orders.py` - fixture data
@@ -469,11 +503,11 @@ The AI agent system provides chat-based interaction, automated task scanning, an
 
 | File | Purpose |
 |---|---|
-| `backend/properties/agent_views.py` | API endpoints for chat, task CRUD, skill execution, activity log |
-| `backend/properties/agent_skills.py` | Unified skill registry, all execution handlers, tool definitions for LLM |
+| `backend/properties/agent_views.py` | API endpoints for chat, task CRUD, skill execution, activity log. Includes specific error messages for API key/rate limit issues, auto-execute for low-risk tasks, and dismiss action normalization. |
+| `backend/properties/agent_skills.py` | Unified skill registry (27 skills), all execution handlers, tool definitions for LLM. Includes email config warnings and pipeline_insights/expense_categorizer skills. |
 | `backend/properties/agent_scanner.py` | Scan engine that detects actionable conditions across the portfolio |
 | `backend/properties/agent_utils.py` | Utility helpers for agent skill seeding |
-| `backend/properties/management/commands/run_agents.py` | Management command that runs all scanners across organizations |
+| `backend/properties/management/commands/run_agents.py` | Management command that runs all scanners across organizations. Generates dismiss actions for all tasks. Supports auto-execute for low-risk task types. |
 
 ### Skill registry (`agent_skills.py`)
 
@@ -482,13 +516,15 @@ All agent capabilities are registered in a single `SKILL_REGISTRY` dict. Each en
 - `parameters`: typed parameter schema with required/optional flags
 - `handler`: name of the Python function that executes the skill
 
-Current skills (25):
+Current skills (27):
 
 **Read-only / reporting:**
 - `get_vacancy_rate` — current vacancy rate and unit status
 - `get_overdue_tenants` — list tenants with overdue rent
 - `get_revenue_summary` — revenue summary for a given month
 - `get_property_summary` — property portfolio summary with units, occupancy, revenue
+- `pipeline_insights` — leasing pipeline stats (leads, applications, active leases, conversion rate)
+- `expense_categorizer` — suggests expense category based on description keywords
 
 **Tenant communication:**
 - `send_message` — send in-app message to a tenant
@@ -537,6 +573,7 @@ Chat (LLM tool call) -> execute_skill(skill_name, params, org, user)
 Skill Runner UI -> execute_skill(skill_name, params, org, user)
 Scanner task execute -> execute_task(task) -> adapts to execute_skill signature
 Custom skills -> execute_skill() -> _execute_custom_skill()
+Auto-execute -> low-risk tasks auto-approved when AgentProfile.auto_execute=True
 ```
 
 ### How to add a new skill
@@ -566,7 +603,7 @@ The scanner (`agent_scanner.py` + `run_agents.py`) detects actionable conditions
 | `bookkeeping` | Bills due within 7 days or overdue |
 | `rent_optimizer` | Placeholder (not yet implemented) |
 
-Scanners create `AgentTask` records with proposed actions. Users can approve, dismiss, or execute tasks from the Agent Manager UI. Executing a task routes through `execute_task()` in `agent_skills.py`.
+All scanner-created tasks include a dismiss action in `suggested_actions`. Tasks are normalized through `_ensure_dismiss_action()` in `agent_views.py`.
 
 ## Environment and run notes
 
@@ -659,6 +696,7 @@ pip install -r requirements.txt
 cp .env.example .env
 python manage.py migrate
 python manage.py create_admin
+python manage.py seed_data
 python manage.py seed_fs_data
 python manage.py runserver
 
@@ -672,7 +710,7 @@ npm start
 
 - `backend/Procfile`: runs `create_admin` then `gunicorn backend.wsgi`
 - `frontend/Dockerfile`: builds static React bundle and serves on port 3000 via `serve`
-- `backend/build.sh`: install deps, collectstatic, migrate, create default superuser, seed SP data
+- `backend/build.sh`: install deps, collectstatic, migrate, create default superuser, seed PM + SP data, seed agent tasks
 
 ## Notes for contributors
 
@@ -680,49 +718,4 @@ npm start
 - For cross-cutting tenancy behavior, inspect `backend/properties/middleware.py`, `mixins.py`, and `permissions.py`
 - Check "Production infrastructure status" and "Known production issues" sections above before making changes
 - Review `ROADMAP.md` for current priorities and planned work
-### 6) SP Review flow
-
-```text
-New review ingested
-  -> status: new
-  -> Owner responds
-  -> status: responded
-  -> Owner flags
-  -> status: flagged
-```
-
-### 7) SP Campaign flow
-
-```text
-Draft
-  -> Scheduled
-  -> Sending
-  -> Sent
-  -> tracks: sent_count, opened_count, clicked_count
-```
-
-### 8) Dashboard agent feed workflow
-
-```text
-Dashboard user types command / reviews feed
-  -> handleAgentCommand or message action
-  -> optional api.runAgentSkill(skillId) for scans, or api.executeAgentTask(taskId) / api.dismissAgentTask(taskId)
-  -> api.getAgentTaskFeed refreshes pending queue
-  -> optional api.previewAgentTask(taskId) for inline preview before execution
-```
-
-### 9) Reporting from posted lines
-
-```text
-JournalEntry(status=posted)
-  -> JournalEntryLine (account, debit_amount, credit_amount)
-  -> _posted_line_queryset(org, filters)
-  -> reporting endpoints:
-    - /api/accounting/categories/{id}/ledger/
-    - /api/accounting/reports/trial-balance/
-    - /api/accounting/reports/balance-sheet/
-    - /api/accounting/reports/general-ledger/
-  -> running balances use account.normal_balance
-```
-
-
+- Review `SKILLS_AUDIT.md` for agent skill status tracking

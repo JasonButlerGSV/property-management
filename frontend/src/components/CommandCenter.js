@@ -256,6 +256,7 @@ export default function CommandCenter({
   const [taskBusy, setTaskBusy] = useState({});
   const [expandedTasks, setExpandedTasks] = useState({});
   const [taskRows, setTaskRows] = useState([]);
+  const [dismissingTaskId, setDismissingTaskId] = useState(null);
   const inputRef = useRef(null);
   const messageListRef = useRef(null);
 
@@ -352,7 +353,9 @@ export default function CommandCenter({
             createdAt: new Date().toISOString(),
           });
         } else {
+          setDismissingTaskId(task.id);
           await dismissAgentTask(task.id);
+          await new Promise((resolve) => setTimeout(resolve, 400));
           appendHistory({
             id: getEntryId("assistant"),
             role: "assistant",
@@ -360,6 +363,7 @@ export default function CommandCenter({
             text: `Dismissed: ${task.summary}`,
             createdAt: new Date().toISOString(),
           });
+          setDismissingTaskId(null);
         }
         markTaskLocallyDone(task.id);
         window.dispatchEvent(new Event("onyx-tasks-updated"));
@@ -374,6 +378,9 @@ export default function CommandCenter({
         });
         await syncPendingTasks();
       } finally {
+        if (action === "dismiss") {
+          setDismissingTaskId(null);
+        }
         setBusy(task.id, false);
       }
     },
@@ -704,7 +711,7 @@ export default function CommandCenter({
                 <Typography sx={{ color: "#c4b5fd", fontWeight: 600, fontSize: 12 }}>{`${pendingCount} pending`}</Typography>
               </Box>
 
-              <Box sx={{ overflowY: "auto", maxHeight: { xs: "26vh", md: "24vh" }, pr: 0.3 }}>
+                        <Box sx={{ overflowY: "auto", maxHeight: { xs: "26vh", md: "24vh" }, pr: 0.3 }}>
                 {taskRows.length === 0 ? (
                   <Typography sx={{ color: "text.secondary", fontSize: 12.5, py: 1 }}>No pending tasks right now.</Typography>
                 ) : (
@@ -712,20 +719,32 @@ export default function CommandCenter({
                     const isBusy = Boolean(taskBusy[task.id]);
                     const isUrgent = task.priority === "high" || /overdue|urgent|leak/i.test(`${task.summary} ${task.details}`);
                     const showDetails = Boolean(expandedTasks[task.id]);
+                    const isTaskDismissing = dismissingTaskId === task.id;
+                    const taskCardStyles = {
+                      borderRadius: 1.3,
+                      border: "1px solid",
+                      borderColor: "divider",
+                      backgroundColor: (theme) =>
+                        theme.palette.mode === "dark" ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.03)",
+                      px: 1,
+                      py: 0.8,
+                      mb: 0.75,
+                    };
                     return (
-                      <Box
-                        key={task.id}
-                        sx={{
-                          borderRadius: 1.3,
-                          border: "1px solid",
-                          borderColor: "divider",
-                          backgroundColor: (theme) =>
-                            theme.palette.mode === "dark" ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.03)",
-                          px: 1,
-                          py: 0.8,
-                          mb: 0.75,
-                        }}
-                      >
+                    <Box
+                      key={task.id}
+                      sx={{
+                        ...taskCardStyles,
+                        ...(isTaskDismissing && {
+                          animation: "taskDismissCC 0.4s ease-out forwards",
+                          "@keyframes taskDismissCC": {
+                            "0%": { opacity: 1, transform: "translateX(0)", background: "transparent" },
+                            "25%": { background: "rgba(239, 68, 68, 0.1)" },
+                            "100%": { opacity: 0, transform: "translateX(-50px)", maxHeight: 0 },
+                          },
+                        }),
+                      }}
+                    >
                         <Box sx={{ display: "flex", alignItems: "center", gap: 0.8 }}>
                           <Box sx={{ width: 9, height: 9, borderRadius: "50%", backgroundColor: isUrgent ? "#ef4444" : "#f59e0b" }} />
                           <Typography sx={{ color: "text.primary", fontSize: 12.8, fontWeight: 500, flex: 1 }} title={task.summary}>
@@ -778,7 +797,7 @@ export default function CommandCenter({
                                   }
                             }
                           >
-                            Execute
+                            Run
                           </Button>
                           <Button
                             disabled={isBusy}

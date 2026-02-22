@@ -1610,6 +1610,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   const [rowBusy, setRowBusy] = useState({});
   const [expandedTasks, setExpandedTasks] = useState({});
   const [resolvingTaskId, setResolvingTaskId] = useState(null);
+  const [dismissingTaskId, setDismissingTaskId] = useState(null);
   const [toastMessage, setToastMessage] = useState("");
   const [agentProfiles, setAgentProfiles] = useState([]);
   const [profilesLoading, setProfilesLoading] = useState(true);
@@ -1890,9 +1891,11 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
         task?.result?.result?.message ?? task?.result?.message ?? task?.result?.action,
         "No action text yet."
       );
-      const actionTaken = normalizedStatus === "completed" && actionMessage
-        ? (actionMessage.startsWith("?") ? actionMessage : `? ${actionMessage}`)
-        : actionMessage;
+      const actionTaken = normalizedStatus === "dismissed"
+        ? "Dismissed"
+        : normalizedStatus === "completed"
+          ? "Ran"
+          : actionMessage;
 
       return {
         ...task,
@@ -2153,6 +2156,20 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
             }
       )
     );
+  };
+
+  const markTaskDismissedLocal = (taskId) => {
+    setDismissingTaskId(taskId);
+    setTimeout(() => {
+      setTasks((prev) =>
+        prev.map((task) =>
+          task.id !== taskId
+            ? task
+            : { ...task, status: "dismissed", updatedAt: new Date().toISOString() }
+        )
+      );
+      setDismissingTaskId(null);
+    }, 450);
   };
 
   const executeSuggestedAction = async (task, actionIndex) => {
@@ -2752,24 +2769,31 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     [loadTasks]
   );
 
-  const triggerDismissTaskAction = useCallback((entry) => {
+  const triggerDismissTaskAction = useCallback(async (entry) => {
     if (!entry) {
       return;
     }
-    const actions = getTaskActions(entry);
-    const actionIndex = getDismissTaskActionIndex(actions);
-    if (actionIndex < 0) {
-      void dismissTaskAction(entry);
-      return;
-    }
-    if (entry.isChat) {
-      const action = actions[actionIndex];
-      if (action) {
-        void executeChatFeedAction(entry, action, actionIndex);
+    setDismissingTaskId(entry.id);
+    try {
+      const actions = getTaskActions(entry);
+      const actionIndex = getDismissTaskActionIndex(actions);
+      if (actionIndex < 0) {
+        await dismissTaskAction(entry);
+        return;
       }
-      return;
+      if (entry.isChat) {
+        const action = actions[actionIndex];
+        if (action) {
+          await executeChatFeedAction(entry, action, actionIndex);
+        }
+        return;
+      }
+      await executeSuggestedAction(entry, actionIndex);
+    } finally {
+      setTimeout(() => {
+        setDismissingTaskId(null);
+      }, 500);
     }
-    void executeSuggestedAction(entry, actionIndex);
   }, [dismissTaskAction, executeChatFeedAction, executeSuggestedAction, getDismissTaskActionIndex, getTaskActions]);
 
   useEffect(() => {
@@ -2805,7 +2829,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
 
       const isForward = key === "ArrowDown" || key === "j" || key === "J";
       const isBackward = key === "ArrowUp" || key === "k" || key === "K";
-      const isExecute = key.toLowerCase() === "e";
+      const isExecute = key.toLowerCase() === "r";
       const isDismiss = key.toLowerCase() === "d";
       const isEnter = key === "Enter";
 
@@ -3120,6 +3144,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                       : fallbackRecommendation);
                 const priorityClass = priorityMeta?.key || "medium";
                 const isResolving = resolvingTaskId === entry.id;
+                const isDismissing = dismissingTaskId === entry.id;
                 const ChannelIcon = typeof channelIcon === "function" ? channelIcon : IconBookkeeping;
                 const priorityStyle = {
                   backgroundColor: isLight ? priorityMeta.backgroundLight : priorityMeta.backgroundDark,
@@ -3145,11 +3170,11 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                     className="log-task-wrapper"
                     style={{ animationDelay: `${index * 45}ms` }}
                   >
-                    <Box
-                      className={`log-entry log-entry-task ${isDone ? "done" : "pending"}${isTaskSelected ? " task-row-selected" : ""}${isResolving ? " task-row-resolving" : ""}`}
-                      onClick={() => selectTaskRow(entry, taskRow)}
-                      sx={{ cursor: canToggle ? "pointer" : "default" }}
-                    >
+                      <Box
+                       className={`log-entry log-entry-task ${isDone ? "done" : "pending"}${isTaskSelected ? " task-row-selected" : ""}${isResolving ? " task-row-resolving" : ""}${isDismissing ? " task-row-dismissing" : ""}`}
+                       onClick={() => selectTaskRow(entry, taskRow)}
+                       sx={{ cursor: canToggle ? "pointer" : "default" }}
+                     >
                       <Typography className="task-time" style={CHAT_FEED_TIMESTAMP_STYLE}>
                         {formatTime(entry.createdAt || entry.created_at)}
                       </Typography>
@@ -3258,7 +3283,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                                 </>
                               )}
                               <Box className="task-briefing-hints">
-                                <span><kbd>E</kbd> Execute</span>
+                                <span><kbd>R</kbd> Run</span>
                                 <span><kbd>D</kbd> Dismiss</span>
                                 <span><kbd>↑↓</kbd> Navigate</span>
                                 <span><kbd>↵</kbd> Expand</span>
@@ -3366,14 +3391,16 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                                 className="task-action-secondary"
                                 disabled={taskBusy}
                                 onClick={async (event) => {
-                                  event.stopPropagation();
-                                  try {
-                                    await dismissAgentTask(entry.id);
-                                    loadTasks();
-                                  } catch (err) {
-                                    console.error("Failed to dismiss task", err);
-                                  }
-                                }}
+                                event.stopPropagation();
+                                setDismissingTaskId(entry.id);
+                                try {
+                                  await dismissAgentTask(entry.id);
+                                  markTaskDismissedLocal(entry.id);
+                                  loadTasks();
+                                } catch (err) {
+                                  console.error("Failed to dismiss task", err);
+                                }
+                              }}
                                 sx={{
                                   color: "#ef4444",
                                   border: "1px solid rgba(239,68,68,0.3)",
@@ -3402,7 +3429,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                             ) : null}
                           </Box>
                               <Box className="task-briefing-hints">
-                                <span><kbd>E</kbd> Execute</span>
+                                <span><kbd>R</kbd> Run</span>
                                 <span><kbd>D</kbd> Dismiss</span>
                                 <span><kbd>↑↓</kbd> Navigate</span>
                                 <span><kbd>↵</kbd> Expand</span>
