@@ -23,6 +23,7 @@ from .serializers import (
     VendorSerializer,
 )
 from .views import _create_posted_journal_entry, _cash_account_for_organization, resolve_accounting_category
+from .utils import seed_chart_of_accounts
 
 
 def _parse_date_value(value):
@@ -183,22 +184,28 @@ class BillViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
         queryset = queryset.order_by(ordering)
         return queryset
 
-    def _build_bill_payment_journal_entry(self, bill, payment):
+    def _build_bill_payment_journal_entry(self, bill, payment, amount=None):
         debit_account = bill.category
         if not debit_account:
             debit_account = resolve_accounting_category(
-                bill.organization, "Other Expense", AccountingCategory.TYPE_EXPENSE
+                bill.organization, "Accounts Payable", AccountingCategory.TYPE_LIABILITY
             )
-        cash_account = _cash_account_for_organization(bill.organization)
+        cash_account = _resolve_chart_account(bill.organization, account_code="1020")
         if not debit_account or not cash_account:
             return None
 
+        payment_amount = amount if amount is not None else payment.amount
+        payment_amount = Decimal(str(payment_amount or 0))
+        if payment_amount <= 0:
+            raise ValidationError("Payment amount must be greater than 0.")
+
+        memo = f"Payment for bill: {bill.description}" if bill.description else f"Payment for bill #{bill.id}"
         lines = [
             {
                 "account_id": debit_account.id,
-                "debit_amount": payment.amount,
+                "debit_amount": payment_amount,
                 "credit_amount": Decimal("0.00"),
-                "description": f"Bill #{bill.bill_number or bill.id} payment",
+                "description": memo,
                 "property_id": bill.property_id,
                 "unit_id": bill.unit_id,
                 "reference": payment.reference,
@@ -206,8 +213,8 @@ class BillViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
             {
                 "account_id": cash_account.id,
                 "debit_amount": Decimal("0.00"),
-                "credit_amount": payment.amount,
-                "description": f"Bill #{bill.bill_number or bill.id} payment",
+                "credit_amount": payment_amount,
+                "description": memo,
                 "property_id": bill.property_id,
                 "unit_id": bill.unit_id,
                 "reference": payment.reference,
@@ -216,7 +223,7 @@ class BillViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
         return _create_posted_journal_entry(
             organization=bill.organization,
             entry_date=payment.payment_date,
-            memo=f"Bill #{bill.bill_number or bill.id} payment",
+            memo=memo,
             lines=lines,
             user=self.request.user,
             source_type="manual",
@@ -224,11 +231,23 @@ class BillViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
             status=JournalEntry.STATUS_POSTED,
         )
 
+    @action(detail=True, methods=["post"], url_path="approve")
+    def approve(self, request, pk=None):
+        bill = self.get_object()
+        bill.status = "approved"
+        bill.save(update_fields=["status", "updated_at"])
+        return Response(BillSerializer(bill).data)
+
     @action(detail=True, methods=["post"], url_path="pay")
     def pay(self, request, pk=None):
         bill = self.get_object()
+        seed_chart_of_accounts(bill.organization)
+
+        payload = request.data.copy()
+        payload["bill"] = bill.id
+        payload["amount"] = str(bill.amount)
         serializer = BillPaymentCreateSerializer(
-            data=request.data,
+            data=payload,
             context={"request": request},
         )
         serializer.is_valid(raise_exception=True)
@@ -237,13 +256,21 @@ class BillViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
             payment = serializer.save(bill=bill)
             journal_entry = None
             try:
-                journal_entry = self._build_bill_payment_journal_entry(bill, payment)
+                journal_entry = self._build_bill_payment_journal_entry(
+                    bill,
+                    payment,
+                    amount=payment.amount,
+                )
             except ValidationError:
                 journal_entry = None
 
             if journal_entry:
+                bill.journal_entry = journal_entry
                 payment.journal_entry = journal_entry
                 payment.save(update_fields=["journal_entry"])
+
+            bill.status = Bill.STATUS_PAID
+            bill.save(update_fields=["status", "journal_entry", "updated_at"])
 
         payment.refresh_from_db()
         bill.refresh_from_db()

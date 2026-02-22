@@ -58,6 +58,7 @@ from .mixins import (
     resolve_request_organization,
 )
 from .models import (
+    Budget,
     AccountingCategory,
     Lead,
     LeadActivity,
@@ -113,6 +114,7 @@ from .permissions import (
 from .rent_charges import generate_rent_charges_for_organization
 from .serializers import (
     AccountingCategorySerializer,
+    BudgetSerializer,
     DocumentSerializer,
     DocumentTemplateSerializer,
     ExpenseSerializer,
@@ -1152,6 +1154,57 @@ def _posted_line_queryset(
     return queryset
 
 
+_BUDGET_MONTH_FIELDS = (
+    (1, "jan"),
+    (2, "feb"),
+    (3, "mar"),
+    (4, "apr"),
+    (5, "may"),
+    (6, "jun"),
+    (7, "jul"),
+    (8, "aug"),
+    (9, "sep"),
+    (10, "oct"),
+    (11, "nov"),
+    (12, "dec"),
+)
+
+
+def _budget_month_indices(budget_year, date_from=None, date_to=None):
+    year_start = date(budget_year, 1, 1)
+    year_end = date(budget_year, 12, 31)
+
+    start = date_from or year_start
+    end = date_to or year_end
+    start = max(start, year_start)
+    end = min(end, year_end)
+
+    if end < start:
+        return set()
+
+    indices = set()
+    cursor = date(start.year, start.month, 1)
+    while cursor <= end:
+        indices.add(cursor.month)
+        if cursor.month == 12:
+            cursor = date(cursor.year + 1, 1, 1)
+        else:
+            cursor = date(cursor.year, cursor.month + 1, 1)
+    return indices
+
+
+def _budget_line_month_total(line, month_indices):
+    if not month_indices:
+        return Decimal("0.00")
+
+    total = Decimal("0.00")
+    for month, field_name in _BUDGET_MONTH_FIELDS:
+        if month not in month_indices:
+            continue
+        total += getattr(line, field_name) or Decimal("0.00")
+    return total
+
+
 def _account_running_balance(lines):
     balance = Decimal("0.00")
     rows = []
@@ -1244,6 +1297,33 @@ def _build_pnl_report_data(organization, date_from=None, date_to=None, property_
         ],
         "net_income": _to_float(total_income - total_expenses),
     }
+
+
+def _to_decimal_change_pct(current, compare):
+    if compare == Decimal("0.00"):
+        return Decimal("0.00")
+    return ((current - compare) / compare * Decimal("100.00")).quantize(Decimal("0.01"))
+
+
+def _build_comparative_category_variance(current_rows, compare_rows):
+    current_map = {row["category"]: _to_decimal(row["total"]) for row in current_rows}
+    compare_map = {row["category"]: _to_decimal(row["total"]) for row in compare_rows}
+    categories = sorted(set(current_map.keys()) | set(compare_map.keys()))
+    rows = []
+    for category in categories:
+        current = current_map.get(category, Decimal("0.00"))
+        compare = compare_map.get(category, Decimal("0.00"))
+        change = current - compare
+        rows.append(
+            {
+                "category": category,
+                "current": _to_float(current),
+                "compare": _to_float(compare),
+                "change": _to_float(change),
+                "change_pct": _to_float(_to_decimal_change_pct(current, compare)),
+            }
+        )
+    return rows
 
 
 def _build_balance_sheet_report_data(organization, as_of=None, property_id=None):
@@ -7570,6 +7650,128 @@ class AccountingPeriodViewSet(
         return Response(self.get_serializer(period).data)
 
 
+class BudgetViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
+    queryset = Budget.objects.all()
+    serializer_class = BudgetSerializer
+    permission_classes = [CanAccessAccounting]
+
+    def get_queryset(self):
+        organization = resolve_request_organization(self.request)
+        if not organization:
+            return Budget.objects.none()
+        queryset = Budget.objects.filter(organization=organization).select_related(
+            "organization",
+            "created_by",
+            "property",
+        ).prefetch_related("lines", "lines__account")
+        return queryset.order_by("-created_at")
+
+
+class BudgetVsActualView(APIView):
+    permission_classes = [CanAccessAccounting]
+
+    def get(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response({"detail": "No organization assigned."}, status=status.HTTP_404_NOT_FOUND)
+
+        budget_id = _coerce_int(request.query_params.get("budget_id"))
+        if not budget_id:
+            return Response({"detail": "budget_id is required."}, status=status.HTTP_400_BAD_REQUEST)
+
+        budget = Budget.objects.filter(id=budget_id, organization=organization).prefetch_related(
+            "lines",
+            "lines__account",
+        ).first()
+        if not budget:
+            return Response({"detail": "Budget not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        property_id = _coerce_int(request.query_params.get("property_id"))
+        if budget.property_id:
+            if property_id and property_id != budget.property_id:
+                return Response(
+                    {"detail": "Property filter does not match this budget property."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            property_id = budget.property_id
+
+        date_from = _parse_date_value(request.query_params.get("date_from"))
+        date_to = _parse_date_value(request.query_params.get("date_to"))
+        if date_from and date_to and date_to < date_from:
+            return Response(
+                {"detail": "date_to must be greater than or equal to date_from."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        month_indices = _budget_month_indices(
+            budget.fiscal_year,
+            date_from=date_from,
+            date_to=date_to,
+        )
+
+        report_start = date_from or date(budget.fiscal_year, 1, 1)
+        report_end = date_to or date(budget.fiscal_year, 12, 31)
+        report_start = max(report_start, date(budget.fiscal_year, 1, 1))
+        report_end = min(report_end, date(budget.fiscal_year, 12, 31))
+
+        rows = []
+        total_budget = Decimal("0.00")
+        total_actual = Decimal("0.00")
+        total_variance = Decimal("0.00")
+
+        for line in budget.lines.select_related("account").order_by("account__account_code", "account__name"):
+            budget_amount = _budget_line_month_total(line, month_indices)
+            line_totals = _posted_line_queryset(
+                organization=organization,
+                account_id=line.account_id,
+                property_id=property_id,
+                date_from=report_start,
+                date_to=report_end,
+            ).aggregate(total_debits=Sum("debit_amount"), total_credits=Sum("credit_amount"))
+            debits = line_totals.get("total_debits") or Decimal("0.00")
+            credits = line_totals.get("total_credits") or Decimal("0.00")
+            if line.account.normal_balance == AccountingCategory.NORMAL_BALANCE_CREDIT:
+                actual_amount = credits - debits
+            else:
+                actual_amount = debits - credits
+
+            variance = budget_amount - actual_amount
+            variance_pct = Decimal("0.00")
+            if budget_amount != Decimal("0.00"):
+                variance_pct = (variance / budget_amount) * Decimal("100")
+
+            rows.append(
+                {
+                    "account_code": line.account.account_code,
+                    "account_name": line.account.name,
+                    "budget_amount": _to_float(budget_amount),
+                    "actual_amount": _to_float(actual_amount),
+                    "variance": _to_float(variance),
+                    "variance_pct": _to_float(variance_pct),
+                }
+            )
+
+            total_budget += budget_amount
+            total_actual += actual_amount
+            total_variance += variance
+
+        return Response(
+            {
+                "budget_name": budget.name,
+                "period": {
+                    "from": str(report_start),
+                    "to": str(report_end),
+                },
+                "rows": rows,
+                "totals": {
+                    "total_budget": _to_float(total_budget),
+                    "total_actual": _to_float(total_actual),
+                    "total_variance": _to_float(total_variance),
+                },
+            }
+        )
+
+
 class RecurringTransactionViewSet(
     EnterpriseAccountingRequiredMixin,
     OrganizationQuerySetMixin,
@@ -7591,6 +7793,79 @@ class RecurringTransactionViewSet(
             raise PermissionDenied("No organization assigned.")
         serializer.save(organization=organization, created_by=self.request.user)
 
+    def _preview_journal(self, recurring_txn):
+        if recurring_txn.end_date and recurring_txn.end_date < recurring_txn.next_run_date:
+            raise ValidationError("Recurring transaction schedule has ended.")
+        if not recurring_txn.is_active:
+            raise ValidationError("Recurring transaction is not active.")
+        if not recurring_txn.next_run_date:
+            raise ValidationError("Recurring transaction is missing a next run date.")
+        if not recurring_txn.debit_account_id:
+            raise ValidationError("Recurring transaction is missing a debit account.")
+        if not recurring_txn.credit_account_id:
+            raise ValidationError("Recurring transaction is missing a credit account.")
+
+        amount = Decimal(str(recurring_txn.amount or 0))
+        if amount <= 0:
+            raise ValidationError("Recurring transaction amount must be greater than 0.")
+
+        if _is_period_locked(recurring_txn.organization, recurring_txn.next_run_date):
+            raise ValidationError("Cannot create recurring journal entry in a locked accounting period.")
+
+        memo = (recurring_txn.description or recurring_txn.name).strip() or "Recurring transaction"
+        payload = {
+            "id": None,
+            "organization": recurring_txn.organization_id,
+            "property": recurring_txn.property_id,
+            "property_name": recurring_txn.property.name if recurring_txn.property_id else None,
+            "entry_date": recurring_txn.next_run_date,
+            "memo": memo[:500],
+            "status": JournalEntry.STATUS_POSTED,
+            "source_type": "recurring",
+            "source_id": recurring_txn.id,
+            "is_adjusting": False,
+            "created_by": None,
+            "posted_at": timezone.now().isoformat(),
+            "created_at": None,
+            "updated_at": None,
+            "lines": [
+                {
+                    "id": None,
+                    "journal_entry": None,
+                    "account": recurring_txn.debit_account_id,
+                    "debit_amount": amount,
+                    "credit_amount": Decimal("0.00"),
+                    "description": "",
+                    "property": recurring_txn.property_id,
+                    "property_name": recurring_txn.property.name if recurring_txn.property_id else None,
+                    "unit": None,
+                    "tenant": None,
+                    "lease": None,
+                    "vendor": "",
+                    "reference": "",
+                },
+                {
+                    "id": None,
+                    "journal_entry": None,
+                    "account": recurring_txn.credit_account_id,
+                    "debit_amount": Decimal("0.00"),
+                    "credit_amount": amount,
+                    "description": "",
+                    "property": recurring_txn.property_id,
+                    "property_name": recurring_txn.property.name if recurring_txn.property_id else None,
+                    "unit": None,
+                    "tenant": None,
+                    "lease": None,
+                    "vendor": "",
+                    "reference": "",
+                },
+            ],
+            "total_debits": amount,
+            "total_credits": amount,
+            "is_balanced": True,
+        }
+        return payload
+
     @action(detail=True, methods=["post"], url_path="run")
     def run(self, request, pk=None):
         recurring = self.get_object()
@@ -7611,6 +7886,15 @@ class RecurringTransactionViewSet(
         except ValidationError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(JournalEntrySerializer(journal_entry).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"], url_path="preview")
+    def preview(self, request, pk=None):
+        recurring = self.get_object()
+        try:
+            preview_payload = self._preview_journal(recurring)
+        except ValidationError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(preview_payload, status=status.HTTP_200_OK)
 
     @action(detail=False, methods=["post"], url_path="run-all")
     def run_all(self, request):
@@ -7649,6 +7933,10 @@ class AccountingDashboardView(EnterpriseAccountingRequiredMixin, APIView):
             F("debit_amount") - F("credit_amount"),
             output_field=DecimalField(max_digits=14, decimal_places=2),
         )
+        payable_amount_expr = ExpressionWrapper(
+            F("credit_amount") - F("debit_amount"),
+            output_field=DecimalField(max_digits=14, decimal_places=2),
+        )
 
         month_lines = posted_lines.filter(journal_entry__entry_date__gte=month_start, journal_entry__entry_date__lte=today)
         ytd_lines = posted_lines.filter(journal_entry__entry_date__gte=ytd_start, journal_entry__entry_date__lte=today)
@@ -7674,6 +7962,12 @@ class AccountingDashboardView(EnterpriseAccountingRequiredMixin, APIView):
         total_expenses_ytd = (
             ytd_lines.filter(account__account_type__in=expense_account_types).aggregate(
                 total=Coalesce(Sum(expense_amount_expr), decimal_zero)
+            )["total"]
+            or Decimal("0.00")
+        )
+        payable_current_month = (
+            month_lines.filter(account__account_code="2010").aggregate(
+                total=Coalesce(Sum(payable_amount_expr), decimal_zero)
             )["total"]
             or Decimal("0.00")
         )
@@ -7806,6 +8100,7 @@ class AccountingDashboardView(EnterpriseAccountingRequiredMixin, APIView):
                 "total_income_ytd": _to_float(total_income_ytd),
                 "total_expenses_ytd": _to_float(total_expenses_ytd),
                 "noi_ytd": _to_float(total_income_ytd - total_expenses_ytd),
+                "payable_current_month": _to_float(payable_current_month),
                 "monthly_trend": trend,
                 "top_expense_categories": [
                     {"category": row["account__name"] or "Uncategorized", "total": _to_float(row["total"])}
@@ -7864,6 +8159,54 @@ class AccountingPnLView(EnterpriseAccountingRequiredMixin, APIView):
             property_id=property_id,
         )
         return Response(payload)
+
+
+class PnLComparativeView(EnterpriseAccountingRequiredMixin, APIView):
+    permission_classes = [CanAccessAccounting]
+    pagination_class = None
+
+    def get(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response(
+                {"detail": "No organization assigned."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        property_id = _coerce_int(request.query_params.get("property_id"))
+        current_period = _build_pnl_report_data(
+            organization=organization,
+            date_from=_parse_date_value(request.query_params.get("date_from")),
+            date_to=_parse_date_value(request.query_params.get("date_to")),
+            property_id=property_id,
+        )
+        compare_period = _build_pnl_report_data(
+            organization=organization,
+            date_from=_parse_date_value(request.query_params.get("compare_date_from")),
+            date_to=_parse_date_value(request.query_params.get("compare_date_to")),
+            property_id=property_id,
+        )
+
+        current_net = _to_decimal(current_period.get("net_income"))
+        compare_net = _to_decimal(compare_period.get("net_income"))
+        variance = {
+            "income": _build_comparative_category_variance(
+                current_period["income"], compare_period["income"]
+            ),
+            "expenses": _build_comparative_category_variance(
+                current_period["expenses"], compare_period["expenses"]
+            ),
+            "net_income_change": _to_float(current_net - compare_net),
+            "net_income_change_pct": _to_float(_to_decimal_change_pct(current_net, compare_net)),
+        }
+
+        return Response(
+            {
+                "current_period": current_period,
+                "compare_period": compare_period,
+                "variance": variance,
+            }
+        )
 
 class AccountingCashflowView(EnterpriseAccountingRequiredMixin, APIView):
     permission_classes = [CanAccessAccounting]
@@ -7969,6 +8312,122 @@ class AccountingTaxReportView(EnterpriseAccountingRequiredMixin, APIView):
             property_id=property_id,
         )
         return Response(payload)
+
+
+class Vendor1099SummaryView(EnterpriseAccountingRequiredMixin, APIView):
+    permission_classes = [CanAccessAccounting]
+    pagination_class = None
+
+    def get(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response(
+                {"detail": "No organization assigned."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        try:
+            tax_year = int(request.query_params.get("tax_year") or timezone.now().year)
+        except (TypeError, ValueError):
+            tax_year = timezone.now().year
+
+        threshold = Decimal("600.00")
+        start_date = date(tax_year, 1, 1)
+        end_date = date(tax_year, 12, 31)
+
+        cash_account_codes = ["1010", "1020"]
+        cash_account_ids = set(
+            AccountingCategory.objects.filter(
+                (Q(organization=organization) | Q(organization__isnull=True)),
+                account_code__in=cash_account_codes,
+            ).values_list("id", flat=True)
+        )
+
+        decimal_zero = Value(Decimal("0.00"), output_field=DecimalField(max_digits=14, decimal_places=2))
+        vendor_totals = defaultdict(lambda: {"total_paid": Decimal("0.00"), "payment_count": 0})
+        base_lines = JournalEntryLine.objects.filter(
+            journal_entry__organization=organization,
+            journal_entry__status=JournalEntry.STATUS_POSTED,
+            journal_entry__entry_date__gte=start_date,
+            journal_entry__entry_date__lte=end_date,
+        ).exclude(vendor="").exclude(vendor__isnull=True)
+
+        for row in base_lines.filter(account_id__in=cash_account_ids).values("vendor").annotate(
+            total_paid=Coalesce(Sum("credit_amount"), decimal_zero),
+            payment_count=Count("id"),
+        ):
+            vendor_name = str(row.get("vendor") or "").strip()
+            if not vendor_name:
+                continue
+            bucket = vendor_totals[vendor_name]
+            bucket["total_paid"] += _to_decimal(row["total_paid"])
+            bucket["payment_count"] += int(row["payment_count"])
+
+        for row in base_lines.filter(account__account_type=AccountingCategory.ACCOUNT_TYPE_EXPENSE).values("vendor").annotate(
+            total_paid=Coalesce(Sum("debit_amount"), decimal_zero),
+            payment_count=Count("id"),
+        ):
+            vendor_name = str(row.get("vendor") or "").strip()
+            if not vendor_name:
+                continue
+            bucket = vendor_totals[vendor_name]
+            bucket["total_paid"] += _to_decimal(row["total_paid"])
+            bucket["payment_count"] += int(row["payment_count"])
+
+        for row in Transaction.objects.filter(
+            organization=organization,
+            transaction_type=Transaction.TYPE_EXPENSE,
+            date__gte=start_date,
+            date__lte=end_date,
+        ).exclude(vendor="").exclude(vendor__isnull=True).values("vendor").annotate(
+            total_paid=Coalesce(Sum("amount"), decimal_zero),
+            payment_count=Count("id"),
+        ):
+            vendor_name = str(row.get("vendor") or "").strip()
+            if not vendor_name:
+                continue
+            bucket = vendor_totals[vendor_name]
+            bucket["total_paid"] += _to_decimal(row["total_paid"])
+            bucket["payment_count"] += int(row["payment_count"])
+
+        vendor_rows = []
+        total_1099_vendors = 0
+        total_1099_amount = Decimal("0.00")
+
+        for vendor_name in sorted(vendor_totals.keys()):
+            bucket = vendor_totals[vendor_name]
+            total_paid = bucket["total_paid"]
+            payment_count = bucket["payment_count"]
+            requires_1099 = total_paid > threshold
+
+            if requires_1099:
+                total_1099_vendors += 1
+                total_1099_amount += total_paid
+
+            vendor_record = Vendor.objects.filter(
+                organization=organization,
+                name__iexact=vendor_name,
+            ).first()
+
+            vendor_rows.append(
+                {
+                    "vendor_id": vendor_record.id if vendor_record else None,
+                    "vendor_name": vendor_name,
+                    "total_paid": _to_float(total_paid),
+                    "requires_1099": bool(requires_1099),
+                    "payment_count": payment_count,
+                }
+            )
+
+        return Response(
+            {
+                "tax_year": tax_year,
+                "threshold": _to_float(threshold),
+                "vendors": vendor_rows,
+                "total_1099_vendors": total_1099_vendors,
+                "total_1099_amount": _to_float(total_1099_amount),
+            }
+        )
 
 
 class OwnerStatementViewSet(

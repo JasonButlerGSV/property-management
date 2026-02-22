@@ -2262,6 +2262,87 @@ class AccountingPeriod(models.Model):
         return f"Period {self.period_start} - {self.period_end} ({self.organization_id})"
 
 
+class Budget(models.Model):
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.CASCADE,
+        related_name="budgets",
+    )
+    name = models.CharField(max_length=200)
+    fiscal_year = models.IntegerField()
+    property = models.ForeignKey(
+        Property,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="budgets",
+    )
+    is_active = models.BooleanField(default=True)
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = [
+            ("organization", "name", "fiscal_year"),
+        ]
+
+    def __str__(self):
+        scope = f" (Property {self.property_id})" if self.property_id else " (Org-wide)"
+        return f"{self.name} ({self.fiscal_year}){scope}"
+
+
+class BudgetLine(models.Model):
+    budget = models.ForeignKey(
+        Budget,
+        on_delete=models.CASCADE,
+        related_name="lines",
+    )
+    account = models.ForeignKey(
+        AccountingCategory,
+        on_delete=models.PROTECT,
+        related_name="budget_lines",
+    )
+    jan = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    feb = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    mar = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    apr = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    may = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    jun = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    jul = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    aug = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    sep = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    oct = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    nov = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    dec = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        unique_together = [("budget", "account")]
+
+    @property
+    def annual_total(self):
+        return (
+            (self.jan or Decimal("0.00"))
+            + (self.feb or Decimal("0.00"))
+            + (self.mar or Decimal("0.00"))
+            + (self.apr or Decimal("0.00"))
+            + (self.may or Decimal("0.00"))
+            + (self.jun or Decimal("0.00"))
+            + (self.jul or Decimal("0.00"))
+            + (self.aug or Decimal("0.00"))
+            + (self.sep or Decimal("0.00"))
+            + (self.oct or Decimal("0.00"))
+            + (self.nov or Decimal("0.00"))
+            + (self.dec or Decimal("0.00"))
+        )
+
+
 class RecurringTransaction(models.Model):
     FREQUENCY_MONTHLY = "monthly"
     FREQUENCY_QUARTERLY = "quarterly"

@@ -39,6 +39,7 @@ from properties.models import (
     Transaction,
     Unit,
     UserProfile,
+    Vendor,
 )
 from properties.utils import seed_chart_of_accounts
 
@@ -797,6 +798,151 @@ class TestReports(AccountingTestBase):
         self.assertEqual(income["Rental Income"], Decimal("200.00"))
         self.assertEqual(expense["Repairs & Maintenance"], Decimal("80.00"))
         self.assertEqual(_to_decimal(response.data["net_income"]), Decimal("120.00"))
+
+    def test_pnl_comparative_report(self):
+        self.client.post(
+            "/api/accounting/record-income/",
+            {
+                "amount": "200.00",
+                "revenue_account_id": self.get_account("4100").id,
+                "deposit_to_account_id": self.get_account("1020").id,
+                "date": "2026-02-14",
+            },
+            format="json",
+        )
+        self.client.post(
+            "/api/accounting/record-expense/",
+            {
+                "amount": "80.00",
+                "expense_account_id": self.get_account("5100").id,
+                "paid_from_account_id": self.get_account("1020").id,
+                "date": "2026-02-14",
+                "vendor": "Vendor",
+            },
+            format="json",
+        )
+        self.client.post(
+            "/api/accounting/record-income/",
+            {
+                "amount": "100.00",
+                "revenue_account_id": self.get_account("4100").id,
+                "deposit_to_account_id": self.get_account("1020").id,
+                "date": "2026-01-14",
+            },
+            format="json",
+        )
+        self.client.post(
+            "/api/accounting/record-expense/",
+            {
+                "amount": "20.00",
+                "expense_account_id": self.get_account("5100").id,
+                "paid_from_account_id": self.get_account("1020").id,
+                "date": "2026-01-14",
+                "vendor": "Vendor",
+            },
+            format="json",
+        )
+
+        response = self.client.get(
+            "/api/accounting/reports/pnl-comparative/",
+            {
+                "date_from": "2026-02-01",
+                "date_to": "2026-02-28",
+                "compare_date_from": "2026-01-01",
+                "compare_date_to": "2026-01-31",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        self.assertEqual(response.data["current_period"]["date_from"], "2026-02-01")
+        self.assertEqual(response.data["current_period"]["date_to"], "2026-02-28")
+        self.assertEqual(response.data["compare_period"]["date_from"], "2026-01-01")
+        self.assertEqual(response.data["compare_period"]["date_to"], "2026-01-31")
+
+        current_income = {item["category"]: _to_decimal(item["total"]) for item in response.data["current_period"]["income"]}
+        compare_income = {item["category"]: _to_decimal(item["total"]) for item in response.data["compare_period"]["income"]}
+        current_expenses = {item["category"]: _to_decimal(item["total"]) for item in response.data["current_period"]["expenses"]}
+        compare_expenses = {item["category"]: _to_decimal(item["total"]) for item in response.data["compare_period"]["expenses"]}
+
+        self.assertEqual(current_income["Rental Income"], Decimal("200.00"))
+        self.assertEqual(compare_income["Rental Income"], Decimal("100.00"))
+        self.assertEqual(current_expenses["Repairs & Maintenance"], Decimal("80.00"))
+        self.assertEqual(compare_expenses["Repairs & Maintenance"], Decimal("20.00"))
+
+        income_variance = {item["category"]: item for item in response.data["variance"]["income"]}
+        expense_variance = {item["category"]: item for item in response.data["variance"]["expenses"]}
+        self.assertEqual(_to_decimal(income_variance["Rental Income"]["change"]), Decimal("100.00"))
+        self.assertEqual(_to_decimal(expense_variance["Repairs & Maintenance"]["change"]), Decimal("60.00"))
+        self.assertAlmostEqual(income_variance["Rental Income"]["change_pct"], 100.0)
+        self.assertAlmostEqual(expense_variance["Repairs & Maintenance"]["change_pct"], 300.0)
+        self.assertEqual(_to_decimal(response.data["variance"]["net_income_change"]), Decimal("40.00"))
+        self.assertAlmostEqual(response.data["variance"]["net_income_change_pct"], 50.0)
+
+    def test_vendor_1099_summary_includes_journal_lines_and_legacy_transactions(self):
+        vendor_cash = Vendor.objects.create(organization=self.organization, name="Cash Vendor")
+        vendor_expense = Vendor.objects.create(organization=self.organization, name="Expense Vendor")
+
+        over_threshold_entry = JournalEntry.objects.create(
+            organization=self.organization,
+            entry_date=date(2026, 2, 10),
+            memo="Over threshold payment",
+            status=JournalEntry.STATUS_POSTED,
+        )
+        JournalEntryLine.objects.create(
+            journal_entry=over_threshold_entry,
+            organization=self.organization,
+            account=self.get_account("5100"),
+            debit_amount=Decimal("550.00"),
+            credit_amount=Decimal("0.00"),
+            description="Expense payment",
+            vendor="Cash Vendor",
+        )
+
+        cash_type_entry = JournalEntry.objects.create(
+            organization=self.organization,
+            entry_date=date(2026, 3, 15),
+            memo="Cash payment",
+            status=JournalEntry.STATUS_POSTED,
+        )
+        JournalEntryLine.objects.create(
+            journal_entry=cash_type_entry,
+            organization=self.organization,
+            account=self.get_account("1020"),
+            debit_amount=Decimal("0.00"),
+            credit_amount=Decimal("250.00"),
+            description="Cash payment",
+            vendor="Expense Vendor",
+        )
+
+        Transaction.objects.create(
+            organization=self.organization,
+            transaction_type=Transaction.TYPE_EXPENSE,
+            category=self.get_account("5100"),
+            amount=Decimal("100.00"),
+            date=date(2026, 2, 20),
+            description="Legacy payment",
+            vendor="Cash Vendor",
+        )
+
+        response = self.client.get("/api/accounting/reports/1099-summary/", {"tax_year": "2026"}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        vendors = {row["vendor_name"]: row for row in response.data["vendors"]}
+        self.assertIn("Cash Vendor", vendors)
+        self.assertIn("Expense Vendor", vendors)
+        self.assertEqual(vendors["Cash Vendor"]["vendor_id"], vendor_cash.id)
+        self.assertEqual(vendors["Expense Vendor"]["vendor_id"], vendor_expense.id)
+        self.assertEqual(_to_decimal(vendors["Cash Vendor"]["total_paid"]), Decimal("650.00"))
+        self.assertTrue(vendors["Cash Vendor"]["requires_1099"])
+        self.assertEqual(vendors["Cash Vendor"]["payment_count"], 2)
+        self.assertEqual(_to_decimal(vendors["Expense Vendor"]["total_paid"]), Decimal("250.00"))
+        self.assertFalse(vendors["Expense Vendor"]["requires_1099"])
+        self.assertEqual(vendors["Expense Vendor"]["payment_count"], 1)
+        self.assertEqual(response.data["total_1099_vendors"], 1)
+        self.assertEqual(_to_decimal(response.data["total_1099_amount"]), Decimal("650.00"))
+        self.assertEqual(response.data["tax_year"], 2026)
+        self.assertEqual(_to_decimal(response.data["threshold"]), Decimal("600.00"))
 
     def test_trial_balance_as_of_excludes_future_entries(self):
         self.client.post(

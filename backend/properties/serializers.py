@@ -7,6 +7,8 @@ from datetime import date
 from rest_framework import serializers
 
 from .models import (
+    Budget,
+    BudgetLine,
     Lease,
     MaintenanceRequest,
     Message,
@@ -871,6 +873,7 @@ class BillSerializer(serializers.ModelSerializer):
     property_name = serializers.CharField(source="property.name", read_only=True)
     unit_number = serializers.CharField(source="unit.unit_number", read_only=True)
     category_name = serializers.CharField(source="category.name", read_only=True)
+    expense_account = serializers.SerializerMethodField(read_only=True)
     payments = BillPaymentSerializer(source="payments", many=True, read_only=True)
 
     class Meta:
@@ -903,8 +906,20 @@ class BillSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
             "payments",
+            "expense_account",
         ]
-        read_only_fields = ["organization", "total_amount", "amount_paid", "balance_due", "updated_at"]
+        read_only_fields = [
+            "organization",
+            "total_amount",
+            "amount_paid",
+            "balance_due",
+            "updated_at",
+            "journal_entry",
+            "expense_account",
+        ]
+
+    def get_expense_account(self, obj):
+        return obj.category_id
 
 
 class BillListSerializer(serializers.ModelSerializer):
@@ -1634,58 +1649,197 @@ class AccountingPeriodSerializer(serializers.ModelSerializer):
         read_only_fields = ["organization"]
 
 
+class BudgetLineSerializer(serializers.ModelSerializer):
+    account_name = serializers.SerializerMethodField()
+    account_code = serializers.SerializerMethodField()
+
+    class Meta:
+        model = BudgetLine
+        fields = [
+            "id",
+            "account",
+            "account_name",
+            "account_code",
+            "jan",
+            "feb",
+            "mar",
+            "apr",
+            "may",
+            "jun",
+            "jul",
+            "aug",
+            "sep",
+            "oct",
+            "nov",
+            "dec",
+            "notes",
+        ]
+        read_only_fields = ["id", "account_name", "account_code"]
+
+    def get_account_name(self, obj):
+        if not obj.account_id:
+            return None
+        return obj.account.name
+
+    def get_account_code(self, obj):
+        if not obj.account_id:
+            return None
+        return obj.account.account_code
+
+
+class BudgetSerializer(serializers.ModelSerializer):
+    lines = BudgetLineSerializer(many=True, required=False)
+
+    class Meta:
+        model = Budget
+        fields = [
+            "id",
+            "organization",
+            "name",
+            "fiscal_year",
+            "property",
+            "is_active",
+            "created_by",
+            "created_at",
+            "updated_at",
+            "lines",
+        ]
+        read_only_fields = ["id", "organization", "created_by", "created_at", "updated_at"]
+
+    def validate_lines(self, value):
+        seen = set()
+        for row in value:
+            account = row.get("account")
+            if not account:
+                continue
+            account_id = account.id if hasattr(account, "id") else account
+            if account_id in seen:
+                raise serializers.ValidationError("Duplicate account found in budget lines.")
+            seen.add(account_id)
+        return value
+
+    def create(self, validated_data):
+        request = self.context.get("request")
+        organization = resolve_request_organization(request)
+        if not organization:
+            raise serializers.ValidationError("Authenticated user must belong to an organization.")
+        user = getattr(request, "user", None)
+        if not user or not user.is_authenticated:
+            raise serializers.ValidationError("Authenticated user required.")
+
+        lines = validated_data.pop("lines", [])
+        budget = Budget.objects.create(
+            organization=organization,
+            created_by=user,
+            **validated_data,
+        )
+        if lines:
+            BudgetLine.objects.bulk_create(
+                [BudgetLine(budget=budget, **line) for line in lines]
+            )
+        return budget
+
+    def update(self, instance, validated_data):
+        lines = validated_data.pop("lines", None)
+        budget = super().update(instance, validated_data)
+
+        if lines is None:
+            return budget
+
+        provided_line_ids = set()
+        existing_lines = {line.id: line for line in budget.lines.all()}
+        for line_data in lines:
+            line_data = dict(line_data)
+            line_id = line_data.pop("id", None)
+            if line_id and line_id in existing_lines:
+                line = existing_lines[line_id]
+                for key, value in line_data.items():
+                    setattr(line, key, value)
+                line.save()
+                provided_line_ids.add(line_id)
+            elif line_id is not None:
+                raise serializers.ValidationError("Unable to update this budget line.")
+            else:
+                BudgetLine.objects.create(budget=budget, **line_data)
+
+        for line_id, line in existing_lines.items():
+            if line_id not in provided_line_ids:
+                line.delete()
+
+        return budget
+
+
 class RecurringTransactionSerializer(serializers.ModelSerializer):
-    debit_account = serializers.PrimaryKeyRelatedField(
-        queryset=AccountingCategory.objects.all()
+    account = serializers.PrimaryKeyRelatedField(
+        queryset=AccountingCategory.objects.all(),
+        source="debit_account",
     )
-    credit_account = serializers.PrimaryKeyRelatedField(
-        queryset=AccountingCategory.objects.all()
+    offset_account = serializers.PrimaryKeyRelatedField(
+        queryset=AccountingCategory.objects.all(),
+        source="credit_account",
     )
+    last_run_at = serializers.SerializerMethodField(read_only=True)
     property = serializers.PrimaryKeyRelatedField(
         queryset=Property.objects.all(),
         required=False,
         allow_null=True,
     )
-    debit_account_name = serializers.SerializerMethodField(read_only=True)
-    credit_account_name = serializers.SerializerMethodField(read_only=True)
+    account_name = serializers.SerializerMethodField(read_only=True)
+    account_code = serializers.SerializerMethodField(read_only=True)
+    offset_account_name = serializers.SerializerMethodField(read_only=True)
     property_name = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = RecurringTransaction
         fields = [
             "id",
+            "organization",
             "name",
             "description",
             "frequency",
             "amount",
-            "debit_account",
-            "debit_account_name",
-            "credit_account",
-            "credit_account_name",
+            "account",
+            "account_name",
+            "account_code",
+            "offset_account",
+            "offset_account_name",
             "property",
             "property_name",
             "start_date",
-            "end_date",
             "next_run_date",
-            "last_run_date",
+            "last_run_at",
             "is_active",
             "created_at",
+            "end_date",
+            "last_run_date",
         ]
         read_only_fields = [
             "organization",
             "created_by",
             "created_at",
-            "debit_account_name",
-            "credit_account_name",
+            "account_name",
+            "account_code",
+            "offset_account_name",
+            "last_run_at",
             "property_name",
+            "last_run_date",
+            "end_date",
         ]
 
-    def get_debit_account_name(self, obj):
+    def get_last_run_at(self, obj):
+        return obj.last_run_date
+
+    def get_account_name(self, obj):
         if not obj.debit_account_id:
             return None
         return obj.debit_account.name
 
-    def get_credit_account_name(self, obj):
+    def get_account_code(self, obj):
+        if not obj.debit_account_id:
+            return None
+        return obj.debit_account.account_code
+
+    def get_offset_account_name(self, obj):
         if not obj.credit_account_id:
             return None
         return obj.credit_account.name

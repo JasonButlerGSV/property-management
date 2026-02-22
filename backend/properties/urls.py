@@ -15,8 +15,12 @@ from . import stripe_onboarding_views
 from .views import (
     AccountingDashboardView,
     AccountingCashflowView,
+    BudgetVsActualView,
     AccountingCategoryViewSet,
+    BudgetViewSet,
     AccountingPnLView,
+    PnLComparativeView,
+    Vendor1099SummaryView,
     AccountingPeriodViewSet,
     AccountingRentRollView,
     AccountingTaxReportView,
@@ -167,6 +171,7 @@ router.register("accounting/journal-entries", JournalEntryViewSet, basename="jou
 router.register("accounting/transactions", TransactionViewSet, basename="transaction")
 router.register("accounting/owner-statements", OwnerStatementViewSet, basename="owner-statement")
 router.register("accounting/periods", AccountingPeriodViewSet, basename="accounting-period")
+router.register(r"accounting/budgets", BudgetViewSet, basename="budget")
 router.register("accounting/recurring", RecurringTransactionViewSet, basename="accounting-recurring")
 router.register("accounting/classification-rules", ClassificationRuleViewSet, basename="accounting-classification-rules")
 router.register("accounting/imports", TransactionImportViewSet, basename="accounting-import")
@@ -485,6 +490,16 @@ urlpatterns = [
         name="accounting-pnl",
     ),
     path(
+        "accounting/reports/pnl-comparative/",
+        PnLComparativeView.as_view(),
+        name="accounting-pnl-comparative",
+    ),
+    path(
+        "accounting/reports/1099-summary/",
+        Vendor1099SummaryView.as_view(),
+        name="accounting-1099-summary",
+    ),
+    path(
         "accounting/record-income/",
         RecordIncomeView.as_view(),
         name="accounting-record-income",
@@ -528,6 +543,11 @@ urlpatterns = [
         "accounting/tax-report/",
         AccountingTaxReportView.as_view(),
         name="accounting-tax-report",
+    ),
+    path(
+        "api/accounting/reports/budget-vs-actual/",
+        BudgetVsActualView.as_view(),
+        name="accounting-budget-vs-actual",
     ),
     path(
         "owner/dashboard/",

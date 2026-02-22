@@ -126,7 +126,7 @@ const FINANCE_MODULE_GROUP = {
     { label: "Bills & Vendors", path: "/bills", icon: <ReceiptOutlinedIcon /> },
     { label: "Accounting", path: "/accounting", icon: <MenuBookOutlinedIcon /> },
     { label: "Bank Accounts", path: "/banking", icon: <AccountBalanceOutlinedIcon /> },
-    { label: "Transactions", path: "/banking/transactions", icon: <SwapHorizOutlinedIcon /> },
+    { label: "Bank Feeds", path: "/banking/transactions", icon: <SwapHorizOutlinedIcon /> },
   ],
 };
 
