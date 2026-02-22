@@ -1,0 +1,1007 @@
+from collections import defaultdict
+from datetime import date, timedelta
+from decimal import Decimal, ROUND_HALF_UP
+
+from django.contrib.auth.models import User
+from django.core.management.base import BaseCommand, CommandError
+from django.utils import timezone
+
+from properties.models import (
+    AccountingCategory,
+    AccountingPeriod,
+    JournalEntry,
+    JournalEntryLine,
+    Lease,
+    Property,
+    RentLedgerEntry,
+    Tenant,
+    Transaction,
+    Unit,
+    UserProfile,
+)
+from properties.signals import recalculate_lease_balances
+from properties.utils import seed_chart_of_accounts
+
+
+class Command(BaseCommand):
+    help = "Seed realistic accounting and transaction data for the demo-pm organization."
+
+    def handle(self, *args, **options):
+        org = self._resolve_org()
+        actor = User.objects.get(username="demo-pm")
+
+        seed_chart_of_accounts(org)
+        self._ensure_chart_codes(org)
+
+        properties, units, tenants, leases = self._ensure_core_operating_data(org)
+        active_leases = list(leases.filter(is_active=True))
+        if not active_leases:
+            raise CommandError(
+                "No active leases found. Unable to generate rent activity without active leases."
+            )
+
+        months = self._month_starts()
+        collected_by_property_month = defaultdict(Decimal)
+
+        summary = {
+            "journal_entries": 0,
+            "rent_ledger_entries": 0,
+            "transactions": 0,
+            "periods": 0,
+        }
+
+        rent_journal_count, rent_ledger_count = self._seed_rent_and_ledger(
+            org,
+            actor,
+            active_leases,
+            months,
+            collected_by_property_month,
+        )
+        summary["journal_entries"] += rent_journal_count
+        summary["rent_ledger_entries"] += rent_ledger_count
+        summary["journal_entries"] += self._seed_property_expenses(
+            org,
+            actor,
+            list(properties),
+            months,
+            collected_by_property_month,
+        )
+        summary["journal_entries"] += self._seed_transfer_entries(
+            org, actor, properties.first()
+        )
+        summary["journal_entries"] += self._seed_reversal_entry(org, actor, properties.first())
+        summary["journal_entries"] += self._seed_voided_draft_entry(
+            org, actor, properties.first()
+        )
+        summary["transactions"] += self._seed_legacy_transactions(org, actor)
+        summary["periods"] = self._seed_accounting_periods(org, actor)
+
+        self.stdout.write(
+            self.style.SUCCESS(
+                "Seed complete: "
+                f"journal_entries={summary['journal_entries']}, "
+                f"rent_ledger_entries={summary['rent_ledger_entries']}, "
+                f"transactions={summary['transactions']}, "
+                f"periods={summary['periods']}"
+            )
+        )
+
+    def _resolve_org(self):
+        user = User.objects.get(username="demo-pm")
+        profile = UserProfile.objects.filter(user=user).first()
+        if not profile or not profile.organization:
+            raise CommandError("demo-pm user is missing an organization.")
+        return profile.organization
+
+    def _money(self, value):
+        return Decimal(value).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+    def _month_starts(self):
+        return [
+            date(2025, 9, 1),
+            date(2025, 10, 1),
+            date(2025, 11, 1),
+            date(2025, 12, 1),
+            date(2026, 1, 1),
+            date(2026, 2, 1),
+        ]
+
+    def _category_type(self, account_type):
+        if account_type == AccountingCategory.ACCOUNT_TYPE_REVENUE:
+            return AccountingCategory.TYPE_INCOME
+        return AccountingCategory.TYPE_EXPENSE
+
+    def _resolve_chart_account(self, organization, account_code, fallback_names=None):
+        account = AccountingCategory.objects.filter(
+            organization=organization, account_code=str(account_code)
+        ).first()
+        if account:
+            return account
+
+        for fallback_name in fallback_names or []:
+            account = AccountingCategory.objects.filter(
+                organization=organization, name=fallback_name
+            ).first()
+            if account:
+                return account
+        return None
+
+    def _ensure_chart_account(
+        self,
+        organization,
+        account_code,
+        name,
+        account_type,
+        normal_balance,
+        tax_category="",
+    ):
+        account = self._resolve_chart_account(organization, account_code)
+        if account:
+            return account
+
+        return AccountingCategory.objects.create(
+            organization=organization,
+            name=name,
+            account_code=str(account_code),
+            account_type=account_type,
+            category_type=self._category_type(account_type),
+            normal_balance=normal_balance,
+            is_system=True,
+            is_active=True,
+            tax_deductible=False,
+            tax_category=tax_category,
+        )
+
+    def _ensure_chart_codes(self, organization):
+        self._ensure_chart_account(
+            organization=organization,
+            account_code="1020",
+            name="Operating Account",
+            account_type=AccountingCategory.ACCOUNT_TYPE_ASSET,
+            normal_balance=AccountingCategory.NORMAL_BALANCE_DEBIT,
+        )
+        self._ensure_chart_account(
+            organization=organization,
+            account_code="1100",
+            name="Accounts Receivable",
+            account_type=AccountingCategory.ACCOUNT_TYPE_ASSET,
+            normal_balance=AccountingCategory.NORMAL_BALANCE_DEBIT,
+        )
+        self._ensure_chart_account(
+            organization=organization,
+            account_code="4100",
+            name="Rental Income",
+            account_type=AccountingCategory.ACCOUNT_TYPE_REVENUE,
+            normal_balance=AccountingCategory.NORMAL_BALANCE_CREDIT,
+        )
+        self._ensure_chart_account(
+            organization=organization,
+            account_code="4200",
+            name="Late Fee Income",
+            account_type=AccountingCategory.ACCOUNT_TYPE_REVENUE,
+            normal_balance=AccountingCategory.NORMAL_BALANCE_CREDIT,
+        )
+        self._ensure_chart_account(
+            organization=organization,
+            account_code="1030",
+            name="Security Deposit Account",
+            account_type=AccountingCategory.ACCOUNT_TYPE_ASSET,
+            normal_balance=AccountingCategory.NORMAL_BALANCE_DEBIT,
+        )
+        self._ensure_chart_account(
+            organization=organization,
+            account_code="1010",
+            name="Petty Cash",
+            account_type=AccountingCategory.ACCOUNT_TYPE_ASSET,
+            normal_balance=AccountingCategory.NORMAL_BALANCE_DEBIT,
+        )
+        self._ensure_chart_account(
+            organization=organization,
+            account_code="2010",
+            name="Accounts Payable",
+            account_type=AccountingCategory.ACCOUNT_TYPE_LIABILITY,
+            normal_balance=AccountingCategory.NORMAL_BALANCE_CREDIT,
+        )
+        self._ensure_chart_account(
+            organization=organization,
+            account_code="2020",
+            name="Security Deposits Held",
+            account_type=AccountingCategory.ACCOUNT_TYPE_LIABILITY,
+            normal_balance=AccountingCategory.NORMAL_BALANCE_CREDIT,
+        )
+        self._ensure_chart_account(
+            organization=organization,
+            account_code="3010",
+            name="Owner's Equity",
+            account_type=AccountingCategory.ACCOUNT_TYPE_EQUITY,
+            normal_balance=AccountingCategory.NORMAL_BALANCE_CREDIT,
+        )
+        self._ensure_chart_account(
+            organization=organization,
+            account_code="5300",
+            name="Mortgage Interest",
+            account_type=AccountingCategory.ACCOUNT_TYPE_EXPENSE,
+            normal_balance=AccountingCategory.NORMAL_BALANCE_DEBIT,
+            tax_category="mortgage_interest",
+        )
+        self._ensure_chart_account(
+            organization=organization,
+            account_code="5100",
+            name="Repairs & Maintenance",
+            account_type=AccountingCategory.ACCOUNT_TYPE_EXPENSE,
+            normal_balance=AccountingCategory.NORMAL_BALANCE_DEBIT,
+        )
+        self._ensure_chart_account(
+            organization=organization,
+            account_code="5200",
+            name="Insurance",
+            account_type=AccountingCategory.ACCOUNT_TYPE_EXPENSE,
+            normal_balance=AccountingCategory.NORMAL_BALANCE_DEBIT,
+        )
+        self._ensure_chart_account(
+            organization=organization,
+            account_code="5400",
+            name="Management Fees",
+            account_type=AccountingCategory.ACCOUNT_TYPE_EXPENSE,
+            normal_balance=AccountingCategory.NORMAL_BALANCE_DEBIT,
+        )
+        self._ensure_chart_account(
+            organization=organization,
+            account_code="5500",
+            name="Utilities",
+            account_type=AccountingCategory.ACCOUNT_TYPE_EXPENSE,
+            normal_balance=AccountingCategory.NORMAL_BALANCE_DEBIT,
+        )
+
+        # Keep old 1200/2100 names stable if already used by seed_data.
+        default_asset = self._resolve_chart_account(organization, "1200")
+        if default_asset and default_asset.name == "Security Deposits Held":
+            default_asset.name = "Security Deposits Held (Legacy)"
+            default_asset.save(update_fields=["name"])
+        default_liability = self._resolve_chart_account(organization, "2100")
+        if default_liability and default_liability.name == "Security Deposits Liability":
+            default_liability.name = "Security Deposits Liability (Legacy)"
+            default_liability.save(update_fields=["name"])
+
+    def _ensure_core_operating_data(self, organization):
+        properties = Property.objects.filter(organization=organization)
+        if not properties.exists():
+            base_properties = [
+                {
+                    "name": "Riverside Apartments",
+                    "address_line1": "1400 Riverside Drive",
+                    "city": "Knoxville",
+                    "state": "TN",
+                    "zip_code": "37918",
+                },
+                {
+                    "name": "Downtown Lofts",
+                    "address_line1": "2302 Market Street",
+                    "city": "Knoxville",
+                    "state": "TN",
+                    "zip_code": "37902",
+                },
+                {
+                    "name": "Oakwood Townhomes",
+                    "address_line1": "860 Oakwood Ct",
+                    "city": "Knoxville",
+                    "state": "TN",
+                    "zip_code": "37916",
+                },
+            ]
+            for property_payload in base_properties:
+                Property.objects.get_or_create(
+                    organization=organization,
+                    name=property_payload["name"],
+                    defaults={
+                        "address_line1": property_payload["address_line1"],
+                        "city": property_payload["city"],
+                        "state": property_payload["state"],
+                        "zip_code": property_payload["zip_code"],
+                        "property_type": Property.PROPERTY_TYPE_RESIDENTIAL,
+                        "description": "Seeded demo property",
+                    },
+                )
+            properties = Property.objects.filter(organization=organization)
+
+        units = Unit.objects.filter(organization=organization)
+        if not units.exists():
+            seed_rents = [Decimal("1250"), Decimal("1450"), Decimal("1700"), Decimal("2100")]
+            for property_obj in properties[:3]:
+                for unit_num in range(1, 4):
+                    rent_index = (property_obj.id + unit_num) % len(seed_rents)
+                    Unit.objects.create(
+                        property=property_obj,
+                        organization=organization,
+                        unit_number=f"{unit_num * 100}",
+                        bedrooms=min(3, unit_num + 1),
+                        bathrooms=Decimal("1.0"),
+                        square_feet=850 + (unit_num * 60),
+                        rent_amount=self._money(seed_rents[rent_index]),
+                        is_available=(unit_num % 2 == 0),
+                        is_listed=True,
+                        listing_title=f"{property_obj.name} Unit {unit_num * 100}",
+                    )
+            units = Unit.objects.filter(organization=organization)
+
+        tenants = Tenant.objects.filter(organization=organization)
+        if not tenants.exists():
+            tenant_names = [
+                ("Olivia", "Walker"),
+                ("Marcus", "Hale"),
+                ("Renee", "Price"),
+                ("David", "Gomez"),
+                ("Ava", "Bennet"),
+                ("Noah", "Kim"),
+                ("Ivy", "Morgan"),
+                ("Liam", "Santos"),
+                ("Tara", "Fields"),
+                ("Eli", "Nguyen"),
+                ("Clara", "Patel"),
+                ("Nate", "Reed"),
+            ]
+            for idx, (first_name, last_name) in enumerate(tenant_names, start=1):
+                Tenant.objects.get_or_create(
+                    organization=organization,
+                    first_name=first_name,
+                    last_name=last_name,
+                    email=f"{first_name.lower()}.{last_name.lower()}@example.com",
+                    defaults={
+                        "phone": f"865-555-{9000 + idx:04d}",
+                        "date_of_birth": date(1980 + (idx % 18), ((idx % 11) + 1), ((idx % 27) + 1),
+                        ),
+                    },
+                )
+            tenants = Tenant.objects.filter(organization=organization)
+
+        leases = Lease.objects.filter(organization=organization)
+        if not leases.filter(is_active=True).exists():
+            active_units = units.filter(is_available=False)
+            if not active_units.exists():
+                active_units = units
+            start = date(2025, 9, 1)
+            end = date(2026, 8, 31)
+            tenant_pool = list(Tenant.objects.filter(organization=organization))
+            for idx, unit in enumerate(active_units):
+                if unit.is_available:
+                    unit.is_available = False
+                    unit.save(update_fields=["is_available"])
+                tenant = tenant_pool[idx % len(tenant_pool)]
+                Lease.objects.create(
+                    unit=unit,
+                    tenant=tenant,
+                    organization=organization,
+                    start_date=start,
+                    end_date=end,
+                    monthly_rent=self._money(unit.rent_amount),
+                    security_deposit=self._money(unit.rent_amount * Decimal("1")),
+                    signature_status=Lease.SIGNATURE_SIGNED,
+                    tenant_signature="Seeded tenant signature",
+                    landlord_signature="Seeded landlord signature",
+                    is_active=True,
+                    renewal_status=Lease.RENEWAL_NONE,
+                )
+            leases = Lease.objects.filter(organization=organization)
+
+        return properties, units, tenants, leases
+
+    def _create_journal_entry(self, organization, actor, memo, entry_date, source_type, source_id, lines):
+        if not lines:
+            raise CommandError(f"No journal lines provided for: {memo}")
+
+        debit = self._money(sum(line["debit"] for line in lines))
+        credit = self._money(sum(line["credit"] for line in lines))
+        if debit != credit:
+            raise CommandError(f"Unbalanced journal entry for {memo}: {debit} vs {credit}")
+
+        entry, created = JournalEntry.objects.get_or_create(
+            organization=organization,
+            memo=memo,
+            entry_date=entry_date,
+            source_type=source_type,
+            source_id=source_id,
+            defaults={
+                "status": JournalEntry.STATUS_POSTED,
+                "created_by": actor,
+                "posted_at": timezone.now(),
+            },
+        )
+
+        if entry.status != JournalEntry.STATUS_POSTED:
+            entry.status = JournalEntry.STATUS_POSTED
+            entry.posted_at = timezone.now()
+            entry.created_by = actor
+            entry.save(update_fields=["status", "posted_at", "created_by"])
+
+        JournalEntryLine.objects.filter(journal_entry=entry).delete()
+        for line in lines:
+            JournalEntryLine.objects.create(
+                journal_entry=entry,
+                organization=organization,
+                account=line["account"],
+                debit_amount=self._money(line["debit"]),
+                credit_amount=self._money(line["credit"]),
+                description=line.get("description", memo),
+                property=line.get("property"),
+                unit=line.get("unit"),
+                tenant=line.get("tenant"),
+                lease=line.get("lease"),
+            )
+
+        return entry, created
+
+    def _seed_rent_and_ledger(self, organization, actor, active_leases, months, collected_by_property_month):
+        account_ar = self._resolve_chart_account(organization, "1100")
+        account_rent = self._resolve_chart_account(organization, "4100")
+        account_operating = self._resolve_chart_account(organization, "1020")
+
+        if not account_ar or not account_rent or not account_operating:
+            raise CommandError("Core rent journal accounts not available.")
+
+        late_fees_created = 0
+        journal_count = 0
+        ledger_count = 0
+
+        for lease in active_leases:
+            for month_index, month_start in enumerate(months):
+                charge_date = month_start + timedelta(days=5)
+                charge_memo = f"Rent charge - {lease.unit.unit_number} {month_start:%b %Y}"
+                charge_source_id = int(f"{lease.id:04d}{month_start.year:04d}{month_start.month:02d}1")
+                entry, created = self._create_journal_entry(
+                    organization=organization,
+                    actor=actor,
+                    memo=charge_memo,
+                    entry_date=charge_date,
+                    source_type="seed_accounting_data",
+                    source_id=charge_source_id,
+                    lines=[
+                        {
+                            "account": account_ar,
+                            "debit": lease.monthly_rent,
+                            "credit": Decimal("0.00"),
+                            "description": charge_memo,
+                            "property": lease.unit.property,
+                            "unit": lease.unit,
+                            "tenant": lease.tenant,
+                            "lease": lease,
+                        },
+                        {
+                            "account": account_rent,
+                            "debit": Decimal("0.00"),
+                            "credit": lease.monthly_rent,
+                            "description": charge_memo,
+                            "property": lease.unit.property,
+                            "unit": lease.unit,
+                            "tenant": lease.tenant,
+                            "lease": lease,
+                        },
+                    ],
+                )
+                journal_count += int(created)
+
+                _, created = RentLedgerEntry.objects.get_or_create(
+                    lease=lease,
+                    organization=organization,
+                    entry_type=RentLedgerEntry.TYPE_CHARGE,
+                    description=charge_memo,
+                    date=charge_date,
+                    defaults={
+                        "amount": lease.monthly_rent,
+                        "balance": Decimal("0.00"),
+                    },
+                )
+                ledger_count += int(created)
+
+                payment_amount = self._calc_rent_payment(lease.monthly_rent, lease.id, month_index)
+                if payment_amount > 0:
+                    payment_memo = f"Rent payment - {lease.unit.unit_number} {month_start:%b %Y}"
+                    payment_source_id = int(f"{lease.id:04d}{month_start.year:04d}{month_start.month:02d}2")
+                    payment_entry, payment_created = self._create_journal_entry(
+                        organization=organization,
+                        actor=actor,
+                        memo=payment_memo,
+                        entry_date=charge_date + timedelta(days=3),
+                        source_type="seed_accounting_data",
+                        source_id=payment_source_id,
+                        lines=[
+                            {
+                                "account": account_operating,
+                                "debit": payment_amount,
+                                "credit": Decimal("0.00"),
+                                "description": payment_memo,
+                                "property": lease.unit.property,
+                                "unit": lease.unit,
+                                "tenant": lease.tenant,
+                                "lease": lease,
+                            },
+                            {
+                                "account": account_ar,
+                                "debit": Decimal("0.00"),
+                                "credit": payment_amount,
+                                "description": payment_memo,
+                                "property": lease.unit.property,
+                                "unit": lease.unit,
+                                "tenant": lease.tenant,
+                                "lease": lease,
+                            },
+                        ],
+                    )
+                    journal_count += int(payment_created)
+                    collected_by_property_month[
+                        (lease.unit.property_id, month_start)
+                    ] += payment_amount
+
+                    _, created = RentLedgerEntry.objects.get_or_create(
+                        lease=lease,
+                        organization=organization,
+                        entry_type=RentLedgerEntry.TYPE_PAYMENT,
+                        description=payment_memo,
+                        date=charge_date + timedelta(days=3),
+                        defaults={
+                            "amount": -payment_amount,
+                            "balance": Decimal("0.00"),
+                        },
+                    )
+                    ledger_count += int(created)
+
+                elif late_fees_created < 2:
+                    late_amount = self._money(Decimal("75.00"))
+                    late_memo = f"Late fee - {lease.unit.unit_number} {month_start:%b %Y}"
+                    late_source_id = int(f"{lease.id:04d}{month_start.year:04d}{month_start.month:02d}3")
+                    account_late = self._resolve_chart_account(
+                        organization,
+                        "4200",
+                        ["Late Fee Income"],
+                    )
+                    if account_late:
+                        late_entry, late_entry_created = self._create_journal_entry(
+                            organization=organization,
+                            actor=actor,
+                            memo=late_memo,
+                            entry_date=charge_date + timedelta(days=7),
+                            source_type="seed_accounting_data_late",
+                            source_id=late_source_id,
+                            lines=[
+                                {
+                                    "account": account_ar,
+                                    "debit": late_amount,
+                                    "credit": Decimal("0.00"),
+                                    "description": late_memo,
+                                    "property": lease.unit.property,
+                                    "unit": lease.unit,
+                                    "tenant": lease.tenant,
+                                    "lease": lease,
+                                },
+                                {
+                                    "account": account_late,
+                                    "debit": Decimal("0.00"),
+                                    "credit": late_amount,
+                                    "description": late_memo,
+                                    "property": lease.unit.property,
+                                    "unit": lease.unit,
+                                    "tenant": lease.tenant,
+                                    "lease": lease,
+                                },
+                            ],
+                        )
+                        journal_count += int(late_entry_created)
+
+                        _, created = RentLedgerEntry.objects.get_or_create(
+                            lease=lease,
+                            organization=organization,
+                            entry_type=RentLedgerEntry.TYPE_LATE_FEE,
+                            description=late_memo,
+                            date=charge_date + timedelta(days=7),
+                            defaults={
+                                "amount": late_amount,
+                                "balance": Decimal("0.00"),
+                            },
+                        )
+                        ledger_count += int(created)
+                        late_fees_created += 1
+
+            recalculate_lease_balances(lease.id)
+
+        return journal_count, ledger_count
+
+    def _calc_rent_payment(self, rent_amount, lease_id, month_index):
+        marker = (lease_id + month_index) % 6
+        if marker == 0:
+            return Decimal("0.00")
+        if marker == 3:
+            return self._money(rent_amount * Decimal("0.60"))
+        return rent_amount
+
+    def _seed_property_expenses(
+        self,
+        organization,
+        actor,
+        properties,
+        months,
+        collected_by_property_month,
+    ):
+        account_mortgage = self._resolve_chart_account(organization, "5300", ["Mortgage Interest"])
+        account_insurance = self._resolve_chart_account(organization, "5200", ["Insurance"])
+        account_repairs = self._resolve_chart_account(organization, "5100", ["Repairs & Maintenance"])
+        account_mgmt = self._resolve_chart_account(organization, "5400", ["Management Fees"])
+        account_util = self._resolve_chart_account(organization, "5500", ["Utilities"])
+        account_operating = self._resolve_chart_account(organization, "1020")
+
+        if not account_operating:
+            raise CommandError("Missing operating account 1020.")
+
+        journal_count = 0
+        for property_obj in properties:
+            for month_start in months:
+                month_end_anchor = month_start + timedelta(days=1)
+                base_description = f"{property_obj.name} {month_start:%b %Y}"
+                mortgage_amount = self._money(Decimal("3500.00") + (property_obj.id * Decimal("6.00")))
+                if account_mortgage:
+                    mortgage_entry, created = self._create_journal_entry(
+                        organization=organization,
+                        actor=actor,
+                        memo=f"Mortgage interest - {base_description}",
+                        entry_date=month_end_anchor,
+                        source_type="seed_accounting_data_expense",
+                        source_id=int(f"53{property_obj.id:02d}{month_start.month}{month_start.year}"),
+                        lines=[
+                            {
+                                "account": account_mortgage,
+                                "debit": mortgage_amount,
+                                "credit": Decimal("0.00"),
+                                "description": "Monthly mortgage interest",
+                                "property": property_obj,
+                            },
+                            {
+                                "account": account_operating,
+                                "debit": Decimal("0.00"),
+                                "credit": mortgage_amount,
+                                "description": "Mortgage payment from operating",
+                                "property": property_obj,
+                            },
+                        ],
+                    )
+                    journal_count += int(created)
+
+                if account_insurance:
+                    insurance_amount = self._money(Decimal("200.00") + (property_obj.id * Decimal("12.00")))
+                    insurance_entry, created = self._create_journal_entry(
+                        organization=organization,
+                        actor=actor,
+                        memo=f"Insurance - {base_description}",
+                        entry_date=month_end_anchor + timedelta(days=1),
+                        source_type="seed_accounting_data_expense",
+                        source_id=int(f"52{property_obj.id:02d}{month_start.month}{month_start.year}"),
+                        lines=[
+                            {
+                                "account": account_insurance,
+                                "debit": insurance_amount,
+                                "credit": Decimal("0.00"),
+                                "description": "Monthly property insurance",
+                                "property": property_obj,
+                            },
+                            {
+                                "account": account_operating,
+                                "debit": Decimal("0.00"),
+                                "credit": insurance_amount,
+                                "description": "Insurance payment",
+                                "property": property_obj,
+                            },
+                        ],
+                    )
+                    journal_count += int(created)
+
+                if account_repairs and ((property_obj.id + month_start.month) % 3 == 0):
+                    repair_amount = self._money(Decimal("150.00") + Decimal(property_obj.id * 28))
+                    repair_entry, created = self._create_journal_entry(
+                        organization=organization,
+                        actor=actor,
+                        memo=f"Repairs - {base_description}",
+                        entry_date=month_end_anchor + timedelta(days=2),
+                        source_type="seed_accounting_data_expense",
+                        source_id=int(f"51{property_obj.id:02d}{month_start.month}{month_start.year}"),
+                        lines=[
+                            {
+                                "account": account_repairs,
+                                "debit": repair_amount,
+                                "credit": Decimal("0.00"),
+                                "description": "Repairs and maintenance",
+                                "property": property_obj,
+                            },
+                            {
+                                "account": account_operating,
+                                "debit": Decimal("0.00"),
+                                "credit": repair_amount,
+                                "description": "Repairs payment",
+                                "property": property_obj,
+                            },
+                        ],
+                    )
+                    journal_count += int(created)
+
+                if account_mgmt:
+                    collected = collected_by_property_month.get((property_obj.id, month_start), Decimal("0.00"))
+                    if collected > 0:
+                        management_fee = self._money(collected * Decimal("0.08"))
+                        mgmt_entry, created = self._create_journal_entry(
+                            organization=organization,
+                            actor=actor,
+                            memo=f"Management fee - {base_description}",
+                            entry_date=month_end_anchor + timedelta(days=3),
+                            source_type="seed_accounting_data_expense",
+                            source_id=int(f"54{property_obj.id:02d}{month_start.month}{month_start.year}"),
+                            lines=[
+                                {
+                                    "account": account_mgmt,
+                                    "debit": management_fee,
+                                    "credit": Decimal("0.00"),
+                                    "description": "Management fee accrual",
+                                    "property": property_obj,
+                                },
+                                {
+                                    "account": account_operating,
+                                    "debit": Decimal("0.00"),
+                                    "credit": management_fee,
+                                    "description": "Management fee payout",
+                                    "property": property_obj,
+                                },
+                            ],
+                        )
+                        journal_count += int(created)
+
+                if account_util:
+                    utilities_amount = self._money(Decimal("120.00") + Decimal((property_obj.id * 14) % 180))
+                    utilities_entry, created = self._create_journal_entry(
+                        organization=organization,
+                        actor=actor,
+                        memo=f"Utilities - {base_description}",
+                        entry_date=month_end_anchor + timedelta(days=4),
+                        source_type="seed_accounting_data_expense",
+                        source_id=int(f"55{property_obj.id:02d}{month_start.month}{month_start.year}"),
+                        lines=[
+                            {
+                                "account": account_util,
+                                "debit": utilities_amount,
+                                "credit": Decimal("0.00"),
+                                "description": "Property utilities",
+                                "property": property_obj,
+                            },
+                            {
+                                "account": account_operating,
+                                "debit": Decimal("0.00"),
+                                "credit": utilities_amount,
+                                "description": "Utilities payment",
+                                "property": property_obj,
+                            },
+                        ],
+                    )
+                    journal_count += int(created)
+
+        return journal_count
+
+    def _seed_transfer_entries(self, organization, actor, property_obj):
+        if not property_obj:
+            return 0
+
+        account_operating = self._resolve_chart_account(organization, "1020")
+        account_security = self._resolve_chart_account(
+            organization, "1030", ["Security Deposit Account"]
+        )
+        if not account_operating or not account_security:
+            return 0
+
+        journal_count = 0
+        transfer_values = [self._money(Decimal("500.00")), self._money(Decimal("325.00"))]
+        for idx, amount in enumerate(transfer_values, start=1):
+            entry, created = self._create_journal_entry(
+                organization=organization,
+                actor=actor,
+                memo=f"Deposit transfer {idx}",
+                entry_date=date(2026, 2, 20) - timedelta(days=idx),
+                source_type="seed_accounting_data_transfer",
+                source_id=7000 + idx,
+                lines=[
+                    {
+                        "account": account_security,
+                        "debit": amount,
+                        "credit": Decimal("0.00"),
+                        "description": "Deposit movement",
+                        "property": property_obj,
+                    },
+                    {
+                        "account": account_operating,
+                        "debit": Decimal("0.00"),
+                        "credit": amount,
+                        "description": "Deposit movement",
+                        "property": property_obj,
+                    },
+                ],
+            )
+            journal_count += int(created)
+
+        return journal_count
+
+    def _seed_reversal_entry(self, organization, actor, property_obj):
+        if not property_obj:
+            return 0
+
+        account_mgmt = self._resolve_chart_account(organization, "5400", ["Management Fees"])
+        account_operating = self._resolve_chart_account(organization, "1020")
+        if not account_mgmt or not account_operating:
+            return 0
+
+        source_entry, source_created = self._create_journal_entry(
+            organization=organization,
+            actor=actor,
+            memo="Reversible management fee",
+            entry_date=date(2026, 1, 15),
+            source_type="seed_accounting_data_reversal",
+            source_id=9001,
+            lines=[
+                {
+                    "account": account_mgmt,
+                    "debit": self._money(Decimal("150.00")),
+                    "credit": Decimal("0.00"),
+                    "description": "Original fee entry",
+                    "property": property_obj,
+                },
+                {
+                    "account": account_operating,
+                    "debit": Decimal("0.00"),
+                    "credit": self._money(Decimal("150.00")),
+                    "description": "Original fee cash",
+                    "property": property_obj,
+                },
+            ],
+        )
+
+        reversal, reversal_created = self._create_journal_entry(
+            organization=organization,
+            actor=actor,
+            memo="Reversal for management fee",
+            entry_date=date(2026, 1, 16),
+            source_type="seed_accounting_data_reversal",
+            source_id=9002,
+            lines=[
+                {
+                    "account": account_operating,
+                    "debit": self._money(Decimal("150.00")),
+                    "credit": Decimal("0.00"),
+                    "description": "Reversal cash",
+                    "property": property_obj,
+                },
+                {
+                    "account": account_mgmt,
+                    "debit": Decimal("0.00"),
+                    "credit": self._money(Decimal("150.00")),
+                    "description": "Reversal management fee",
+                    "property": property_obj,
+                },
+            ],
+        )
+        if source_entry.status != JournalEntry.STATUS_REVERSED:
+            source_entry.status = JournalEntry.STATUS_REVERSED
+            source_entry.reversed_by = reversal
+            source_entry.save(update_fields=["status", "reversed_by"])
+        if reversal.status != JournalEntry.STATUS_REVERSED:
+            reversal.status = JournalEntry.STATUS_REVERSED
+            reversal.save(update_fields=["status"])
+
+        return int(source_created) + int(reversal_created)
+
+    def _seed_voided_draft_entry(self, organization, actor, property_obj):
+        if not property_obj:
+            return 0
+
+        account_operating = self._resolve_chart_account(organization, "1020")
+        account_security = self._resolve_chart_account(organization, "2020", ["Security Deposits Held"])
+        if not account_operating or not account_security:
+            return 0
+
+        entry, created = JournalEntry.objects.get_or_create(
+            organization=organization,
+            memo="Voided draft security transfer",
+            entry_date=date(2026, 2, 12),
+            source_type="seed_accounting_data_void",
+            source_id=9101,
+            defaults={
+                "status": JournalEntry.STATUS_DRAFT,
+                "created_by": actor,
+            },
+        )
+        if entry.status != JournalEntry.STATUS_VOIDED:
+            entry.status = JournalEntry.STATUS_VOIDED
+            entry.save(update_fields=["status"])
+
+        JournalEntryLine.objects.filter(journal_entry=entry).delete()
+        amount = self._money(Decimal("250.00"))
+        JournalEntryLine.objects.create(
+            journal_entry=entry,
+            organization=organization,
+            account=account_operating,
+            debit_amount=amount,
+            credit_amount=Decimal("0.00"),
+            description="Voided draft transfer out",
+            property=property_obj,
+        )
+        JournalEntryLine.objects.create(
+            journal_entry=entry,
+            organization=organization,
+            account=account_security,
+            debit_amount=Decimal("0.00"),
+            credit_amount=amount,
+            description="Voided draft transfer in",
+            property=property_obj,
+        )
+        return int(created) if created else 1
+
+    def _seed_legacy_transactions(self, organization, actor):
+        created = 0
+        seed_entries = JournalEntry.objects.filter(
+            organization=organization,
+            source_type__startswith="seed_accounting_data",
+        ).order_by("entry_date")[:8]
+
+        for index, entry in enumerate(seed_entries):
+            if Transaction.objects.filter(journal_entry=entry).exists():
+                continue
+            first_line = entry.lines.order_by("id").first()
+            if not first_line or not first_line.account:
+                continue
+
+            if first_line.debit_amount > Decimal("0.00"):
+                transaction_type = Transaction.TYPE_EXPENSE
+                amount = first_line.debit_amount
+            else:
+                transaction_type = Transaction.TYPE_INCOME
+                amount = first_line.credit_amount
+
+            Transaction.objects.create(
+                organization=organization,
+                transaction_type=transaction_type,
+                category=first_line.account,
+                journal_entry=entry,
+                amount=amount,
+                date=entry.entry_date,
+                description=f"Seeded legacy transaction {index + 1}",
+                property=first_line.property,
+                unit=first_line.unit,
+                tenant=first_line.tenant,
+                lease=first_line.lease,
+                created_by=actor,
+            )
+            created += 1
+
+        return created
+
+    def _seed_accounting_periods(self, organization, actor):
+        periods = [
+            (date(2025, 9, 1), date(2025, 9, 30), True),
+            (date(2026, 2, 1), date(2026, 2, 28), False),
+        ]
+        created_count = 0
+        for period_start, period_end, locked in periods:
+            period, created = AccountingPeriod.objects.get_or_create(
+                organization=organization,
+                period_start=period_start,
+                period_end=period_end,
+                defaults={
+                    "is_locked": locked,
+                    "locked_by": actor if locked else None,
+                    "locked_at": timezone.now() if locked else None,
+                },
+            )
+            updates = []
+            if period.is_locked != locked:
+                period.is_locked = locked
+                updates.append("is_locked")
+            if locked and period.locked_by_id != actor.id:
+                period.locked_by = actor
+                period.locked_at = timezone.now()
+                updates += ["locked_by", "locked_at"]
+            if updates:
+                period.save(update_fields=updates)
+            if created:
+                created_count += 1
+
+        return created_count

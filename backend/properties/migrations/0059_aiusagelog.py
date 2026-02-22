@@ -12,24 +12,4 @@ class Migration(migrations.Migration):
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
-    operations = [
-        migrations.CreateModel(
-            name='AIUsageLog',
-            fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('provider', models.CharField(choices=[('anthropic', 'Anthropic'), ('openai', 'OpenAI')], max_length=20)),
-                ('model', models.CharField(max_length=50)),
-                ('feature', models.CharField(choices=[('chat', 'Chat'), ('scan_enhance', 'Scan Enhancement'), ('skill_execution', 'Skill Execution')], max_length=50)),
-                ('input_tokens', models.IntegerField(default=0)),
-                ('output_tokens', models.IntegerField(default=0)),
-                ('total_tokens', models.IntegerField(default=0)),
-                ('estimated_cost_usd', models.DecimalField(decimal_places=6, default=0, max_digits=10)),
-                ('created_at', models.DateTimeField(auto_now_add=True)),
-                ('organization', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='ai_usage_logs', to='properties.organization')),
-                ('user', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, to=settings.AUTH_USER_MODEL)),
-            ],
-            options={
-                'ordering': ['-created_at'],
-            },
-        ),
-    ]
+    operations = []

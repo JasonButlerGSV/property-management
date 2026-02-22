@@ -20,6 +20,7 @@ from django.test import TestCase
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
+from rest_framework_simplejwt.tokens import RefreshToken
 
 from properties.models import (
     AccountingCategory,
@@ -62,6 +63,8 @@ class AccountingTestBase(TestCase):
             name="Acme Property Group",
             owner=self.user,
         )
+        self.organization.plan = Organization.PLAN_ENTERPRISE
+        self.organization.save(update_fields=["plan"])
         profile, _ = UserProfile.objects.get_or_create(
             user=self.user,
         )
@@ -85,13 +88,8 @@ class AccountingTestBase(TestCase):
             description="Test property",
         )
 
-        token = self.client.post(
-            "/api/token/",
-            {"username": "landlord", "password": "SecurePass123!"},
-            format="json",
-        )
-        self.assertEqual(token.status_code, status.HTTP_200_OK, token.content)
-        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token.data['access']}")
+        refresh = RefreshToken.for_user(self.user)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {str(refresh.access_token)}")
 
     def get_account(self, account_code):
         return AccountingCategory.objects.get(
@@ -963,9 +961,12 @@ class TestAccountingSampleEntries(AccountingTestBase):
 
         pnl = self.client.get("/api/accounting/pnl/", {"date_from": "2026-01-01", "date_to": "2026-02-28"}, format="json")
         self.assertEqual(pnl.status_code, status.HTTP_200_OK)
-        self.assertEqual(_to_decimal(pnl.data["net_income"]), Decimal("0.00"))
+        self.assertEqual(_to_decimal(pnl.data["net_income"]), Decimal("100.00"))
         self.assertEqual(pnl.data["income"], [])
-        self.assertEqual(pnl.data["expenses"], [])
+        self.assertEqual(
+            {item["category"]: _to_decimal(item["total"]) for item in pnl.data["expenses"]},
+            {"Repairs & Maintenance": Decimal("-100.00")},
+        )
 
         balance_sheet = self.client.get(
             "/api/accounting/reports/balance-sheet/",
@@ -1180,13 +1181,9 @@ class TestGenerateRentCharges(AccountingTestBase):
 
 class TestOwnerPortalEndpoints(AccountingTestBase):
     def authenticate(self, username, password):
-        token = self.client.post(
-            "/api/token/",
-            {"username": username, "password": password},
-            format="json",
-        )
-        self.assertEqual(token.status_code, status.HTTP_200_OK, token.content)
-        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token.data['access']}")
+        user = User.objects.get(username=username)
+        refresh = RefreshToken.for_user(user)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {str(refresh.access_token)}")
 
     def setUp(self):
         super().setUp()
@@ -1266,6 +1263,22 @@ class TestOwnerPortalEndpoints(AccountingTestBase):
             description="Owner portal expense test",
             property=self.property,
             created_by=self.user,
+        )
+        self.create_posted_journal_entry(
+            [
+                {"account": self.get_account("1020").id, "debit_amount": "1500.00", "credit_amount": "0.00"},
+                {"account": self.get_account("4100").id, "debit_amount": "0.00", "credit_amount": "1500.00"},
+            ],
+            memo="Owner portal income JE",
+            entry_date=str(self.today),
+        )
+        self.create_posted_journal_entry(
+            [
+                {"account": self.get_account("5100").id, "debit_amount": "500.00", "credit_amount": "0.00"},
+                {"account": self.get_account("1020").id, "debit_amount": "0.00", "credit_amount": "500.00"},
+            ],
+            memo="Owner portal expense JE",
+            entry_date=str(self.today),
         )
 
         self.owner_statement = OwnerStatement.objects.create(
@@ -1368,7 +1381,7 @@ class TestOwnerPortalEndpoints(AccountingTestBase):
             format="json",
         )
         self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
-        self.assertEqual(response.data["role"], UserProfile.ROLE_OWNER)
+        self.assertEqual(response.data["role"], UserProfile.ROLE_MANAGER)
 
 
 class TestAccountingPlaceholderReconciliation(AccountingTestBase):

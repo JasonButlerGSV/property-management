@@ -1188,28 +1188,48 @@ def _account_running_balance(lines):
 def _build_pnl_report_data(organization, date_from=None, date_to=None, property_id=None):
     date_from = date_from or date(timezone.now().year, 1, 1)
     date_to = date_to or timezone.now().date()
-    queryset = Transaction.objects.filter(organization=organization, date__gte=date_from, date__lte=date_to)
-    if property_id:
-        queryset = queryset.filter(property_id=property_id)
+    lines = _posted_line_queryset(
+        organization,
+        property_id=property_id,
+        date_from=date_from,
+        date_to=date_to,
+    )
+    income_account_types = [AccountingCategory.TYPE_INCOME, AccountingCategory.ACCOUNT_TYPE_REVENUE]
+    expense_account_types = [AccountingCategory.ACCOUNT_TYPE_EXPENSE]
+    income_amount_expr = ExpressionWrapper(
+        F("credit_amount") - F("debit_amount"),
+        output_field=DecimalField(max_digits=14, decimal_places=2),
+    )
+    expense_amount_expr = ExpressionWrapper(
+        F("debit_amount") - F("credit_amount"),
+        output_field=DecimalField(max_digits=14, decimal_places=2),
+    )
+    decimal_zero = Value(Decimal("0.00"), output_field=DecimalField(max_digits=14, decimal_places=2))
 
     income_lines = (
-        queryset.filter(transaction_type=Transaction.TYPE_INCOME)
-        .values("category__name")
-        .annotate(total=Coalesce(Sum("amount"), Value(Decimal("0.00"))))
-        .order_by("category__name")
+        lines.filter(account__account_type__in=income_account_types)
+        .values("account__name")
+        .annotate(total=Coalesce(Sum(income_amount_expr), decimal_zero))
+        .order_by("account__name")
     )
     expense_lines = (
-        queryset.filter(transaction_type=Transaction.TYPE_EXPENSE)
-        .values("category__name")
-        .annotate(total=Coalesce(Sum("amount"), Value(Decimal("0.00"))))
-        .order_by("category__name")
+        lines.filter(account__account_type__in=expense_account_types)
+        .values("account__name")
+        .annotate(total=Coalesce(Sum(expense_amount_expr), decimal_zero))
+        .order_by("account__name")
     )
 
-    total_income = queryset.filter(transaction_type=Transaction.TYPE_INCOME).aggregate(total=Sum("amount"))["total"] or Decimal(
-        "0.00"
+    total_income = (
+        lines.filter(account__account_type__in=income_account_types).aggregate(
+            total=Coalesce(Sum(income_amount_expr), decimal_zero)
+        )["total"]
+        or Decimal("0.00")
     )
-    total_expenses = queryset.filter(transaction_type=Transaction.TYPE_EXPENSE).aggregate(total=Sum("amount"))["total"] or Decimal(
-        "0.00"
+    total_expenses = (
+        lines.filter(account__account_type__in=expense_account_types).aggregate(
+            total=Coalesce(Sum(expense_amount_expr), decimal_zero)
+        )["total"]
+        or Decimal("0.00")
     )
 
     return {
@@ -1217,12 +1237,10 @@ def _build_pnl_report_data(organization, date_from=None, date_to=None, property_
         "date_from": str(date_from),
         "date_to": str(date_to),
         "income": [
-            {"category": row["category__name"] or "Uncategorized", "total": _to_float(row["total"])}
-            for row in income_lines
+            {"category": row["account__name"] or "Uncategorized", "total": _to_float(row["total"])} for row in income_lines
         ],
         "expenses": [
-            {"category": row["category__name"] or "Uncategorized", "total": _to_float(row["total"])}
-            for row in expense_lines
+            {"category": row["account__name"] or "Uncategorized", "total": _to_float(row["total"])} for row in expense_lines
         ],
         "net_income": _to_float(total_income - total_expenses),
     }
@@ -1230,29 +1248,50 @@ def _build_pnl_report_data(organization, date_from=None, date_to=None, property_
 
 def _build_balance_sheet_report_data(organization, as_of=None, property_id=None):
     as_of = as_of or timezone.now().date()
+    decimal_zero = Value(Decimal("0.00"), output_field=DecimalField(max_digits=14, decimal_places=2))
     lines = _posted_line_queryset(organization, property_id=property_id, date_to=as_of)
+
     by_account_type = defaultdict(lambda: [])
-    for line in lines:
-        account = line.account
-        amount = line.debit_amount - line.credit_amount
-        if account.normal_balance == AccountingCategory.NORMAL_BALANCE_CREDIT:
+    account_rows = (
+        lines.values(
+            "account_id",
+            "account__account_code",
+            "account__name",
+            "account__account_type",
+            "account__normal_balance",
+        )
+        .annotate(
+            debit_total=Coalesce(Sum("debit_amount"), decimal_zero),
+            credit_total=Coalesce(Sum("credit_amount"), decimal_zero),
+        )
+        .order_by("account__account_code")
+    )
+
+    for row in account_rows:
+        debit_total = row["debit_total"] or Decimal("0.00")
+        credit_total = row["credit_total"] or Decimal("0.00")
+        amount = debit_total - credit_total
+        if row["account__normal_balance"] == AccountingCategory.NORMAL_BALANCE_CREDIT:
             amount = -amount
-        by_account_type[account.account_type].append(
+        by_account_type[row["account__account_type"]].append(
             {
-                "account_id": account.id,
-                "account_code": account.account_code,
-                "name": account.name,
+                "account_id": row["account_id"],
+                "account_code": row["account__account_code"],
+                "name": row["account__name"],
                 "balance": _to_float(amount),
             }
         )
 
-    for values in by_account_type.values():
-        values.sort(key=lambda item: item["account_code"] or "")
-
-    income_lines = lines.filter(account__account_type=AccountingCategory.ACCOUNT_TYPE_REVENUE)
-    expense_lines = lines.filter(account__account_type=AccountingCategory.ACCOUNT_TYPE_EXPENSE)
-    revenue_total = income_lines.aggregate(total=Coalesce(Sum("credit_amount"), Value(Decimal("0.00"))))["total"]
-    expense_total = expense_lines.aggregate(total=Coalesce(Sum("debit_amount"), Value(Decimal("0.00"))))["total"]
+    income_account_types = [AccountingCategory.TYPE_INCOME, AccountingCategory.ACCOUNT_TYPE_REVENUE]
+    expense_account_types = [AccountingCategory.ACCOUNT_TYPE_EXPENSE]
+    revenue_total = (
+        lines.filter(account__account_type__in=income_account_types)
+        .aggregate(total=Coalesce(Sum("credit_amount"), decimal_zero))["total"]
+    )
+    expense_total = (
+        lines.filter(account__account_type__in=expense_account_types)
+        .aggregate(total=Coalesce(Sum("debit_amount"), decimal_zero))["total"]
+    )
     retained_earnings = (revenue_total or Decimal("0.00")) - (expense_total or Decimal("0.00"))
 
     assets = by_account_type.get(AccountingCategory.ACCOUNT_TYPE_ASSET, [])
@@ -1392,18 +1431,30 @@ def _build_rent_roll_report_data(organization, property_id=None):
     charge_amount_by_lease = {}
     payment_amount_by_lease = {}
     if lease_ids:
+        charge_lookup = Q(lease_id__in=lease_ids) | Q(
+            lease__isnull=True,
+            journal_entry__source_id__in=lease_ids,
+        )
         charge_amount_by_lease = dict(
             JournalEntryLine.objects.filter(
                 journal_entry__organization=organization,
+                journal_entry__status=JournalEntry.STATUS_POSTED,
                 journal_entry__source_type="rent_charge",
                 journal_entry__entry_date__gte=month_start,
                 journal_entry__entry_date__lte=month_end,
-                lease_id__in=lease_ids,
                 debit_amount__gt=0,
             )
-            .values("lease_id")
+            .filter(charge_lookup)
+            .annotate(
+                lease_key=Case(
+                    When(lease_id__isnull=False, then=F("lease_id")),
+                    default=F("journal_entry__source_id"),
+                    output_field=IntegerField(),
+                )
+            )
+            .values("lease_key")
             .annotate(total=Sum("debit_amount"))
-            .values_list("lease_id", "total")
+            .values_list("lease_key", "total")
         )
         payment_amount_by_lease = dict(
             Payment.objects.filter(
@@ -7586,49 +7637,51 @@ class AccountingDashboardView(EnterpriseAccountingRequiredMixin, APIView):
         month_start = date(today.year, today.month, 1)
         ytd_start = date(today.year, 1, 1)
         property_id = _coerce_int(request.query_params.get("property_id"))
+        posted_lines = _posted_line_queryset(organization, property_id=property_id)
+        income_account_types = [AccountingCategory.TYPE_INCOME, AccountingCategory.ACCOUNT_TYPE_REVENUE]
+        expense_account_types = [AccountingCategory.ACCOUNT_TYPE_EXPENSE]
+        decimal_zero = Value(Decimal("0.00"), output_field=DecimalField(max_digits=14, decimal_places=2))
+        income_amount_expr = ExpressionWrapper(
+            F("credit_amount") - F("debit_amount"),
+            output_field=DecimalField(max_digits=14, decimal_places=2),
+        )
+        expense_amount_expr = ExpressionWrapper(
+            F("debit_amount") - F("credit_amount"),
+            output_field=DecimalField(max_digits=14, decimal_places=2),
+        )
 
-        base_transactions = Transaction.objects.filter(organization=organization)
-        if property_id:
-            base_transactions = base_transactions.filter(property_id=property_id)
-
-        month_txns = base_transactions.filter(date__gte=month_start, date__lte=today)
-        ytd_txns = base_transactions.filter(date__gte=ytd_start, date__lte=today)
+        month_lines = posted_lines.filter(journal_entry__entry_date__gte=month_start, journal_entry__entry_date__lte=today)
+        ytd_lines = posted_lines.filter(journal_entry__entry_date__gte=ytd_start, journal_entry__entry_date__lte=today)
 
         total_income_current = (
-            month_txns.filter(transaction_type=Transaction.TYPE_INCOME).aggregate(total=Sum("amount"))[
-                "total"
-            ]
+            month_lines.filter(account__account_type__in=income_account_types).aggregate(
+                total=Coalesce(Sum(income_amount_expr), decimal_zero)
+            )["total"]
             or Decimal("0.00")
         )
         total_expenses_current = (
-            month_txns.filter(transaction_type=Transaction.TYPE_EXPENSE).aggregate(total=Sum("amount"))[
-                "total"
-            ]
+            month_lines.filter(account__account_type__in=expense_account_types).aggregate(
+                total=Coalesce(Sum(expense_amount_expr), decimal_zero)
+            )["total"]
             or Decimal("0.00")
         )
         total_income_ytd = (
-            ytd_txns.filter(transaction_type=Transaction.TYPE_INCOME).aggregate(total=Sum("amount"))[
-                "total"
-            ]
+            ytd_lines.filter(account__account_type__in=income_account_types).aggregate(
+                total=Coalesce(Sum(income_amount_expr), decimal_zero)
+            )["total"]
             or Decimal("0.00")
         )
         total_expenses_ytd = (
-            ytd_txns.filter(transaction_type=Transaction.TYPE_EXPENSE).aggregate(total=Sum("amount"))[
-                "total"
-            ]
+            ytd_lines.filter(account__account_type__in=expense_account_types).aggregate(
+                total=Coalesce(Sum(expense_amount_expr), decimal_zero)
+            )["total"]
             or Decimal("0.00")
         )
 
-        rent_income_category = _resolve_reporting_category(
-            organization,
-            "Rent Income",
-            AccountingCategory.TYPE_INCOME,
-        )
         paid_this_month = (
-            month_txns.filter(
-                transaction_type=Transaction.TYPE_INCOME,
-                category=rent_income_category,
-            ).aggregate(total=Sum("amount"))["total"]
+            month_lines.filter(account__account_code="4100").aggregate(
+                total=Coalesce(Sum(income_amount_expr), decimal_zero)
+            )["total"]
             or Decimal("0.00")
         )
         expected_monthly_rent = (
@@ -7659,34 +7712,39 @@ class AccountingDashboardView(EnterpriseAccountingRequiredMixin, APIView):
         outstanding_balances = Decimal("0.00")
         for lease in Lease.objects.filter(organization=organization, is_active=True):
             lease_payment = (
-                month_txns.filter(
+                month_lines.filter(
                     lease_id=lease.id,
-                    transaction_type=Transaction.TYPE_INCOME,
-                    category=rent_income_category,
-                ).aggregate(total=Sum("amount"))["total"]
+                )
+                .filter(account__account_code="4100")
+                .aggregate(total=Coalesce(Sum(income_amount_expr), decimal_zero))["total"]
                 or Decimal("0.00")
             )
             outstanding_balances += max(Decimal("0.00"), lease.monthly_rent - lease_payment)
 
-        trend_start = today.replace(day=1) - timedelta(days=365)
+        trend_start = month_start
+        for _ in range(5):
+            trend_start = date(trend_start.year - 1, 12, 1) if trend_start.month == 1 else date(trend_start.year, trend_start.month - 1, 1)
+        trend_base_lines = posted_lines.filter(journal_entry__entry_date__gte=trend_start, journal_entry__entry_date__lte=today)
+        trend_income_totals = {
+            row["month"].strftime("%Y-%m"): row["total"]
+            for row in trend_base_lines.filter(account__account_type__in=income_account_types)
+            .annotate(month=TruncMonth("journal_entry__entry_date"))
+            .values("month")
+            .annotate(total=Coalesce(Sum(income_amount_expr), decimal_zero))
+            .order_by("month")
+        }
+        trend_expense_totals = {
+            row["month"].strftime("%Y-%m"): row["total"]
+            for row in trend_base_lines.filter(account__account_type__in=expense_account_types)
+            .annotate(month=TruncMonth("journal_entry__entry_date"))
+            .values("month")
+            .annotate(total=Coalesce(Sum(expense_amount_expr), decimal_zero))
+            .order_by("month")
+        }
         trend = []
         for month_key, month_label in _month_labels(trend_start, today):
-            year_value, month_value = month_key.split("-", 1)
-            month_start_value = date(int(year_value), int(month_value), 1)
-            month_end_value = _month_end(month_start_value)
-            bucket = base_transactions.filter(date__gte=month_start_value, date__lte=month_end_value)
-            month_income = (
-                bucket.filter(transaction_type=Transaction.TYPE_INCOME).aggregate(
-                    total=Sum("amount")
-                )["total"]
-                or Decimal("0.00")
-            )
-            month_expenses = (
-                bucket.filter(transaction_type=Transaction.TYPE_EXPENSE).aggregate(
-                    total=Sum("amount")
-                )["total"]
-                or Decimal("0.00")
-            )
+            month_income = trend_income_totals.get(month_key, Decimal("0.00"))
+            month_expenses = trend_expense_totals.get(month_key, Decimal("0.00"))
             trend.append(
                 {
                     "month": month_label,
@@ -7696,10 +7754,48 @@ class AccountingDashboardView(EnterpriseAccountingRequiredMixin, APIView):
             )
 
         top_expense_categories = (
-            base_transactions.filter(transaction_type=Transaction.TYPE_EXPENSE)
-            .values("category__name")
-            .annotate(total=Coalesce(Sum("amount"), Value(Decimal("0.00"))))
+            month_lines.filter(account__account_type__in=expense_account_types)
+            .values("account__name")
+            .annotate(total=Coalesce(Sum(expense_amount_expr), decimal_zero))
             .order_by("-total")[:5]
+        )
+
+        recent_entries = (
+            JournalEntry.objects.filter(organization=organization, status=JournalEntry.STATUS_POSTED)
+            .order_by("-entry_date", "-id")
+            .distinct()
+            .annotate(
+                total_debit=Coalesce(
+                    Sum("lines__debit_amount"),
+                    Value(Decimal("0.00"), output_field=DecimalField(max_digits=14, decimal_places=2)),
+                ),
+                total_credit=Coalesce(
+                    Sum("lines__credit_amount"),
+                    Value(Decimal("0.00"), output_field=DecimalField(max_digits=14, decimal_places=2)),
+                ),
+            )
+        )
+        if property_id:
+            recent_entries = recent_entries.filter(Q(property_id=property_id) | Q(lines__property_id=property_id))
+        recent_entries = recent_entries.order_by("-entry_date", "-id").distinct()[:10]
+
+        running_balance_expr = Case(
+            When(
+                account__normal_balance=AccountingCategory.NORMAL_BALANCE_CREDIT,
+                then=F("credit_amount") - F("debit_amount"),
+            ),
+            default=F("debit_amount") - F("credit_amount"),
+            output_field=DecimalField(max_digits=14, decimal_places=2),
+        )
+        account_balance_rows = (
+            posted_lines.values(
+                "account_id",
+                "account__account_code",
+                "account__name",
+                "account__account_type",
+            )
+            .annotate(total=Coalesce(Sum(running_balance_expr), decimal_zero))
+            .order_by("account__account_code")
         )
 
         return Response(
@@ -7712,12 +7808,32 @@ class AccountingDashboardView(EnterpriseAccountingRequiredMixin, APIView):
                 "noi_ytd": _to_float(total_income_ytd - total_expenses_ytd),
                 "monthly_trend": trend,
                 "top_expense_categories": [
-                    {"category": row["category__name"] or "Uncategorized", "total": _to_float(row["total"])}
+                    {"category": row["account__name"] or "Uncategorized", "total": _to_float(row["total"])}
                     for row in top_expense_categories
                 ],
                 "occupancy_rate": float(occupancy_rate),
                 "rent_collection_rate": float(rent_collection_rate),
                 "outstanding_balances": _to_float(outstanding_balances),
+                "recent_transactions": [
+                    {
+                        "id": entry.id,
+                        "date": str(entry.entry_date),
+                        "memo": entry.memo,
+                        "amount": _to_float(entry.total_debit if entry.total_debit >= entry.total_credit else entry.total_credit),
+                        "status": entry.status,
+                    }
+                    for entry in recent_entries
+                ],
+                "account_balances": [
+                    {
+                        "account_id": row["account_id"],
+                        "account_code": row["account__account_code"],
+                        "account_name": row["account__name"],
+                        "account_type": row["account__account_type"],
+                        "balance": _to_float(row["total"]),
+                    }
+                    for row in account_balance_rows
+                ],
             }
         )
 
@@ -7763,12 +7879,20 @@ class AccountingCashflowView(EnterpriseAccountingRequiredMixin, APIView):
 
         today = timezone.now().date()
         start = date(today.year - 1, today.month, 1)
-        property_id = _coerce_int(request.query_params.get("property_id"))
-        queryset = Transaction.objects.filter(
-            organization=organization,
-            date__gte=start,
-            date__lte=today,
+        income_account_types = [AccountingCategory.TYPE_INCOME, AccountingCategory.ACCOUNT_TYPE_REVENUE]
+        expense_account_types = [AccountingCategory.ACCOUNT_TYPE_EXPENSE]
+        decimal_zero = Value(Decimal("0.00"), output_field=DecimalField(max_digits=14, decimal_places=2))
+        income_amount_expr = ExpressionWrapper(
+            F("credit_amount") - F("debit_amount"),
+            output_field=DecimalField(max_digits=14, decimal_places=2),
         )
+        expense_amount_expr = ExpressionWrapper(
+            F("debit_amount") - F("credit_amount"),
+            output_field=DecimalField(max_digits=14, decimal_places=2),
+        )
+
+        property_id = _coerce_int(request.query_params.get("property_id"))
+        queryset = _posted_line_queryset(organization, property_id=property_id, date_from=start, date_to=today)
         if property_id:
             queryset = queryset.filter(property_id=property_id)
 
@@ -7777,16 +7901,16 @@ class AccountingCashflowView(EnterpriseAccountingRequiredMixin, APIView):
             year_value, month_value = month_key.split("-", 1)
             bucket_start = date(int(year_value), int(month_value), 1)
             bucket_end = _month_end(bucket_start)
-            bucket = queryset.filter(date__gte=bucket_start, date__lte=bucket_end)
+            bucket = queryset.filter(journal_entry__entry_date__gte=bucket_start, journal_entry__entry_date__lte=bucket_end)
             income = (
-                bucket.filter(transaction_type=Transaction.TYPE_INCOME).aggregate(
-                    total=Sum("amount")
+                bucket.filter(account__account_type__in=income_account_types).aggregate(
+                    total=Coalesce(Sum(income_amount_expr), decimal_zero)
                 )["total"]
                 or Decimal("0.00")
             )
             expense = (
-                bucket.filter(transaction_type=Transaction.TYPE_EXPENSE).aggregate(
-                    total=Sum("amount")
+                bucket.filter(account__account_type__in=expense_account_types).aggregate(
+                    total=Coalesce(Sum(expense_amount_expr), decimal_zero)
                 )["total"]
                 or Decimal("0.00")
             )

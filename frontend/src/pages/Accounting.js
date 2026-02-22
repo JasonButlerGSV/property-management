@@ -1,4 +1,4 @@
-import {
+﻿import {
   Alert,
   Menu,
   Box,
@@ -41,6 +41,7 @@ import {
   Tabs,
   Tab,
   TextField,
+  FormHelperText,
   Typography,
 } from "@mui/material";
 import {
@@ -176,6 +177,18 @@ const parseList = (payload) => {
   return [];
 };
 
+const extractApiErrorMessage = (error, fallback = "Request failed.") => {
+  const detail = error?.response?.data?.detail;
+  if (typeof detail === "string") return detail;
+  const payload = error?.response?.data;
+  if (typeof payload === "string" || typeof payload === "number") return String(payload);
+  if (payload && typeof payload === "object") {
+    if (typeof payload.message === "string") return payload.message;
+    if (typeof payload.error === "string") return payload.error;
+  }
+  return fallback;
+};
+
 const formatSignedMoney = (value) => {
   const amount = Number(value || 0);
   const abs = Math.abs(amount).toLocaleString("en-US", { style: "currency", currency: "USD" });
@@ -290,10 +303,11 @@ const flattenTree = (nodes, output = []) => {
 };
 
 const clean = (obj) => Object.fromEntries(Object.entries(obj || {}).filter(([, v]) => v !== "" && v !== null && v !== undefined));
+const coaSeparator = String.fromCharCode(183);
 const formatAccountWithCode = (account) => {
   if (!account) return "-";
   const code = account.account_code ? `${account.account_code}` : "";
-  return code ? `${code} \u00b7 ${account.name}` : account.name;
+  return code ? `${code} ${coaSeparator} ${account.name}` : account.name;
 };
 
 const recurringDateValue = (value) => String(value || "").split("T")[0];
@@ -439,6 +453,9 @@ const transferFormInitial = { amount: "", from_account_id: "", to_account_id: ""
 const journalLineInitial = { account_id: "", debit_amount: "", credit_amount: "", description: "" };
 const journalFormInitial = { memo: "", entry_date: toDateStr(new Date()), source_type: "manual", lines: [journalLineInitial, journalLineInitial] };
 const addAccountInitial = { account_code: "", name: "", account_type: "expense", normal_balance: "debit", parent_account: "", is_header: false, description: "" };
+const incomeFormErrorsInitial = { amount: "", revenue_account_id: "", deposit_to_account_id: "", date: "" };
+const expenseFormErrorsInitial = { amount: "", expense_account_id: "", paid_from_account_id: "", date: "" };
+const transferFormErrorsInitial = { amount: "", from_account_id: "", to_account_id: "", date: "" };
 const recurringFormInitial = {
   name: "",
   description: "",
@@ -631,6 +648,17 @@ function Accounting() {
   const [showTransfer, setShowTransfer] = useState(false);
   const [showJournal, setShowJournal] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
+  const [showJournalActionConfirm, setShowJournalActionConfirm] = useState(null);
+  const [incomeSubmitting, setIncomeSubmitting] = useState(false);
+  const [incomeSubmitError, setIncomeSubmitError] = useState("");
+  const [expenseSubmitting, setExpenseSubmitting] = useState(false);
+  const [expenseSubmitError, setExpenseSubmitError] = useState("");
+  const [transferSubmitting, setTransferSubmitting] = useState(false);
+  const [transferSubmitError, setTransferSubmitError] = useState("");
+  const [journalSubmitLoading, setJournalSubmitLoading] = useState(false);
+  const [journalSubmitError, setJournalSubmitError] = useState("");
+  const [accountSaveLoading, setAccountSaveLoading] = useState(false);
+  const [accountSaveError, setAccountSaveError] = useState("");
   const [showImportDialog, setShowImportDialog] = useState(false);
   const [showRuleManager, setShowRuleManager] = useState(false);
   const [showRuleForm, setShowRuleForm] = useState(false);
@@ -651,6 +679,9 @@ function Accounting() {
   const [transferForm, setTransferForm] = useState(transferFormInitial);
   const [journalForm, setJournalForm] = useState(journalFormInitial);
   const [addAccountForm, setAddAccountForm] = useState(addAccountInitial);
+  const [incomeFormErrors, setIncomeFormErrors] = useState(incomeFormErrorsInitial);
+  const [expenseFormErrors, setExpenseFormErrors] = useState(expenseFormErrorsInitial);
+  const [transferFormErrors, setTransferFormErrors] = useState(transferFormErrorsInitial);
   const [importUploadFile, setImportUploadFile] = useState(null);
   const [importStep, setImportStep] = useState(0);
   const [importDetectedHeaders, setImportDetectedHeaders] = useState([]);
@@ -1520,6 +1551,73 @@ const [periods, setPeriods] = useState([]);
     await loadTransactions();
   };
 
+  const resetIncomeErrors = () => {
+    setIncomeFormErrors(incomeFormErrorsInitial);
+    setIncomeSubmitError("");
+    setIncomeSubmitting(false);
+  };
+
+  const resetExpenseErrors = () => {
+    setExpenseFormErrors(expenseFormErrorsInitial);
+    setExpenseSubmitError("");
+    setExpenseSubmitting(false);
+  };
+
+  const resetTransferErrors = () => {
+    setTransferFormErrors(transferFormErrorsInitial);
+    setTransferSubmitError("");
+    setTransferSubmitting(false);
+  };
+
+  const resetJournalSubmitState = () => {
+    setJournalSubmitLoading(false);
+    setJournalSubmitError("");
+  };
+
+  const openIncomeDialog = () => {
+    setIncomeForm(incomeFormInitial);
+    setShowIncome(true);
+    resetIncomeErrors();
+  };
+
+  const closeIncomeDialog = () => {
+    setShowIncome(false);
+    resetIncomeErrors();
+  };
+
+  const openExpenseDialog = () => {
+    setExpenseForm(expenseFormInitial);
+    setShowExpense(true);
+    resetExpenseErrors();
+  };
+
+  const closeExpenseDialog = () => {
+    setShowExpense(false);
+    resetExpenseErrors();
+  };
+
+  const openTransferDialog = () => {
+    setTransferForm(transferFormInitial);
+    setShowTransfer(true);
+    resetTransferErrors();
+  };
+
+  const closeTransferDialog = () => {
+    setShowTransfer(false);
+    resetTransferErrors();
+  };
+
+  const openJournalDialog = () => {
+    setShowJournal(true);
+    resetJournalSubmitState();
+  };
+
+  const closeJournalDialog = () => {
+    setShowJournal(false);
+    setJournalSubmitLoading(false);
+    setJournalSubmitError("");
+  };
+
   const journalActions = async (id, action) => {
     setJournalBusy((prev) => ({ ...prev, [id]: true }));
     try {
@@ -1532,6 +1630,27 @@ const [periods, setPeriods] = useState([]);
       setError(`Unable to ${action} journal entry.`);
     } finally {
       setJournalBusy((prev) => ({ ...prev, [id]: false }));
+    }
+  };
+
+  const promptJournalAction = (id, action) => {
+    if (action === "post") {
+      journalActions(id, action);
+      return;
+    }
+    setShowJournalActionConfirm({ id, action });
+  };
+
+  const closeJournalActionConfirm = () => {
+    setShowJournalActionConfirm(null);
+  };
+
+  const runJournalActionConfirm = async () => {
+    if (!showJournalActionConfirm) return;
+    try {
+      await journalActions(showJournalActionConfirm.id, showJournalActionConfirm.action);
+    } finally {
+      closeJournalActionConfirm();
     }
   };
 
@@ -1566,7 +1685,26 @@ const [periods, setPeriods] = useState([]);
   const jeBalanced = jeTotals.debits > 0 && jeTotals.credits > 0 && jeTotals.debits === jeTotals.credits;
 
   const handleCreateIncome = async () => {
-    await recordIncome({
+    const amountValue = parseNumber(incomeForm.amount);
+    const errors = {
+      amount: "",
+      revenue_account_id: "",
+      deposit_to_account_id: "",
+      date: "",
+    };
+    if (amountValue <= 0) errors.amount = "Amount must be greater than 0";
+    if (!incomeForm.revenue_account_id) errors.revenue_account_id = "Required";
+    if (!incomeForm.deposit_to_account_id) errors.deposit_to_account_id = "Required";
+    if (!incomeForm.date) errors.date = "Required";
+    if (errors.amount || errors.revenue_account_id || errors.deposit_to_account_id || errors.date) {
+      setIncomeFormErrors(errors);
+      return;
+    }
+
+    setIncomeSubmitting(true);
+    setIncomeSubmitError("");
+    try {
+      await recordIncome({
       amount: parseNumber(incomeForm.amount),
       date: incomeForm.date,
       revenue_account_id: Number(incomeForm.revenue_account_id),
@@ -1574,13 +1712,37 @@ const [periods, setPeriods] = useState([]);
       deposit_to_account_id: Number(incomeForm.deposit_to_account_id || 0),
       description: incomeForm.description,
     });
-    setShowIncome(false);
-    setIncomeForm(incomeFormInitial);
-    await resetAndReload();
+      setIncomeForm(incomeFormInitial);
+      setShowIncome(false);
+      await resetAndReload();
+    } catch (err) {
+      setIncomeSubmitError(extractApiErrorMessage(err, "Unable to save income entry."));
+    } finally {
+      setIncomeSubmitting(false);
+    }
   };
 
   const handleCreateExpense = async () => {
-    await recordExpense({
+    const amountValue = parseNumber(expenseForm.amount);
+    const errors = {
+      amount: "",
+      expense_account_id: "",
+      paid_from_account_id: "",
+      date: "",
+    };
+    if (amountValue <= 0) errors.amount = "Amount must be greater than 0";
+    if (!expenseForm.expense_account_id) errors.expense_account_id = "Required";
+    if (!expenseForm.paid_from_account_id) errors.paid_from_account_id = "Required";
+    if (!expenseForm.date) errors.date = "Required";
+    if (errors.amount || errors.expense_account_id || errors.paid_from_account_id || errors.date) {
+      setExpenseFormErrors(errors);
+      return;
+    }
+
+    setExpenseSubmitting(true);
+    setExpenseSubmitError("");
+    try {
+      await recordExpense({
       amount: parseNumber(expenseForm.amount),
       date: expenseForm.date,
       expense_account_id: Number(expenseForm.expense_account_id),
@@ -1589,13 +1751,37 @@ const [periods, setPeriods] = useState([]);
       vendor: expenseForm.vendor,
       description: expenseForm.description,
     });
-    setShowExpense(false);
-    setExpenseForm(expenseFormInitial);
-    await resetAndReload();
+      setExpenseForm(expenseFormInitial);
+      setShowExpense(false);
+      await resetAndReload();
+    } catch (err) {
+      setExpenseSubmitError(extractApiErrorMessage(err, "Unable to save expense entry."));
+    } finally {
+      setExpenseSubmitting(false);
+    }
   };
 
   const handleCreateTransfer = async () => {
-    await recordTransfer({
+    const amountValue = parseNumber(transferForm.amount);
+    const errors = {
+      amount: "",
+      from_account_id: "",
+      to_account_id: "",
+      date: "",
+    };
+    if (amountValue <= 0) errors.amount = "Amount must be greater than 0";
+    if (!transferForm.from_account_id) errors.from_account_id = "Required";
+    if (!transferForm.to_account_id) errors.to_account_id = "Required";
+    if (!transferForm.date) errors.date = "Required";
+    if (errors.amount || errors.from_account_id || errors.to_account_id || errors.date) {
+      setTransferFormErrors(errors);
+      return;
+    }
+
+    setTransferSubmitting(true);
+    setTransferSubmitError("");
+    try {
+      await recordTransfer({
       amount: parseNumber(transferForm.amount),
       date: transferForm.date,
       from_account_id: Number(transferForm.from_account_id),
@@ -1603,9 +1789,14 @@ const [periods, setPeriods] = useState([]);
       property_id: transferForm.property_id ? Number(transferForm.property_id) : undefined,
       description: transferForm.description,
     });
-    setShowTransfer(false);
-    setTransferForm(transferFormInitial);
-    await resetAndReload();
+      setTransferForm(transferFormInitial);
+      setShowTransfer(false);
+      await resetAndReload();
+    } catch (err) {
+      setTransferSubmitError(extractApiErrorMessage(err, "Unable to save transfer."));
+    } finally {
+      setTransferSubmitting(false);
+    }
   };
 
   const handleCreateManualJE = async () => {
@@ -1617,10 +1808,18 @@ const [periods, setPeriods] = useState([]);
         credit_amount: parseNumber(line.credit_amount),
         description: line.description || "",
       }));
-    await createJournalEntry({ memo: journalForm.memo, entry_date: journalForm.entry_date, source_type: journalForm.source_type, lines });
-    setShowJournal(false);
-    setJournalForm(journalFormInitial);
-    await resetAndReload();
+    setJournalSubmitLoading(true);
+    setJournalSubmitError("");
+    try {
+      await createJournalEntry({ memo: journalForm.memo, entry_date: journalForm.entry_date, source_type: journalForm.source_type, lines });
+      setJournalForm(journalFormInitial);
+      setShowJournal(false);
+      await resetAndReload();
+    } catch (err) {
+      setJournalSubmitError(extractApiErrorMessage(err, "Unable to save journal entry."));
+    } finally {
+      setJournalSubmitLoading(false);
+    }
   };
 
   const resetImportFlow = () => {
@@ -1940,7 +2139,30 @@ const [periods, setPeriods] = useState([]);
     setCoaMenuAccount(account);
   };
 
+  const openAccountDialog = (account = null) => {
+    setAccountSaveError("");
+    setAccountSaveLoading(false);
+    if (account) {
+      setEditingAccountId(String(account.id));
+      setAddAccountForm({
+        account_code: account.account_code || "",
+        name: account.name || "",
+        account_type: account.account_type || "expense",
+        normal_balance: account.normal_balance || "debit",
+        parent_account: account.parent || account.parent_account || "",
+        is_header: !!account.is_header,
+        description: account.description || "",
+      });
+    } else {
+      setEditingAccountId("");
+      setAddAccountForm(addAccountInitial);
+    }
+    setShowAccount(true);
+  };
+
   const saveAccount = async () => {
+    setAccountSaveLoading(true);
+    setAccountSaveError("");
     const payload = {
       account_code: addAccountForm.account_code,
       name: addAccountForm.name,
@@ -1951,36 +2173,34 @@ const [periods, setPeriods] = useState([]);
       is_header: addAccountForm.is_header,
       description: addAccountForm.description || "",
     };
-    if (editingAccountId) {
-      await updateAccountingCategory(editingAccountId, payload);
-    } else {
-      await createAccountingCategory({
-        ...payload,
-        is_active: true,
-      });
+    try {
+      if (editingAccountId) {
+        await updateAccountingCategory(editingAccountId, payload);
+      } else {
+        await createAccountingCategory({
+          ...payload,
+          is_active: true,
+        });
+      }
+      closeAccountDialog();
+      await loadAccounts();
+    } catch (err) {
+      setAccountSaveError(extractApiErrorMessage(err, "Unable to save account."));
+    } finally {
+      setAccountSaveLoading(false);
     }
-    closeAccountDialog();
-    await loadAccounts();
   };
 
   const closeAccountDialog = () => {
     setShowAccount(false);
     setAddAccountForm(addAccountInitial);
     setEditingAccountId("");
+    setAccountSaveError("");
+    setAccountSaveLoading(false);
   };
 
   const startEditAccount = (account) => {
-    setEditingAccountId(account ? String(account.id) : "");
-    setAddAccountForm({
-      account_code: account.account_code || "",
-      name: account.name || "",
-      account_type: account.account_type || "expense",
-      normal_balance: account.normal_balance || "debit",
-      parent_account: account.parent || account.parent_account || "",
-      is_header: !!account.is_header,
-      description: account.description || "",
-    });
-    setShowAccount(true);
+    openAccountDialog(account);
   };
 
   const toggleAccountActive = async (account) => {
@@ -2255,7 +2475,7 @@ const [periods, setPeriods] = useState([]);
           <TableCell sx={{ pl: `${rowIndent}px` }}>
             <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1 }}>
               <Typography sx={rowStyle}>
-                {`${accountCode ? `${accountCode} ? ` : ""}${account.name || ""}`}
+                {`${accountCode ? `${accountCode} ${coaSeparator} ` : ""}${account.name || ""}`}
               </Typography>
               <IconButton
                 size="small"
@@ -2396,13 +2616,13 @@ const [periods, setPeriods] = useState([]);
                 Record your first transaction to start tracking your finances
               </Typography>
               <Box sx={{ display: "inline-flex", gap: 1, mb: 2 }}>
-                <Button variant="contained" sx={{ bgcolor: accent, "&:hover": { bgcolor: "#6d47f0" } }} onClick={() => setShowIncome(true)}>
+                <Button variant="contained" sx={{ bgcolor: accent, "&:hover": { bgcolor: "#6d47f0" } }} onClick={openIncomeDialog}>
                   Record Income
                 </Button>
                 <Button
                   variant="outlined"
                   sx={{ borderColor: "divider", color: "text.secondary", "&:hover": { borderColor: "text.secondary" } }}
-                  onClick={() => setShowExpense(true)}
+                  onClick={openExpenseDialog}
                 >
                   Record Expense
                 </Button>
@@ -2621,24 +2841,24 @@ const [periods, setPeriods] = useState([]);
             }}
           >
             <Box sx={{ display: "flex", gap: 1.5, flexWrap: "wrap" }}>
-              <Button
-                variant="contained"
-                size="small"
-                startIcon={<Add />}
-                sx={{ backgroundColor: "#7C5CFC", textTransform: "none", borderRadius: "8px", "&:hover": { backgroundColor: "#6B4FD8" } }}
-                onClick={() => setShowIncome(true)}
-              >
-                Record Income
-              </Button>
-              <Button
-                variant="contained"
-                size="small"
-                startIcon={<Remove />}
-                sx={{ backgroundColor: "#7C5CFC", textTransform: "none", borderRadius: "8px", "&:hover": { backgroundColor: "#6B4FD8" } }}
-                onClick={() => setShowExpense(true)}
-              >
-                Record Expense
-              </Button>
+                <Button
+                  variant="contained"
+                  size="small"
+                  startIcon={<Add />}
+                  sx={{ backgroundColor: "#7C5CFC", textTransform: "none", borderRadius: "8px", "&:hover": { backgroundColor: "#6B4FD8" } }}
+                  onClick={openIncomeDialog}
+                >
+                  Record Income
+                </Button>
+                <Button
+                  variant="contained"
+                  size="small"
+                  startIcon={<Remove />}
+                  sx={{ backgroundColor: "#7C5CFC", textTransform: "none", borderRadius: "8px", "&:hover": { backgroundColor: "#6B4FD8" } }}
+                  onClick={openExpenseDialog}
+                >
+                  Record Expense
+                </Button>
               <Button
                 variant="outlined"
                 size="small"
@@ -2660,7 +2880,7 @@ const [periods, setPeriods] = useState([]);
               <Button
                 variant="outlined"
                 size="small"
-                onClick={() => setShowTransfer(true)}
+                onClick={openTransferDialog}
                 startIcon={<SwapHoriz />}
                 sx={{ textTransform: "none", borderRadius: "8px", borderColor: "divider", color: "text.secondary" }}
               >
@@ -2673,7 +2893,7 @@ const [periods, setPeriods] = useState([]);
                 size="small"
                 startIcon={<PostAdd />}
                 sx={{ textTransform: "none", borderRadius: "8px", borderColor: "divider", color: "text.secondary" }}
-                onClick={() => setShowJournal(true)}
+                onClick={openJournalDialog}
               >
                 Journal Entry
               </Button>
@@ -2835,29 +3055,29 @@ const [periods, setPeriods] = useState([]);
                                </IconButton>
                              </Tooltip>
                               ) : null}
-                              {status === "posted" ? (
-                                <Tooltip title="Reverse">
-                                  <IconButton
-                                    size="small"
-                                    onClick={() => journalActions(entry.id, "reverse")}
-                                    disabled={isBusy}
-                                    sx={{ color: "#f59e0b" }}
-                                   aria-label={`Reverse journal entry ${entry.id}`}
-                                 >
-                                   <SwapHoriz fontSize="small" />
-                                 </IconButton>
+                               {status === "posted" ? (
+                                 <Tooltip title="Reverse">
+                                   <IconButton
+                                     size="small"
+                                     onClick={() => promptJournalAction(entry.id, "reverse")}
+                                     disabled={isBusy}
+                                     sx={{ color: "#f59e0b" }}
+                                     aria-label={`Reverse journal entry ${entry.id}`}
+                                   >
+                                     <SwapHoriz fontSize="small" />
+                                   </IconButton>
                                </Tooltip>
                               ) : null}
-                              {status === "draft" ? (
-                                <Tooltip title="Void">
-                                  <IconButton
-                                    size="small"
-                                    onClick={() => journalActions(entry.id, "void")}
-                                    disabled={isBusy}
-                                   sx={{ color: "#ef4444" }}
-                                   aria-label={`Void journal entry ${entry.id}`}
-                                 >
-                                   <Remove fontSize="small" />
+                               {status === "draft" ? (
+                                 <Tooltip title="Void">
+                                   <IconButton
+                                     size="small"
+                                     onClick={() => promptJournalAction(entry.id, "void")}
+                                     disabled={isBusy}
+                                     sx={{ color: "#ef4444" }}
+                                     aria-label={`Void journal entry ${entry.id}`}
+                                   >
+                                     <Remove fontSize="small" />
                                  </IconButton>
                                 </Tooltip>
                               ) : null}
@@ -2913,11 +3133,11 @@ const [periods, setPeriods] = useState([]);
                           title="No transactions recorded"
                           description="Record your first income, expense, or transfer to start building your financial records."
                           actionLabel="Record Income"
-                          onAction={() => setShowIncome(true)}
+                          onAction={openIncomeDialog}
                           actionVariant="contained"
                           actionSx={{ backgroundColor: "#16a34a", "&:hover": { backgroundColor: "#15803d" } }}
                           secondaryActionLabel="Record Expense"
-                          onSecondaryAction={() => setShowExpense(true)}
+                          onSecondaryAction={openExpenseDialog}
                           secondaryActionVariant="contained"
                           secondaryActionSx={{ backgroundColor: "#dc2626", "&:hover": { backgroundColor: "#b91c1c" } }}
                           minHeight={240}
@@ -2950,11 +3170,7 @@ const [periods, setPeriods] = useState([]);
               <Button
                 variant="contained"
                 sx={{ bgcolor: accent }}
-                onClick={() => {
-                  setEditingAccountId("");
-                  setAddAccountForm(addAccountInitial);
-                  setShowAccount(true);
-                }}
+                onClick={openAccountDialog}
                 startIcon={<Add />}
               >
                 Add Account
@@ -3990,7 +4206,7 @@ const [periods, setPeriods] = useState([]);
             >
               {reconciliationAccounts.map((account) => (
                 <MenuItem key={account.id} value={String(account.id)}>
-                  {account.account_code ? `${account.account_code} � ` : ""}
+                  {account.account_code ? `${account.account_code} ${coaSeparator} ` : ""}
                   {account.name}
                 </MenuItem>
               ))}
@@ -5063,7 +5279,32 @@ const [periods, setPeriods] = useState([]);
         </DialogActions>
       </Dialog>
 
-      <Dialog fullScreen={isDialogMobile} open={showIncome} onClose={() => setShowIncome(false)} fullWidth maxWidth="sm">
+      <Dialog fullScreen={isDialogMobile} open={Boolean(showJournalActionConfirm)} onClose={closeJournalActionConfirm} maxWidth="xs" fullWidth>
+        <DialogTitle>Are you sure?</DialogTitle>
+        <DialogContent>
+          <Typography>
+            {showJournalActionConfirm?.action === "void"
+              ? "This will void the draft entry. This cannot be undone."
+              : "This will create a reversing entry and mark the original as reversed."}
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={closeJournalActionConfirm}>Cancel</Button>
+          <Button
+            color={showJournalActionConfirm?.action === "void" ? "error" : "warning"}
+            variant="contained"
+            onClick={runJournalActionConfirm}
+            disabled={!showJournalActionConfirm || !!journalBusy[showJournalActionConfirm?.id]}
+          >
+            {showJournalActionConfirm ? (
+              journalBusy[showJournalActionConfirm.id] ? <CircularProgress size={16} sx={{ mr: 1 }} /> : null
+            ) : null}
+            {showJournalActionConfirm?.action === "void" ? "Void Entry" : "Create Reversing Entry"}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog fullScreen={isDialogMobile} open={showIncome} onClose={closeIncomeDialog} fullWidth maxWidth="sm">
         <DialogTitle>Record Income</DialogTitle>
         <DialogContent sx={{ display: "grid", gap: 1.2, mt: 0.5 }}>
           <TextField
@@ -5071,14 +5312,22 @@ const [periods, setPeriods] = useState([]);
             type="number"
             size="small"
             value={incomeForm.amount}
-            onChange={(e) => setIncomeForm((prev) => ({ ...prev, amount: e.target.value }))}
+            error={Boolean(incomeFormErrors.amount)}
+            helperText={incomeFormErrors.amount}
+            onChange={(e) => {
+              setIncomeForm((prev) => ({ ...prev, amount: e.target.value }));
+              setIncomeFormErrors((prev) => ({ ...prev, amount: "" }));
+            }}
           />
-          <FormControl size="small">
+          <FormControl size="small" error={Boolean(incomeFormErrors.revenue_account_id)}>
             <InputLabel>Revenue Account</InputLabel>
             <Select
               value={incomeForm.revenue_account_id}
               label="Revenue Account"
-              onChange={(e) => setIncomeForm((prev) => ({ ...prev, revenue_account_id: e.target.value }))}
+              onChange={(e) => {
+                setIncomeForm((prev) => ({ ...prev, revenue_account_id: e.target.value }));
+                setIncomeFormErrors((prev) => ({ ...prev, revenue_account_id: "" }));
+              }}
             >
               {revenueAccounts.map((account) => (
                 <MenuItem key={account.id} value={String(account.id)}>
@@ -5087,13 +5336,17 @@ const [periods, setPeriods] = useState([]);
                 </MenuItem>
               ))}
             </Select>
+            <FormHelperText>{incomeFormErrors.revenue_account_id}</FormHelperText>
           </FormControl>
-          <FormControl size="small">
+          <FormControl size="small" error={Boolean(incomeFormErrors.deposit_to_account_id)}>
             <InputLabel>Deposit To</InputLabel>
             <Select
               value={incomeForm.deposit_to_account_id}
               label="Deposit To"
-              onChange={(e) => setIncomeForm((prev) => ({ ...prev, deposit_to_account_id: e.target.value }))}
+              onChange={(e) => {
+                setIncomeForm((prev) => ({ ...prev, deposit_to_account_id: e.target.value }));
+                setIncomeFormErrors((prev) => ({ ...prev, deposit_to_account_id: "" }));
+              }}
             >
               {assetAccounts.map((account) => (
                 <MenuItem key={account.id} value={String(account.id)}>
@@ -5102,13 +5355,19 @@ const [periods, setPeriods] = useState([]);
                 </MenuItem>
               ))}
             </Select>
+            <FormHelperText>{incomeFormErrors.deposit_to_account_id}</FormHelperText>
           </FormControl>
           <TextField
             label="Date"
             type="date"
             size="small"
             value={incomeForm.date}
-            onChange={(e) => setIncomeForm((prev) => ({ ...prev, date: e.target.value }))}
+            error={Boolean(incomeFormErrors.date)}
+            helperText={incomeFormErrors.date}
+            onChange={(e) => {
+              setIncomeForm((prev) => ({ ...prev, date: e.target.value }));
+              setIncomeFormErrors((prev) => ({ ...prev, date: "" }));
+            }}
             InputLabelProps={{ shrink: true }}
           />
           <FormControl size="small">
@@ -5134,16 +5393,18 @@ const [periods, setPeriods] = useState([]);
             value={incomeForm.description}
             onChange={(e) => setIncomeForm((prev) => ({ ...prev, description: e.target.value }))}
           />
+          {incomeSubmitError ? <Alert severity="error">{incomeSubmitError}</Alert> : null}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setShowIncome(false)}>Cancel</Button>
-          <Button variant="contained" sx={{ bgcolor: accent }} onClick={handleCreateIncome}>
-            Save
+          <Button onClick={closeIncomeDialog}>Cancel</Button>
+          <Button variant="contained" sx={{ bgcolor: accent }} onClick={handleCreateIncome} disabled={incomeSubmitting}>
+            {incomeSubmitting ? <CircularProgress size={16} sx={{ mr: 1 }} /> : null}
+            {incomeSubmitting ? "Saving..." : "Save"}
           </Button>
         </DialogActions>
       </Dialog>
 
-      <Dialog fullScreen={isDialogMobile} open={showExpense} onClose={() => setShowExpense(false)} fullWidth maxWidth="sm">
+      <Dialog fullScreen={isDialogMobile} open={showExpense} onClose={closeExpenseDialog} fullWidth maxWidth="sm">
         <DialogTitle>Record Expense</DialogTitle>
         <DialogContent sx={{ display: "grid", gap: 1.2, mt: 0.5 }}>
           <TextField
@@ -5151,14 +5412,22 @@ const [periods, setPeriods] = useState([]);
             type="number"
             size="small"
             value={expenseForm.amount}
-            onChange={(e) => setExpenseForm((prev) => ({ ...prev, amount: e.target.value }))}
+            error={Boolean(expenseFormErrors.amount)}
+            helperText={expenseFormErrors.amount}
+            onChange={(e) => {
+              setExpenseForm((prev) => ({ ...prev, amount: e.target.value }));
+              setExpenseFormErrors((prev) => ({ ...prev, amount: "" }));
+            }}
           />
-          <FormControl size="small">
+          <FormControl size="small" error={Boolean(expenseFormErrors.expense_account_id)}>
             <InputLabel>Expense Account</InputLabel>
             <Select
               value={expenseForm.expense_account_id}
               label="Expense Account"
-              onChange={(e) => setExpenseForm((prev) => ({ ...prev, expense_account_id: e.target.value }))}
+              onChange={(e) => {
+                setExpenseForm((prev) => ({ ...prev, expense_account_id: e.target.value }));
+                setExpenseFormErrors((prev) => ({ ...prev, expense_account_id: "" }));
+              }}
             >
               {expenseAccounts.map((account) => (
                 <MenuItem key={account.id} value={String(account.id)}>
@@ -5167,13 +5436,17 @@ const [periods, setPeriods] = useState([]);
                 </MenuItem>
               ))}
             </Select>
+            <FormHelperText>{expenseFormErrors.expense_account_id}</FormHelperText>
           </FormControl>
-          <FormControl size="small">
+          <FormControl size="small" error={Boolean(expenseFormErrors.paid_from_account_id)}>
             <InputLabel>Paid From</InputLabel>
             <Select
               value={expenseForm.paid_from_account_id}
               label="Paid From"
-              onChange={(e) => setExpenseForm((prev) => ({ ...prev, paid_from_account_id: e.target.value }))}
+              onChange={(e) => {
+                setExpenseForm((prev) => ({ ...prev, paid_from_account_id: e.target.value }));
+                setExpenseFormErrors((prev) => ({ ...prev, paid_from_account_id: "" }));
+              }}
             >
               {assetAccounts.map((account) => (
                 <MenuItem key={account.id} value={String(account.id)}>
@@ -5182,6 +5455,7 @@ const [periods, setPeriods] = useState([]);
                 </MenuItem>
               ))}
             </Select>
+            <FormHelperText>{expenseFormErrors.paid_from_account_id}</FormHelperText>
           </FormControl>
           <TextField
             label="Vendor"
@@ -5194,7 +5468,12 @@ const [periods, setPeriods] = useState([]);
             type="date"
             size="small"
             value={expenseForm.date}
-            onChange={(e) => setExpenseForm((prev) => ({ ...prev, date: e.target.value }))}
+            error={Boolean(expenseFormErrors.date)}
+            helperText={expenseFormErrors.date}
+            onChange={(e) => {
+              setExpenseForm((prev) => ({ ...prev, date: e.target.value }));
+              setExpenseFormErrors((prev) => ({ ...prev, date: "" }));
+            }}
             InputLabelProps={{ shrink: true }}
           />
           <TextField
@@ -5205,16 +5484,18 @@ const [periods, setPeriods] = useState([]);
             value={expenseForm.description}
             onChange={(e) => setExpenseForm((prev) => ({ ...prev, description: e.target.value }))}
           />
+          {expenseSubmitError ? <Alert severity="error">{expenseSubmitError}</Alert> : null}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setShowExpense(false)}>Cancel</Button>
-          <Button variant="contained" sx={{ bgcolor: accent }} onClick={handleCreateExpense}>
-            Save
+          <Button onClick={closeExpenseDialog}>Cancel</Button>
+          <Button variant="contained" sx={{ bgcolor: accent }} onClick={handleCreateExpense} disabled={expenseSubmitting}>
+            {expenseSubmitting ? <CircularProgress size={16} sx={{ mr: 1 }} /> : null}
+            {expenseSubmitting ? "Saving..." : "Save"}
           </Button>
         </DialogActions>
       </Dialog>
 
-      <Dialog fullScreen={isDialogMobile} open={showTransfer} onClose={() => setShowTransfer(false)} fullWidth maxWidth="sm">
+      <Dialog fullScreen={isDialogMobile} open={showTransfer} onClose={closeTransferDialog} fullWidth maxWidth="sm">
         <DialogTitle>Record Transfer</DialogTitle>
         <DialogContent sx={{ display: "grid", gap: 1.2, mt: 0.5 }}>
           <TextField
@@ -5222,14 +5503,22 @@ const [periods, setPeriods] = useState([]);
             type="number"
             size="small"
             value={transferForm.amount}
-            onChange={(e) => setTransferForm((prev) => ({ ...prev, amount: e.target.value }))}
+            error={Boolean(transferFormErrors.amount)}
+            helperText={transferFormErrors.amount}
+            onChange={(e) => {
+              setTransferForm((prev) => ({ ...prev, amount: e.target.value }));
+              setTransferFormErrors((prev) => ({ ...prev, amount: "" }));
+            }}
           />
-          <FormControl size="small">
+          <FormControl size="small" error={Boolean(transferFormErrors.from_account_id)}>
             <InputLabel>From Account</InputLabel>
             <Select
               value={transferForm.from_account_id}
               label="From Account"
-              onChange={(e) => setTransferForm((prev) => ({ ...prev, from_account_id: e.target.value }))}
+              onChange={(e) => {
+                setTransferForm((prev) => ({ ...prev, from_account_id: e.target.value }));
+                setTransferFormErrors((prev) => ({ ...prev, from_account_id: "" }));
+              }}
             >
               {allPostingAccounts.map((account) => (
                 <MenuItem key={account.id} value={String(account.id)}>
@@ -5238,13 +5527,17 @@ const [periods, setPeriods] = useState([]);
                 </MenuItem>
               ))}
             </Select>
+            <FormHelperText>{transferFormErrors.from_account_id}</FormHelperText>
           </FormControl>
-          <FormControl size="small">
+          <FormControl size="small" error={Boolean(transferFormErrors.to_account_id)}>
             <InputLabel>To Account</InputLabel>
             <Select
               value={transferForm.to_account_id}
               label="To Account"
-              onChange={(e) => setTransferForm((prev) => ({ ...prev, to_account_id: e.target.value }))}
+              onChange={(e) => {
+                setTransferForm((prev) => ({ ...prev, to_account_id: e.target.value }));
+                setTransferFormErrors((prev) => ({ ...prev, to_account_id: "" }));
+              }}
             >
               {allPostingAccounts.map((account) => (
                 <MenuItem key={account.id} value={String(account.id)}>
@@ -5253,13 +5546,19 @@ const [periods, setPeriods] = useState([]);
                 </MenuItem>
               ))}
             </Select>
+            <FormHelperText>{transferFormErrors.to_account_id}</FormHelperText>
           </FormControl>
           <TextField
             label="Date"
             type="date"
             size="small"
             value={transferForm.date}
-            onChange={(e) => setTransferForm((prev) => ({ ...prev, date: e.target.value }))}
+            error={Boolean(transferFormErrors.date)}
+            helperText={transferFormErrors.date}
+            onChange={(e) => {
+              setTransferForm((prev) => ({ ...prev, date: e.target.value }));
+              setTransferFormErrors((prev) => ({ ...prev, date: "" }));
+            }}
             InputLabelProps={{ shrink: true }}
           />
           <TextField
@@ -5270,15 +5569,17 @@ const [periods, setPeriods] = useState([]);
             value={transferForm.description}
             onChange={(e) => setTransferForm((prev) => ({ ...prev, description: e.target.value }))}
           />
+          {transferSubmitError ? <Alert severity="error">{transferSubmitError}</Alert> : null}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setShowTransfer(false)}>Cancel</Button>
-          <Button variant="contained" sx={{ bgcolor: accent }} onClick={handleCreateTransfer}>
-            Save
+          <Button onClick={closeTransferDialog}>Cancel</Button>
+          <Button variant="contained" sx={{ bgcolor: accent }} onClick={handleCreateTransfer} disabled={transferSubmitting}>
+            {transferSubmitting ? <CircularProgress size={16} sx={{ mr: 1 }} /> : null}
+            {transferSubmitting ? "Saving..." : "Save"}
           </Button>
         </DialogActions>
       </Dialog>
-      <Dialog fullScreen={isDialogMobile} open={showJournal} onClose={() => setShowJournal(false)} fullWidth maxWidth="md">
+      <Dialog fullScreen={isDialogMobile} open={showJournal} onClose={closeJournalDialog} fullWidth maxWidth="md">
         <DialogTitle>Journal Entry</DialogTitle>
         <DialogContent sx={{ display: "grid", gap: 1.2, mt: 0.5 }}>
           <TextField
@@ -5396,12 +5697,19 @@ const [periods, setPeriods] = useState([]);
                 {jeBalanced ? "Balanced" : "Balanced totals required"}
               </Typography>
             </Box>
-          </Paper>
+            </Paper>
+          {journalSubmitError ? <Alert severity="error">{journalSubmitError}</Alert> : null}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setShowJournal(false)}>Cancel</Button>
-          <Button variant="contained" sx={{ bgcolor: accent }} onClick={handleCreateManualJE} disabled={!jeBalanced}>
-            Save Journal Entry
+          <Button onClick={closeJournalDialog}>Cancel</Button>
+          <Button
+            variant="contained"
+            sx={{ bgcolor: accent }}
+            onClick={handleCreateManualJE}
+            disabled={!jeBalanced || journalSubmitLoading}
+          >
+            {journalSubmitLoading ? <CircularProgress size={16} sx={{ mr: 1 }} /> : null}
+            {journalSubmitLoading ? "Saving..." : "Save Journal Entry"}
           </Button>
         </DialogActions>
       </Dialog>
@@ -5481,6 +5789,7 @@ const [periods, setPeriods] = useState([]);
             value={addAccountForm.description}
             onChange={(e) => setAddAccountForm((prev) => ({ ...prev, description: e.target.value }))}
           />
+          {accountSaveError ? <Alert severity="error">{accountSaveError}</Alert> : null}
         </DialogContent>
         <DialogActions>
           <Button onClick={closeAccountDialog}>Cancel</Button>
@@ -5488,9 +5797,10 @@ const [periods, setPeriods] = useState([]);
             variant="contained"
             sx={{ bgcolor: accent }}
             onClick={saveAccount}
-            disabled={!addAccountForm.account_code || !addAccountForm.name}
+            disabled={!addAccountForm.account_code || !addAccountForm.name || accountSaveLoading}
           >
-            {editingAccountId ? "Save Changes" : "Add Account"}
+            {accountSaveLoading ? <CircularProgress size={16} sx={{ mr: 1 }} /> : null}
+            {accountSaveLoading ? "Saving..." : editingAccountId ? "Save Changes" : "Add Account"}
           </Button>
         </DialogActions>
       </Dialog>
@@ -5499,4 +5809,5 @@ const [periods, setPeriods] = useState([]);
 }
 
 export default Accounting;
+
 
