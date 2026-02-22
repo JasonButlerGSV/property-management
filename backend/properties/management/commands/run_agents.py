@@ -1,13 +1,16 @@
 from datetime import timedelta
+import os
 import json
 import logging
 
 from django.core.management.base import BaseCommand
+from django.db import models
 from django.utils import timezone
 
 from properties.agent_skills import generate_preview
 from properties.models import (
     AgentSkill,
+    AgentProfile,
     AgentTask,
     Bill,
     Lease,
@@ -87,6 +90,7 @@ def scan_collections(org, with_ai=False):
             related_property=lease.unit.property if lease.unit else None,
             related_unit=lease.unit,
         )
+        # TODO: Check AgentProfile.auto_execute for automatic task approval
         if with_ai:
             enhance_task_with_ai(task)
         created_count += 1
@@ -144,6 +148,7 @@ def scan_compliance(org, with_ai=False):
             related_lease=lease,
             related_unit=lease.unit,
         )
+        # TODO: Check AgentProfile.auto_execute for automatic task approval
         if with_ai:
             enhance_task_with_ai(task)
         created_count += 1
@@ -195,6 +200,7 @@ def scan_maintenance(org, with_ai=False):
             confidence=0.85,
             related_maintenance=req,
         )
+        # TODO: Check AgentProfile.auto_execute for automatic task approval
         if with_ai:
             enhance_task_with_ai(task)
         created_count += 1
@@ -243,6 +249,7 @@ def scan_leasing(org, with_ai=False):
             related_property=lead.property,
             related_unit=lead.unit,
         )
+        # TODO: Check AgentProfile.auto_execute for automatic task approval
         if with_ai:
             enhance_task_with_ai(task)
         created_count += 1
@@ -301,6 +308,7 @@ def scan_bookkeeping(org, with_ai=False):
             related_bill=bill,
             related_property=bill.property,
         )
+        # TODO: Check AgentProfile.auto_execute for automatic task approval
         if with_ai:
             enhance_task_with_ai(task)
         created_count += 1
@@ -352,11 +360,50 @@ def run_organization_scan(organization, with_ai=False):
 
     now = timezone.now()
     created_total = 0
+
+    try:
+        from django.conf import settings
+
+        has_api_key = bool(
+            getattr(settings, "OPENAI_API_KEY", "")
+            or os.environ.get("OPENAI_API_KEY", "")
+        )
+    except Exception:
+        has_api_key = False
+    use_ai = with_ai or has_api_key
+
     for skill in AgentSkill.objects.filter(organization=organization):
-        if skill.status == AgentSkill.STATUS_ACTIVE:
-            scanner = AGENT_SCANNERS.get(skill.skill_type)
-            if scanner:
-                created_total += scanner(organization, with_ai=with_ai)
+        if skill.status != AgentSkill.STATUS_ACTIVE:
+            skill.last_run_at = now
+            sync_skill_counts(skill)
+            continue
+
+        channel_map = {
+            "collections": "finance",
+            "bookkeeping": "finance",
+            "leasing": "sales",
+            "maintenance": "operations",
+            "compliance": "hr",
+            "rent_optimizer": "finance",
+            "marketing": "marketing",
+        }
+        mapped_channel = channel_map.get(skill.skill_type, skill.skill_type)
+        profiles = AgentProfile.objects.filter(
+            organization=organization,
+            is_active=True,
+        ).filter(
+            models.Q(channel=skill.skill_type) | models.Q(channel=mapped_channel)
+        )
+
+        if not profiles.exists():
+            skill.last_run_at = now
+            sync_skill_counts(skill)
+            continue
+
+        scanner = AGENT_SCANNERS.get(skill.skill_type)
+        if scanner:
+            created_total += scanner(organization, with_ai=use_ai)
+
         skill.last_run_at = now
         sync_skill_counts(skill)
 

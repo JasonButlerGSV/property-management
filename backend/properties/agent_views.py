@@ -1235,6 +1235,27 @@ class AgentTaskExecuteView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        if task and task.skill:
+            org = resolve_request_organization(request)
+            if org:
+                profiles = AgentProfile.objects.filter(
+                    organization=org,
+                    is_active=True,
+                )
+                if profiles.exists():
+                    skill_type = task.skill.skill_type if task.skill else None
+                    has_permission = any(
+                        skill_type in (p.skills or [])
+                        or task.task_type in (p.skills or [])
+                        for p in profiles
+                    )
+                    if not has_permission:
+                        logger.info(
+                            "Task %s skill '%s' not in any active agent profile skills list",
+                            task.id,
+                            skill_type,
+                        )
+
         task.status = "executing"
         task.updated_at = timezone.now()
         task.save(update_fields=["status", "updated_at"])

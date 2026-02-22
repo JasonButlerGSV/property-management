@@ -352,7 +352,6 @@ function AgentManager() {
     icon_color: CHANNEL_COLORS.finance,
     description: "",
     is_active: true,
-    ai_enhanced: false,
     scan_frequency: "1h",
     auto_execute: false,
     skills: [],
@@ -564,7 +563,6 @@ function AgentManager() {
         icon_color: profile?.icon_color || CHANNEL_COLORS[normalizeAgentChannelValue(profile?.channel)] || CHANNEL_COLORS.finance,
         description: `${profile?.description || ""}`,
         is_active: Boolean(profile?.is_active),
-        ai_enhanced: Boolean(profile?.ai_enhanced),
         scan_frequency: `${profile?.scan_frequency || "1h"}`,
         auto_execute: Boolean(profile?.auto_execute),
         skills: normalizeProfileSkills(profile?.skills),
@@ -575,7 +573,6 @@ function AgentManager() {
         icon_color: CHANNEL_COLORS.finance,
         description: CHANNEL_DESCRIPTIONS.finance,
         is_active: true,
-        ai_enhanced: false,
         scan_frequency: "1h",
         auto_execute: false,
         skills: getDefaultSkillsForChannel("finance"),
@@ -658,7 +655,6 @@ function AgentManager() {
       icon_color: `${agentForm.icon_color || CHANNEL_COLORS[normalizeAgentChannelValue(agentForm.channel)] || CHANNEL_COLORS.finance}`,
       description: `${agentForm.description || ""}`.trim(),
       is_active: Boolean(agentForm.is_active),
-      ai_enhanced: Boolean(agentForm.ai_enhanced),
       scan_frequency: agentForm.scan_frequency || "1h",
       auto_execute: Boolean(agentForm.auto_execute),
       skills: Array.isArray(agentForm.skills) ? agentForm.skills : [],
@@ -992,13 +988,6 @@ function AgentManager() {
                             <Typography sx={{ fontSize: "0.85rem", fontWeight: 700, color: "text.primary" }}>
                               {agent.name}
                             </Typography>
-                            {agent.ai_enhanced && (
-                              <Chip
-                                label="AI"
-                                size="small"
-                                sx={{ height: 18, fontSize: "0.58rem", fontWeight: 700, bgcolor: "rgba(124,92,252,0.06)", color: "#7C5CFC" }}
-                              />
-                            )}
                           </Box>
                           <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, mt: 0.2 }}>
                             <Box sx={{ width: 6, height: 6, borderRadius: "50%", bgcolor: "#22c55e" }} />
@@ -1291,16 +1280,6 @@ function AgentManager() {
               }
               label={<Typography sx={{ fontSize: "0.82rem" }}>Active</Typography>}
             />
-            <FormControlLabel
-              control={
-                <Switch
-                  size="small"
-                  checked={Boolean(agentForm.ai_enhanced)}
-                  onChange={(event) => setAgentForm((prev) => ({ ...prev, ai_enhanced: event.target.checked }))}
-                />
-              }
-              label={<Typography sx={{ fontSize: "0.82rem" }}>AI Enhanced</Typography>}
-            />
           </Box>
 
           {/* ── Scan & Automation ── */}
@@ -1345,9 +1324,7 @@ function AgentManager() {
                 <Box>
                   <Typography sx={{ fontSize: "0.82rem", fontWeight: 600 }}>Auto-execute tasks</Typography>
                   <Typography sx={{ fontSize: "0.7rem", color: "text.disabled", lineHeight: 1.4, mt: 0.2 }}>
-                    {agentForm.auto_execute
-                      ? "Tasks found by this agent will be executed automatically without manual approval."
-                      : "Tasks will be queued for your review before execution."}
+                    When enabled, low-risk tasks will execute automatically without requiring manual approval.
                   </Typography>
                 </Box>
               }
