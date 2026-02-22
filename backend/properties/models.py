@@ -2888,12 +2888,12 @@ class AIUsageLog(models.Model):
 
 class AgentProfile(models.Model):
     CHANNEL_CHOICES = [
-        ("collections", "Collections"),
-        ("leasing", "Leasing"),
-        ("maintenance", "Maintenance"),
-        ("bookkeeping", "Bookkeeping"),
-        ("compliance", "Compliance"),
         ("marketing", "Marketing"),
+        ("sales", "Sales"),
+        ("operations", "Operations"),
+        ("finance", "Finance"),
+        ("hr", "HR"),
+        ("itsm", "ITSM"),
         ("custom", "Custom"),
     ]
     SCAN_INTERVAL_CHOICES = [

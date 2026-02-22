@@ -795,6 +795,24 @@ class AgentChatView(APIView):
                         organization,
                         user,
                     )
+                    actor = request.user.get_full_name() or request.user.username or "user"
+                    tool_name = tool_call["name"]
+                    tool_params = tool_call.get("input", {})
+                    try:
+                        AgentActivityLog.objects.create(
+                            organization=organization,
+                            event_type="skill_triggered",
+                            actor=actor,
+                            target_type="skill",
+                            target_id=tool_name,
+                            metadata={
+                                "skill_name": tool_name,
+                                "source": "chat",
+                                "params": {k: str(v)[:100] for k, v in (tool_params or {}).items()},
+                            },
+                        )
+                    except Exception:
+                        pass
                     tool_results.append(result)
                     tool_result_blocks.append(
                         {
@@ -941,6 +959,24 @@ class AgentChatView(APIView):
                     organization,
                     user,
                 )
+                actor = request.user.get_full_name() or request.user.username or "user"
+                tool_name = tool_call["name"]
+                tool_params = tool_call.get("arguments", {})
+                try:
+                    AgentActivityLog.objects.create(
+                        organization=organization,
+                        event_type="skill_triggered",
+                        actor=actor,
+                        target_type="skill",
+                        target_id=tool_name,
+                        metadata={
+                            "skill_name": tool_name,
+                            "source": "chat",
+                            "params": {k: str(v)[:100] for k, v in (tool_params or {}).items()},
+                        },
+                    )
+                except Exception:
+                    pass
                 tool_results.append(result)
 
             assistant_tool_calls = []
@@ -1217,6 +1253,22 @@ class AgentTaskDismissView(APIView):
         task.status = "dismissed"
         task.updated_at = timezone.now()
         task.save(update_fields=["status", "updated_at"])
+        actor = request.user.get_full_name() or request.user.username or "user"
+        try:
+            AgentActivityLog.objects.create(
+                organization=organization,
+                event_type="action_executed",
+                actor=actor,
+                target_type="AgentTask",
+                target_id=str(task.id),
+                metadata={
+                    "task_type": task.task_type,
+                    "title": task.title,
+                    "action": "dismissed",
+                },
+            )
+        except Exception:
+            pass
         return Response({"task": AgentTaskSerializer(task).data}, status=status.HTTP_200_OK)
 
 
@@ -1260,12 +1312,70 @@ class AgentTaskExecuteView(APIView):
         task.updated_at = timezone.now()
         task.save(update_fields=["status", "updated_at"])
 
-        success, result = execute_task(task)
+        action_type = "execute_task"
+        actor = request.user.get_full_name() or request.user.username or "user"
+        try:
+            success, result = execute_task(task)
+        except Exception as error:
+            success = False
+            result = {"success": False, "error": str(error)[:500]}
+            task.result = result
+            task.status = "failed"
+            task.completed_at = timezone.now()
+            task.save(update_fields=["status", "result", "completed_at", "updated_at"])
+            try:
+                AgentActivityLog.objects.create(
+                    organization=organization,
+                    event_type="action_failed",
+                    actor=actor,
+                    target_type="AgentTask",
+                    target_id=str(task.id),
+                    metadata={
+                        "task_type": getattr(task, "task_type", ""),
+                        "title": getattr(task, "title", ""),
+                        "error": str(error)[:500],
+                    },
+                )
+            except Exception:
+                pass
+            return Response(AgentTaskSerializer(task).data, status=status.HTTP_200_OK)
 
         task.result = result
         task.status = "completed" if success else "failed"
         task.completed_at = timezone.now()
         task.save(update_fields=["status", "result", "completed_at", "updated_at"])
+        if success:
+            try:
+                AgentActivityLog.objects.create(
+                    organization=organization,
+                    event_type="action_executed",
+                    actor=actor,
+                    target_type="AgentTask",
+                    target_id=str(task.id),
+                    metadata={
+                        "task_type": task.task_type,
+                        "title": task.title,
+                        "action": action_type,
+                    },
+                )
+            except Exception:
+                pass
+        else:
+            try:
+                AgentActivityLog.objects.create(
+                    organization=organization,
+                    event_type="action_failed",
+                    actor=actor,
+                    target_type="AgentTask",
+                    target_id=str(task.id),
+                    metadata={
+                        "task_type": task.task_type,
+                        "title": task.title,
+                        "error": str(task.result)[:500],
+                    },
+                )
+            except Exception:
+                pass
 
         return Response(AgentTaskSerializer(task).data, status=status.HTTP_200_OK)
 
@@ -1291,19 +1401,88 @@ class AgentTaskExecuteActionView(APIView):
         if not isinstance(action, dict):
             return Response({"error": "Selected action is invalid."}, status=status.HTTP_400_BAD_REQUEST)
 
+        actor = request.user.get_full_name() or request.user.username or "user"
         skill_name = action.get("skill") or action.get("action")
         params = action.get("params") if isinstance(action.get("params"), dict) else {}
         result = execute_skill(skill_name, params, organization, request.user)
+        result_dict = result if isinstance(result, dict) else {}
+        action_type = (action.get("action") or action.get("skill") or "").strip()
+        if not action_type and skill_name:
+            action_type = str(skill_name).strip()
+        skill_result_error = ""
+        if isinstance(result_dict, dict):
+            if not result_dict.get("success"):
+                skill_result_error = result_dict.get("error") or ""
 
         task.result = result
         task.updated_at = timezone.now()
-        if result.get("success"):
+        if isinstance(result_dict, dict) and result_dict.get("success"):
             task.status = "completed"
             task.completed_at = timezone.now()
             task.save(update_fields=["result", "status", "completed_at", "updated_at"])
+            try:
+                AgentActivityLog.objects.create(
+                    organization=organization,
+                    event_type="action_executed",
+                    actor=actor,
+                    target_type="AgentTask",
+                    target_id=str(task.id),
+                    metadata={
+                        "task_type": task.task_type,
+                        "title": task.title,
+                        "action": action_type,
+                    },
+                )
+            except Exception:
+                pass
+            try:
+                AgentActivityLog.objects.create(
+                    organization=organization,
+                    event_type="skill_triggered",
+                    actor=actor,
+                    target_type="skill",
+                    target_id=skill_name,
+                    metadata={
+                        "skill_name": skill_name,
+                        "source": "skill_runner",
+                        "params": {k: str(v)[:100] for k, v in (params or {}).items()},
+                    },
+                )
+            except Exception:
+                pass
         else:
             task.status = "failed"
             task.save(update_fields=["result", "status", "updated_at"])
+            try:
+                AgentActivityLog.objects.create(
+                    organization=organization,
+                    event_type="action_failed",
+                    actor=actor,
+                    target_type="AgentTask",
+                    target_id=str(task.id),
+                    metadata={
+                        "task_type": getattr(task, "task_type", ""),
+                        "title": getattr(task, "title", ""),
+                        "error": str(skill_result_error)[:500],
+                    },
+                )
+            except Exception:
+                pass
+            try:
+                AgentActivityLog.objects.create(
+                    organization=organization,
+                    event_type="skill_triggered",
+                    actor=actor,
+                    target_type="skill",
+                    target_id=skill_name,
+                    metadata={
+                        "skill_name": skill_name,
+                        "source": "skill_runner",
+                        "params": {k: str(v)[:100] for k, v in (params or {}).items()},
+                    },
+                )
+            except Exception:
+                pass
 
         return Response(
             {
@@ -1311,7 +1490,7 @@ class AgentTaskExecuteActionView(APIView):
                 "task_status": task.status,
                 "task": AgentTaskSerializer(task).data,
             },
-            status=status.HTTP_200_OK if result.get("success") else status.HTTP_400_BAD_REQUEST,
+            status=status.HTTP_200_OK if result_dict.get("success") else status.HTTP_400_BAD_REQUEST,
         )
 
 
@@ -1466,6 +1645,22 @@ class AgentSkillRunView(APIView):
             user=request.user,
         )
         created_tasks = _persist_scanned_tasks(organization, request.user, scanned_tasks, source="scan")
+        actor = request.user.get_full_name() or request.user.username or "user"
+        try:
+            AgentActivityLog.objects.create(
+                organization=organization,
+                event_type="skill_triggered",
+                actor=actor,
+                target_type="skill",
+                target_id=skill.skill_type,
+                metadata={
+                    "skill_name": skill.skill_type,
+                    "source": "skill_runner",
+                    "params": {},
+                },
+            )
+        except Exception:
+            pass
         reply = f"Scan complete for {skill.get_skill_type_display()}: {len(created_tasks)} new task(s) found."
         ai_budget_warning = _organization_ai_over_budget(organization)
         return Response(
@@ -1515,16 +1710,20 @@ class CustomSkillVariablesView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        variables = {
-            "tenant": ["name", "email", "phone", "late_payment_count"],
-            "lease": ["monthly_rent", "start_date", "end_date", "days_remaining", "status", "is_active"],
-            "property": ["name", "address", "type", "unit_count", "vacancy_rate"],
-            "unit": ["unit_number", "bedrooms", "bathrooms", "rent_amount", "is_available", "is_listed"],
-            "payment": ["amount", "status", "date", "days_overdue"],
-            "maintenance_request": ["title", "status", "priority", "days_open", "created_at"],
-            "market": ["avg_rent", "vacancy_rate"],
-            "ai": ["recommendation", "recommended_pct", "summary", "risk_score"],
-        }
+        variables = [
+            {"key": "tenant_name", "label": "Tenant Name", "description": "Full name of the tenant"},
+            {"key": "tenant_email", "label": "Tenant Email", "description": "Email address of the tenant"},
+            {"key": "property_name", "label": "Property Name", "description": "Name of the property"},
+            {"key": "unit_number", "label": "Unit Number", "description": "Unit number"},
+            {"key": "lease_start", "label": "Lease Start Date", "description": "Start date of the lease"},
+            {"key": "lease_end", "label": "Lease End Date", "description": "End date of the lease"},
+            {"key": "monthly_rent", "label": "Monthly Rent", "description": "Monthly rent amount"},
+            {"key": "balance_due", "label": "Balance Due", "description": "Outstanding balance"},
+            {"key": "late_fee", "label": "Late Fee", "description": "Late fee amount"},
+            {"key": "landlord_name", "label": "Landlord Name", "description": "Name of the landlord/manager"},
+            {"key": "company_name", "label": "Company Name", "description": "Organization name"},
+            {"key": "today_date", "label": "Today's Date", "description": "Current date"},
+        ]
         return Response(variables)
 
 

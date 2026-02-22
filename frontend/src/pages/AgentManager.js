@@ -960,7 +960,7 @@ function AgentManager() {
                 const pendingTasks = Number(agent?.pending_tasks || 0);
                 const channel = normalizeAgentChannelValue(agent.channel);
                 const lastScan = agent?.last_scan || agent?.last_scanned_at || agent?.lastScanAt;
-                const skillCount = normalizeProfileSkills(agent?.skills).length;
+                const skillCount = Array.isArray(agent?.skills) ? agent.skills.length : 0;
                 const scanFreq = agent?.scan_frequency || "";
                 const scanLabel = SCAN_FREQUENCY_OPTIONS.find(o => o.value === scanFreq)?.label || "";
 
@@ -990,8 +990,7 @@ function AgentManager() {
                             </Typography>
                           </Box>
                           <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, mt: 0.2 }}>
-                            <Box sx={{ width: 6, height: 6, borderRadius: "50%", bgcolor: "#22c55e" }} />
-                            <Typography sx={{ fontSize: "0.65rem", color: "text.disabled", fontWeight: 500 }}>100%</Typography>
+                            <Box sx={{ width: 6, height: 6, borderRadius: "50%", bgcolor: isActive ? "#22c55e" : "text.disabled" }} />
                           </Box>
                         </Box>
                       </Box>
@@ -1035,7 +1034,8 @@ function AgentManager() {
                           </Box> tasks
                         </Typography>
                         <Typography sx={{ fontSize: "0.7rem", color: "text.disabled" }}>
-                          <Box component="span" sx={{ fontWeight: 600 }}>{skillCount}</Box> skills
+                          <Box component="span" sx={{ fontWeight: 600 }}>{skillCount}</Box> skill
+                          {skillCount !== 1 ? "s" : ""}
                         </Typography>
                       </Box>
                       <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>

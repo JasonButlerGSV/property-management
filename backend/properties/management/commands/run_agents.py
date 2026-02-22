@@ -13,6 +13,7 @@ from properties.models import (
     AgentProfile,
     AgentTask,
     Bill,
+    AgentActivityLog,
     Lease,
     Lead,
     MaintenanceRequest,
@@ -90,6 +91,22 @@ def scan_collections(org, with_ai=False):
             related_property=lease.unit.property if lease.unit else None,
             related_unit=lease.unit,
         )
+        try:
+            AgentActivityLog.objects.create(
+                organization=org,
+                event_type="task_created",
+                actor="scanner",
+                target_type="AgentTask",
+                target_id=str(task.id),
+                metadata={
+                    "task_type": task.task_type,
+                    "title": task.title,
+                    "priority": task.priority,
+                    "skill_type": "collections",
+                },
+            )
+        except Exception:
+            pass
         # TODO: Check AgentProfile.auto_execute for automatic task approval
         if with_ai:
             enhance_task_with_ai(task)
@@ -148,6 +165,22 @@ def scan_compliance(org, with_ai=False):
             related_lease=lease,
             related_unit=lease.unit,
         )
+        try:
+            AgentActivityLog.objects.create(
+                organization=org,
+                event_type="task_created",
+                actor="scanner",
+                target_type="AgentTask",
+                target_id=str(task.id),
+                metadata={
+                    "task_type": task.task_type,
+                    "title": task.title,
+                    "priority": task.priority,
+                    "skill_type": "compliance",
+                },
+            )
+        except Exception:
+            pass
         # TODO: Check AgentProfile.auto_execute for automatic task approval
         if with_ai:
             enhance_task_with_ai(task)
@@ -200,6 +233,22 @@ def scan_maintenance(org, with_ai=False):
             confidence=0.85,
             related_maintenance=req,
         )
+        try:
+            AgentActivityLog.objects.create(
+                organization=org,
+                event_type="task_created",
+                actor="scanner",
+                target_type="AgentTask",
+                target_id=str(task.id),
+                metadata={
+                    "task_type": task.task_type,
+                    "title": task.title,
+                    "priority": task.priority,
+                    "skill_type": "maintenance",
+                },
+            )
+        except Exception:
+            pass
         # TODO: Check AgentProfile.auto_execute for automatic task approval
         if with_ai:
             enhance_task_with_ai(task)
@@ -249,6 +298,22 @@ def scan_leasing(org, with_ai=False):
             related_property=lead.property,
             related_unit=lead.unit,
         )
+        try:
+            AgentActivityLog.objects.create(
+                organization=org,
+                event_type="task_created",
+                actor="scanner",
+                target_type="AgentTask",
+                target_id=str(task.id),
+                metadata={
+                    "task_type": task.task_type,
+                    "title": task.title,
+                    "priority": task.priority,
+                    "skill_type": "leasing",
+                },
+            )
+        except Exception:
+            pass
         # TODO: Check AgentProfile.auto_execute for automatic task approval
         if with_ai:
             enhance_task_with_ai(task)
@@ -308,6 +373,22 @@ def scan_bookkeeping(org, with_ai=False):
             related_bill=bill,
             related_property=bill.property,
         )
+        try:
+            AgentActivityLog.objects.create(
+                organization=org,
+                event_type="task_created",
+                actor="scanner",
+                target_type="AgentTask",
+                target_id=str(task.id),
+                metadata={
+                    "task_type": task.task_type,
+                    "title": task.title,
+                    "priority": task.priority,
+                    "skill_type": "bookkeeping",
+                },
+            )
+        except Exception:
+            pass
         # TODO: Check AgentProfile.auto_execute for automatic task approval
         if with_ai:
             enhance_task_with_ai(task)
@@ -357,6 +438,15 @@ def run_skill_scan(organization, skill, with_ai=False):
 
 def run_organization_scan(organization, with_ai=False):
     ensure_agent_skills(organization)
+    try:
+        AgentActivityLog.objects.create(
+            organization=organization,
+            event_type="scan_started",
+            actor="system",
+            metadata={"trigger": "scheduled" if not with_ai else "manual_with_ai"},
+        )
+    except Exception:
+        pass
 
     now = timezone.now()
     created_total = 0
@@ -406,6 +496,16 @@ def run_organization_scan(organization, with_ai=False):
 
         skill.last_run_at = now
         sync_skill_counts(skill)
+
+    try:
+        AgentActivityLog.objects.create(
+            organization=organization,
+            event_type="scan_completed",
+            actor="system",
+            metadata={"tasks_created": created_total},
+        )
+    except Exception:
+        pass
 
     return created_total
 

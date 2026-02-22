@@ -37,6 +37,75 @@ from properties.models import (
 )
 from properties.signals import recalculate_lease_balances
 
+DEFAULT_AGENT_SKILLS = {
+    "marketing": [
+        "send_message",
+        "create_notification",
+        "email_tenants",
+        "create_listing",
+        "create_listings_bulk",
+    ],
+    "sales": [
+        "send_message",
+        "create_notification",
+        "send_notice",
+        "approve_application",
+        "send_renewal_offer",
+        "send_screening_consent",
+        "send_screening_consent_bulk",
+        "send_lease_document",
+        "get_vacancy_rate",
+    ],
+    "operations": [
+        "send_message",
+        "create_notification",
+        "assign_vendor",
+        "update_maintenance_status",
+        "update_maintenance_priority",
+        "create_work_order",
+        "flag_for_review",
+        "get_property_summary",
+    ],
+    "finance": [
+        "send_message",
+        "create_notification",
+        "record_payment",
+        "apply_late_fee",
+        "generate_rent_charges",
+        "get_revenue_summary",
+        "create_journal_entry",
+        "send_rent_reminder_bulk",
+        "get_overdue_tenants",
+    ],
+    "hr": [
+        "send_message",
+        "create_notification",
+        "send_notice",
+        "approve_application",
+    ],
+    "itsm": [
+        "send_message",
+        "create_notification",
+        "assign_vendor",
+        "update_maintenance_status",
+        "create_work_order",
+    ],
+}
+
+AGENT_CHANNEL_SKILL_MAP = {
+    "marketing": "marketing",
+    "sales": "sales",
+    "operations": "operations",
+    "finance": "finance",
+    "hr": "hr",
+    "itsm": "itsm",
+    "collections": "finance",
+    "leasing": "sales",
+    "maintenance": "operations",
+    "bookkeeping": "finance",
+    "compliance": "hr",
+}
+
 STOCK_PROPERTY_PHOTOS = [
     "https://images.unsplash.com/photo-1568605114967-8130f3a36994?w=800&q=80",
     "https://images.unsplash.com/photo-1570129477492-45c003edd2be?w=800&q=80",
@@ -213,66 +282,51 @@ class Command(BaseCommand):
                     "channel": "marketing",
                     "icon_color": "#7c3aed",
                     "description": "Track outreach, campaign and promotion tasks.",
-                    "skills": ["get_vacancy_rate", "email_tenants"],
                     "ai_enhanced": False,
                 },
                 {
                     "name": "Leasing Agent",
-                    "channel": "leasing",
+                    "channel": "sales",
                     "icon_color": "#7c3aed",
                     "description": "Review lease changes and tenant onboarding tasks.",
-                    "skills": [
-                        "approve_application",
-                        "send_renewal_offer",
-                        "send_message",
-                    ],
                     "ai_enhanced": True,
                 },
                 {
                     "name": "Compliance Agent",
-                    "channel": "compliance",
+                    "channel": "hr",
                     "icon_color": "#7c3aed",
                     "description": "Monitor compliance checks and required updates.",
-                    "skills": ["get_property_summary"],
                     "ai_enhanced": False,
                 },
                 {
                     "name": "Maintenance Agent",
-                    "channel": "maintenance",
+                    "channel": "operations",
                     "icon_color": "#7c3aed",
                     "description": "Prioritize maintenance requests and repairs.",
-                    "skills": ["assign_vendor", "send_message"],
                     "ai_enhanced": False,
                 },
                 {
                     "name": "Bookkeeping Agent",
-                    "channel": "bookkeeping",
+                    "channel": "finance",
                     "icon_color": "#7c3aed",
                     "description": "Review bookkeeping and ledger completion tasks.",
-                    "skills": [
-                        "get_revenue_summary",
-                        "generate_rent_charges",
-                        "record_payment",
-                    ],
                     "ai_enhanced": False,
                 },
                 {
                     "name": "Collections Agent",
-                    "channel": "collections",
+                    "channel": "finance",
                     "icon_color": "#7c3aed",
                     "description": "Review late payment follow ups and collection flow.",
-                    "skills": [
-                        "send_notice",
-                        "apply_late_fee",
-                        "get_overdue_tenants",
-                        "record_payment",
-                    ],
                     "ai_enhanced": True,
                 },
             ]
 
             agent_profile_count = 0
             for agent_data in default_agents:
+                skill_channel = AGENT_CHANNEL_SKILL_MAP.get(
+                    agent_data["channel"],
+                    agent_data["channel"],
+                )
                 _, created = AgentProfile.objects.get_or_create(
                     organization=organization,
                     channel=agent_data["channel"],
@@ -281,13 +335,28 @@ class Command(BaseCommand):
                         "name": agent_data["name"],
                         "description": agent_data["description"],
                         "icon_color": agent_data["icon_color"],
-                        "skills": agent_data["skills"],
+                        "skills": DEFAULT_AGENT_SKILLS.get(skill_channel, []),
                         "scan_interval": "1hour",
                         "ai_enhanced": bool(agent_data.get("ai_enhanced", False)),
                     },
                 )
                 if created:
                     agent_profile_count += 1
+
+            for channel, default_skills in DEFAULT_AGENT_SKILLS.items():
+                AgentProfile.objects.filter(
+                    organization=organization,
+                    is_default=True,
+                    skills=[],
+                    channel=channel,
+                ).update(skills=default_skills)
+            for legacy_channel, skill_channel in AGENT_CHANNEL_SKILL_MAP.items():
+                AgentProfile.objects.filter(
+                    organization=organization,
+                    is_default=True,
+                    skills=[],
+                    channel=legacy_channel,
+                ).update(skills=DEFAULT_AGENT_SKILLS.get(skill_channel, []))
             self.stdout.write(
                 f"Ensured 6 default agent profiles ({agent_profile_count} created)"
             )
