@@ -414,24 +414,17 @@ function AgentManager() {
     return 0;
   };
 
-  const selectedChannelSkillSet = useMemo(() => {
-    const normalized = normalizeAgentChannelValue(agentForm.channel);
-    const mapped = skillsData.channel_skill_map?.[normalized];
-    return Array.isArray(mapped) ? new Set(mapped) : null;
-  }, [agentForm.channel, skillsData.channel_skill_map]);
-
   const filteredSkillsLibrary = useMemo(() => {
-    if (!Array.isArray(allSkills)) {
-      return [];
-    }
-    if (!selectedChannelSkillSet) {
-      return allSkills;
-    }
+    if (!Array.isArray(allSkills) || allSkills.length === 0) return [];
+    const channel = normalizeAgentChannelValue(agentForm.channel);
+    if (!channel || channel === "custom") return allSkills;
     return allSkills.filter((skill) => {
-      const key = getSkillKey(skill);
-      return Boolean(key) && selectedChannelSkillSet.has(key);
+      const type = `${skill?.type || ""}`.trim();
+      if (type === "primitive") return true;
+      const channels = Array.isArray(skill?.channels) ? skill.channels : [];
+      return channels.length === 0 || channels.includes(channel);
     });
-  }, [selectedChannelSkillSet, allSkills]);
+  }, [allSkills, agentForm.channel]);
 
   const dialogPrimitiveSkills = useMemo(() => {
     return filteredSkillsLibrary.filter((skill) => `${skill?.type || ""}`.trim() === "primitive");
@@ -444,6 +437,13 @@ function AgentManager() {
   const dialogIndustrySkills = useMemo(() => {
     return filteredSkillsLibrary.filter((skill) => `${skill?.type || ""}`.trim() === "industry");
   }, [filteredSkillsLibrary]);
+
+  const activeCount = (agentForm.skills || []).filter((key) => {
+    const skill = filteredSkillsLibrary.find((s) => getSkillKey(s) === key);
+    return skill?.status === "active";
+  }).length;
+  const totalSelected = (agentForm.skills || []).length;
+  const totalAvailable = filteredSkillsLibrary.length;
 
   const activeAgentProfiles = useMemo(() => {
     const normalized = [...(Array.isArray(agentProfiles) ? agentProfiles : [])].map((profile) => {
@@ -1076,7 +1076,7 @@ function AgentManager() {
                 </Box>
                 <Typography sx={{ fontSize: "0.78rem", fontWeight: 600, color: "text.secondary" }}>New Agent</Typography>
               </Box>
-            </Box>
+              </Box>
           )}
         </>
       ) : activeTab === 1 ? (
@@ -1368,18 +1368,41 @@ function AgentManager() {
               <Typography sx={{ color: "text.secondary", fontSize: "0.78rem" }}>No skills available for this channel.</Typography>
             </Box>
           ) : (
-            <Box sx={{ maxHeight: 260, overflowY: "auto", pr: 0.5 }}>
+            <>
+              <Box sx={{ display: "flex", gap: 1, mb: 0.5 }}>
+                <Typography
+                  onClick={() => {
+                    const activeKeys = filteredSkillsLibrary
+                      .filter((s) => `${s?.status || ""}`.trim() === "active")
+                      .map((s) => getSkillKey(s))
+                      .filter(Boolean);
+                    setAgentForm((prev) => ({ ...prev, skills: [...new Set([...(prev.skills || []), ...activeKeys])] }));
+                  }}
+                  sx={{ fontSize: "0.68rem", color: "#7C5CFC", cursor: "pointer", fontWeight: 600, "&:hover": { textDecoration: "underline" } }}
+                >
+                  Select all active
+                </Typography>
+                <Typography sx={{ fontSize: "0.68rem", color: "text.disabled" }}>|</Typography>
+                <Typography
+                  onClick={() => setAgentForm((prev) => ({ ...prev, skills: [] }))}
+                  sx={{ fontSize: "0.68rem", color: "text.disabled", cursor: "pointer", fontWeight: 600, "&:hover": { textDecoration: "underline" } }}
+                >
+                  Clear all
+                </Typography>
+              </Box>
+              <Box sx={{ maxHeight: 260, overflowY: "auto", pr: 0.5 }}>
               <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
                 {dialogPrimitiveSkills.length > 0 && (
                   <Box>
-                      <Typography sx={{ fontSize: "0.68rem", fontWeight: 700, color: "text.secondary", mb: 0.6, px: 0.2 }}>
-                       Primitive
+                    <Typography sx={{ fontSize: "0.68rem", fontWeight: 700, color: "text.secondary", mb: 0.6, px: 0.2 }}>
+                      Primitive · {dialogPrimitiveSkills.length}
                     </Typography>
                     <FormGroup>
                       {dialogPrimitiveSkills.map((skill, index) => {
                           const key = getSkillKey(skill);
                           if (!key) return null;
                           const checked = (agentForm.skills || []).includes(key);
+                          const isActiveSkill = `${skill?.status || ""}`.trim() === "active";
                           return (
                           <Box
                             key={key}
@@ -1387,6 +1410,7 @@ function AgentManager() {
                               py: 0.6,
                               px: 1,
                               borderRadius: "6px",
+                              opacity: isActiveSkill ? 1 : 0.55,
                               transition: "background 0.1s",
                               "&:hover": { bgcolor: "action.hover" },
                             }}
@@ -1405,13 +1429,34 @@ function AgentManager() {
                               }
                               label={
                                 <Box sx={{ ml: 0.3 }}>
-                                  <Typography sx={{ fontSize: "0.82rem", fontWeight: checked ? 600 : 400 }}>
-                                    {getSkillName(skill)}
-                                  </Typography>
+                                  <Box sx={{ display: "flex", alignItems: "center" }}>
+                                    <Typography sx={{ fontSize: "0.82rem", fontWeight: checked ? 600 : 400 }}>
+                                      {getSkillName(skill)}
+                                    </Typography>
+                                    {skill.status !== "active" && (
+                                      <Chip
+                                        label="Soon"
+                                        size="small"
+                                        sx={{
+                                          height: 14,
+                                          fontSize: "0.5rem",
+                                          fontWeight: 600,
+                                          ml: 0.5,
+                                          bgcolor: "action.hover",
+                                          color: "text.disabled",
+                                          borderRadius: "3px",
+                                          verticalAlign: "middle",
+                                        }}
+                                      />
+                                    )}
+                                  </Box>
                                   {getSkillDescription(skill) && (
                                     <Typography sx={{ fontSize: "0.7rem", color: "text.disabled", lineHeight: 1.4 }}>
                                       {getSkillDescription(skill)}
                                     </Typography>
+                                  )}
+                                  {skill.status !== "active" && (
+                                    <Typography sx={{ mt: 0.3, fontSize: "0.68rem", color: "text.disabled" }}>Not yet implemented</Typography>
                                   )}
                                 </Box>
                               }
@@ -1428,13 +1473,14 @@ function AgentManager() {
                 {dialogErpSkills.length > 0 && (
                   <Box>
                     <Typography sx={{ fontSize: "0.68rem", fontWeight: 700, color: "text.secondary", mb: 0.6, px: 0.2 }}>
-                      ERP
+                      ERP · {dialogErpSkills.length}
                     </Typography>
                     <FormGroup>
                         {dialogErpSkills.map((skill, index) => {
                           const key = getSkillKey(skill);
                           if (!key) return null;
                           const checked = (agentForm.skills || []).includes(key);
+                          const isActiveSkill = `${skill?.status || ""}`.trim() === "active";
                           return (
                           <Box
                             key={key}
@@ -1442,6 +1488,7 @@ function AgentManager() {
                               py: 0.6,
                               px: 1,
                               borderRadius: "6px",
+                              opacity: isActiveSkill ? 1 : 0.55,
                               transition: "background 0.1s",
                               "&:hover": { bgcolor: "action.hover" },
                             }}
@@ -1460,13 +1507,34 @@ function AgentManager() {
                               }
                               label={
                                 <Box sx={{ ml: 0.3 }}>
-                                  <Typography sx={{ fontSize: "0.82rem", fontWeight: checked ? 600 : 400 }}>
-                                    {getSkillName(skill)}
-                                  </Typography>
+                                  <Box sx={{ display: "flex", alignItems: "center" }}>
+                                    <Typography sx={{ fontSize: "0.82rem", fontWeight: checked ? 600 : 400 }}>
+                                      {getSkillName(skill)}
+                                    </Typography>
+                                    {skill.status !== "active" && (
+                                      <Chip
+                                        label="Soon"
+                                        size="small"
+                                        sx={{
+                                          height: 14,
+                                          fontSize: "0.5rem",
+                                          fontWeight: 600,
+                                          ml: 0.5,
+                                          bgcolor: "action.hover",
+                                          color: "text.disabled",
+                                          borderRadius: "3px",
+                                          verticalAlign: "middle",
+                                        }}
+                                      />
+                                    )}
+                                  </Box>
                                   {getSkillDescription(skill) && (
                                     <Typography sx={{ fontSize: "0.7rem", color: "text.disabled", lineHeight: 1.4 }}>
                                       {getSkillDescription(skill)}
                                     </Typography>
+                                  )}
+                                  {skill.status !== "active" && (
+                                    <Typography sx={{ mt: 0.3, fontSize: "0.68rem", color: "text.disabled" }}>Not yet implemented</Typography>
                                   )}
                                 </Box>
                               }
@@ -1483,13 +1551,14 @@ function AgentManager() {
                 {dialogIndustrySkills.length > 0 && (
                   <Box>
                     <Typography sx={{ fontSize: "0.68rem", fontWeight: 700, color: "text.secondary", mb: 0.6, px: 0.2 }}>
-                      Industry
+                      Industry · {dialogIndustrySkills.length}
                     </Typography>
                     <FormGroup>
                         {dialogIndustrySkills.map((skill, index) => {
                           const key = getSkillKey(skill);
                           if (!key) return null;
                           const checked = (agentForm.skills || []).includes(key);
+                          const isActiveSkill = `${skill?.status || ""}`.trim() === "active";
                           return (
                           <Box
                             key={key}
@@ -1497,6 +1566,7 @@ function AgentManager() {
                               py: 0.6,
                               px: 1,
                               borderRadius: "6px",
+                              opacity: isActiveSkill ? 1 : 0.55,
                               transition: "background 0.1s",
                               "&:hover": { bgcolor: "action.hover" },
                             }}
@@ -1515,13 +1585,34 @@ function AgentManager() {
                               }
                               label={
                                 <Box sx={{ ml: 0.3 }}>
-                                  <Typography sx={{ fontSize: "0.82rem", fontWeight: checked ? 600 : 400 }}>
-                                    {getSkillName(skill)}
-                                  </Typography>
+                                  <Box sx={{ display: "flex", alignItems: "center" }}>
+                                    <Typography sx={{ fontSize: "0.82rem", fontWeight: checked ? 600 : 400 }}>
+                                      {getSkillName(skill)}
+                                    </Typography>
+                                    {skill.status !== "active" && (
+                                      <Chip
+                                        label="Soon"
+                                        size="small"
+                                        sx={{
+                                          height: 14,
+                                          fontSize: "0.5rem",
+                                          fontWeight: 600,
+                                          ml: 0.5,
+                                          bgcolor: "action.hover",
+                                          color: "text.disabled",
+                                          borderRadius: "3px",
+                                          verticalAlign: "middle",
+                                        }}
+                                      />
+                                    )}
+                                  </Box>
                                   {getSkillDescription(skill) && (
                                     <Typography sx={{ fontSize: "0.7rem", color: "text.disabled", lineHeight: 1.4 }}>
                                       {getSkillDescription(skill)}
                                     </Typography>
+                                  )}
+                                  {skill.status !== "active" && (
+                                    <Typography sx={{ mt: 0.3, fontSize: "0.68rem", color: "text.disabled" }}>Not yet implemented</Typography>
                                   )}
                                 </Box>
                               }
@@ -1536,13 +1627,14 @@ function AgentManager() {
                 )}
               </Box>
             </Box>
+            </>
           )}
 
           {/* Skill count summary */}
           {filteredSkillsLibrary.length > 0 && (
             <Box sx={{ display: "flex", alignItems: "center", gap: 0.8, mt: 1.5, mb: 1 }}>
               <Chip
-                label={`${(agentForm.skills || []).length} / ${filteredSkillsLibrary.length} selected`}
+                label={`${activeCount} active / ${totalSelected} selected of ${totalAvailable}`}
                 size="small"
                 sx={{
                   height: 20,
