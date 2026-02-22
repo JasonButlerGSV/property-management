@@ -31,6 +31,7 @@ import PaymentsOutlinedIcon from "@mui/icons-material/PaymentsOutlined";
 import GroupOutlinedIcon from "@mui/icons-material/GroupOutlined";
 import AssignmentTurnedInIcon from "@mui/icons-material/AssignmentTurnedIn";
 import ReceiptOutlinedIcon from "@mui/icons-material/ReceiptOutlined";
+import CompareArrowsIcon from "@mui/icons-material/CompareArrows";
 import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 import StorefrontOutlinedIcon from "@mui/icons-material/StorefrontOutlined";
 import SwapHorizOutlinedIcon from "@mui/icons-material/SwapHorizOutlined";
@@ -127,6 +128,7 @@ const FINANCE_MODULE_GROUP = {
     { label: "Accounting", path: "/accounting", icon: <MenuBookOutlinedIcon /> },
     { label: "Bank Accounts", path: "/banking", icon: <AccountBalanceOutlinedIcon /> },
     { label: "Bank Feeds", path: "/banking/transactions", icon: <SwapHorizOutlinedIcon /> },
+    { label: "Reconciliation", path: "/banking/reconciliation", icon: <CompareArrowsIcon /> },
   ],
 };
 

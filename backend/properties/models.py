@@ -2233,6 +2233,33 @@ class JournalEntryLine(models.Model):
             )
 
 
+class JournalEntryTemplate(models.Model):
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.CASCADE,
+        related_name="journal_entry_templates",
+    )
+    name = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    lines_template = models.JSONField(default=list)
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        related_name="journal_entry_templates",
+        null=True,
+        blank=True,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = ["organization", "name"]
+        ordering = ["name"]
+
+    def __str__(self):
+        return f"{self.organization_id}: {self.name}"
+
+
 class AccountingPeriod(models.Model):
     organization = models.ForeignKey(
         Organization,

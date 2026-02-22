@@ -19,6 +19,7 @@ import Documents from "./pages/Documents";
 import Accounting from "./pages/Accounting";
 import BankAccounts from "./pages/banking/BankAccounts";
 import BankTransactions from "./pages/banking/BankTransactions";
+import BankReconciliation from "./components/BankReconciliation";
 import MaintenanceList from "./pages/MaintenanceList";
 import MaintenanceForm from "./pages/MaintenanceForm";
 import ExpenseForm from "./pages/ExpenseForm";
@@ -524,6 +525,14 @@ function AppContent() {
                   element={
                     <EnterpriseRoute>
                       <BankTransactions />
+                    </EnterpriseRoute>
+                  }
+                />
+                <Route
+                  path="/banking/reconciliation"
+                  element={
+                    <EnterpriseRoute>
+                      <BankReconciliation />
                     </EnterpriseRoute>
                   }
                 />

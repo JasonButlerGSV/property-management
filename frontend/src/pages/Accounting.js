@@ -9,6 +9,7 @@
   Checkbox,
   Chip,
   CircularProgress,
+  LinearProgress,
   Collapse,
   Dialog,
   DialogActions,
@@ -115,12 +116,21 @@ import {
   getRecurringTransactions,
   deleteRecurringTransaction,
   getTrialBalanceReport,
+  getAccountingPnLComparative,
+  getAccounting1099Summary,
+  getAccountingBudgets,
+  getAccountingBudgetVsActual,
   lockAccountingPeriod,
   recordExpense,
   recordIncome,
+  recordDistribution,
   recordTransfer,
+  getJournalEntryTemplates,
+  createJournalEntryTemplate,
+  deleteJournalEntryTemplate,
   postJournalEntry,
   reverseJournalEntry,
+  previewRecurringTransaction,
   runRecurringTransaction,
   updateAccountingCategory,
   getReconciliations,
@@ -133,6 +143,10 @@ import {
   unlockAccountingPeriod,
   updateRecurringTransaction,
   runAllRecurring,
+  createAccountingBudget,
+  updateAccountingBudget,
+  deleteAccountingBudget,
+  getBudgetVsActualReport,
   voidJournalEntry,
 } from "../services/api";
 import { useUser } from "../services/userContext";
@@ -198,6 +212,61 @@ const formatSignedMoney = (value) => {
 const parseNumber = (value) => {
   const n = Number(value);
   return Number.isFinite(n) ? n : 0;
+};
+
+const resolveRows = (...candidates) => {
+  for (const candidate of candidates) {
+    const rows = parseList(candidate);
+    if (rows.length) return rows;
+  }
+  return [];
+};
+
+const resolveNumber = (obj, keys = []) => {
+  if (!obj || typeof obj !== "object") return 0;
+  for (const key of keys) {
+    if (!(key in obj)) continue;
+    const value = obj[key];
+    if (value === "" || value === null || value === undefined) continue;
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return 0;
+};
+
+const toBooleanFlag = (value) => {
+  if (typeof value === "boolean") return value;
+  if (typeof value === "number") return value === 1;
+  if (typeof value === "string") {
+    const normalized = value.trim().toLowerCase();
+    return ["1", "true", "yes", "y", "required", "needed", "required true"].includes(normalized);
+  }
+  return false;
+};
+
+const escapeCsvValue = (value) => {
+  const text = value === null || value === undefined ? "" : String(value);
+  if (text.includes('"') || text.includes(",") || text.includes("\n")) {
+    return `"${text.replace(/"/g, '""')}"`;
+  }
+  return text;
+};
+
+const createDownloadUrl = (text, fileName, mimeType = "text/plain;charset=utf-8;") => {
+  if (typeof document === "undefined") return null;
+  const blob = new Blob([text], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  link.click();
+  URL.revokeObjectURL(url);
+  return true;
+};
+
+const formatPercentValue = (value) => {
+  if (!Number.isFinite(value)) return "—";
+  return `${value >= 0 ? "+" : ""}${value.toFixed(1)}%`;
 };
 
 const headerCellStyle = {
@@ -313,6 +382,14 @@ const formatAccountWithCode = (account) => {
 const recurringDateValue = (value) => String(value || "").split("T")[0];
 const recurringIsDue = (value, now) => recurringDateValue(value) <= recurringDateValue(now);
 const recurringIsOverdue = (value, now) => recurringDateValue(value) < recurringDateValue(now);
+const budgetLineAnnualTotal = (line = {}) =>
+  budgetMonthKeys.reduce((total, month) => total + parseNumber(line?.[month]), 0);
+const budgetTotal = (budget = {}) =>
+  parseList(budget?.lines).reduce((sum, line) => sum + budgetLineAnnualTotal(line), 0);
+const recurringPreviewLineValue = (line = {}, key, fallback = "") => {
+  if (line == null) return fallback;
+  return line[key] !== undefined && line[key] !== null ? line[key] : fallback;
+};
 
 const statusColor = (status = "") => {
   switch (String(status).toLowerCase()) {
@@ -449,12 +526,14 @@ const agingBuckets = (rows) => {
 
 const incomeFormInitial = { amount: "", revenue_account_id: "", date: toDateStr(new Date()), property_id: "", deposit_to_account_id: "1020", description: "" };
 const expenseFormInitial = { amount: "", expense_account_id: "", date: toDateStr(new Date()), property_id: "", paid_from_account_id: "1020", vendor: "", description: "" };
+const distributionFormInitial = { amount: "", date: toDateStr(new Date()), property_id: "", description: "" };
 const transferFormInitial = { amount: "", from_account_id: "", to_account_id: "", date: toDateStr(new Date()), description: "", property_id: "" };
 const journalLineInitial = { account_id: "", debit_amount: "", credit_amount: "", description: "" };
 const journalFormInitial = { memo: "", entry_date: toDateStr(new Date()), source_type: "manual", lines: [journalLineInitial, journalLineInitial] };
 const addAccountInitial = { account_code: "", name: "", account_type: "expense", normal_balance: "debit", parent_account: "", is_header: false, description: "" };
 const incomeFormErrorsInitial = { amount: "", revenue_account_id: "", deposit_to_account_id: "", date: "" };
 const expenseFormErrorsInitial = { amount: "", expense_account_id: "", paid_from_account_id: "", date: "" };
+const distributionFormErrorsInitial = { amount: "", date: "" };
 const transferFormErrorsInitial = { amount: "", from_account_id: "", to_account_id: "", date: "" };
 const recurringFormInitial = {
   name: "",
@@ -498,6 +577,30 @@ const recurringQuickPresets = [
     credit_account_name: "4100 Rental Income",
   },
 ];
+const budgetMonthKeys = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const budgetMonthLabels = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const budgetLineInitial = {
+  account: "",
+  jan: "",
+  feb: "",
+  mar: "",
+  apr: "",
+  may: "",
+  jun: "",
+  jul: "",
+  aug: "",
+  sep: "",
+  oct: "",
+  nov: "",
+  dec: "",
+};
+const budgetFormInitial = {
+  name: "",
+  fiscal_year: new Date().getFullYear(),
+  property: "",
+  is_active: true,
+  lines: [budgetLineInitial],
+};
 const accountTypeOrder = ["asset", "liability", "equity", "revenue", "expense"];
 const classificationRuleInitial = {
   match_field: "description",
@@ -618,6 +721,15 @@ function Accounting() {
     rent: { property_id: "" },
     tax: { year: String(new Date().getFullYear()), property_id: "" },
     owner: { date_from: bounds.start, date_to: bounds.end, property_id: "" },
+    pnlComparative: {
+      date_from: bounds.start,
+      date_to: bounds.end,
+      compare_date_from: bounds.start,
+      compare_date_to: bounds.end,
+      property_id: "",
+    },
+    vendor1099: { tax_year: String(new Date().getFullYear()) },
+    budgetActual: { date_from: bounds.start, date_to: bounds.end, property_id: "", budget_id: "" },
   });
 
   const [reportData, setReportData] = useState({
@@ -629,6 +741,9 @@ function Accounting() {
     rent: null,
     tax: null,
     owner: [],
+    pnlComparative: null,
+    vendor1099: [],
+    budgetActual: null,
   });
   const [showGenerateChargesDialog, setShowGenerateChargesDialog] = useState(false);
   const [generateChargesMonth, setGenerateChargesMonth] = useState(monthInputValue(new Date()));
@@ -645,6 +760,7 @@ function Accounting() {
 
   const [showIncome, setShowIncome] = useState(false);
   const [showExpense, setShowExpense] = useState(false);
+  const [showDistribution, setShowDistribution] = useState(false);
   const [showTransfer, setShowTransfer] = useState(false);
   const [showJournal, setShowJournal] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
@@ -655,8 +771,16 @@ function Accounting() {
   const [expenseSubmitError, setExpenseSubmitError] = useState("");
   const [transferSubmitting, setTransferSubmitting] = useState(false);
   const [transferSubmitError, setTransferSubmitError] = useState("");
+  const [distributionSubmitting, setDistributionSubmitting] = useState(false);
+  const [distributionSubmitError, setDistributionSubmitError] = useState("");
   const [journalSubmitLoading, setJournalSubmitLoading] = useState(false);
   const [journalSubmitError, setJournalSubmitError] = useState("");
+  const [journalTemplateId, setJournalTemplateId] = useState("");
+  const [journalTemplateName, setJournalTemplateName] = useState("");
+  const [showJournalTemplateNameInput, setShowJournalTemplateNameInput] = useState(false);
+  const [journalTemplateSaving, setJournalTemplateSaving] = useState(false);
+  const [journalTemplateError, setJournalTemplateError] = useState("");
+  const [journalTemplateLoading, setJournalTemplateLoading] = useState(false);
   const [accountSaveLoading, setAccountSaveLoading] = useState(false);
   const [accountSaveError, setAccountSaveError] = useState("");
   const [showImportDialog, setShowImportDialog] = useState(false);
@@ -676,11 +800,13 @@ function Accounting() {
 
   const [incomeForm, setIncomeForm] = useState(incomeFormInitial);
   const [expenseForm, setExpenseForm] = useState(expenseFormInitial);
+  const [distributionForm, setDistributionForm] = useState(distributionFormInitial);
   const [transferForm, setTransferForm] = useState(transferFormInitial);
   const [journalForm, setJournalForm] = useState(journalFormInitial);
   const [addAccountForm, setAddAccountForm] = useState(addAccountInitial);
   const [incomeFormErrors, setIncomeFormErrors] = useState(incomeFormErrorsInitial);
   const [expenseFormErrors, setExpenseFormErrors] = useState(expenseFormErrorsInitial);
+  const [distributionFormErrors, setDistributionFormErrors] = useState(distributionFormErrorsInitial);
   const [transferFormErrors, setTransferFormErrors] = useState(transferFormErrorsInitial);
   const [importUploadFile, setImportUploadFile] = useState(null);
   const [importStep, setImportStep] = useState(0);
@@ -741,9 +867,11 @@ function Accounting() {
     </FormControl>
   );
 
-const [periods, setPeriods] = useState([]);
+  const [periods, setPeriods] = useState([]);
+  const [budgetPlans, setBudgetPlans] = useState([]);
   const [periodsLoading, setPeriodsLoading] = useState(false);
   const [recurringTemplates, setRecurringTemplates] = useState([]);
+  const [journalTemplates, setJournalTemplates] = useState([]);
   const [showRecurringManager, setShowRecurringManager] = useState(false);
   const [showRecurringForm, setShowRecurringForm] = useState(false);
   const [editingRecurringId, setEditingRecurringId] = useState("");
@@ -754,13 +882,50 @@ const [periods, setPeriods] = useState([]);
   const [recurringDeleteName, setRecurringDeleteName] = useState("");
   const [recurringMessage, setRecurringMessage] = useState("");
   const [recurringFormError, setRecurringFormError] = useState("");
+  const [showRecurringSection, setShowRecurringSection] = useState(true);
+  const [recurringPreview, setRecurringPreview] = useState(null);
+  const [showRecurringPreviewDialog, setShowRecurringPreviewDialog] = useState(false);
+  const [recurringPreviewName, setRecurringPreviewName] = useState("");
+  const [recurringPreviewLoading, setRecurringPreviewLoading] = useState(false);
+  const [budgets, setBudgets] = useState([]);
+  const [showBudgetDialog, setShowBudgetDialog] = useState(false);
+  const [showBudgetReportDialog, setShowBudgetReportDialog] = useState(false);
+  const [editingBudgetId, setEditingBudgetId] = useState("");
+  const [budgetForm, setBudgetForm] = useState(budgetFormInitial);
+  const [budgetLoading, setBudgetLoading] = useState(false);
+  const [budgetMessage, setBudgetMessage] = useState("");
+  const [budgetFormError, setBudgetFormError] = useState("");
+  const [budgetDeleteId, setBudgetDeleteId] = useState("");
+  const [showBudgetDeleteDialog, setShowBudgetDeleteDialog] = useState(false);
+  const [budgetDeleteName, setBudgetDeleteName] = useState("");
+  const [budgetReport, setBudgetReport] = useState(null);
+  const [budgetReportRows, setBudgetReportRows] = useState([]);
+  const [budgetReportTotals, setBudgetReportTotals] = useState({});
+  const [budgetReportRange, setBudgetReportRange] = useState({
+    date_from: `${new Date().getFullYear()}-01-01`,
+    date_to: `${new Date().getFullYear()}-12-31`,
+  });
+  const [budgetReportLoading, setBudgetReportLoading] = useState(false);
+  const [budgetReportError, setBudgetReportError] = useState("");
 
   const accountById = useMemo(() => Object.fromEntries(categoryFlat.map((a) => [String(a.id), a])), [categoryFlat]);
+  const propertyById = useMemo(
+    () => Object.fromEntries(properties.map((property) => [String(property.id), property.name])),
+    [properties]
+  );
+const nonHeaderCategoryAccounts = useMemo(
+  () => categoryFlat.filter((account) => account.is_header !== true),
+  [categoryFlat]
+);
   const recurringAccountLabel = (accountId) => {
-    const account = accountById[String(accountId)];
-    if (!account) return "-";
-    return formatAccountWithCode(account);
-  };
+  if (!accountId) return "-";
+  if (typeof accountId === "object") {
+    return formatAccountWithCode(accountId);
+  }
+  const account = accountById[String(accountId)];
+  if (!account) return "-";
+  return formatAccountWithCode(account);
+};
   const recurringToday = recurringDateValue(new Date());
   const autoClassifiedIds = useMemo(
     () => new Set((activeImport?.column_mapping?.auto_classified_ids || importSummary.auto_classified_ids || []).map((id) => String(id))),
@@ -997,10 +1162,23 @@ const [periods, setPeriods] = useState([]);
       await loadDashboardData();
       await loadTransactions();
       await loadReports("pnl");
-       const pRes = await getAccountingPeriods();
-       await loadClassificationRules();
-       setPeriods(parseList(pRes.data));
-       await refreshRecurringTemplates();
+      const [pRes, budgetRes] = await Promise.all([getAccountingPeriods(), getAccountingBudgets()]);
+      await loadClassificationRules();
+      setPeriods(parseList(pRes.data));
+      const budgetPlanRows = parseList(budgetRes.data);
+      setBudgetPlans(budgetPlanRows);
+      setBudgets(budgetPlanRows);
+      if (!reportFilters.budgetActual?.budget_id && budgetPlanRows.length > 0) {
+        setReportFilters((prev) => ({
+          ...prev,
+          budgetActual: {
+            ...prev.budgetActual,
+            budget_id: String(budgetPlanRows[0].id || budgetPlanRows[0].budget_id || ""),
+          },
+        }));
+      }
+      await refreshRecurringTemplates();
+      await loadJournalTemplates();
     } catch (err) {
       setError("Unable to load accounting dashboard.");
     } finally {
@@ -1021,6 +1199,58 @@ const [periods, setPeriods] = useState([]);
   const refreshRecurringTemplates = async () => {
     const response = await getRecurringTransactions();
     setRecurringTemplates(parseList(response.data));
+  };
+
+  const loadJournalTemplates = async () => {
+    try {
+      const response = await getJournalEntryTemplates();
+      setJournalTemplates(parseList(response.data));
+    } catch {
+      setJournalTemplates([]);
+    }
+  };
+
+  const refreshBudgets = async () => {
+    const response = await getAccountingBudgets();
+    setBudgets(parseList(response.data));
+  };
+
+  const openBudgetCreateDialog = () => {
+    setBudgetForm({
+      ...budgetFormInitial,
+      fiscal_year: new Date().getFullYear(),
+      lines: [budgetLineInitial],
+    });
+    setEditingBudgetId("");
+    setBudgetFormError("");
+    setBudgetMessage("");
+    setShowBudgetDialog(true);
+  };
+
+  const openBudgetEditDialog = (budget) => {
+    const lines = parseList(budget?.lines).map((line) => {
+      const normalized = {
+        account: String(line.account || line.account_id || ""),
+      };
+      budgetMonthKeys.forEach((month) => {
+        normalized[month] = line[month] === 0 || line[month] === "0" ? "0" : String(line[month] || "");
+      });
+      return normalized;
+    });
+    if (lines.length === 0) {
+      lines.push({ ...budgetLineInitial });
+    }
+    setBudgetForm({
+      name: budget?.name || "",
+      fiscal_year: parseNumber(budget?.fiscal_year) || new Date().getFullYear(),
+      property: String(budget?.property?.id || budget?.property || ""),
+      is_active: budget?.is_active !== false,
+      lines,
+    });
+    setEditingBudgetId(String(budget?.id || ""));
+    setBudgetFormError("");
+    setBudgetMessage("");
+    setShowBudgetDialog(true);
   };
 
   const openRecurringManager = async () => {
@@ -1048,6 +1278,7 @@ const [periods, setPeriods] = useState([]);
   };
 
   const openRecurringCreateForm = () => {
+    setShowRecurringManager(true);
     setRecurringForm(recurringFormInitial);
     setEditingRecurringId("");
     setRecurringFormError("");
@@ -1057,6 +1288,7 @@ const [periods, setPeriods] = useState([]);
 
   const openRecurringEditForm = (template) => {
     if (!template) return;
+    setShowRecurringManager(true);
     setEditingRecurringId(String(template.id));
     setRecurringForm({
       name: template.name || template.description || "",
@@ -1081,6 +1313,202 @@ const [periods, setPeriods] = useState([]);
     setEditingRecurringId("");
     setRecurringForm(recurringFormInitial);
     setRecurringFormError("");
+  };
+
+  const closeBudgetDialog = () => {
+    setShowBudgetDialog(false);
+    setEditingBudgetId("");
+    setBudgetForm(budgetFormInitial);
+    setBudgetFormError("");
+    setBudgetMessage("");
+  };
+
+  const addBudgetLine = () => {
+    setBudgetForm((prev) => ({
+      ...prev,
+      lines: [...parseList(prev.lines), { ...budgetLineInitial }],
+    }));
+  };
+
+  const removeBudgetLine = (index) => {
+    setBudgetForm((prev) => {
+      const lines = [...parseList(prev.lines)];
+      lines.splice(index, 1);
+      return { ...prev, lines: lines.length ? lines : [{ ...budgetLineInitial }] };
+    });
+  };
+
+  const updateBudgetLine = (index, field, value) => {
+    setBudgetForm((prev) => {
+      const lines = [...parseList(prev.lines)];
+      if (!lines[index]) {
+        lines[index] = { ...budgetLineInitial };
+      }
+      lines[index] = { ...lines[index], [field]: value };
+      return { ...prev, lines };
+    });
+  };
+
+  const closeBudgetReportDialog = () => {
+    setShowBudgetReportDialog(false);
+    setBudgetReport(null);
+    setBudgetReportRows([]);
+    setBudgetReportTotals({});
+    setBudgetReportError("");
+    setBudgetReportLoading(false);
+  };
+
+  const saveBudget = async () => {
+    setBudgetLoading(true);
+    setBudgetFormError("");
+    setBudgetMessage("");
+    const cleanedLines = parseList(budgetForm.lines)
+      .map((line) => {
+        const accountId = parseNumber(line.account);
+        if (!accountId) return null;
+        const values = budgetMonthKeys.reduce(
+          (acc, month) => ({
+            ...acc,
+            [month]: parseNumber(line?.[month]),
+          }),
+          {}
+        );
+        return { account: accountId, ...values };
+      })
+      .filter(Boolean);
+
+    if (!(budgetForm.name || "").trim()) {
+      setBudgetFormError("Name is required.");
+      setBudgetLoading(false);
+      return;
+    }
+    if (!budgetForm.fiscal_year || Number(budgetForm.fiscal_year) <= 0) {
+      setBudgetFormError("Fiscal year is required.");
+      setBudgetLoading(false);
+      return;
+    }
+    if (cleanedLines.length === 0) {
+      setBudgetFormError("At least one budget line with an account is required.");
+      setBudgetLoading(false);
+      return;
+    }
+
+    const payload = {
+      name: (budgetForm.name || "").trim(),
+      fiscal_year: parseNumber(budgetForm.fiscal_year),
+      property: budgetForm.property || null,
+      is_active: Boolean(budgetForm.is_active),
+      lines: cleanedLines,
+    };
+
+    try {
+      if (editingBudgetId) {
+        await updateAccountingBudget(editingBudgetId, payload);
+        setBudgetMessage("Budget updated.");
+      } else {
+        await createAccountingBudget(payload);
+        setBudgetMessage("Budget created.");
+      }
+      await refreshBudgets();
+      closeBudgetDialog();
+    } catch {
+      setBudgetFormError("Unable to save budget.");
+    } finally {
+      setBudgetLoading(false);
+    }
+  };
+
+  const openBudgetReport = async (budget) => {
+    if (!budget?.id) return;
+    setBudgetReport(budget);
+    setBudgetReportError("");
+    setBudgetReportRows([]);
+    setBudgetReportTotals({});
+    setBudgetReportRange({
+      date_from: `${budget?.fiscal_year || new Date().getFullYear()}-01-01`,
+      date_to: `${budget?.fiscal_year || new Date().getFullYear()}-12-31`,
+    });
+    setShowBudgetReportDialog(true);
+    await loadBudgetReportRows(
+      budget,
+      {
+        date_from: `${budget?.fiscal_year || new Date().getFullYear()}-01-01`,
+        date_to: `${budget?.fiscal_year || new Date().getFullYear()}-12-31`,
+      }
+    );
+  };
+
+  const loadBudgetReportRows = async (budget = budgetReport, range = budgetReportRange) => {
+    if (!budget?.id) return;
+    setBudgetReportLoading(true);
+    setBudgetReportError("");
+    try {
+      const params = {
+        budget_id: Number(budget.id),
+        property_id: budget.property?.id || budget.property || null,
+      };
+      if (range.date_from) params.date_from = range.date_from;
+      if (range.date_to) params.date_to = range.date_to;
+      const response = await getBudgetVsActualReport(clean(params));
+      setBudgetReportRows(parseList(response?.data?.rows));
+      setBudgetReportTotals(response?.data?.totals || {});
+    } catch {
+      setBudgetReportError("Unable to load budget vs actual report.");
+      setBudgetReportRows([]);
+      setBudgetReportTotals({});
+    } finally {
+      setBudgetReportLoading(false);
+    }
+  };
+
+  const closeBudgetDeleteDialog = () => {
+    setShowBudgetDeleteDialog(false);
+    setBudgetDeleteId("");
+    setBudgetDeleteName("");
+  };
+
+  const openBudgetDeleteDialog = (budget) => {
+    setBudgetDeleteId(String(budget?.id || ""));
+    setBudgetDeleteName(budget?.name || "this budget");
+    setShowBudgetDeleteDialog(true);
+  };
+
+  const confirmDeleteBudget = async () => {
+    if (!budgetDeleteId) return;
+    setBudgetLoading(true);
+    setBudgetMessage("");
+    try {
+      await deleteAccountingBudget(budgetDeleteId);
+      await refreshBudgets();
+      closeBudgetDeleteDialog();
+      setBudgetMessage("Budget deleted.");
+    } catch {
+      setBudgetMessage("Unable to delete budget.");
+    } finally {
+      setBudgetLoading(false);
+    }
+  };
+
+  const runRecurringPreview = async (template) => {
+    if (!template?.id) return;
+    setRecurringPreviewLoading(true);
+    setRecurringMessage("");
+    setRecurringPreviewName(template.name || template.description || "Recurring transaction");
+    try {
+      const response = await previewRecurringTransaction(template.id);
+      setRecurringPreview(response?.data || null);
+      setShowRecurringPreviewDialog(true);
+    } catch {
+      setRecurringMessage("Unable to preview recurring transaction.");
+    } finally {
+      setRecurringPreviewLoading(false);
+    }
+  };
+
+  const closeRecurringPreview = () => {
+    setShowRecurringPreviewDialog(false);
+    setRecurringPreview(null);
+    setRecurringPreviewName("");
   };
 
   const saveRecurringTransaction = async () => {
@@ -1431,6 +1859,37 @@ const [periods, setPeriods] = useState([]);
       const res = await getAccountingTaxReport(clean(reportFilters.tax));
       setReportData((prev) => ({ ...prev, tax: res.data || null }));
     }
+    if (type === "pnlComparative") {
+      const res = await getAccountingPnLComparative(clean(reportFilters.pnlComparative));
+      setReportData((prev) => ({ ...prev, pnlComparative: res.data || null }));
+    }
+    if (type === "vendor1099") {
+      const res = await getAccounting1099Summary(clean(reportFilters.vendor1099));
+      setReportData((prev) => ({ ...prev, vendor1099: parseList(res.data?.vendors || res.data) }));
+    }
+    if (type === "budgetActual") {
+      let availableBudgets = budgetPlans;
+      if (budgetPlans.length === 0) {
+        const budgetRes = await getAccountingBudgets();
+        availableBudgets = parseList(budgetRes.data);
+        setBudgetPlans(availableBudgets);
+      }
+      const fallbackBudgetId = String(
+        reportFilters.budgetActual?.budget_id || availableBudgets[0]?.id || availableBudgets[0]?.budget_id || ""
+      );
+      const budgetActualFilters = {
+        ...(reportFilters.budgetActual || {}),
+        budget_id: fallbackBudgetId,
+      };
+      if (reportFilters.budgetActual?.budget_id !== fallbackBudgetId) {
+        setReportFilters((prev) => ({
+          ...prev,
+          budgetActual: { ...prev.budgetActual, budget_id: fallbackBudgetId },
+        }));
+      }
+      const res = await getAccountingBudgetVsActual(clean(budgetActualFilters));
+      setReportData((prev) => ({ ...prev, budgetActual: res.data || null }));
+    }
     if (type === "owner") {
       const res = await getAccountingOwnerStatements(clean(reportFilters.owner));
       setReportData((prev) => ({ ...prev, owner: parseList(res.data) }));
@@ -1572,9 +2031,23 @@ const [periods, setPeriods] = useState([]);
     setTransferSubmitting(false);
   };
 
+  const resetDistributionErrors = () => {
+    setDistributionFormErrors(distributionFormErrorsInitial);
+    setDistributionSubmitError("");
+    setDistributionSubmitting(false);
+  };
+
   const resetJournalSubmitState = () => {
     setJournalSubmitLoading(false);
     setJournalSubmitError("");
+  };
+
+  const resetJournalTemplateState = () => {
+    setJournalTemplateId("");
+    setJournalTemplateName("");
+    setShowJournalTemplateNameInput(false);
+    setJournalTemplateError("");
+    setJournalTemplateSaving(false);
   };
 
   const openIncomeDialog = () => {
@@ -1592,6 +2065,17 @@ const [periods, setPeriods] = useState([]);
     setExpenseForm(expenseFormInitial);
     setShowExpense(true);
     resetExpenseErrors();
+  };
+
+  const openDistributionDialog = () => {
+    setDistributionForm(distributionFormInitial);
+    setShowDistribution(true);
+    resetDistributionErrors();
+  };
+
+  const closeDistributionDialog = () => {
+    setShowDistribution(false);
+    resetDistributionErrors();
   };
 
   const closeExpenseDialog = () => {
@@ -1613,12 +2097,17 @@ const [periods, setPeriods] = useState([]);
   const openJournalDialog = () => {
     setShowJournal(true);
     resetJournalSubmitState();
+    resetJournalTemplateState();
+    loadJournalTemplates();
+    setJournalForm(journalFormInitial);
   };
 
   const closeJournalDialog = () => {
     setShowJournal(false);
     setJournalSubmitLoading(false);
     setJournalSubmitError("");
+    resetJournalTemplateState();
+    setJournalTemplateId("");
   };
 
   const journalActions = async (id, action) => {
@@ -1672,6 +2161,103 @@ const [periods, setPeriods] = useState([]);
       if (field === "credit_amount") lines[index].debit_amount = "";
       return { ...prev, lines };
     });
+
+  const journalTemplateAmount = (value) => {
+    if (value === null || value === undefined || value === "") return "";
+    const text = String(value).trim();
+    if (!text) return "";
+    if (text === "-") return "";
+    const parsed = parseNumber(text);
+    if (!Number.isFinite(parsed)) return "";
+    return String(parsed);
+  };
+
+  const loadJournalTemplate = (templateId) => {
+    const template = parseList(journalTemplates).find((item) => String(item.id) === String(templateId));
+    setJournalTemplateId(String(templateId || ""));
+    if (!template) {
+      return;
+    }
+
+    const lines = parseList(template.lines_template)
+      .filter(
+        (line) =>
+          String(line.account_id || line.account || "").trim() ||
+          journalTemplateAmount(line.debit_amount) !== "" ||
+          journalTemplateAmount(line.credit_amount) !== "" ||
+          String(line.description || "").trim()
+      )
+      .map((line) => ({
+        account_id: String(line.account_id || line.account || ""),
+        debit_amount: journalTemplateAmount(line.debit_amount),
+        credit_amount: journalTemplateAmount(line.credit_amount),
+        description: line.description || "",
+      }));
+
+    setJournalForm((prev) => ({
+      ...prev,
+      lines: lines.length ? lines : [journalLineInitial, journalLineInitial],
+    }));
+  };
+
+  const handleCreateJournalTemplate = async () => {
+    const lines = journalForm.lines
+      .filter((line) => line.account_id || line.debit_amount || line.credit_amount)
+      .map((line) => ({
+        account_id: String(line.account_id || "").trim() ? Number(line.account_id) : 0,
+        debit_amount: parseNumber(line.debit_amount),
+        credit_amount: parseNumber(line.credit_amount),
+        description: line.description || "",
+      }))
+      .filter((line) => Number.isFinite(line.account_id) && line.account_id > 0);
+
+    const templateName = journalTemplateName.trim();
+    if (!templateName) {
+      setJournalTemplateError("Template name is required.");
+      return;
+    }
+    if (!lines.length) {
+      setJournalTemplateError("Add at least one journal line to save a template.");
+      return;
+    }
+
+    setJournalTemplateSaving(true);
+    setJournalTemplateError("");
+    try {
+      await createJournalEntryTemplate({
+        name: templateName,
+        description: journalForm.memo || "",
+        lines_template: lines,
+      });
+      setJournalTemplateName("");
+      setShowJournalTemplateNameInput(false);
+      setJournalTemplateError("");
+      await loadJournalTemplates();
+    } catch (err) {
+      setJournalTemplateError(extractApiErrorMessage(err, "Unable to save journal template."));
+    } finally {
+      setJournalTemplateSaving(false);
+    }
+  };
+
+  const openJournalTemplateNameInput = () => {
+    setJournalTemplateName(journalForm.memo || "");
+    setJournalTemplateError("");
+    setShowJournalTemplateNameInput(true);
+  };
+
+  const closeJournalTemplateNameInput = () => {
+    setJournalTemplateName("");
+    setJournalTemplateError("");
+    setShowJournalTemplateNameInput(false);
+  };
+
+  const maybeStartJournalTemplateName = () => {
+    if (showJournalTemplateNameInput) {
+      return;
+    }
+    openJournalTemplateNameInput();
+  };
 
   const jeTotals = useMemo(() => {
     const totals = journalForm.lines.reduce(
@@ -1799,6 +2385,39 @@ const [periods, setPeriods] = useState([]);
       setTransferSubmitError(extractApiErrorMessage(err, "Unable to save transfer."));
     } finally {
       setTransferSubmitting(false);
+    }
+  };
+
+  const handleCreateDistribution = async () => {
+    const amountValue = parseNumber(distributionForm.amount);
+    const errors = {
+      amount: "",
+      date: "",
+    };
+    if (amountValue <= 0) errors.amount = "Amount must be greater than 0";
+    if (!distributionForm.date) errors.date = "Required";
+
+    if (errors.amount || errors.date) {
+      setDistributionFormErrors(errors);
+      return;
+    }
+
+    setDistributionSubmitting(true);
+    setDistributionSubmitError("");
+    try {
+      await recordDistribution({
+        amount: amountValue,
+        date: distributionForm.date,
+        property_id: distributionForm.property_id ? Number(distributionForm.property_id) : undefined,
+        description: distributionForm.description,
+      });
+      setDistributionForm(distributionFormInitial);
+      setShowDistribution(false);
+      await resetAndReload();
+    } catch (err) {
+      setDistributionSubmitError(extractApiErrorMessage(err, "Unable to save distribution."));
+    } finally {
+      setDistributionSubmitting(false);
     }
   };
 
@@ -2228,12 +2847,19 @@ const [periods, setPeriods] = useState([]);
     parseNumber(dashboardPnL?.expense_current_month) ||
     parseNumber(dashboardPnL?.total_expenses_current_month) ||
     parseNumber(dashboardPnL?.total_expenses);
-  const summaryNet = summaryIncome - summaryExpense;
+  const summaryNet =
+    parseNumber(dashboardPnL?.noi_current_month) ||
+    parseNumber(dashboardPnL?.net_income) ||
+    summaryIncome - summaryExpense;
   const summaryMonth = new Intl.DateTimeFormat("en-US", { month: "long" }).format(new Date());
   const dashboardTrialTotals = trialBalanceBucket(accountBalances);
   const summaryCash = parseNumber(dashboardTrialTotals.cash);
   const summaryReceivable = Math.abs(parseNumber(dashboardTrialTotals.ar));
-  const summaryPayable = Math.abs(parseNumber(dashboardTrialTotals.ap));
+  const dashboardPayableMonth = dashboardPnL?.payable_current_month;
+  const summaryPayable =
+    dashboardPayableMonth != null
+      ? parseNumber(dashboardPayableMonth)
+      : Math.abs(parseNumber(dashboardTrialTotals.ap));
   const summaryCashChange = summaryCash - parseNumber(dashboardPrevCashPosition);
   const summaryCashPositive = summaryCashChange >= 0;
   const dashboardCashMovement = summaryCashPositive ? "up" : "down";
@@ -2348,6 +2974,170 @@ const [periods, setPeriods] = useState([]);
   const pnlExpenseRows = parseList(
     reportData.pnl?.expenses || reportData.pnl?.expense_accounts || reportData.pnl?.expense
   );
+  const comparisonSource = reportData.pnlComparative || {};
+  const buildComparativeRows = (sources, defaultLabel = "Line Item") => {
+    const rows = resolveRows(...sources);
+    return rows.map((row) => {
+      const current = resolveNumber(row, [
+        "current",
+        "current_amount",
+        "current_total",
+        "current_value",
+        "current_amounts",
+        "currentPeriod",
+        "current_period",
+        "currentValue",
+      ]);
+      const compare = resolveNumber(row, [
+        "compare",
+        "compare_amount",
+        "compare_total",
+        "compare_value",
+        "compare_amounts",
+        "comparePeriod",
+        "compare_period",
+        "compareValue",
+      ]);
+      const change = current - compare;
+      const comparePercent = compare === 0 ? 0 : (change / Math.abs(compare)) * 100;
+      return {
+        label: row.category || row.account_name || row.name || row.account || defaultLabel,
+        current,
+        compare,
+        change,
+        changePercent: comparePercent,
+      };
+    });
+  };
+  const comparisonTotals = comparisonSource.totals || comparisonSource.summary || {};
+  const comparativeIncomeRows = buildComparativeRows(
+    [
+      comparisonSource?.income,
+      comparisonSource?.current?.income,
+      comparisonSource?.current_period?.income,
+      comparisonSource?.currentPeriod?.income,
+      comparisonSource?.data?.income,
+      comparisonSource?.rows?.income,
+    ],
+    "Income"
+  );
+  const comparativeExpenseRows = buildComparativeRows(
+    [
+      comparisonSource?.expenses,
+      comparisonSource?.current?.expenses,
+      comparisonSource?.current_period?.expenses,
+      comparisonSource?.currentPeriod?.expenses,
+      comparisonSource?.data?.expenses,
+      comparisonSource?.rows?.expenses,
+    ],
+    "Expense"
+  );
+  const comparativeCurrentIncomeTotal = resolveNumber(comparisonTotals, [
+    "current_income",
+    "current_income_total",
+    "income_current",
+    "currentTotalIncome",
+    "currentPeriodIncome",
+  ]) || comparativeIncomeRows.reduce((sum, row) => sum + row.current, 0);
+  const comparativeCompareIncomeTotal = resolveNumber(comparisonTotals, [
+    "compare_income",
+    "compare_income_total",
+    "income_compare",
+    "compareTotalIncome",
+    "comparePeriodIncome",
+  ]) || comparativeIncomeRows.reduce((sum, row) => sum + row.compare, 0);
+  const comparativeCurrentExpenseTotal = resolveNumber(comparisonTotals, [
+    "current_expense",
+    "current_expense_total",
+    "expense_current",
+    "currentTotalExpense",
+    "currentPeriodExpense",
+  ]) || comparativeExpenseRows.reduce((sum, row) => sum + row.current, 0);
+  const comparativeCompareExpenseTotal = resolveNumber(comparisonTotals, [
+    "compare_expense",
+    "compare_expense_total",
+    "expense_compare",
+    "compareTotalExpense",
+    "comparePeriodExpense",
+  ]) || comparativeExpenseRows.reduce((sum, row) => sum + row.compare, 0);
+  const comparativeCurrentNet = resolveNumber(comparisonTotals, ["current_net_income", "current_net", "net_income_current", "netIncomeCurrent"]) ||
+    (comparativeCurrentIncomeTotal - comparativeCurrentExpenseTotal);
+  const comparativeCompareNet = resolveNumber(comparisonTotals, ["compare_net_income", "compare_net", "net_income_compare", "netIncomeCompare"]) ||
+    (comparativeCompareIncomeTotal - comparativeCompareExpenseTotal);
+  const comparativeNetChange = comparativeCurrentNet - comparativeCompareNet;
+  const comparativeNetPercent = comparativeCompareNet === 0 ? 0 : (comparativeNetChange / Math.abs(comparativeCompareNet)) * 100;
+  const comparativeSummaryRow = {
+    label: "Net Income",
+    current: comparativeCurrentNet,
+    compare: comparativeCompareNet,
+    change: comparativeNetChange,
+    changePercent: comparativeNetPercent,
+  };
+
+  const rawVendor1099Rows = resolveRows(
+    reportData.vendor1099?.vendors,
+    reportData.vendor1099?.rows,
+    reportData.vendor1099?.data,
+    reportData.vendor1099
+  );
+  const vendor1099Rows = rawVendor1099Rows
+    .map((row) => {
+      const vendorName = row.vendor_name || row.vendor || row.name || row.vendor_name || (row.vendor && row.vendor.name) || "-";
+      const totalPaid = parseNumber(row.total_paid || row.total_amount || row.amount || 0);
+      const paymentCount = parseNumber(row.payment_count || row.count || row.total_payments || 0);
+      const requires1099 = toBooleanFlag(
+        row.requires_1099 ??
+          row.requires1099 ??
+          row.needs_1099 ??
+          row.needs1099 ??
+          row.requires_1099_vendor ??
+          row.requires1099_vendor ??
+          false
+      );
+      return {
+        id: row.id || row.vendor_id || row.vendor?.id || vendorName,
+        vendor: vendorName,
+        totalPaid,
+        paymentCount,
+        requires1099,
+      };
+    })
+    .filter((row) => row.totalPaid > 0);
+  const vendor1099Count = vendor1099Rows.filter((row) => row.requires1099).length;
+  const vendor1099Amount = vendor1099Rows.filter((row) => row.requires1099).reduce((sum, row) => sum + row.totalPaid, 0);
+
+  const rawBudgetRows = resolveRows(
+    reportData.budgetActual?.accounts,
+    reportData.budgetActual?.rows,
+    reportData.budgetActual?.data,
+    reportData.budgetActual?.items,
+    reportData.budgetActual
+  );
+  const budgetActualRows = rawBudgetRows.map((row) => {
+    const budget = resolveNumber(row, ["budget", "budget_amount", "budget_total", "allocated", "planned", "planned_amount", "budgeted"]);
+    const actual = resolveNumber(row, ["actual", "actual_amount", "actual_total", "spent", "spent_amount"]);
+    const variance = actual - budget;
+    const variancePercent = budget === 0 ? 0 : (variance / Math.abs(budget)) * 100;
+    const progress = budget === 0 ? 0 : Math.min(Math.abs((actual / budget) * 100), 100);
+    return {
+      id: row.id || row.account_id || row.account?.id,
+      account: row.account_name || row.account?.name || row.account || row.name || row.accountName || "Account",
+      budget,
+      actual,
+      variance,
+      variancePercent,
+      progress,
+    };
+  });
+  const budgetActualTotals = budgetActualRows.reduce(
+    (acc, row) => ({
+      budget: acc.budget + row.budget,
+      actual: acc.actual + row.actual,
+      variance: acc.variance + row.variance,
+    }),
+    { budget: 0, actual: 0, variance: 0 }
+  );
+  const budgetActualTotalsPercent = budgetActualTotals.budget === 0 ? 0 : (budgetActualTotals.variance / Math.abs(budgetActualTotals.budget)) * 100;
   const balanceAssetRows = parseList(reportData.balance?.assets);
   const balanceLiabilityRows = parseList(reportData.balance?.liabilities);
   const balanceEquityRows = parseList(reportData.balance?.equity);
@@ -2359,6 +3149,9 @@ const [periods, setPeriods] = useState([]);
   const ownerRows = parseList(reportData.owner);
   const reportHasData = {
     pnl: !!reportData.pnl && (pnlRevenueRows.length > 0 || pnlExpenseRows.length > 0),
+    pnlComparative: comparativeIncomeRows.length > 0 || comparativeExpenseRows.length > 0 || !!reportData.pnlComparative,
+    vendor1099: vendor1099Rows.length > 0,
+    budgetActual: budgetActualRows.length > 0,
     balance: !!reportData.balance && (balanceAssetRows.length > 0 || balanceLiabilityRows.length > 0 || balanceEquityRows.length > 0),
     cashflow: cashflowRows.length > 0,
     trial: trialRows.length > 0,
@@ -2366,6 +3159,25 @@ const [periods, setPeriods] = useState([]);
     rent: rentRows.length > 0,
     tax: taxRows.length > 0,
     owner: ownerRows.length > 0,
+  };
+  const handleExport1099Summary = () => {
+    if (!vendor1099Rows.length || typeof document === "undefined") return;
+    const rows = [
+      ["Vendor", "Total Paid", "Payment Count", "1099 Required"]
+        .map(escapeCsvValue)
+        .join(","),
+    ];
+    vendor1099Rows.forEach((row) =>
+      rows.push(
+        [row.vendor, row.totalPaid, row.paymentCount, row.requires1099 ? "yes" : "no"]
+          .map(escapeCsvValue)
+          .join(",")
+      )
+    );
+    rows.push(
+      ["Summary", `Total 1099 Vendors: ${vendor1099Count}`, `Total 1099 Amount: ${vendor1099Amount.toFixed(2)}`, ""].join(",")
+    );
+    createDownloadUrl(`${rows.join("\n")}`, `1099-summary-${reportFilters.vendor1099.tax_year}.csv`, "text/csv;charset=utf-8;");
   };
   const formattedRentRollRows = useMemo(
     () =>
@@ -2406,6 +3218,58 @@ const [periods, setPeriods] = useState([]);
         };
       }),
     [rentRoll.rows]
+  );
+
+  const recurringPreviewRows = parseList(
+    recurringPreview?.lines ||
+      recurringPreview?.entries ||
+      recurringPreview?.journal_lines ||
+      recurringPreview?.transactions
+  );
+  const budgetReportRowsComputed = parseList(budgetReportRows).map((row) => {
+    const budgetAmount = resolveNumber(row, [
+      "budget",
+      "budget_amount",
+      "budget_total",
+      "planned",
+      "planned_amount",
+      "budgeted",
+    ]);
+    const actualAmount = resolveNumber(row, [
+      "actual",
+      "actual_amount",
+      "actual_total",
+      "spent",
+      "spent_amount",
+      "value",
+    ]);
+    const account =
+      row.account_name ||
+      row.account?.name ||
+      accountById[String(row.account_id)]?.name ||
+      row.account ||
+      row.accountId ||
+      "Account";
+    return {
+      ...row,
+      account,
+      budgetAmount,
+      actualAmount,
+      variance: actualAmount - budgetAmount,
+      variancePercent: budgetAmount === 0 ? 0 : ((actualAmount - budgetAmount) / Math.abs(budgetAmount)) * 100,
+    };
+  });
+  const budgetReportTotalsComputed = useMemo(
+    () =>
+      budgetReportRowsComputed.reduce(
+        (acc, row) => ({
+          budget: acc.budget + row.budgetAmount,
+          actual: acc.actual + row.actualAmount,
+          variance: acc.variance + row.variance,
+        }),
+        { budget: 0, actual: 0, variance: 0 }
+      ),
+    [budgetReportRowsComputed]
   );
 
   useEffect(() => {
@@ -2561,9 +3425,9 @@ const [periods, setPeriods] = useState([]);
       {error ? <Alert severity="error" sx={{ mb: 1 }}>{error}</Alert> : null}
 
       <Paper sx={{ mb: 1, backgroundColor: "background.paper", border: "1px solid", borderColor: "divider" }}>
-        <Tabs
-          value={tab}
-          onChange={(_, v) => setTab(v)}
+          <Tabs
+            value={tab}
+            onChange={(_, v) => setTab(v)}
           sx={{
             "& .MuiTab-root": { textTransform: "none", color: "text.secondary" },
             "& .Mui-selected": { color: "text.primary" },
@@ -2574,6 +3438,7 @@ const [periods, setPeriods] = useState([]);
           <Tab label="Chart of Accounts" />
           <Tab label="Reports" />
           <Tab label="Rent Roll" />
+          <Tab label="Budgets" />
         </Tabs>
       </Paper>
 
@@ -2632,6 +3497,13 @@ const [periods, setPeriods] = useState([]);
                   onClick={openExpenseDialog}
                 >
                   Record Expense
+                </Button>
+                <Button
+                  variant="outlined"
+                  sx={{ borderColor: "divider", color: "text.secondary", "&:hover": { borderColor: "text.secondary" } }}
+                  onClick={openDistributionDialog}
+                >
+                  Record Distribution
                 </Button>
               </Box>
               <Typography sx={{ color: "text.secondary" }}>
@@ -2866,6 +3738,15 @@ const [periods, setPeriods] = useState([]);
                 >
                   Record Expense
                 </Button>
+                <Button
+                  variant="contained"
+                  size="small"
+                  startIcon={<Add />}
+                  sx={{ backgroundColor: "#7C5CFC", textTransform: "none", borderRadius: "8px", "&:hover": { backgroundColor: "#6B4FD8" } }}
+                  onClick={openDistributionDialog}
+                >
+                  Record Distribution
+                </Button>
               <Button
                 variant="outlined"
                 size="small"
@@ -2994,6 +3875,118 @@ const [periods, setPeriods] = useState([]);
                 <MenuItem value="voided">Voided</MenuItem>
               </Select>
             </FormControl>
+          </Box>
+          <Box sx={{ mb: 1.2 }}>
+            <Box
+              sx={{
+                mb: 1,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                flexWrap: "wrap",
+                gap: 1,
+              }}
+            >
+              <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                <IconButton
+                  size="small"
+                  onClick={() => setShowRecurringSection((prev) => !prev)}
+                  sx={{ color: "text.secondary" }}
+                >
+                  {showRecurringSection ? <ExpandLess /> : <ExpandMore />}
+                </IconButton>
+                <Typography sx={{ fontWeight: 700 }}>Recurring Transactions</Typography>
+              </Box>
+              <Button
+                size="small"
+                variant="contained"
+                sx={{ backgroundColor: "#7C5CFC", textTransform: "none", borderRadius: "8px", "&:hover": { backgroundColor: "#6B4FD8" } }}
+                onClick={openRecurringCreateForm}
+                startIcon={<Add />}
+              >
+                + New Recurring
+              </Button>
+            </Box>
+            <Collapse in={showRecurringSection} timeout="auto">
+              <Paper variant="outlined" sx={{ overflowX: "auto" }}>
+                <TableContainer>
+                  <Table size="small">
+                    <TableHead>
+                      <TableRow>
+                        <TableCell sx={headerCellStyle}>Name</TableCell>
+                        <TableCell sx={headerCellStyle}>Amount</TableCell>
+                        <TableCell sx={headerCellStyle}>Frequency</TableCell>
+                        <TableCell sx={headerCellStyle}>Account</TableCell>
+                        <TableCell sx={headerCellStyle}>Next Run Date</TableCell>
+                        <TableCell sx={headerCellStyle}>Last Run</TableCell>
+                        <TableCell sx={headerCellStyle}>Status</TableCell>
+                        <TableCell sx={headerCellStyle} align="right">
+                          Actions
+                        </TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {parseList(recurringTemplates).length === 0 ? (
+                        <TableRow>
+                          <TableCell colSpan={8} sx={{ textAlign: "center", color: "text.secondary" }}>
+                            No recurring transactions configured.
+                          </TableCell>
+                        </TableRow>
+                      ) : null}
+                      {parseList(recurringTemplates).map((template) => {
+                        const isDue = recurringIsDue(template.next_run_date, recurringToday);
+                        return (
+                          <TableRow key={template.id} hover>
+                            <TableCell>{template.name || template.description || "-"}</TableCell>
+                            <TableCell align="right">{money(template.amount)}</TableCell>
+                            <TableCell>{recurringFrequencyLabels[template.frequency] || template.frequency || "-"}</TableCell>
+                            <TableCell>
+                              {recurringAccountLabel(template.debit_account)} / {recurringAccountLabel(template.credit_account)}
+                            </TableCell>
+                            <TableCell sx={{ color: template.next_run_date ? "text.primary" : "text.secondary" }}>
+                              {template.next_run_date ? formatDisplayDate(template.next_run_date) : "-"}
+                            </TableCell>
+                            <TableCell sx={{ color: template.last_run_date ? "text.primary" : "text.secondary" }}>
+                              {template.last_run_date ? formatDisplayDate(template.last_run_date) : "-"}
+                            </TableCell>
+                            <TableCell>
+                              <Chip
+                                size="small"
+                                label={template.is_active ? "Active" : "Inactive"}
+                                color={template.is_active ? "success" : "default"}
+                              />
+                            </TableCell>
+                            <TableCell align="right">
+                                <Button
+                                  size="small"
+                                  onClick={() => runRecurringNow(template)}
+                                  disabled={recurringLoading}
+                                >
+                                  Run Now
+                                </Button>
+                              <Button size="small" onClick={() => runRecurringPreview(template)} disabled={recurringLoading}>
+                                Preview
+                              </Button>
+                              <Button size="small" onClick={() => openRecurringEditForm(template)} disabled={recurringLoading}>
+                                Edit
+                              </Button>
+                              <Button
+                                size="small"
+                                color="error"
+                                onClick={() => openRecurringDeleteConfirm(template)}
+                                disabled={recurringLoading}
+                              >
+                                Delete
+                              </Button>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              </Paper>
+            </Collapse>
           </Box>
 
           <Paper>
@@ -3372,10 +4365,13 @@ const [periods, setPeriods] = useState([]);
           >
             {[
               { id: "pnl", label: "Profit & Loss", desc: "Income and expense statement" },
+              { id: "pnlComparative", label: "Comparative P&L", desc: "Period-over-period comparison" },
               { id: "balance", label: "Balance Sheet", desc: "Assets, liabilities, equity" },
               { id: "cashflow", label: "Cash Flow", desc: "Income vs expense trend" },
               { id: "trial", label: "Trial Balance", desc: "Posted account totals" },
               { id: "gl", label: "General Ledger", desc: "Transaction lines by account" },
+              { id: "vendor1099", label: "1099 Summary", desc: "Vendor payment tracking" },
+              { id: "budgetActual", label: "Budget vs Actual", desc: "Track spending against budget" },
               { id: "rent", label: "Rent Roll", desc: "Per-lease rent status" },
               { id: "tax", label: "Tax Summary", desc: "Schedule E by tax category" },
               { id: "owner", label: "Owner Statements", desc: "Property statements" },
@@ -3402,7 +4398,7 @@ const [periods, setPeriods] = useState([]);
           </Box>
 
             <Paper sx={{ p: 1 }}>
-              {activeReport === "pnl" ? (
+            {activeReport === "pnl" ? (
                 <Box>
                   <Typography sx={{ fontWeight: 700, mb: 1 }}>Profit & Loss</Typography>
                   <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
@@ -3460,6 +4456,502 @@ const [periods, setPeriods] = useState([]);
                               </TableCell>
                             </TableRow>
                           ))}
+                        </TableBody>
+                      </Table>
+                    </TableContainer>
+                  ) : (
+                    reportEmptyState()
+                  )}
+                </Box>
+              ) : null}
+              {activeReport === "pnlComparative" ? (
+                <Box>
+                  <Typography sx={{ fontWeight: 700, mb: 1 }}>Comparative P&L</Typography>
+                  <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
+                    <TextField
+                      size="small"
+                      label="Current Period From"
+                      type="date"
+                      value={reportFilters.pnlComparative.date_from}
+                      onChange={(e) =>
+                        setReportFilters((prev) => ({
+                          ...prev,
+                          pnlComparative: { ...prev.pnlComparative, date_from: e.target.value },
+                        }))
+                      }
+                      InputLabelProps={{ shrink: true }}
+                    />
+                    <TextField
+                      size="small"
+                      label="Current Period To"
+                      type="date"
+                      value={reportFilters.pnlComparative.date_to}
+                      onChange={(e) =>
+                        setReportFilters((prev) => ({ ...prev, pnlComparative: { ...prev.pnlComparative, date_to: e.target.value } }))
+                      }
+                      InputLabelProps={{ shrink: true }}
+                    />
+                    <TextField
+                      size="small"
+                      label="Compare Period From"
+                      type="date"
+                      value={reportFilters.pnlComparative.compare_date_from}
+                      onChange={(e) =>
+                        setReportFilters((prev) => ({
+                          ...prev,
+                          pnlComparative: { ...prev.pnlComparative, compare_date_from: e.target.value },
+                        }))
+                      }
+                      InputLabelProps={{ shrink: true }}
+                    />
+                    <TextField
+                      size="small"
+                      label="Compare Period To"
+                      type="date"
+                      value={reportFilters.pnlComparative.compare_date_to}
+                      onChange={(e) =>
+                        setReportFilters((prev) => ({
+                          ...prev,
+                          pnlComparative: { ...prev.pnlComparative, compare_date_to: e.target.value },
+                        }))
+                      }
+                      InputLabelProps={{ shrink: true }}
+                    />
+                    {reportPropertySelect("pnlComparative")}
+                    <Button
+                      size="small"
+                      variant="contained"
+                      sx={{ bgcolor: accent }}
+                      onClick={() => loadReports("pnlComparative")}
+                    >
+                      Refresh
+                    </Button>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      startIcon={<Print />}
+                      onClick={() => window.print()}
+                      sx={reportPrintButtonSx}
+                    >
+                      Print Report
+                    </Button>
+                  </Box>
+                  {reportHasData.pnlComparative ? (
+                    <TableContainer>
+                      <Table size="small">
+                        <TableHead>
+                          <TableRow>
+                            <TableCell sx={headerCellStyle}>Category</TableCell>
+                            <TableCell sx={headerCellStyle} align="right">
+                              Current Period
+                            </TableCell>
+                            <TableCell sx={headerCellStyle} align="right">
+                              Compare Period
+                            </TableCell>
+                            <TableCell sx={headerCellStyle} align="right">
+                              Change ($)
+                            </TableCell>
+                            <TableCell sx={headerCellStyle} align="right">
+                              Change (%)
+                            </TableCell>
+                          </TableRow>
+                        </TableHead>
+                        <TableBody>
+                          <TableRow>
+                            <TableCell
+                              colSpan={5}
+                              sx={{
+                                borderBottom: "1px solid",
+                                borderColor: "divider",
+                                backgroundColor: (theme) =>
+                                  theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
+                                fontWeight: 700,
+                                fontSize: 12,
+                                color: "text.secondary",
+                              }}
+                            >
+                              Income
+                            </TableCell>
+                          </TableRow>
+                          {comparativeIncomeRows.map((row) => {
+                            const rowColor = row.change >= 0 ? "success.main" : "error.main";
+                            return (
+                              <TableRow key={`comp-income-${row.id || row.label}`}>
+                                <TableCell>{row.label || "Income"}</TableCell>
+                                <TableCell align="right" sx={{ fontFamily: "monospace" }}>
+                                  {money(row.current)}
+                                </TableCell>
+                                <TableCell align="right" sx={{ fontFamily: "monospace" }}>
+                                  {money(row.compare)}
+                                </TableCell>
+                                <TableCell align="right" sx={{ fontFamily: "monospace", color: rowColor }}>
+                                  {money(row.change)}
+                                </TableCell>
+                                <TableCell align="right" sx={{ fontFamily: "monospace", color: rowColor }}>
+                                  {formatPercentValue(row.changePercent)}
+                                </TableCell>
+                              </TableRow>
+                            );
+                          })}
+                          <TableRow>
+                            <TableCell
+                              colSpan={5}
+                              sx={{
+                                borderBottom: "1px solid",
+                                borderColor: "divider",
+                                backgroundColor: (theme) =>
+                                  theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
+                                fontWeight: 700,
+                                fontSize: 12,
+                                color: "text.secondary",
+                              }}
+                            >
+                              Expenses
+                            </TableCell>
+                          </TableRow>
+                          {comparativeExpenseRows.map((row) => {
+                            const rowColor = row.change >= 0 ? "success.main" : "error.main";
+                            return (
+                              <TableRow key={`comp-expense-${row.id || row.label}`}>
+                                <TableCell>{row.label || "Expense"}</TableCell>
+                                <TableCell align="right" sx={{ fontFamily: "monospace" }}>
+                                  {money(row.current)}
+                                </TableCell>
+                                <TableCell align="right" sx={{ fontFamily: "monospace" }}>
+                                  {money(row.compare)}
+                                </TableCell>
+                                <TableCell align="right" sx={{ fontFamily: "monospace", color: rowColor }}>
+                                  {money(row.change)}
+                                </TableCell>
+                                <TableCell align="right" sx={{ fontFamily: "monospace", color: rowColor }}>
+                                  {formatPercentValue(row.changePercent)}
+                                </TableCell>
+                              </TableRow>
+                            );
+                          })}
+                          <TableRow>
+                            <TableCell sx={{ fontWeight: 700 }}>Net Income</TableCell>
+                            <TableCell align="right" sx={{ fontFamily: "monospace", fontWeight: 700 }}>
+                              {money(comparativeSummaryRow.current)}
+                            </TableCell>
+                            <TableCell align="right" sx={{ fontFamily: "monospace", fontWeight: 700 }}>
+                              {money(comparativeSummaryRow.compare)}
+                            </TableCell>
+                            <TableCell
+                              align="right"
+                              sx={{
+                                fontFamily: "monospace",
+                                fontWeight: 700,
+                                color: comparativeSummaryRow.change >= 0 ? "success.main" : "error.main",
+                              }}
+                            >
+                              {money(comparativeSummaryRow.change)}
+                            </TableCell>
+                            <TableCell
+                              align="right"
+                              sx={{
+                                fontFamily: "monospace",
+                                fontWeight: 700,
+                                color: comparativeSummaryRow.change >= 0 ? "success.main" : "error.main",
+                              }}
+                            >
+                              {formatPercentValue(comparativeSummaryRow.changePercent)}
+                            </TableCell>
+                          </TableRow>
+                        </TableBody>
+                      </Table>
+                    </TableContainer>
+                  ) : (
+                    reportEmptyState()
+                  )}
+                </Box>
+              ) : null}
+              {activeReport === "vendor1099" ? (
+                <Box>
+                  <Typography sx={{ fontWeight: 700, mb: 1 }}>1099 Summary</Typography>
+                  <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
+                    <TextField
+                      size="small"
+                      label="Tax Year"
+                      type="number"
+                      value={reportFilters.vendor1099.tax_year}
+                      onChange={(e) =>
+                        setReportFilters((prev) => ({
+                          ...prev,
+                          vendor1099: { ...prev.vendor1099, tax_year: e.target.value },
+                        }))
+                      }
+                      InputLabelProps={{ shrink: true }}
+                      InputProps={{ inputProps: { min: 2000, max: new Date().getFullYear() + 1 } }}
+                      sx={{ maxWidth: 150 }}
+                    />
+                    <Button size="small" variant="contained" sx={{ bgcolor: accent }} onClick={() => loadReports("vendor1099")}>
+                      Refresh
+                    </Button>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      startIcon={<Print />}
+                      onClick={() => window.print()}
+                      sx={reportPrintButtonSx}
+                    >
+                      Print Report
+                    </Button>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      onClick={handleExport1099Summary}
+                      sx={reportPrintButtonSx}
+                    >
+                      Export
+                    </Button>
+                  </Box>
+                  {reportHasData.vendor1099 ? (
+                    <TableContainer>
+                      <Table size="small">
+                        <TableHead>
+                          <TableRow>
+                            <TableCell sx={headerCellStyle}>Vendor</TableCell>
+                            <TableCell sx={headerCellStyle} align="right">
+                              Total Paid
+                            </TableCell>
+                            <TableCell sx={headerCellStyle} align="right">
+                              Payment Count
+                            </TableCell>
+                            <TableCell sx={headerCellStyle}>1099 Required</TableCell>
+                          </TableRow>
+                        </TableHead>
+                        <TableBody>
+                          {vendor1099Rows.map((row) => (
+                            <TableRow
+                              key={row.id}
+                              sx={row.requires1099 ? { backgroundColor: "rgba(239,68,68,0.08)" } : undefined}
+                            >
+                              <TableCell>{row.vendor}</TableCell>
+                              <TableCell align="right" sx={{ fontFamily: "monospace" }}>
+                                {money(row.totalPaid)}
+                              </TableCell>
+                              <TableCell align="right">{row.paymentCount}</TableCell>
+                              <TableCell>
+                                <Chip
+                                  size="small"
+                                  label={row.requires1099 ? "yes" : "no"}
+                                  sx={{
+                                    fontWeight: 700,
+                                    color: row.requires1099 ? "#991b1b" : "#166534",
+                                    backgroundColor: row.requires1099 ? "rgba(254,202,202,0.4)" : "rgba(187,247,208,0.4)",
+                                  }}
+                                />
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                          <TableRow sx={{ backgroundColor: "rgba(59,130,246,0.06)" }}>
+                            <TableCell sx={{ fontWeight: 700 }}>
+                              <Typography sx={{ fontSize: 13 }}>Summary</Typography>
+                            </TableCell>
+                            <TableCell align="right" sx={{ fontWeight: 700 }}>
+                              <Typography sx={{ color: "text.secondary", fontSize: 11 }}>Total 1099 Amount</Typography>
+                              {money(vendor1099Amount)}
+                            </TableCell>
+                            <TableCell align="right" sx={{ fontWeight: 700 }}>
+                              <Typography sx={{ color: "text.secondary", fontSize: 11 }}>Total 1099 Vendors</Typography>
+                              {vendor1099Count}
+                            </TableCell>
+                            <TableCell sx={{ color: "text.secondary", fontSize: 11 }}>—</TableCell>
+                          </TableRow>
+                        </TableBody>
+                      </Table>
+                    </TableContainer>
+                  ) : (
+                    reportEmptyState()
+                  )}
+                </Box>
+              ) : null}
+              {activeReport === "budgetActual" ? (
+                <Box>
+                  <Typography sx={{ fontWeight: 700, mb: 1 }}>Budget vs Actual</Typography>
+                  <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
+                    <FormControl size="small" sx={{ minWidth: 260 }}>
+                      <InputLabel>Budget</InputLabel>
+                      <Select
+                        value={String(reportFilters.budgetActual?.budget_id || "")}
+                        label="Budget"
+                        onChange={(e) =>
+                          setReportFilters((prev) => ({
+                            ...prev,
+                            budgetActual: { ...prev.budgetActual, budget_id: e.target.value },
+                          }))
+                        }
+                      >
+                        {budgetPlans.length === 0 ? (
+                          <MenuItem value="" disabled>
+                            No budgets available
+                          </MenuItem>
+                        ) : (
+                          budgetPlans.map((budget) => (
+                            <MenuItem key={budget.id} value={String(budget.id)}>
+                              {budget.name || budget.title || budget.label || `Budget ${budget.id}`}
+                            </MenuItem>
+                          ))
+                        )}
+                      </Select>
+                    </FormControl>
+                    <TextField
+                      size="small"
+                      label="From"
+                      type="date"
+                      value={reportFilters.budgetActual.date_from}
+                      onChange={(e) =>
+                        setReportFilters((prev) => ({
+                          ...prev,
+                          budgetActual: { ...prev.budgetActual, date_from: e.target.value },
+                        }))
+                      }
+                      InputLabelProps={{ shrink: true }}
+                    />
+                    <TextField
+                      size="small"
+                      label="To"
+                      type="date"
+                      value={reportFilters.budgetActual.date_to}
+                      onChange={(e) =>
+                        setReportFilters((prev) => ({
+                          ...prev,
+                          budgetActual: { ...prev.budgetActual, date_to: e.target.value },
+                        }))
+                      }
+                      InputLabelProps={{ shrink: true }}
+                    />
+                    {reportPropertySelect("budgetActual")}
+                    <Button size="small" variant="contained" sx={{ bgcolor: accent }} onClick={() => loadReports("budgetActual")}>
+                      Refresh
+                    </Button>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      startIcon={<Print />}
+                      onClick={() => window.print()}
+                      sx={reportPrintButtonSx}
+                    >
+                      Print Report
+                    </Button>
+                  </Box>
+                  {reportHasData.budgetActual ? (
+                    <TableContainer>
+                      <Table size="small">
+                        <TableHead>
+                          <TableRow>
+                            <TableCell sx={headerCellStyle}>Account</TableCell>
+                            <TableCell sx={headerCellStyle} align="right">
+                              Budget
+                            </TableCell>
+                            <TableCell sx={headerCellStyle} align="right">
+                              Actual
+                            </TableCell>
+                            <TableCell sx={headerCellStyle} align="right">
+                              Variance ($)
+                            </TableCell>
+                            <TableCell sx={headerCellStyle} align="right">
+                              Variance (%)
+                            </TableCell>
+                          </TableRow>
+                        </TableHead>
+                        <TableBody>
+                          {budgetActualRows.map((row) => {
+                            const varianceColor = row.variance >= 0 ? "error.main" : "success.main";
+                            const progressPercent = Math.max(0, Math.min(100, row.progress || 0));
+                            return (
+                              <TableRow
+                                key={row.id || row.account}
+                                sx={{
+                                  backgroundColor: varianceColor === "error.main" ? "rgba(239,68,68,0.06)" : "rgba(34,197,94,0.06)",
+                                }}
+                              >
+                                <TableCell>{row.account}</TableCell>
+                                <TableCell align="right" sx={{ fontFamily: "monospace" }}>
+                                  {money(row.budget)}
+                                </TableCell>
+                                <TableCell align="right" sx={{ fontFamily: "monospace" }}>
+                                  {money(row.actual)}
+                                </TableCell>
+                                <TableCell align="right" sx={{ fontFamily: "monospace", color: varianceColor }}>
+                                  {money(row.variance)}
+                                </TableCell>
+                                <TableCell align="right">
+                                  <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                                    <LinearProgress
+                                      variant="determinate"
+                                      value={progressPercent}
+                                      sx={{
+                                        flex: 1,
+                                        height: 8,
+                                        borderRadius: 4,
+                                        backgroundColor: "rgba(148,163,184,0.25)",
+                                        "& .MuiLinearProgress-bar": { backgroundColor: varianceColor },
+                                      }}
+                                    />
+                                    <Typography
+                                      sx={{ fontFamily: "monospace", fontSize: 12, color: varianceColor, minWidth: 54, textAlign: "right" }}
+                                    >
+                                      {formatPercentValue(row.variancePercent)}
+                                    </Typography>
+                                  </Box>
+                                </TableCell>
+                              </TableRow>
+                            );
+                          })}
+                            <TableRow>
+                              <TableCell sx={{ fontWeight: 700 }}>Totals</TableCell>
+                            <TableCell align="right" sx={{ fontWeight: 700, fontFamily: "monospace" }}>
+                              {money(budgetActualTotals.budget)}
+                            </TableCell>
+                            <TableCell align="right" sx={{ fontWeight: 700, fontFamily: "monospace" }}>
+                              {money(budgetActualTotals.actual)}
+                            </TableCell>
+                              <TableCell
+                                align="right"
+                                sx={{ fontWeight: 700, fontFamily: "monospace", color: budgetActualTotals.variance >= 0 ? "error.main" : "success.main" }}
+                              >
+                                {money(budgetActualTotals.variance)}
+                              </TableCell>
+                              <TableCell align="right" sx={{ fontWeight: 700, fontFamily: "monospace" }}>
+                                <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                                  <Typography
+                                    sx={{
+                                      fontFamily: "monospace",
+                                      color: budgetActualTotals.variance >= 0 ? "error.main" : "success.main",
+                                      minWidth: 54,
+                                      textAlign: "right",
+                                    }}
+                                  >
+                                    {formatPercentValue(budgetActualTotalsPercent)}
+                                  </Typography>
+                                  <LinearProgress
+                                    variant="determinate"
+                                    value={Math.max(
+                                      0,
+                                      Math.min(
+                                        100,
+                                        Math.abs(
+                                          budgetActualTotals.budget
+                                            ? (budgetActualTotals.actual / Math.abs(budgetActualTotals.budget)) * 100
+                                            : 0
+                                        )
+                                      )
+                                    )}
+                                    sx={{
+                                      flex: 1,
+                                      height: 8,
+                                      borderRadius: 4,
+                                      backgroundColor: "rgba(148,163,184,0.25)",
+                                      "& .MuiLinearProgress-bar": {
+                                        backgroundColor: budgetActualTotals.variance >= 0 ? "error.main" : "success.main",
+                                      },
+                                    }}
+                                  />
+                                </Box>
+                              </TableCell>
+                            </TableRow>
                         </TableBody>
                       </Table>
                     </TableContainer>
@@ -4008,6 +5500,85 @@ const [periods, setPeriods] = useState([]);
               </CardContent>
             </Card>
           </Box>
+        </Paper>
+      ) : null}
+
+      {!loading && tab === 5 ? (
+        <Paper sx={{ border: "1px solid", borderColor: "divider", p: 1.5, borderRadius: "16px", bgcolor: "background.paper" }}>
+          <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 1, gap: 1, flexWrap: "wrap" }}>
+            <Typography sx={{ fontWeight: 700 }}>Budgets</Typography>
+            <Button
+              size="small"
+              variant="contained"
+              startIcon={<Add />}
+              sx={{ backgroundColor: "#7C5CFC", textTransform: "none", borderRadius: "8px", "&:hover": { backgroundColor: "#6B4FD8" } }}
+              onClick={openBudgetCreateDialog}
+            >
+              + Create Budget
+            </Button>
+          </Box>
+          <Paper variant="outlined" sx={{ overflowX: "auto" }}>
+            <TableContainer>
+              <Table size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell sx={headerCellStyle}>Name</TableCell>
+                    <TableCell sx={headerCellStyle}>Fiscal Year</TableCell>
+                    <TableCell sx={headerCellStyle}>Property</TableCell>
+                    <TableCell sx={headerCellStyle}>Status</TableCell>
+                    <TableCell sx={headerCellStyle} align="right">
+                      Annual Total
+                    </TableCell>
+                    <TableCell sx={headerCellStyle} align="right">
+                      Actions
+                    </TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {parseList(budgets).length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={6} sx={{ textAlign: "center", color: "text.secondary" }}>
+                        No budgets found.
+                      </TableCell>
+                    </TableRow>
+                  ) : null}
+                  {parseList(budgets).map((budget) => {
+                    const propertyValue = budget.property || budget.property_id || budget.property_name;
+                    return (
+                      <TableRow key={budget.id} hover>
+                        <TableCell>{budget.name || "-"}</TableCell>
+                        <TableCell>{budget.fiscal_year || "-"}</TableCell>
+                        <TableCell>
+                          {propertyValue
+                            ? propertyById[String(propertyValue)] || budget.property?.name || budget.property_name || "Property"
+                            : "All Properties"}
+                        </TableCell>
+                        <TableCell>
+                          <Chip
+                            size="small"
+                            label={budget.is_active ? "Active" : "Inactive"}
+                            color={budget.is_active ? "success" : "default"}
+                          />
+                        </TableCell>
+                        <TableCell align="right">{money(budgetTotal(budget))}</TableCell>
+                        <TableCell align="right">
+                          <Button size="small" onClick={() => openBudgetReport(budget)}>
+                            Budget vs Actual
+                          </Button>
+                          <Button size="small" onClick={() => openBudgetEditDialog(budget)}>
+                            Edit
+                          </Button>
+                          <Button size="small" color="error" onClick={() => openBudgetDeleteDialog(budget)}>
+                            Delete
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          </Paper>
         </Paper>
       ) : null}
 
@@ -5286,6 +6857,354 @@ const [periods, setPeriods] = useState([]);
         </DialogActions>
       </Dialog>
 
+      <Dialog
+        fullScreen={isDialogMobile}
+        open={showRecurringPreviewDialog}
+        onClose={closeRecurringPreview}
+        fullWidth
+        maxWidth="lg"
+      >
+        <DialogTitle>Recurring Preview - {recurringPreviewName}</DialogTitle>
+        <DialogContent dividers sx={{ display: "grid", gap: 1.2 }}>
+          {recurringPreviewLoading ? <CircularProgress size={16} /> : null}
+          {recurringMessage ? <Alert severity="error">{recurringMessage}</Alert> : null}
+          {!recurringPreview ? (
+            !recurringPreviewLoading ? <Typography sx={{ color: "text.secondary" }}>No preview loaded.</Typography> : null
+          ) : null}
+          {recurringPreview ? (
+            <>
+              <Box sx={{ display: "grid", gap: 0.8 }}>
+                <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                  {recurringPreview?.description || recurringPreview?.note || recurringPreview?.template_name || recurringPreviewName}
+                </Typography>
+                {recurringPreview?.amount ? (
+                  <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                    Amount: {money(recurringPreview.amount)}
+                  </Typography>
+                ) : null}
+              </Box>
+              <Paper variant="outlined" sx={{ overflowX: "auto" }}>
+                <TableContainer>
+                  <Table size="small">
+                    <TableHead>
+                      <TableRow>
+                        <TableCell sx={headerCellStyle}>Account</TableCell>
+                        <TableCell sx={headerCellStyle} align="right">
+                          Debit
+                        </TableCell>
+                        <TableCell sx={headerCellStyle} align="right">
+                          Credit
+                        </TableCell>
+                        <TableCell sx={headerCellStyle}>Description</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {recurringPreviewRows.length === 0 ? (
+                        <TableRow>
+                          <TableCell colSpan={4} sx={{ textAlign: "center", color: "text.secondary" }}>
+                            No preview lines available.
+                          </TableCell>
+                        </TableRow>
+                      ) : null}
+                      {recurringPreviewRows.map((line, index) => {
+                        const accountName =
+                          recurringPreviewLineValue(line, "account_name") ||
+                          recurringPreviewLineValue(line, "account") ||
+                          recurringAccountLabel(line.account_id || line.account);
+                        const debit = parseNumber(line.debit_amount || line.debit || 0);
+                        const credit = parseNumber(line.credit_amount || line.credit || 0);
+                        return (
+                          <TableRow key={line.id || `${index}-${accountName}`}>
+                            <TableCell>{accountName || "-"}</TableCell>
+                            <TableCell align="right" sx={{ color: debitColor, fontFamily: "monospace" }}>
+                              {money(debit)}
+                            </TableCell>
+                            <TableCell align="right" sx={{ color: creditColor, fontFamily: "monospace" }}>
+                              {money(credit)}
+                            </TableCell>
+                            <TableCell>{line.description || "-"}</TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              </Paper>
+            </>
+          ) : null}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={closeRecurringPreview}>Close</Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog fullScreen={isDialogMobile} open={showBudgetDialog} onClose={closeBudgetDialog} fullWidth maxWidth="lg">
+        <DialogTitle>{editingBudgetId ? "Edit Budget" : "Create Budget"}</DialogTitle>
+        <DialogContent dividers sx={{ display: "grid", gap: 1.2 }}>
+          {budgetFormError ? <Alert severity="error">{budgetFormError}</Alert> : null}
+          <TextField
+            label="Name"
+            size="small"
+            value={budgetForm.name}
+            onChange={(e) => setBudgetForm((prev) => ({ ...prev, name: e.target.value }))}
+          />
+          <TextField
+            label="Fiscal Year"
+            size="small"
+            type="number"
+            value={budgetForm.fiscal_year}
+            onChange={(e) => setBudgetForm((prev) => ({ ...prev, fiscal_year: parseNumber(e.target.value) }))}
+          />
+          <FormControl size="small">
+            <InputLabel>Property (Optional)</InputLabel>
+            <Select
+              value={budgetForm.property}
+              label="Property (Optional)"
+              onChange={(e) => setBudgetForm((prev) => ({ ...prev, property: e.target.value }))}
+            >
+              <MenuItem value="">All Properties</MenuItem>
+              {properties.map((property) => (
+                <MenuItem key={property.id} value={String(property.id)}>
+                  {property.name}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+          <FormControlLabel
+            control={
+              <Switch
+                checked={Boolean(budgetForm.is_active)}
+                onChange={(e) => setBudgetForm((prev) => ({ ...prev, is_active: e.target.checked }))}
+              />
+            }
+            label="Active"
+          />
+          <Box sx={{ display: "flex", justifyContent: "space-between", gap: 1, alignItems: "center" }}>
+            <Typography sx={{ fontWeight: 700 }}>Budget Lines</Typography>
+            <Button size="small" variant="outlined" onClick={addBudgetLine} startIcon={<Add />} disabled={budgetLoading}>
+              + Add Line
+            </Button>
+          </Box>
+          <Paper variant="outlined" sx={{ overflowX: "auto" }}>
+            <TableContainer>
+              <Table size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell sx={headerCellStyle}>Account</TableCell>
+                    {budgetMonthLabels.map((label) => (
+                      <TableCell key={label} sx={headerCellStyle} align="right">
+                        {label}
+                      </TableCell>
+                    ))}
+                    <TableCell sx={headerCellStyle} align="right">
+                      Annual Total
+                    </TableCell>
+                    <TableCell sx={headerCellStyle} />
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {parseList(budgetForm.lines).map((line, lineIndex) => {
+                    return (
+                      <TableRow key={lineIndex}>
+                        <TableCell>
+                          <FormControl size="small" fullWidth>
+                            <InputLabel>Account</InputLabel>
+                            <Select
+                              value={line.account}
+                              label="Account"
+                              onChange={(e) => updateBudgetLine(lineIndex, "account", e.target.value)}
+                            >
+                              <MenuItem value="">Select account</MenuItem>
+                              {nonHeaderCategoryAccounts.map((account) => (
+                                <MenuItem key={account.id} value={String(account.id)}>
+                                  {formatAccountWithCode(account)}
+                                </MenuItem>
+                              ))}
+                            </Select>
+                          </FormControl>
+                        </TableCell>
+                        {budgetMonthKeys.map((month) => (
+                          <TableCell key={month} align="right">
+                            <TextField
+                              size="small"
+                              type="number"
+                              value={line[month]}
+                              onChange={(e) => updateBudgetLine(lineIndex, month, e.target.value)}
+                              InputProps={{ inputProps: { min: 0, step: "0.01" } }}
+                              InputLabelProps={{ shrink: true }}
+                            />
+                          </TableCell>
+                        ))}
+                        <TableCell align="right" sx={{ fontFamily: "monospace" }}>
+                          {money(budgetLineAnnualTotal(line))}
+                        </TableCell>
+                        <TableCell>
+                          <IconButton
+                            size="small"
+                            onClick={() => removeBudgetLine(lineIndex)}
+                            sx={{ color: "#ef4444" }}
+                            disabled={budgetLoading}
+                          >
+                            <Delete fontSize="small" />
+                          </IconButton>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          </Paper>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={closeBudgetDialog}>Cancel</Button>
+          <Button variant="contained" sx={{ bgcolor: accent }} onClick={saveBudget} disabled={budgetLoading}>
+            {budgetLoading ? <CircularProgress size={16} sx={{ mr: 1 }} /> : null}
+            Save
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog fullScreen={isDialogMobile} open={showBudgetReportDialog} onClose={closeBudgetReportDialog} fullWidth maxWidth="lg">
+        <DialogTitle>
+          {`Budget vs Actual${budgetReport?.name ? ` - ${budgetReport.name}` : ""}`}
+        </DialogTitle>
+        <DialogContent dividers sx={{ display: "grid", gap: 1.2 }}>
+          {budgetReportError ? <Alert severity="error">{budgetReportError}</Alert> : null}
+          <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", alignItems: "flex-end" }}>
+            <TextField
+              size="small"
+              type="date"
+              label="From"
+              value={budgetReportRange.date_from}
+              onChange={(e) => setBudgetReportRange((prev) => ({ ...prev, date_from: e.target.value }))}
+              InputLabelProps={{ shrink: true }}
+            />
+            <TextField
+              size="small"
+              type="date"
+              label="To"
+              value={budgetReportRange.date_to}
+              onChange={(e) => setBudgetReportRange((prev) => ({ ...prev, date_to: e.target.value }))}
+              InputLabelProps={{ shrink: true }}
+            />
+            <Button
+              size="small"
+              variant="contained"
+              sx={{ bgcolor: accent }}
+              onClick={() => loadBudgetReportRows(budgetReport, budgetReportRange)}
+              disabled={budgetReportLoading}
+            >
+              Refresh
+            </Button>
+          </Box>
+          {budgetReportLoading ? <CircularProgress size={16} /> : null}
+          <Paper variant="outlined" sx={{ overflowX: "auto" }}>
+            <TableContainer>
+              <Table size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell sx={headerCellStyle}>Account</TableCell>
+                    <TableCell sx={headerCellStyle} align="right">
+                      Budget Amount
+                    </TableCell>
+                    <TableCell sx={headerCellStyle} align="right">
+                      Actual Amount
+                    </TableCell>
+                    <TableCell sx={headerCellStyle} align="right">
+                      Variance
+                    </TableCell>
+                    <TableCell sx={headerCellStyle} align="right">
+                      Variance %
+                    </TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {budgetReportRowsComputed.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={5} sx={{ textAlign: "center", color: "text.secondary" }}>
+                        No results for selected date range.
+                      </TableCell>
+                    </TableRow>
+                  ) : null}
+                  {budgetReportRowsComputed.map((row, index) => {
+                    const varianceColor = row.variance > 0 ? "error.main" : "success.main";
+                    return (
+                      <TableRow key={`${row.account}-${index}`}>
+                        <TableCell>{row.account}</TableCell>
+                        <TableCell align="right" sx={{ fontFamily: "monospace" }}>
+                          {money(row.budgetAmount)}
+                        </TableCell>
+                        <TableCell align="right" sx={{ fontFamily: "monospace" }}>
+                          {money(row.actualAmount)}
+                        </TableCell>
+                        <TableCell align="right" sx={{ fontFamily: "monospace", color: varianceColor }}>
+                          {money(row.variance)}
+                        </TableCell>
+                        <TableCell align="right" sx={{ fontFamily: "monospace", color: varianceColor }}>
+                          {formatPercentValue(row.variancePercent)}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          </Paper>
+          {budgetReportRowsComputed.length > 0 ? (
+            <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
+              <Table>
+                <TableBody>
+                  <TableRow>
+                    <TableCell sx={{ border: "none", pr: 2 }} />
+                    <TableCell sx={{ border: "none", fontWeight: 700, textAlign: "right" }}>
+                      {money(budgetReportTotalsComputed.budget)}
+                    </TableCell>
+                    <TableCell sx={{ border: "none", fontWeight: 700, textAlign: "right" }}>
+                      {money(budgetReportTotalsComputed.actual)}
+                    </TableCell>
+                    <TableCell sx={{ border: "none", fontWeight: 700, textAlign: "right", color: budgetReportTotalsComputed.variance > 0 ? "error.main" : "success.main" }}>
+                      {money(budgetReportTotalsComputed.variance)}
+                    </TableCell>
+                    <TableCell sx={{ border: "none", fontWeight: 700, textAlign: "right" }}>
+                      {formatPercentValue(
+                        budgetReportTotalsComputed.budget === 0
+                          ? 0
+                          : (budgetReportTotalsComputed.variance / Math.abs(budgetReportTotalsComputed.budget)) * 100
+                      )}
+                    </TableCell>
+                  </TableRow>
+                </TableBody>
+              </Table>
+            </Box>
+          ) : null}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={closeBudgetReportDialog}>Close</Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog fullScreen={isDialogMobile} open={showBudgetDeleteDialog} onClose={closeBudgetDeleteDialog} maxWidth="xs" fullWidth>
+        <DialogTitle>Delete Budget</DialogTitle>
+        <DialogContent>
+          <Typography>
+            Are you sure you want to delete <strong>{budgetDeleteName}</strong>? This action cannot be undone.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={closeBudgetDeleteDialog}>Cancel</Button>
+          <Button
+            color="error"
+            variant="contained"
+            onClick={confirmDeleteBudget}
+            disabled={budgetLoading}
+          >
+            {budgetLoading ? <CircularProgress size={16} sx={{ mr: 1 }} /> : null}
+            Delete
+          </Button>
+        </DialogActions>
+      </Dialog>
+
       <Dialog fullScreen={isDialogMobile} open={Boolean(showJournalActionConfirm)} onClose={closeJournalActionConfirm} maxWidth="xs" fullWidth>
         <DialogTitle>Are you sure?</DialogTitle>
         <DialogContent>
@@ -5502,6 +7421,73 @@ const [periods, setPeriods] = useState([]);
         </DialogActions>
       </Dialog>
 
+      <Dialog fullScreen={isDialogMobile} open={showDistribution} onClose={closeDistributionDialog} fullWidth maxWidth="sm">
+        <DialogTitle>Record Distribution</DialogTitle>
+        <DialogContent sx={{ display: "grid", gap: 1.2, mt: 0.5 }}>
+          <TextField
+            label="Amount"
+            type="number"
+            size="small"
+            value={distributionForm.amount}
+            error={Boolean(distributionFormErrors.amount)}
+            helperText={distributionFormErrors.amount}
+            onChange={(e) => {
+              setDistributionForm((prev) => ({ ...prev, amount: e.target.value }));
+              setDistributionFormErrors((prev) => ({ ...prev, amount: "" }));
+            }}
+          />
+          <TextField
+            label="Date"
+            type="date"
+            size="small"
+            value={distributionForm.date}
+            error={Boolean(distributionFormErrors.date)}
+            helperText={distributionFormErrors.date}
+            onChange={(e) => {
+              setDistributionForm((prev) => ({ ...prev, date: e.target.value }));
+              setDistributionFormErrors((prev) => ({ ...prev, date: "" }));
+            }}
+            InputLabelProps={{ shrink: true }}
+          />
+          <FormControl size="small">
+            <InputLabel>Property</InputLabel>
+            <Select
+              value={distributionForm.property_id}
+              label="Property"
+              onChange={(e) => setDistributionForm((prev) => ({ ...prev, property_id: e.target.value }))}
+            >
+              <MenuItem value="">Unspecified</MenuItem>
+              {properties.map((property) => (
+                <MenuItem key={property.id} value={String(property.id)}>
+                  {property.name}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+          <TextField
+            label="Description"
+            size="small"
+            multiline
+            rows={2}
+            value={distributionForm.description}
+            onChange={(e) => setDistributionForm((prev) => ({ ...prev, description: e.target.value }))}
+          />
+          {distributionSubmitError ? <Alert severity="error">{distributionSubmitError}</Alert> : null}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={closeDistributionDialog}>Cancel</Button>
+          <Button
+            variant="contained"
+            sx={{ bgcolor: accent }}
+            onClick={handleCreateDistribution}
+            disabled={distributionSubmitting}
+          >
+            {distributionSubmitting ? <CircularProgress size={16} sx={{ mr: 1 }} /> : null}
+            {distributionSubmitting ? "Saving..." : "Save"}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
       <Dialog fullScreen={isDialogMobile} open={showTransfer} onClose={closeTransferDialog} fullWidth maxWidth="sm">
         <DialogTitle>Record Transfer</DialogTitle>
         <DialogContent sx={{ display: "grid", gap: 1.2, mt: 0.5 }}>
@@ -5589,6 +7575,21 @@ const [periods, setPeriods] = useState([]);
       <Dialog fullScreen={isDialogMobile} open={showJournal} onClose={closeJournalDialog} fullWidth maxWidth="md">
         <DialogTitle>Journal Entry</DialogTitle>
         <DialogContent sx={{ display: "grid", gap: 1.2, mt: 0.5 }}>
+          <FormControl size="small">
+            <InputLabel>Load Template</InputLabel>
+            <Select
+              value={journalTemplateId}
+              label="Load Template"
+              onChange={(e) => loadJournalTemplate(e.target.value)}
+            >
+              <MenuItem value="">None</MenuItem>
+              {journalTemplates.map((template) => (
+                <MenuItem key={template.id} value={String(template.id)}>
+                  {template.name}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
           <TextField
             label="Memo"
             size="small"
@@ -5620,6 +7621,35 @@ const [periods, setPeriods] = useState([]);
               <MenuItem value="deposit">deposit</MenuItem>
             </Select>
           </FormControl>
+          <Box sx={{ display: "flex", gap: 1, alignItems: "center", flexWrap: "wrap" }}>
+            <Button size="small" variant="outlined" onClick={maybeStartJournalTemplateName} disabled={journalTemplateSaving}>
+              Save as Template
+            </Button>
+            {showJournalTemplateNameInput ? (
+              <>
+                <TextField
+                  size="small"
+                  label="Template Name"
+                  value={journalTemplateName}
+                  onChange={(e) => setJournalTemplateName(e.target.value)}
+                />
+                <Button
+                  size="small"
+                  variant="contained"
+                  sx={{ bgcolor: accent }}
+                  onClick={handleCreateJournalTemplate}
+                  disabled={journalTemplateSaving}
+                >
+                  {journalTemplateSaving ? <CircularProgress size={16} sx={{ mr: 1 }} /> : null}
+                  {journalTemplateSaving ? "Saving..." : "Save Template"}
+                </Button>
+                <Button size="small" onClick={closeJournalTemplateNameInput} disabled={journalTemplateSaving}>
+                  Cancel
+                </Button>
+              </>
+            ) : null}
+          </Box>
+          {journalTemplateError ? <Alert severity="error">{journalTemplateError}</Alert> : null}
 
           <Paper variant="outlined" sx={{ p: 1.2 }}>
             <Typography sx={{ mb: 1, fontWeight: 700 }}>Lines</Typography>

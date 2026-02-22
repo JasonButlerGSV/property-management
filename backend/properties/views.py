@@ -89,6 +89,7 @@ from .models import (
     Transaction,
     JournalEntry,
     JournalEntryLine,
+    JournalEntryTemplate,
     AccountingPeriod,
     RecurringTransaction,
     Unit,
@@ -142,6 +143,7 @@ from .serializers import (
     UnitSerializer,
     JournalEntrySerializer,
     JournalEntryLineSerializer,
+    JournalEntryTemplateSerializer,
     BankAccountSerializer,
     BankReconciliationSerializer,
     ReconciliationDetailSerializer,
@@ -1855,6 +1857,46 @@ def _cash_account_for_organization(organization):
     return (
         _resolve_chart_account(organization, account_code="1020")
         or _resolve_chart_account(organization, account_code="1010")
+    )
+
+
+def _get_owner_draws_account(organization):
+    if not organization:
+        return None
+
+    _ensure_chart_of_accounts(organization)
+
+    draws_account = AccountingCategory.objects.filter(
+        organization=organization,
+        account_code="3020",
+    ).first()
+    if draws_account:
+        updates = {}
+        if draws_account.name != "Owner's Draws":
+            draws_account.name = "Owner's Draws"
+            updates["name"] = "Owner's Draws"
+        if draws_account.account_type != AccountingCategory.ACCOUNT_TYPE_EQUITY:
+            draws_account.account_type = AccountingCategory.ACCOUNT_TYPE_EQUITY
+            updates["account_type"] = AccountingCategory.ACCOUNT_TYPE_EQUITY
+        if draws_account.normal_balance != AccountingCategory.NORMAL_BALANCE_CREDIT:
+            draws_account.normal_balance = AccountingCategory.NORMAL_BALANCE_CREDIT
+            updates["normal_balance"] = AccountingCategory.NORMAL_BALANCE_CREDIT
+        if not draws_account.is_active:
+            draws_account.is_active = True
+            updates["is_active"] = True
+        if updates:
+            draws_account.save(update_fields=list(updates.keys()))
+        return draws_account
+
+    parent_account = _resolve_chart_account(organization, account_code="3000")
+    return AccountingCategory.objects.create(
+        organization=organization,
+        account_code="3020",
+        name="Owner's Draws",
+        account_type=AccountingCategory.ACCOUNT_TYPE_EQUITY,
+        normal_balance=AccountingCategory.NORMAL_BALANCE_CREDIT,
+        parent_account=parent_account,
+        tax_deductible=False,
     )
 
 
@@ -5411,6 +5453,93 @@ class JournalEntryViewSet(
         return Response(JournalEntrySerializer(journal_entry).data)
 
 
+class JournalEntryTemplateViewSet(
+    EnterpriseAccountingRequiredMixin,
+    OrganizationQuerySetMixin,
+    viewsets.ModelViewSet,
+):
+    queryset = JournalEntryTemplate.objects.all()
+    serializer_class = JournalEntryTemplateSerializer
+    permission_classes = [CanAccessAccounting]
+
+    def get_queryset(self):
+        organization = resolve_request_organization(self.request)
+        if not organization:
+            return JournalEntryTemplate.objects.none()
+        return JournalEntryTemplate.objects.filter(organization=organization).order_by("-updated_at")
+
+    def perform_create(self, serializer):
+        organization = resolve_request_organization(self.request)
+        if not organization:
+            raise PermissionDenied("No organization assigned.")
+        serializer.save(organization=organization, created_by=self.request.user)
+
+
+class RecordDistributionView(EnterpriseAccountingRequiredMixin, APIView):
+    permission_classes = [CanAccessAccounting]
+
+    def post(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response({"detail": "No organization assigned."}, status=status.HTTP_404_NOT_FOUND)
+
+        amount = _to_decimal(request.data.get("amount"))
+        if amount <= 0:
+            return Response({"amount": "Amount must be greater than zero."}, status=status.HTTP_400_BAD_REQUEST)
+
+        event_date = _parse_date_value(request.data.get("date")) or date.today()
+        if not event_date:
+            event_date = date.today()
+        property_id = _coerce_int(request.data.get("property_id"))
+        description = (request.data.get("description") or "").strip()
+
+        draws_account = _get_owner_draws_account(organization)
+        if not draws_account:
+            return Response({"detail": "Unable to resolve owner draws account."}, status=status.HTTP_400_BAD_REQUEST)
+
+        cash_account = _cash_account_for_organization(organization)
+        if not cash_account:
+            return Response({"detail": "Unable to resolve cash account."}, status=status.HTTP_400_BAD_REQUEST)
+
+        with db_transaction.atomic():
+            journal = _create_posted_journal_entry(
+                organization=organization,
+                entry_date=event_date,
+                memo=description or "Owner Distribution",
+                lines=[
+                    {
+                        "account_id": draws_account.id,
+                        "debit_amount": amount,
+                        "credit_amount": Decimal("0.00"),
+                        "property_id": property_id,
+                    },
+                    {
+                        "account_id": cash_account.id,
+                        "debit_amount": Decimal("0.00"),
+                        "credit_amount": amount,
+                        "property_id": property_id,
+                    },
+                ],
+                user=request.user,
+                source_type="manual",
+                status=JournalEntry.STATUS_POSTED,
+            )
+
+            Transaction.objects.create(
+                organization=organization,
+                transaction_type=Transaction.TYPE_EXPENSE,
+                category=draws_account,
+                amount=amount,
+                date=event_date,
+                description=description or f"Owner Distribution {amount}",
+                property_id=property_id,
+                created_by=request.user,
+                journal_entry=journal,
+            )
+
+        return Response(JournalEntrySerializer(journal).data, status=status.HTTP_201_CREATED)
+
+
 class TransactionImportViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
     queryset = TransactionImport.objects.all()
     serializer_class = TransactionImportSerializer
@@ -5916,13 +6045,29 @@ class BankReconciliationViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet
         reconciliation.save(update_fields=["status", "completed_at"])
         return Response(BankReconciliationSerializer(reconciliation).data)
 
+    @action(detail=True, methods=["post"], url_path="finish")
+    def finish(self, request, pk=None):
+        return self.complete(request, pk)
+
+    @action(detail=True, methods=["post"], url_path="match")
+    def match(self, request, pk=None):
+        return self.add_match(request, pk)
+
+    @action(detail=True, methods=["post"], url_path="auto-match")
+    def auto_match(self, request, pk=None):
+        reconciliation = self.get_object()
+        auto_matched = auto_match_reconciliation(reconciliation)
+        return Response({"auto_matched": auto_matched})
+
     @action(detail=True, methods=["post"], url_path="add-match")
     def add_match(self, request, pk=None):
         reconciliation = self.get_object()
         organization = reconciliation.organization
         account = reconciliation.account
-        imported_transaction_id = request.data.get("imported_transaction_id")
-        journal_entry_line_id = request.data.get("journal_entry_line_id")
+        imported_transaction_id = (
+            request.data.get("imported_transaction_id") or request.data.get("bank_txn_id")
+        )
+        journal_entry_line_id = request.data.get("journal_entry_line_id") or request.data.get("journal_entry_id")
         if not imported_transaction_id or not journal_entry_line_id:
             return Response(
                 {"detail": "Both imported_transaction_id and journal_entry_line_id are required."},
@@ -5983,6 +6128,10 @@ class BankReconciliationViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet
             match.save(update_fields=["match_type", "journal_entry_line"])
 
         return Response(ReconciliationMatchSerializer(match).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"], url_path="unmatch")
+    def unmatch(self, request, pk=None):
+        return self.remove_match(request, pk)
 
     @action(detail=True, methods=["post"], url_path="remove-match")
     def remove_match(self, request, pk=None):

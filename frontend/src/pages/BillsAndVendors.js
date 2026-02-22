@@ -45,6 +45,7 @@ import Visibility from "@mui/icons-material/Visibility";
 import {
   cancelBill,
   createBill,
+  approveBill,
   createVendor,
   deleteBill,
   deleteVendor,
@@ -100,6 +101,11 @@ const toInputDate = (value) => {
   return date.toISOString().slice(0, 10);
 };
 
+const isTrueValue = (value) => {
+  const normalized = normalize(value);
+  return normalized === "true" || normalized === "1" || normalized === "yes";
+};
+
 const formatDate = (value) => {
   const date = parseDate(value);
   if (!date) return "-";
@@ -130,24 +136,24 @@ const daysUntil = (value) => {
 };
 
 const BILL_STATUS_STYLES = {
+  draft: { backgroundColor: "rgba(158,158,158,0.18)", color: "#9e9e9e", borderColor: "rgba(158,158,158,0.3)" },
   pending: { backgroundColor: "rgba(255,152,0,0.16)", color: "#ff9800", borderColor: "rgba(255,152,0,0.3)" },
+  approved: { backgroundColor: "rgba(59,130,246,0.16)", color: "#3b82f6", borderColor: "rgba(59,130,246,0.3)" },
   overdue: { backgroundColor: "rgba(244,67,54,0.16)", color: "#f44336", borderColor: "rgba(244,67,54,0.3)" },
-  partial: { backgroundColor: "rgba(255,152,0,0.16)", color: "#ff9800", borderColor: "rgba(255,152,0,0.3)" },
   paid: { backgroundColor: "rgba(76,175,80,0.16)", color: "#4caf50", borderColor: "rgba(76,175,80,0.3)" },
   cancelled: { backgroundColor: "rgba(158,158,158,0.18)", color: "#9e9e9e", borderColor: "rgba(158,158,158,0.3)" },
-  draft: { backgroundColor: "rgba(158,158,158,0.18)", color: "#9e9e9e", borderColor: "rgba(158,158,158,0.3)" },
 };
 
 const BILL_STATUS_LABELS = {
+  draft: "Draft",
   pending: "Pending",
+  approved: "Approved",
   overdue: "Overdue",
-  partial: "Partial",
   paid: "Paid",
   cancelled: "Cancelled",
-  draft: "Draft",
 };
 
-const BILL_FILTER_OPTIONS = ["all", "pending", "overdue", "partial", "paid", "cancelled"];
+const BILL_FILTER_OPTIONS = ["all", "draft", "pending", "approved", "overdue", "paid", "cancelled"];
 
 const AGING_LABELS = [
   "Current",
@@ -200,16 +206,18 @@ const billBalance = (bill) => {
 
 const billStatusFromData = (bill) => {
   const status = normalize(bill.status || bill.payment_status);
-  if (["pending", "partial", "paid", "overdue", "cancelled", "draft"].includes(status)) {
-    if (status === "overdue") {
-      return "overdue";
-    }
-    return status;
-  }
   const balance = billBalance(bill);
   const due = daysUntil(bill.due_date || bill.dueDate || bill.due_on);
-  if (due !== null && due < 0 && balance > 0) return "overdue";
-  if (balance > 0 && balance < billAmount(bill)) return "partial";
+  if (due !== null && due < 0 && balance > 0 && !["paid", "cancelled"].includes(status)) {
+    return "overdue";
+  }
+  if (["draft", "pending", "approved", "paid", "overdue", "cancelled", "partial"].includes(status)) {
+    if (status === "partial") {
+      return "pending";
+    }
+    return status === "overdue" ? "overdue" : status;
+  }
+  if (balance > 0 && balance < billAmount(bill)) return "pending";
   if (balance <= 0 && billAmount(bill) > 0) return "paid";
   return "pending";
 };
@@ -228,7 +236,8 @@ const dueMeta = (bill) => {
 const BILL_SUMMARY_FALLBACK = {
   totalOutstanding: 0,
   dueThisWeek: 0,
-  overdue: 0,
+  overdueCount: 0,
+  overdueAmount: 0,
   paidThisMonth: 0,
   totalBills: 0,
 };
@@ -238,7 +247,15 @@ const normalizeBillSummary = (payload, bills) => {
   const base = {
     totalOutstanding: toNumber(data.total_outstanding || data.outstanding || data.unpaid_total),
     dueThisWeek: Number(data.due_this_week || data.dueThisWeek || data.due_within_7_days || 0),
-    overdue: Number(data.overdue || data.overdue_count || 0),
+    overdueCount: Number(data.overdue_count || data.overdue || data.overdue_count_total || data.overdue_count_bills || 0),
+    overdueAmount: toNumber(
+      data.overdue_amount ||
+        data.overdue_sum ||
+        data.overdue_total ||
+        data.overdue_outstanding ||
+        data.overdue_balance ||
+        0
+    ),
     paidThisMonth: toNumber(data.paid_this_month || data.paidThisMonth || 0),
     totalBills: Number(data.total_bills || data.count || data.totalBills || bills.length || 0),
   };
@@ -254,14 +271,15 @@ const normalizeBillSummary = (payload, bills) => {
       const paid = billPaid(bill);
       const balance = billBalance(bill);
       const due = daysUntil(bill.due_date || bill.dueDate || bill.due_on);
-      if (["pending", "partial", "overdue"].includes(status)) {
+      if (["draft", "pending", "approved", "overdue"].includes(status)) {
         acc.totalOutstanding += balance;
       }
       if (due !== null && due >= 0 && due <= 7) {
         acc.dueThisWeek += 1;
       }
       if (status === "overdue") {
-        acc.overdue += 1;
+        acc.overdueCount += 1;
+        acc.overdueAmount += balance;
       }
       const paidDate = parseDate(bill.updated_at || bill.paid_at);
       if (status === "paid" && paidDate && paidDate >= monthStart) {
@@ -445,6 +463,7 @@ function BillsAndVendors() {
   const [vendorDrawerLoading, setVendorDrawerLoading] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
+  const [billActionLoading, setBillActionLoading] = useState({});
   const [snackbar, setSnackbar] = useState({ open: false, message: "", severity: "success" });
 
   const showMessage = useCallback((message, severity = "success") => {
@@ -509,6 +528,38 @@ function BillsAndVendors() {
     );
   }, [billForm.property_id, units]);
 
+  const expenseAccountCategories = useMemo(() => {
+    const base = categories.filter((category) => {
+      const isExpense = normalize(category.account_type || category.type) === "expense";
+      const isHeader = isTrueValue(category.is_header || category.header);
+      return isExpense && !isHeader;
+    });
+    const selectedCategoryId = resolveId(billForm.category_id);
+    const selectedCategory = categoryLookup.get(selectedCategoryId);
+    if (selectedCategory && !base.some((category) => resolveId(category.id) === selectedCategoryId)) {
+      base.push(selectedCategory);
+    }
+    return base;
+  }, [categories, categoryLookup, billForm.category_id]);
+
+  const getBillActionLoading = (billId, action) => {
+    const key = `${String(action)}:${String(billId)}`;
+    return Boolean(billActionLoading[key]);
+  };
+
+  const setBillActionLoadingState = (billId, action, isLoading) => {
+    const key = `${String(action)}:${String(billId)}`;
+    setBillActionLoading((prev) => {
+      if (isLoading) {
+        if (prev[key]) return prev;
+        return { ...prev, [key]: true };
+      }
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
+
   const enrichBill = useCallback(
     (bill) => {
       const vendorId = resolveId(bill.vendor_id || bill.vendor?.id || bill.vendor);
@@ -553,15 +604,6 @@ function BillsAndVendors() {
         return matchesText && matchesStatus && matchesVendor && matchesProperty;
       });
   }, [bills, billFilters, enrichBill]);
-  const openBillsCount = useMemo(
-    () =>
-      bills.reduce((count, bill) => {
-        const status = billStatusFromData(bill);
-        return ["paid", "cancelled"].includes(status) ? count : count + 1;
-      }, 0),
-    [bills]
-  );
-
   const visibleVendors = useMemo(() => {
     const query = normalize(vendorSearch);
     return vendors
@@ -963,6 +1005,11 @@ function BillsAndVendors() {
       showMessage("Amount exceeds balance due", "warning");
       return;
     }
+    if (!window.confirm(`Record payment for ${payingBill.__vendor_name || "this bill"}?`)) {
+      return;
+    }
+    const billId = resolveId(payingBill.id);
+    setBillActionLoadingState(billId, "pay", true);
     setSubmitting(true);
     try {
       await payBill(payingBill.id, {
@@ -988,6 +1035,37 @@ function BillsAndVendors() {
       showMessage("Could not record payment", "error");
     } finally {
       setSubmitting(false);
+      setBillActionLoadingState(billId, "pay", false);
+    }
+  };
+
+  const approveBillAction = async (bill) => {
+    const billId = resolveId(bill?.id || bill);
+    if (!billId) {
+      return;
+    }
+    if (!window.confirm("Approve this bill?")) {
+      return;
+    }
+    const enriched = bills.find((item) => resolveId(item.id) === billId) || bill;
+    if (!enriched || !enriched.id) {
+      return;
+    }
+    setBillActionLoadingState(billId, "approve", true);
+    try {
+      await approveBill(billId);
+      showMessage("Bill approved");
+      await refreshBills();
+      if (selectedBill && resolveId(selectedBill.id) === billId) {
+        await openBillDrawer(selectedBill);
+      }
+      if (vendorDrawerOpen && selectedVendor) {
+        await openVendorDrawer(selectedVendor);
+      }
+    } catch {
+      showMessage("Could not approve bill", "error");
+    } finally {
+      setBillActionLoadingState(billId, "approve", false);
     }
   };
 
@@ -1063,6 +1141,18 @@ function BillsAndVendors() {
     }
     closeVendorMenu();
   };
+
+  const billSummaryCards = [
+    { title: "Total Outstanding", value: formatMoney(billSummary.totalOutstanding), valueColor: "#f59e0b" },
+    {
+      title: "Overdue",
+      value: formatMoney(billSummary.overdueAmount),
+      valueColor: "#f97316",
+      note: `${Number(billSummary.overdueCount || 0).toLocaleString("en-US")} bills`,
+    },
+    { title: "Paid This Month", value: formatMoney(billSummary.paidThisMonth), valueColor: "#22c55e" },
+    { title: "Total Bills", value: (Number(billSummary.totalBills || 0)).toLocaleString("en-US"), valueColor: "#fff" },
+  ];
 
   const vendorStatCards = [
     { title: "Total Vendors", value: vendorSummaryFromLoaded.totalVendors, valueColor: "#fff" },
@@ -1162,25 +1252,43 @@ function BillsAndVendors() {
       </Tabs>
 
       <Box sx={{ display: activeTab === 0 ? "block" : "none" }}>
-        <Box
-          sx={{
-            mb: 2.5,
-            p: 1.5,
-            borderRadius: 2,
-            border: "1px solid rgba(255,255,255,0.05)",
-            bgcolor: "background.paper",
-          }}
-        >
-          <Typography variant="body2" sx={{ color: "text.secondary" }}>
-            <Typography component="span" sx={{ color: "#fff", fontWeight: 700 }}>
-              {openBillsCount.toLocaleString("en-US")} Open Bills
-            </Typography>
-            {" | "}
-            <Typography component="span" sx={{ color: "#fff", fontWeight: 700 }}>
-              {formatMoney(billSummary.totalOutstanding)} Total Outstanding
-            </Typography>
-          </Typography>
-        </Box>
+        <Stack direction={{ xs: "column", lg: "row" }} spacing={1.5} sx={{ mb: 2 }}>
+          {billSummaryCards.map((card) => (
+            <Card
+              key={card.title}
+              sx={{
+                flex: 1,
+                p: 2,
+                borderRadius: "16px",
+                border: "1px solid rgba(255,255,255,0.06)",
+                backgroundColor: "rgba(255,255,255,0.03)",
+                position: "relative",
+                overflow: "hidden",
+                "&::before": {
+                  content: "\"\"",
+                  position: "absolute",
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  height: "2px",
+                  background: `linear-gradient(90deg, ${card.valueColor}, rgba(255,255,255,0))`,
+                },
+              }}
+            >
+              <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.58)" }}>
+                {card.title}
+              </Typography>
+              <Typography variant="h5" sx={{ color: card.valueColor, fontWeight: 700 }}>
+                {card.value}
+              </Typography>
+              {card.note ? (
+                <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.62)" }}>
+                  {card.note}
+                </Typography>
+              ) : null}
+            </Card>
+          ))}
+        </Stack>
 
         <Paper
           sx={{
@@ -1304,6 +1412,8 @@ function BillsAndVendors() {
                 visibleBills.map((bill) => {
                   const row = enrichBill(bill);
                   const dueInfo = row.__dueMeta;
+                  const approveLoading = getBillActionLoading(row.id, "approve");
+                  const payLoading = getBillActionLoading(row.id, "pay");
                   return (
                     <TableRow key={row.id || row.bill_number} hover>
                       <TableCell>
@@ -1344,22 +1454,44 @@ function BillsAndVendors() {
                           </Typography>
                         ) : null}
                       </TableCell>
-                      <TableCell>{billStatusChip(row.__status)}</TableCell>
-                      <TableCell>
-                        <Stack direction="row" spacing={0.5} alignItems="center">
-                          {row.__balance > 0 ? (
-                            <Button
-                              size="small"
-                              variant="contained"
-                              sx={{ backgroundColor: "#4caf50" }}
-                              onClick={() => openPayDialog(row)}
-                            >
-                              Pay
-                            </Button>
-                          ) : null}
-                          <IconButton size="small" onClick={() => openBillDrawer(row)}>
-                            <Visibility />
-                          </IconButton>
+                       <TableCell>{billStatusChip(row.__status)}</TableCell>
+                       <TableCell>
+                         <Stack direction="row" spacing={0.5} alignItems="center">
+                           {(row.__status === "draft" || row.__status === "pending") ? (
+                             <Button
+                               size="small"
+                               variant="contained"
+                               sx={{ backgroundColor: "#3b82f6" }}
+                               disabled={approveLoading}
+                               onClick={() => approveBillAction(row)}
+                               startIcon={
+                                 approveLoading ? (
+                                   <CircularProgress color="inherit" size={12} thickness={6} />
+                                 ) : null
+                               }
+                             >
+                               {approveLoading ? "Approving..." : "Approve"}
+                             </Button>
+                           ) : null}
+                           {row.__status === "approved" && row.__balance > 0 ? (
+                              <Button
+                                size="small"
+                                variant="contained"
+                                sx={{ backgroundColor: "#4caf50" }}
+                                disabled={payLoading || submitting}
+                                onClick={() => openPayDialog(row)}
+                                startIcon={
+                                  payLoading ? (
+                                    <CircularProgress color="inherit" size={12} thickness={6} />
+                                  ) : null
+                                }
+                              >
+                                {payLoading ? "Processing..." : "Record Payment"}
+                              </Button>
+                           ) : null}
+                           <IconButton size="small" onClick={() => openBillDrawer(row)}>
+                             <Visibility />
+                           </IconButton>
                           <IconButton size="small" onClick={(event) => openBillMenu(event, row.id)}>
                             <MoreVert />
                           </IconButton>
@@ -1592,14 +1724,20 @@ function BillsAndVendors() {
             </Box>
 
             <Stack direction="row" spacing={1} sx={{ pt: 1 }}>
-              {selectedBill.__balance > 0 ? (
+              {selectedBill.__status === "approved" && selectedBill.__balance > 0 ? (
                 <Button
                   fullWidth
                   variant="contained"
                   sx={{ backgroundColor: "#16a34a" }}
+                  disabled={getBillActionLoading(selectedBill.id, "pay") || submitting}
                   onClick={() => openPayDialog(selectedBill)}
+                  startIcon={
+                    getBillActionLoading(selectedBill.id, "pay") ? (
+                      <CircularProgress color="inherit" size={14} thickness={6} />
+                    ) : null
+                  }
                 >
-                  Record Payment
+                  {getBillActionLoading(selectedBill.id, "pay") ? "Processing..." : "Record Payment"}
                 </Button>
               ) : null}
               <Button
@@ -1887,11 +2025,16 @@ function BillsAndVendors() {
           <Button onClick={closePayDialog}>Cancel</Button>
           <Button
             variant="contained"
-            disabled={submitting}
+            disabled={submitting || getBillActionLoading(resolveId(payingBill?.id), "pay")}
             sx={{ backgroundColor: "#16a34a" }}
             onClick={submitPayment}
+            startIcon={
+              getBillActionLoading(resolveId(payingBill?.id), "pay") ? (
+                <CircularProgress color="inherit" size={14} thickness={6} />
+              ) : null
+            }
           >
-            Record Payment
+            {getBillActionLoading(resolveId(payingBill?.id), "pay") ? "Processing..." : "Record Payment"}
           </Button>
         </DialogActions>
       </Dialog>
@@ -1972,15 +2115,15 @@ function BillsAndVendors() {
             />
             <FormControl fullWidth size="small">
               <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.75)", mb: 0.5 }}>
-                Category
+                Expense Account
               </Typography>
               <Select
                 value={billForm.category_id}
                 onChange={(event) => setBillForm((prev) => ({ ...prev, category_id: event.target.value }))}
                 displayEmpty
               >
-                <MenuItem value="">No category</MenuItem>
-                {categories.map((category) => (
+                <MenuItem value="">No account</MenuItem>
+                {expenseAccountCategories.map((category) => (
                   <MenuItem key={category.id} value={category.id}>
                     {category.name}
                   </MenuItem>

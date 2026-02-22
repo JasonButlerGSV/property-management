@@ -41,6 +41,7 @@ from .models import (
     AccountingCategory,
     JournalEntry,
     JournalEntryLine,
+    JournalEntryTemplate,
     BankReconciliation,
     ReconciliationMatch,
     AccountingPeriod,
@@ -1536,6 +1537,7 @@ class AccountingCategorySerializer(serializers.ModelSerializer):
 class JournalEntryLineSerializer(serializers.ModelSerializer):
     account_name = serializers.SerializerMethodField()
     property_name = serializers.SerializerMethodField()
+    journal_entry_date = serializers.SerializerMethodField(read_only=True)
     account = serializers.PrimaryKeyRelatedField(
         queryset=AccountingCategory.objects.all()
     )
@@ -1550,6 +1552,7 @@ class JournalEntryLineSerializer(serializers.ModelSerializer):
         fields = [
             "id",
             "journal_entry",
+            "journal_entry_date",
             "account",
             "account_name",
             "debit_amount",
@@ -1574,6 +1577,11 @@ class JournalEntryLineSerializer(serializers.ModelSerializer):
         if not obj.property_id:
             return None
         return obj.property.name if obj.property else None
+
+    def get_journal_entry_date(self, obj):
+        if not obj.journal_entry_id:
+            return None
+        return obj.journal_entry.entry_date
 
 
 class JournalEntrySerializer(serializers.ModelSerializer):
@@ -1640,6 +1648,24 @@ class JournalEntrySerializer(serializers.ModelSerializer):
         if not obj.property_id:
             return None
         return obj.property.name
+
+
+class JournalEntryTemplateSerializer(serializers.ModelSerializer):
+    lines_template = serializers.ListField(child=serializers.DictField(), allow_empty=True)
+
+    class Meta:
+        model = JournalEntryTemplate
+        fields = [
+            "id",
+            "organization",
+            "name",
+            "description",
+            "lines_template",
+            "created_by",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = ["organization", "created_by", "created_at", "updated_at"]
 
 
 class AccountingPeriodSerializer(serializers.ModelSerializer):

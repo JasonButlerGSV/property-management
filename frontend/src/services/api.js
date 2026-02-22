@@ -373,6 +373,16 @@ export const removeReconciliationMatch = (id, payload) =>
   api.post(`accounting/reconciliations/${id}/remove-match/`, payload);
 export const excludeReconciliationItem = (id, payload) =>
   api.post(`accounting/reconciliations/${id}/exclude/`, payload);
+export const getBankReconciliations = () => api.get("banking/reconciliations/");
+export const createBankReconciliation = (data) => api.post("banking/reconciliations/", data);
+export const getBankReconciliation = (id) => api.get(`banking/reconciliations/${id}/`);
+export const finishReconciliation = (id) => api.post(`banking/reconciliations/${id}/finish/`);
+export const matchBankReconciliation = (id, payload) =>
+  api.post(`banking/reconciliations/${id}/match/`, payload);
+export const unmatchBankReconciliation = (id, payload) =>
+  api.post(`banking/reconciliations/${id}/unmatch/`, payload);
+export const autoMatchBankReconciliation = (id) =>
+  api.post(`banking/reconciliations/${id}/auto-match/`);
 export const getTransactions = (params = {}) =>
   api.get("accounting/transactions/", { params });
 export const createTransaction = (data) => api.post("accounting/transactions/", data);
@@ -397,6 +407,14 @@ export const recordExpense = (payload) =>
   api.post("accounting/record-expense/", payload);
 export const recordTransfer = (payload) =>
   api.post("accounting/record-transfer/", payload);
+export const recordDistribution = (payload) =>
+  api.post("accounting/record-distribution/", payload);
+export const getJournalEntryTemplates = (params = {}) =>
+  api.get("accounting/je-templates/", { params });
+export const createJournalEntryTemplate = (payload) =>
+  api.post("accounting/je-templates/", payload);
+export const deleteJournalEntryTemplate = (id) =>
+  api.delete(`accounting/je-templates/${id}/`);
 export const getTransactionImports = () => api.get("accounting/imports/");
 export const createTransactionImport = (formData) =>
   api.post("accounting/imports/", formData, {
@@ -506,6 +524,24 @@ export const deleteRecurringTransaction = (id) =>
 export const runRecurringTransaction = (id) =>
   api.post(`accounting/recurring/${id}/run/`);
 export const runAllRecurring = () => api.post("accounting/recurring/run-all/");
+export const previewRecurringTransaction = (id) =>
+  api.post(`accounting/recurring/${id}/preview/`);
+export const getAccountingPnLComparative = (params = {}) =>
+  api.get("accounting/reports/pnl-comparative/", { params });
+export const getAccounting1099Summary = (params = {}) =>
+  api.get("accounting/reports/1099-summary/", { params });
+export const getAccountingBudgets = (params = {}) =>
+  api.get("accounting/budgets/", { params });
+export const createAccountingBudget = (data) =>
+  api.post("accounting/budgets/", data);
+export const updateAccountingBudget = (id, data) =>
+  api.put(`accounting/budgets/${id}/`, data);
+export const deleteAccountingBudget = (id) =>
+  api.delete(`accounting/budgets/${id}/`);
+export const getBudgetVsActualReport = (params = {}) =>
+  api.get("accounting/reports/budget-vs-actual/", { params });
+export const getAccountingBudgetVsActual = (params = {}) =>
+  getBudgetVsActualReport(params);
 
 export const getAccountingOwnerStatements = (params = {}) =>
   api.get("accounting/owner-statements/", { params });
@@ -602,6 +638,7 @@ export const getBill = (id) => api.get(`bills/${id}/`);
 export const createBill = (data) => api.post("bills/", data);
 export const updateBill = (id, data) => api.patch(`bills/${id}/`, data);
 export const deleteBill = (id) => api.delete(`bills/${id}/`);
+export const approveBill = (id) => api.post(`bills/${id}/approve/`);
 export const payBill = (id, data) => api.post(`bills/${id}/pay/`, data);
 export const cancelBill = (id, data) => api.post(`bills/${id}/cancel/`, data);
 export const getBillSummary = () => api.get("bills/summary/");

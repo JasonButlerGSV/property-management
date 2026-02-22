@@ -9,15 +9,20 @@ from django.utils import timezone
 from properties.models import (
     AccountingCategory,
     AccountingPeriod,
+    Bill,
+    Budget,
+    BudgetLine,
     JournalEntry,
     JournalEntryLine,
     Lease,
     Property,
+    RecurringTransaction,
     RentLedgerEntry,
     Tenant,
     Transaction,
     Unit,
     UserProfile,
+    Vendor,
 )
 from properties.signals import recalculate_lease_balances
 from properties.utils import seed_chart_of_accounts
@@ -48,6 +53,12 @@ class Command(BaseCommand):
             "rent_ledger_entries": 0,
             "transactions": 0,
             "periods": 0,
+            "budgets": 0,
+            "budget_lines": 0,
+            "recurring_transactions": 0,
+            "bills": 0,
+            "bill_journals": 0,
+            "journal_entry_templates": 0,
         }
 
         rent_journal_count, rent_ledger_count = self._seed_rent_and_ledger(
@@ -75,6 +86,13 @@ class Command(BaseCommand):
         )
         summary["transactions"] += self._seed_legacy_transactions(org, actor)
         summary["periods"] = self._seed_accounting_periods(org, actor)
+        feature_summary = self._seed_demo_accounting_features(org, actor, properties.first())
+        summary["budgets"] += feature_summary["budgets"]
+        summary["budget_lines"] += feature_summary["budget_lines"]
+        summary["recurring_transactions"] += feature_summary["recurring_transactions"]
+        summary["bills"] += feature_summary["bills"]
+        summary["bill_journals"] += feature_summary["bill_journals"]
+        summary["journal_entry_templates"] += feature_summary["journal_entry_templates"]
 
         self.stdout.write(
             self.style.SUCCESS(
@@ -83,6 +101,17 @@ class Command(BaseCommand):
                 f"rent_ledger_entries={summary['rent_ledger_entries']}, "
                 f"transactions={summary['transactions']}, "
                 f"periods={summary['periods']}"
+            )
+        )
+        self.stdout.write(
+            self.style.SUCCESS(
+                "Feature seeds: "
+                f"budgets={summary['budgets']}, "
+                f"budget_lines={summary['budget_lines']}, "
+                f"recurring_transactions={summary['recurring_transactions']}, "
+                f"bills={summary['bills']}, "
+                f"bill_journals={summary['bill_journals']}, "
+                f"journal_entry_templates={summary['journal_entry_templates']}"
             )
         )
 
@@ -973,6 +1002,409 @@ class Command(BaseCommand):
             created += 1
 
         return created
+
+    def _seed_demo_accounting_features(self, organization, actor, property_obj):
+        if not property_obj:
+            property_obj = Property.objects.filter(organization=organization).first()
+
+        budget_summary = self._seed_demo_budgets(organization, actor)
+        recurring_summary = self._seed_demo_recurring_transactions(organization, actor)
+        bill_summary = self._seed_demo_bills(organization, actor, property_obj)
+        template_summary = self._seed_journal_entry_templates(organization, actor)
+
+        return {
+            "budgets": budget_summary["budgets"],
+            "budget_lines": budget_summary["budget_lines"],
+            "recurring_transactions": recurring_summary["recurring_transactions"],
+            "bills": bill_summary["bills"],
+            "bill_journals": bill_summary["bill_journals"],
+            "journal_entry_templates": template_summary["journal_entry_templates"],
+        }
+
+    def _seed_demo_budgets(self, organization, actor):
+        budget_name = "2026 Annual Operating Budget"
+        budget, budget_created = Budget.objects.get_or_create(
+            organization=organization,
+            name=budget_name,
+            fiscal_year=2026,
+            defaults={"is_active": True, "created_by": actor},
+        )
+        if not budget.is_active:
+            budget.is_active = True
+            if budget.created_by is None:
+                budget.created_by = actor
+            budget.save(update_fields=["is_active", "created_by"])
+
+        budget_accounts = [
+            ("4100", ["Rental Income"], Decimal("43949.00")),
+            ("5100", ["Repairs & Maintenance"], Decimal("2500.00")),
+            ("5200", ["Insurance"], Decimal("4000.00")),
+            ("5300", ["Property Taxes", "Mortgage Interest"], Decimal("30000.00")),
+            ("5400", ["Utilities", "Management Fees"], Decimal("3000.00")),
+            ("5500", ["Management Fees", "Utilities"], Decimal("2000.00")),
+        ]
+
+        month_fields = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+        budget_lines = 0
+        for account_code, fallback_names, amount in budget_accounts:
+            account = self._resolve_chart_account(organization, account_code, fallback_names)
+            if not account:
+                continue
+            BudgetLine.objects.update_or_create(
+                budget=budget,
+                account=account,
+                defaults={month: amount for month in month_fields},
+            )
+            budget_lines += 1
+
+        return {
+            "budgets": int(budget_created),
+            "budget_lines": budget_lines,
+        }
+
+    def _seed_demo_recurring_transactions(self, organization, actor):
+        run_date = date(2026, 3, 1)
+        recurring_items = [
+            {
+                "name": "Monthly Mortgage Payment",
+                "description": "Monthly mortgage payment.",
+                "amount": Decimal("15000.00"),
+                "debit": self._resolve_chart_account(
+                    organization,
+                    "5300",
+                    ["Property Taxes", "Mortgage Interest"],
+                ),
+                "credit": self._resolve_chart_account(organization, "1020", ["Operating Account"]),
+                "template_data": {
+                    "template_lines": [
+                        {
+                            "debit_account_code": "5300",
+                            "credit_account_code": "1020",
+                            "amount": "15000.00",
+                            "description": "Monthly mortgage payment",
+                        }
+                    ]
+                },
+            },
+            {
+                "name": "Monthly Insurance",
+                "description": "Monthly insurance payment.",
+                "amount": Decimal("4000.00"),
+                "debit": self._resolve_chart_account(organization, "5200", ["Insurance"]),
+                "credit": self._resolve_chart_account(organization, "1020", ["Operating Account"]),
+                "template_data": {
+                    "template_lines": [
+                        {
+                            "debit_account_code": "5200",
+                            "credit_account_code": "1020",
+                            "amount": "4000.00",
+                            "description": "Monthly insurance payment",
+                        }
+                    ]
+                },
+            },
+            {
+                "name": "Monthly Management Fee",
+                "description": "Monthly management fee payment.",
+                "amount": Decimal("2000.00"),
+                "debit": self._resolve_chart_account(
+                    organization,
+                    "5500",
+                    ["Management Fees", "Utilities"],
+                ),
+                "credit": self._resolve_chart_account(organization, "1020", ["Operating Account"]),
+                "template_data": {
+                    "template_lines": [
+                        {
+                            "debit_account_code": "5500",
+                            "credit_account_code": "1020",
+                            "amount": "2000.00",
+                            "description": "Monthly management fee",
+                        }
+                    ]
+                },
+            },
+        ]
+
+        count = 0
+        for recurring_item in recurring_items:
+            debit_account = recurring_item["debit"]
+            credit_account = recurring_item["credit"]
+            if not debit_account or not credit_account:
+                continue
+
+            RecurringTransaction.objects.update_or_create(
+                organization=organization,
+                name=recurring_item["name"],
+                defaults={
+                    "description": recurring_item["description"],
+                    "amount": recurring_item["amount"],
+                    "debit_account": debit_account,
+                    "credit_account": credit_account,
+                    "frequency": RecurringTransaction.FREQUENCY_MONTHLY,
+                    "start_date": run_date,
+                    "next_run_date": run_date,
+                    "is_active": True,
+                    "template_data": recurring_item["template_data"],
+                    "auto_post": False,
+                    "created_by": actor,
+                },
+            )
+            count += 1
+
+        return {"recurring_transactions": count}
+
+    def _seed_demo_bills(self, organization, actor, property_obj):
+        if not property_obj:
+            property_obj = Property.objects.filter(organization=organization).first()
+
+        account_operating = self._resolve_chart_account(organization, "1020")
+        if not account_operating:
+            return {"bills": 0, "bill_journals": 0}
+
+        account_repairs = self._resolve_chart_account(
+            organization,
+            "5100",
+            ["Repairs & Maintenance"],
+        )
+        account_utilities = self._resolve_chart_account(
+            organization,
+            "5500",
+            ["Utilities", "Management Fees"],
+        )
+
+        bill_items = [
+            {
+                "vendor_name": "ABC HVAC",
+                "vendor_category": "hvac",
+                "vendor_specialty": "hvac",
+                "bill_number": "BILL-1001",
+                "description": "HVAC Repair - Unit 101",
+                "expense_account": account_repairs,
+                "amount": Decimal("850.00"),
+                "status": "paid",
+                "bill_date": date(2026, 2, 1),
+                "due_date": date(2026, 2, 15),
+                "has_linked_je": True,
+            },
+            {
+                "vendor_name": "Quick Plumb",
+                "vendor_category": "plumbing",
+                "vendor_specialty": "plumbing",
+                "bill_number": "BILL-1002",
+                "description": "Plumbing Fix - Unit 204",
+                "expense_account": account_repairs,
+                "amount": Decimal("325.00"),
+                "status": "approved",
+                "bill_date": date(2026, 2, 5),
+                "due_date": date(2026, 3, 5),
+                "has_linked_je": False,
+            },
+            {
+                "vendor_name": "Green Lawns",
+                "vendor_category": "landscaping",
+                "vendor_specialty": "landscaping",
+                "bill_number": "BILL-1003",
+                "description": "Landscaping - Feb",
+                "expense_account": account_utilities,
+                "amount": Decimal("600.00"),
+                "status": "pending",
+                "bill_date": date(2026, 2, 9),
+                "due_date": date(2026, 3, 9),
+                "has_linked_je": False,
+            },
+            {
+                "vendor_name": "CityElectric",
+                "vendor_category": "electrical",
+                "vendor_specialty": "electrical",
+                "bill_number": "BILL-1004",
+                "description": "Electrical Inspection",
+                "expense_account": account_utilities,
+                "amount": Decimal("275.00"),
+                "status": "draft",
+                "bill_date": date(2026, 2, 11),
+                "due_date": date(2026, 2, 28),
+                "has_linked_je": False,
+            },
+            {
+                "vendor_name": "TopRoof Co",
+                "vendor_category": "roofing",
+                "vendor_specialty": "roofing",
+                "bill_number": "BILL-1005",
+                "description": "Roof Repair",
+                "expense_account": account_repairs,
+                "amount": Decimal("2400.00"),
+                "status": "paid",
+                "bill_date": date(2026, 2, 14),
+                "due_date": date(2026, 3, 14),
+                "has_linked_je": True,
+            },
+        ]
+
+        bills_created = 0
+        bill_journals = 0
+
+        for row in bill_items:
+            expense_account = row["expense_account"]
+            vendor, _ = Vendor.objects.get_or_create(
+                organization=organization,
+                name=row["vendor_name"],
+                defaults={
+                    "company": row["vendor_name"],
+                    "category": row["vendor_category"],
+                    "specialty": row["vendor_specialty"],
+                    "is_active": True,
+                },
+            )
+            if vendor.company == "":
+                vendor.company = row["vendor_name"]
+            if vendor.category != row["vendor_category"]:
+                vendor.category = row["vendor_category"]
+            if vendor.specialty != row["vendor_specialty"]:
+                vendor.specialty = row["vendor_specialty"]
+            if not vendor.is_active:
+                vendor.is_active = True
+            vendor.save(update_fields=["company", "category", "specialty", "is_active"])
+
+            amount = self._money(row["amount"])
+            paid_status = row["status"]
+            amount_paid = amount if paid_status == Bill.STATUS_PAID else Decimal("0.00")
+
+            bill, created = Bill.objects.update_or_create(
+                organization=organization,
+                vendor=vendor,
+                bill_number=row["bill_number"],
+                defaults={
+                    "property": property_obj,
+                    "description": row["description"],
+                    "category": expense_account,
+                    "amount": amount,
+                    "tax_amount": Decimal("0.00"),
+                    "bill_date": row["bill_date"],
+                    "due_date": row["due_date"],
+                    "status": paid_status,
+                    "is_recurring": False,
+                    "amount_paid": amount_paid,
+                    "recurring_frequency": "",
+                    "notes": f"Seeded demo bill for {row['description']}.",
+                },
+            )
+            if created:
+                bills_created += 1
+
+            if row["has_linked_je"] and paid_status == Bill.STATUS_PAID and expense_account:
+                entry, entry_created = self._create_journal_entry(
+                    organization=organization,
+                    actor=actor,
+                    memo=f"Demo Bill - {row['description']}",
+                    entry_date=row["bill_date"],
+                    source_type="seed_accounting_data_bill",
+                    source_id=bill.id,
+                    lines=[
+                        {
+                            "account": expense_account,
+                            "debit": amount,
+                            "credit": Decimal("0.00"),
+                            "description": f"Demo bill expense - {row['description']}",
+                            "property": property_obj,
+                        },
+                        {
+                            "account": account_operating,
+                            "debit": Decimal("0.00"),
+                            "credit": amount,
+                            "description": f"Demo bill payment - {row['description']}",
+                            "property": property_obj,
+                        },
+                    ],
+                )
+                bill.journal_entry = entry
+                bill.amount_paid = amount
+                bill.status = Bill.STATUS_PAID
+                bill.save(update_fields=["journal_entry", "amount_paid", "status"])
+                bill_journals += int(entry_created)
+
+        return {
+            "bills": bills_created,
+            "bill_journals": bill_journals,
+        }
+
+    def _seed_journal_entry_templates(self, organization, actor):
+        template_date = date(2026, 3, 1)
+        account_insurance = self._resolve_chart_account(organization, "5200", ["Insurance"])
+        account_payable = self._resolve_chart_account(organization, "2010", ["Accounts Payable"])
+        account_security = self._resolve_chart_account(
+            organization,
+            "2020",
+            ["Security Deposits Held"],
+        )
+        account_operating = self._resolve_chart_account(organization, "1020", ["Operating Account"])
+        if not account_insurance or not account_payable or not account_security or not account_operating:
+            return {"journal_entry_templates": 0}
+
+        templates = [
+            {
+                "name": "Monthly Closing - Accrue Insurance",
+                "description": "Seed template line for insurance accrual.",
+                "amount": Decimal("3000.00"),
+                "template_data": {
+                    "template_lines": [
+                        {
+                            "debit_account_code": "5200",
+                            "credit_account_code": "2010",
+                            "amount": "3000.00",
+                            "description": "Accrue insurance",
+                        }
+                    ]
+                },
+                "debit": account_insurance,
+                "credit": account_payable,
+            },
+            {
+                "name": "Security Deposit Received",
+                "description": "Seed template line for security deposit receipt.",
+                "amount": Decimal("1000.00"),
+                "template_data": {
+                    "template_lines": [
+                        {
+                            "debit_account_code": "1020",
+                            "credit_account_code": "1030",
+                            "amount": "1000.00",
+                            "description": "Security deposit received",
+                        }
+                    ]
+                },
+                "debit": account_operating,
+                "credit": account_security,
+            },
+        ]
+
+        count = 0
+        for template in templates:
+            if not template["debit"] or not template["credit"]:
+                continue
+            RecurringTransaction.objects.update_or_create(
+                organization=organization,
+                name=template["name"],
+                defaults={
+                    "description": template["description"],
+                    "frequency": RecurringTransaction.FREQUENCY_MONTHLY,
+                    "amount": template["amount"],
+                    "debit_account": template["debit"],
+                    "credit_account": template["credit"],
+                    "property": None,
+                    "start_date": template_date,
+                    "next_run_date": template_date,
+                    "is_active": False,
+                    "template_data": template["template_data"],
+                    "auto_post": False,
+                    "created_by": actor,
+                    "end_date": None,
+                    "last_run_date": None,
+                },
+            )
+            count += 1
+
+        return {"journal_entry_templates": count}
 
     def _seed_accounting_periods(self, organization, actor):
         periods = [

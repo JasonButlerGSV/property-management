@@ -1042,7 +1042,7 @@ def seed_chart_of_accounts(organization):
             "is_header": True,
             "children": [
                 {"account_code": "3010", "name": "Owner's Equity", "account_type": AccountingCategory.ACCOUNT_TYPE_EQUITY},
-                {"account_code": "3020", "name": "Retained Earnings", "account_type": AccountingCategory.ACCOUNT_TYPE_EQUITY},
+                {"account_code": "3020", "name": "Owner's Draws", "account_type": AccountingCategory.ACCOUNT_TYPE_EQUITY},
             ],
         },
         {
@@ -1305,19 +1305,40 @@ def auto_match_reconciliation(reconciliation):
         .order_by("journal_entry__entry_date", "id")
     )
 
-    unmatched_lines = {}
+    unmatched_lines = []
     for line in book_lines:
-        key = (line.journal_entry.entry_date, _bank_line_effect(line))
-        unmatched_lines.setdefault(key, []).append(line)
+        unmatched_lines.append(
+            {
+                "line": line,
+                "entry_date": line.journal_entry.entry_date,
+                "amount": _bank_line_effect(line),
+            }
+        )
     matched_count = 0
 
     for transaction in bank_transactions:
-        key = (transaction.date, transaction.amount)
-        bucket = unmatched_lines.get(key, [])
-        matched_line = bucket.pop(0) if bucket else None
-        if not matched_line:
+        txn_amount = transaction.amount
+        txn_date = transaction.date
+        best_index = None
+        best_day_diff = None
+
+        for index, entry in enumerate(unmatched_lines):
+            if entry["amount"] != txn_amount:
+                continue
+
+            day_diff = abs((entry["entry_date"] - txn_date).days)
+            if day_diff > 3:
+                continue
+
+            if best_day_diff is None or day_diff < best_day_diff:
+                best_day_diff = day_diff
+                best_index = index
+
+        if best_index is None:
             continue
-        unmatched_lines[key] = bucket
+
+        matched_entry = unmatched_lines.pop(best_index)
+        matched_line = matched_entry["line"]
         ReconciliationMatch.objects.create(
             reconciliation=reconciliation,
             imported_transaction=transaction,

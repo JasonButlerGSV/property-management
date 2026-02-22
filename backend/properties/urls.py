@@ -13,9 +13,9 @@ from .payment_views import (
 from . import tenant_portal_views
 from . import stripe_onboarding_views
 from .views import (
-    AccountingDashboardView,
-    AccountingCashflowView,
-    BudgetVsActualView,
+  AccountingDashboardView,
+  AccountingCashflowView,
+  BudgetVsActualView,
     AccountingCategoryViewSet,
     BudgetViewSet,
     AccountingPnLView,
@@ -36,11 +36,13 @@ from .views import (
     BulkLateFeeView,
     BulkMaintenanceUpdateView,
     BulkLeaseActionView,
-    JournalEntryViewSet,
-    RecordExpenseView,
-    RecordIncomeView,
-    RecordTransferView,
-    RecurringTransactionViewSet,
+  JournalEntryViewSet,
+  JournalEntryTemplateViewSet,
+  RecordExpenseView,
+  RecordIncomeView,
+  RecordDistributionView,
+  RecordTransferView,
+  RecurringTransactionViewSet,
     ReportingBalanceSheetView,
     ReportingGeneralLedgerView,
     ReportingTrialBalanceView,
@@ -169,6 +171,7 @@ router.register("leases", LeaseViewSet, basename="lease")
 router.register("accounting/categories", AccountingCategoryViewSet, basename="accounting-category")
 router.register("accounting/journal-entries", JournalEntryViewSet, basename="journal-entry")
 router.register("accounting/transactions", TransactionViewSet, basename="transaction")
+router.register(r"accounting/je-templates", JournalEntryTemplateViewSet, basename="je-template")
 router.register("accounting/owner-statements", OwnerStatementViewSet, basename="owner-statement")
 router.register("accounting/periods", AccountingPeriodViewSet, basename="accounting-period")
 router.register(r"accounting/budgets", BudgetViewSet, basename="budget")
@@ -184,6 +187,11 @@ router.register(
     "accounting/reconciliations",
     BankReconciliationViewSet,
     basename="accounting-reconciliation",
+)
+router.register(
+    "banking/reconciliations",
+    BankReconciliationViewSet,
+    basename="banking-reconciliation",
 )
 router.register("payments", PaymentViewSet, basename="payment")
 router.register("notifications", NotificationViewSet, basename="notification")
@@ -504,14 +512,19 @@ urlpatterns = [
         RecordIncomeView.as_view(),
         name="accounting-record-income",
     ),
-    path(
-        "accounting/record-expense/",
-        RecordExpenseView.as_view(),
-        name="accounting-record-expense",
-    ),
-    path(
-        "accounting/record-transfer/",
-        RecordTransferView.as_view(),
+  path(
+    "accounting/record-expense/",
+    RecordExpenseView.as_view(),
+    name="accounting-record-expense",
+  ),
+  path(
+    "accounting/record-distribution/",
+    RecordDistributionView.as_view(),
+    name="accounting-record-distribution",
+  ),
+  path(
+    "accounting/record-transfer/",
+    RecordTransferView.as_view(),
         name="accounting-record-transfer",
     ),
     path(
