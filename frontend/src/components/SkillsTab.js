@@ -22,7 +22,11 @@ import SmartToyIcon from "@mui/icons-material/SmartToy";
 import AccountBalanceIcon from "@mui/icons-material/AccountBalance";
 import BuildIcon from "@mui/icons-material/Build";
 import CampaignIcon from "@mui/icons-material/Campaign";
+import CampaignRoundedIcon from "@mui/icons-material/CampaignRounded";
 import HandshakeIcon from "@mui/icons-material/Handshake";
+import DescriptionRoundedIcon from "@mui/icons-material/DescriptionRounded";
+import BuildRoundedIcon from "@mui/icons-material/BuildRounded";
+import AccountBalanceWalletOutlinedIcon from "@mui/icons-material/AccountBalanceWalletOutlined";
 import HowToRegIcon from "@mui/icons-material/HowToReg";
 import HandymanIcon from "@mui/icons-material/Handyman";
 import StorageIcon from "@mui/icons-material/Storage";
@@ -61,10 +65,10 @@ import CompareArrowsIcon from "@mui/icons-material/CompareArrows";
 
 // ─── ERP Channel Definitions ───
 export const ERP_CHANNELS = [
-  { value: "marketing", label: "Marketing", icon: CampaignIcon, color: "#ec4899" },
-  { value: "sales", label: "Sales", icon: HandshakeIcon, color: "#3b82f6" },
-  { value: "operations", label: "Operations", icon: BuildIcon, color: "#10b981" },
-  { value: "finance", label: "Finance", icon: AccountBalanceIcon, color: "#8b5cf6" },
+  { value: "marketing", label: "Marketing", icon: CampaignRoundedIcon, color: "#ec4899" },
+  { value: "sales", label: "Sales", icon: DescriptionRoundedIcon, color: "#3b82f6" },
+  { value: "operations", label: "Operations", icon: BuildRoundedIcon, color: "#10b981" },
+  { value: "finance", label: "Finance", icon: AccountBalanceWalletOutlinedIcon, color: "#8b5cf6" },
   { value: "hr", label: "HR", icon: HowToRegIcon, color: "#f43f5e" },
   { value: "itsm", label: "ITSM", icon: HandymanIcon, color: "#f59e0b" },
 ];

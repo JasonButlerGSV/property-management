@@ -23,16 +23,14 @@ import {
 } from "@mui/material";
 import AddRoundedIcon from "@mui/icons-material/AddRounded";
 import SmartToyIcon from "@mui/icons-material/SmartToy";
-import AccountBalanceWalletIcon from "@mui/icons-material/AccountBalanceWallet";
-import DescriptionIcon from "@mui/icons-material/Description";
+import AccountBalanceWalletOutlinedIcon from "@mui/icons-material/AccountBalanceWalletOutlined";
+import CampaignRoundedIcon from "@mui/icons-material/CampaignRounded";
+import DescriptionRoundedIcon from "@mui/icons-material/DescriptionRounded";
+import BuildRoundedIcon from "@mui/icons-material/BuildRounded";
 import RefreshIcon from "@mui/icons-material/Refresh";
 import CollectionsBookmarkIcon from "@mui/icons-material/CollectionsBookmark";
-import HandshakeIcon from "@mui/icons-material/Handshake";
-import AccountBalanceIcon from "@mui/icons-material/AccountBalance";
-import BuildIcon from "@mui/icons-material/Build";
 import ReceiptLongIcon from "@mui/icons-material/ReceiptLong";
 import VerifiedUserIcon from "@mui/icons-material/VerifiedUser";
-import CampaignIcon from "@mui/icons-material/Campaign";
 import ScheduleIcon from "@mui/icons-material/Schedule";
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import StorageIcon from "@mui/icons-material/Storage";
@@ -89,10 +87,10 @@ import SkillBuilder from "../components/SkillBuilder";
 import SkillsTab, { ERP_CHANNELS, ERP_CHANNEL_COLORS } from "../components/SkillsTab";
 
 const AGENT_CHANNEL_OPTIONS = [
-  { value: "marketing", label: "Marketing", code: "MKT", icon: CampaignIcon },
-  { value: "sales", label: "Sales", code: "SAL", icon: HandshakeIcon },
-  { value: "operations", label: "Operations", code: "OPS", icon: BuildIcon },
-  { value: "finance", label: "Finance", code: "FIN", icon: AccountBalanceIcon },
+  { value: "marketing", label: "Marketing", code: "MKT", icon: CampaignRoundedIcon },
+  { value: "sales", label: "Sales", code: "SAL", icon: DescriptionRoundedIcon },
+  { value: "operations", label: "Operations", code: "OPS", icon: BuildRoundedIcon },
+  { value: "finance", label: "Finance", code: "FIN", icon: AccountBalanceWalletOutlinedIcon },
   { value: "hr", label: "HR", code: "HR", icon: HowToRegIcon },
   { value: "itsm", label: "ITSM", code: "IT", icon: HandymanIcon },
 ];
@@ -161,19 +159,23 @@ const getChannelLabel = (value, options = AGENT_CHANNEL_OPTIONS) => {
 };
 
 const CHANNEL_ICON_MAP = {
-  marketing: CampaignIcon,
-  sales: HandshakeIcon,
-  operations: BuildIcon,
-  finance: AccountBalanceIcon,
+  marketing: CampaignRoundedIcon,
+  sales: DescriptionRoundedIcon,
+  operations: BuildRoundedIcon,
+  finance: AccountBalanceWalletOutlinedIcon,
   hr: HowToRegIcon,
   itsm: HandymanIcon,
 };
 
 const CHANNEL_ICON_NAME_MAP = {
-  Campaign: CampaignIcon,
-  Handshake: HandshakeIcon,
-  Build: BuildIcon,
-  AccountBalance: AccountBalanceIcon,
+  Campaign: CampaignRoundedIcon,
+  CampaignRounded: CampaignRoundedIcon,
+  Handshake: DescriptionRoundedIcon,
+  DescriptionRounded: DescriptionRoundedIcon,
+  Build: BuildRoundedIcon,
+  BuildRounded: BuildRoundedIcon,
+  AccountBalance: AccountBalanceWalletOutlinedIcon,
+  AccountBalanceWalletOutlined: AccountBalanceWalletOutlinedIcon,
   HowToReg: HowToRegIcon,
   Handyman: HandymanIcon,
 };
@@ -369,6 +371,23 @@ function AgentManager() {
   const [activityLog, setActivityLog] = useState([]);
   const [activityLoading, setActivityLoading] = useState(false);
   const [activityFilter, setActivityFilter] = useState("all");
+  const [justActivatedId, setJustActivatedId] = useState(null);
+  const isAgentsTab = activeTab === 0;
+  const isSkillsTab = activeTab === 1;
+  const tabHeader = isAgentsTab
+    ? {
+        title: "Agent Manager",
+        subtitle: "Configure agent channels, skills, and automation rules",
+      }
+    : isSkillsTab
+      ? {
+          title: "Skills Library",
+          subtitle: "Browse and manage agent capabilities across all tiers",
+        }
+      : {
+          title: "Activity Log",
+          subtitle: "Monitor agent scans, task creation, and skill execution",
+        };
   const channelOptions = useMemo(() => {
     return resolveChannelOptions(skillsData.channels);
   }, [skillsData.channels]);
@@ -754,6 +773,11 @@ function AgentManager() {
 
   const handleToggleAgent = async (agent) => {
     const checked = Boolean(agent?.is_active) ? false : true;
+    if (checked) {
+      const id = `${agent?.id ?? ""}`;
+      setJustActivatedId(id);
+      setTimeout(() => setJustActivatedId(null), 400);
+    }
     await handleToggleActive(agent, checked);
   };
 
@@ -903,46 +927,66 @@ function AgentManager() {
         <Box>
           <Box sx={{ display: "flex", alignItems: "center", gap: 1.2, mb: 0.5 }}>
             <Typography variant="h5" sx={{ fontWeight: 700, color: "text.primary", fontSize: "1.25rem" }}>
-              Agent Manager
+              {tabHeader.title}
             </Typography>
-            <Chip
-              label={`${agentProfiles.filter(p => p?.is_active).length} ACTIVE`}
-              size="small"
-              sx={{ height: 20, fontSize: "0.625rem", fontWeight: 700, letterSpacing: "0.05em", bgcolor: "rgba(124,92,252,0.06)", color: "#7C5CFC" }}
-            />
+            {isAgentsTab && (
+              <Chip
+                label={`${agentProfiles.filter(p => p?.is_active).length} ACTIVE`}
+                size="small"
+                sx={{ height: 20, fontSize: "0.625rem", fontWeight: 700, letterSpacing: "0.05em", bgcolor: "rgba(124,92,252,0.06)", color: "#7C5CFC" }}
+              />
+            )}
           </Box>
           <Typography variant="body2" sx={{ color: "text.secondary", fontSize: "0.78rem" }}>
-            Configure agent channels, skills, and automation rules
+            {tabHeader.subtitle}
           </Typography>
         </Box>
         <Box sx={{ display: "flex", gap: 1 }}>
-          <Button
-            variant="outlined"
-            size="small"
-            startIcon={<RefreshIcon sx={{ fontSize: 16 }} />}
-            onClick={handleRunAll}
-            disabled={runAllLoading}
-            sx={{
-              textTransform: "none", fontWeight: 600, fontSize: "0.82rem",
-              borderColor: "divider", color: "text.primary", borderRadius: "8px", px: 2,
-              "&:hover": { borderColor: "text.secondary" },
-            }}
-          >
-            {runAllLoading ? "Scanning..." : "Scan All"}
-          </Button>
-          <Button
-            variant="contained"
-            size="small"
-            startIcon={<AddRoundedIcon sx={{ fontSize: 16 }} />}
-            onClick={activeTab === 1 ? handleOpenCreateSkill : handleOpenCreate}
-            sx={{
-              textTransform: "none", fontWeight: 600, fontSize: "0.82rem",
-              bgcolor: "#7C5CFC", borderRadius: "8px", px: 2, boxShadow: "none",
-              "&:hover": { bgcolor: "#6a4de0", boxShadow: "none" },
-            }}
-          >
-            {activeTab === 1 ? "New Skill" : "New Agent"}
-          </Button>
+          {isAgentsTab && (
+            <Button
+              variant="outlined"
+              size="small"
+              startIcon={<RefreshIcon sx={{ fontSize: 16 }} />}
+              onClick={handleRunAll}
+              disabled={runAllLoading}
+              sx={{
+                textTransform: "none", fontWeight: 600, fontSize: "0.82rem",
+                borderColor: "divider", color: "text.primary", borderRadius: "8px", px: 2,
+                "&:hover": { borderColor: "text.secondary" },
+              }}
+            >
+              {runAllLoading ? "Scanning..." : "Scan All"}
+            </Button>
+          )}
+          {isAgentsTab ? (
+            <Button
+              variant="contained"
+              size="small"
+              startIcon={<AddRoundedIcon sx={{ fontSize: 16 }} />}
+              onClick={handleOpenCreate}
+              sx={{
+                textTransform: "none", fontWeight: 600, fontSize: "0.82rem",
+                bgcolor: "#7C5CFC", borderRadius: "8px", px: 2, boxShadow: "none",
+                "&:hover": { bgcolor: "#6a4de0", boxShadow: "none" },
+              }}
+            >
+              New Agent
+            </Button>
+          ) : isSkillsTab ? (
+            <Button
+              variant="contained"
+              size="small"
+              startIcon={<AddRoundedIcon sx={{ fontSize: 16 }} />}
+              onClick={handleOpenCreateSkill}
+              sx={{
+                textTransform: "none", fontWeight: 600, fontSize: "0.82rem",
+                bgcolor: "#7C5CFC", borderRadius: "8px", px: 2, boxShadow: "none",
+                "&:hover": { bgcolor: "#6a4de0", boxShadow: "none" },
+              }}
+            >
+              New Skill
+            </Button>
+          ) : null}
         </Box>
       </Box>
 
@@ -965,21 +1009,27 @@ function AgentManager() {
                 const scanLabel = SCAN_FREQUENCY_OPTIONS.find(o => o.value === scanFreq)?.label || "";
 
                 return (
-                  <Box
-                    key={agent.id}
-                    onClick={() => handleOpenEdit(agent)}
-                    sx={{
+                    <Box
+                      key={agent.id}
+                      onClick={() => handleOpenEdit(agent)}
+                      sx={{
                       p: 2,
-                      borderRadius: "10px",
-                      border: 1,
-                      borderColor: "divider",
-                      bgcolor: "background.paper",
-                      cursor: "pointer",
-                      transition: "all 0.15s",
-                      opacity: agent.is_active ? 1 : 0.55,
-                      "&:hover": { borderColor: "rgba(124,92,252,0.25)", boxShadow: "0 0 0 1px rgba(124,92,252,0.08)" },
-                    }}
-                  >
+                        borderRadius: "10px",
+                        border: 1,
+                        borderColor: "divider",
+                        bgcolor: "background.paper",
+                        cursor: "pointer",
+                        transition: "all 0.15s",
+                        animation: justActivatedId === `${agent.id}` ? "bootPulse 0.3s ease-out" : "none",
+                        opacity: agent.is_active ? 1 : 0.55,
+                        "@keyframes bootPulse": {
+                          "0%": { transform: "scale(1)" },
+                          "40%": { transform: "scale(1.015)" },
+                          "100%": { transform: "scale(1)" },
+                        },
+                        "&:hover": { borderColor: "rgba(124,92,252,0.25)", boxShadow: "0 0 0 1px rgba(124,92,252,0.08)" },
+                      }}
+                    >
                     <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", mb: 1 }}>
                       <Box sx={{ display: "flex", alignItems: "center", gap: 1.2 }}>
                         <ChannelIconBox channel={channel} />
@@ -988,9 +1038,7 @@ function AgentManager() {
                             <Typography sx={{ fontSize: "0.85rem", fontWeight: 700, color: "text.primary" }}>
                               {agent.name}
                             </Typography>
-                          </Box>
-                          <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, mt: 0.2 }}>
-                            <Box sx={{ width: 6, height: 6, borderRadius: "50%", bgcolor: isActive ? "#22c55e" : "text.disabled" }} />
+                            <Box sx={{ width: 7, height: 7, borderRadius: "50%", bgcolor: isActive ? "#22c55e" : "text.disabled" }} />
                           </Box>
                         </Box>
                       </Box>
