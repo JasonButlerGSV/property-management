@@ -59,6 +59,30 @@ def _json_safe(value):
     return value
 
 
+def _check_email_config():
+    """Return a warning string if email is not configured, else None."""
+    from django.conf import settings
+
+    backend = getattr(settings, "EMAIL_BACKEND", "")
+    if "console" in str(backend).lower():
+        return "Warning: Email is configured to print to console only. Emails will not be delivered to recipients."
+    host = getattr(settings, "EMAIL_HOST", "")
+    if not host or host == "localhost":
+        return "Warning: Email server is not configured. Emails may not be delivered."
+    return None
+
+
+def _append_email_warning(result):
+    email_warning = _check_email_config()
+    if not email_warning:
+        return result
+    if isinstance(result, dict):
+        result["email_warning"] = email_warning
+    elif isinstance(result, str):
+        result = {"message": result, "email_warning": email_warning}
+    return result
+
+
 def _month_range(month=None):
     today = timezone.localdate()
     if not month:
@@ -591,11 +615,12 @@ def execute_send_notice(organization, user, tenant_id, template):
             message=body,
             notification_type=Notification.TYPE_GENERAL,
         )
-    return {
+    result = {
         "message": f"{subject} sent to {tenant.first_name} {tenant.last_name}".strip(),
         "message_id": message.id,
         "email_sent": bool(email_sent),
     }
+    return _append_email_warning(result)
 
 
 def execute_apply_late_fee(organization, user, lease_id):
@@ -1018,7 +1043,8 @@ def execute_email_tenants(organization, user, filter, subject, message):
                 failed += 1
         except Exception:
             failed += 1
-    return {"message": f"Bulk email complete. Sent: {sent}, Failed: {failed}", "sent": sent, "failed": failed}
+    result = {"message": f"Bulk email complete. Sent: {sent}, Failed: {failed}", "sent": sent, "failed": failed}
+    return _append_email_warning(result)
 
 
 def _coerce_int(value):
@@ -1489,11 +1515,12 @@ def execute_send_screening_consent(organization, user, screening_id):
             else None,
             "tenant",
         )
-        return {
+        result = {
             "message": f"Screening consent sent to {name}.",
             "screening_id": screening.id,
             "consent_link": link,
         }
+        return _append_email_warning(result)
     except Exception as e:
         logger.exception("Failed to send screening consent for screening=%s", screening.id)
         return {
@@ -1539,12 +1566,13 @@ def execute_send_screening_consent_bulk(organization, user):
             logger.exception("Bulk screening consent failed for app=%s", app.id)
             skipped.append(_to_name(f"{tenant.first_name} {tenant.last_name}"))
     if not sent:
-        return {"message": "No approved applications need screening consent."}
-    return {
+        return _append_email_warning({"message": "No approved applications need screening consent."})
+    result = {
         "message": f"Sent consent to {len(sent)} applicants.",
         "count": len(sent),
         "skipped": skipped,
     }
+    return _append_email_warning(result)
 
 
 def execute_send_lease_document(organization, user, lease_id):
@@ -1591,11 +1619,12 @@ def execute_send_lease_document(organization, user, lease_id):
             "lease_id": lease.id,
             "signing_link": signing_link,
         }
-    return {
+    result = {
         "message": f"Lease document sent to {tenant_name} for signing.",
         "lease_id": lease.id,
         "signing_link": signing_link,
     }
+    return _append_email_warning(result)
 
 
 def execute_create_journal_entry(
@@ -1719,8 +1748,13 @@ def execute_send_rent_reminder_bulk(organization, user):
         sent.append(tenant.id)
         messages.append(f"{_tenant_name(tenant)} (${balance:.2f})")
     if not sent:
-        return {"message": "No tenants have outstanding balances."}
-    return {"message": f"Sent reminders to {len(sent)} tenants.", "count": len(sent), "details": messages}
+        return _append_email_warning({"message": "No tenants have outstanding balances."})
+    result = {
+        "message": f"Sent reminders to {len(sent)} tenants.",
+        "count": len(sent),
+        "details": messages,
+    }
+    return _append_email_warning(result)
 
 
 def execute_create_task_only(organization, user):

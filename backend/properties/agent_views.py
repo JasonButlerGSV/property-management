@@ -1,5 +1,6 @@
 import json
 import logging
+import os
 from datetime import timedelta
 from decimal import Decimal
 from functools import lru_cache
@@ -753,16 +754,20 @@ class AgentChatView(APIView):
             f"Context JSON:\n{json.dumps(context, default=str)}\n\n"
             f"User message:\n{user_message}"
         )
+        openai_key = os.environ.get("OPENAI_API_KEY", "") or getattr(settings, "OPENAI_API_KEY", "")
+        anthropic_key = os.environ.get("ANTHROPIC_API_KEY", "") or getattr(
+            settings, "ANTHROPIC_API_KEY", ""
+        )
         tools = get_tool_definitions()
 
-        if settings.ANTHROPIC_API_KEY:
+        if anthropic_key:
             try:
                 import anthropic
             except Exception:
                 return AI_NOT_CONFIGURED_MESSAGE, []
 
             try:
-                client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
+                client = anthropic.Anthropic(api_key=anthropic_key)
                 first_response = client.messages.create(
                     model="claude-sonnet-4-20250514",
                     max_tokens=1200,
@@ -870,14 +875,24 @@ class AgentChatView(APIView):
                 if not final_text:
                     final_text = _summarize_tool_results(tool_results)
                 return final_text or AI_FAILURE_MESSAGE, tool_results
-            except Exception:
+            except anthropic.AuthenticationError:
+                reply = (
+                    "Anthropic API key is not configured or is invalid. Please check your settings."
+                )
+                return reply, []
+            except anthropic.RateLimitError:
+                reply = "Rate limit reached. Please wait a moment and try again."
+                return reply, []
+            except Exception as e:
                 logger.exception("Anthropic tool call failed")
-                return AI_FAILURE_MESSAGE, []
+                reply = f"An unexpected error occurred: {str(e)[:200]}"
+                return reply, []
 
-        if not settings.OPENAI_API_KEY:
+        if not openai_key:
             return AI_NOT_CONFIGURED_MESSAGE, []
 
         try:
+            import openai
             from openai import OpenAI
         except Exception:
             return AI_NOT_CONFIGURED_MESSAGE, []
@@ -914,7 +929,7 @@ class AgentChatView(APIView):
             return ""
 
         try:
-            client = OpenAI(api_key=settings.OPENAI_API_KEY)
+            client = OpenAI(api_key=openai_key)
             openai_tools = _openai_tools(tools)
             first_response = client.chat.completions.create(
                 model="gpt-4.1-mini",
@@ -1045,13 +1060,41 @@ class AgentChatView(APIView):
             if not final_text:
                 final_text = _summarize_tool_results(tool_results)
             return final_text or AI_FAILURE_MESSAGE, tool_results
-        except Exception:
+        except openai.AuthenticationError:
+            reply = "OpenAI API key is not configured or is invalid. Please check your settings."
+            return reply, []
+        except openai.RateLimitError:
+            reply = "Rate limit reached. Please wait a moment and try again."
+            return reply, []
+        except openai.BadRequestError as e:
+            error_msg = str(e)
+            if "invalid_function_parameters" in error_msg:
+                reply = f"A skill definition has an invalid schema. Details: {error_msg[:200]}"
+            else:
+                reply = f"Request error: {error_msg[:200]}"
+            return reply, []
+        except openai.APIConnectionError:
+            reply = "Unable to connect to the AI service. Please check your network connection."
+            return reply, []
+        except Exception as e:
             logger.exception("OpenAI tool call failed")
-            return AI_FAILURE_MESSAGE, []
+            return f"An unexpected error occurred: {str(e)[:200]}", []
 
     def post(self, request):
         if _is_user_rate_limited(request, group="agent_chat_post", rate="30/m"):
             return _rate_limit_exceeded_response()
+
+        openai_key = os.environ.get("OPENAI_API_KEY", "") or getattr(settings, "OPENAI_API_KEY", "")
+        anthropic_key = os.environ.get("ANTHROPIC_API_KEY", "") or getattr(
+            settings, "ANTHROPIC_API_KEY", ""
+        )
+        if not openai_key and not anthropic_key:
+            return Response(
+                {
+                    "reply": "No AI API key is configured. Please add an OpenAI or Anthropic API key to your environment settings.",
+                    "tasks_created": [],
+                }
+            )
 
         message = (request.data or {}).get("message", "").strip()
         if not message:
@@ -1226,6 +1269,12 @@ class AgentTaskScanView(APIView):
             AgentProfile.objects.filter(organization=organization, is_active=True).update(
                 last_scanned_at=timezone.now()
             )
+        else:
+            AgentProfile.objects.filter(
+                organization=organization,
+                is_active=True,
+                channel=channel,
+            ).update(last_scanned_at=timezone.now())
         try:
             AgentActivityLog.objects.create(
                 organization=organization,
