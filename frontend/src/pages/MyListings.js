@@ -43,6 +43,7 @@ import {
   updateUnit,
 } from "../services/api";
 import PageHeader from "../components/PageHeader";
+import { formatBedroomCount, formatBedroomLabel } from "../utils/unitDisplay";
 
 function formatCurrency(value) {
   const amount = Number.parseFloat(value);
@@ -90,11 +91,7 @@ const getPropertyIdFromListing = (listing) => {
 };
 
 const getBedroomCount = (value) => {
-  if (value === null || value === undefined || value === "") {
-    return null;
-  }
-  const parsed = Number.parseInt(value, 10);
-  return Number.isNaN(parsed) ? null : parsed;
+  return formatBedroomCount(value);
 };
 
 function ListingCard({ listing, onCopy, onToggleListing, onEdit }) {
@@ -125,11 +122,9 @@ function ListingCard({ listing, onCopy, onToggleListing, onEdit }) {
       .join(", ") ||
     "Address unavailable";
   const specs = [];
-  if (listing?.bedrooms !== null && listing?.bedrooms !== undefined) {
-    const bedrooms = Number(listing?.bedrooms);
-    if (Number.isFinite(bedrooms)) {
-      specs.push(`${bedrooms} BR`);
-    }
+  const bedroomLabel = formatBedroomLabel(listing?.bedrooms);
+  if (bedroomLabel !== "N/A") {
+    specs.push(bedroomLabel);
   }
   if (listing?.bathrooms !== null && listing?.bathrooms !== undefined) {
     const bathrooms = Number(listing?.bathrooms);
@@ -1030,7 +1025,7 @@ function MyListings() {
                     <MenuItem value="">Select a unit...</MenuItem>
                     {builderPropertyUnits.map((unit) => (
                       <MenuItem key={unit.id} value={String(unit.id)}>
-                        Unit {unit.unit_number} — {unit.bedrooms}BR / {unit.bathrooms}BA — $
+                        Unit {unit.unit_number} — {formatBedroomLabel(unit.bedrooms)} / {unit.bathrooms}BA — $
                         {Number(unit.rent_amount || 0).toLocaleString()}/mo
                       </MenuItem>
                     ))}
@@ -1076,9 +1071,9 @@ function MyListings() {
                     .join(", ")}
                 </Typography>
                 {builderSelectedUnit ? (
-                  <Typography variant="body2" sx={{ mt: 0.5, color: "text.secondary" }}>
-                    Unit {builderSelectedUnit.unit_number} · {builderSelectedUnit.bedrooms} BR ·{" "}
-                    {builderSelectedUnit.bathrooms} BA · {builderSelectedUnit.square_feet} sqft · $
+                    <Typography variant="body2" sx={{ mt: 0.5, color: "text.secondary" }}>
+                     Unit {builderSelectedUnit.unit_number} · {formatBedroomLabel(builderSelectedUnit.bedrooms)} ·{" "}
+                      {builderSelectedUnit.bathrooms} BA · {builderSelectedUnit.square_feet} sqft · $
                     {Number(builderSelectedUnit.rent_amount || 0).toLocaleString()}/mo
                   </Typography>
                 ) : null}

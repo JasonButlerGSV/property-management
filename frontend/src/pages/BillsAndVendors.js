@@ -15,7 +15,6 @@ import {
   FormControl,
   FormControlLabel,
   FormGroup,
-  Grid,
   IconButton,
   InputAdornment,
   InputLabel,
@@ -65,7 +64,6 @@ import {
   updateBill,
   updateVendor,
 } from "../services/api";
-import { Link as RouterLink } from "react-router-dom";
 import PageHeader from "../components/PageHeader";
 
 const parseList = (payload) => {
@@ -173,16 +171,6 @@ const CATEGORY_PALETTE = [
   "rgba(236,72,153,0.24)",
   "rgba(34,197,94,0.24)",
 ];
-
-const categoryStyle = (label) => {
-  const text = normalize(label);
-  if (!text) {
-    return { backgroundColor: "rgba(148,163,184,0.2)", color: "#9ca3af", border: "rgba(148,163,184,0.25)" };
-  }
-  const idx = text.split("").reduce((acc, char) => (acc + char.charCodeAt(0)) % CATEGORY_PALETTE.length, 0);
-  const bg = CATEGORY_PALETTE[idx];
-  return { backgroundColor: bg, color: "#e5e7eb", border: bg };
-};
 
 const billAmount = (bill) =>
   toNumber(
@@ -510,9 +498,10 @@ function BillsAndVendors() {
       if (!vendorId) {
         return;
       }
-      const existing = map.get(vendorId) || { billCount: 0, outstanding: 0 };
+      const existing = map.get(vendorId) || { billCount: 0, outstanding: 0, totalPaid: 0 };
       existing.billCount += 1;
       existing.outstanding += billBalance(bill);
+      existing.totalPaid += billPaid(bill);
       map.set(vendorId, existing);
     });
     return map;
@@ -615,9 +604,9 @@ function BillsAndVendors() {
           ...vendor,
           __billCount: stats.billCount,
           __outstanding: stats.outstanding,
+          __totalPaid: stats.totalPaid,
           __category: category,
           __isActive: normalize(vendor.is_active ?? vendor.active ?? true) !== "false",
-          __categoryStyle: categoryStyle(category),
         };
       })
       .filter((vendor) => {
@@ -1189,19 +1178,6 @@ function BillsAndVendors() {
     return `${"*".repeat(Math.max(0, text.length - 4))}${text.slice(-4)}`;
   };
 
-  const vendorCategoryChip = (vendor) => (
-    <Chip
-      size="small"
-      label={vendor.__category || "Uncategorized"}
-      sx={{
-        height: 22,
-        border: `1px solid ${vendor.__categoryStyle?.border || "rgba(148,163,184,0.35)"}`,
-        color: vendor.__categoryStyle?.color || "#9ca3af",
-        backgroundColor: vendor.__categoryStyle?.backgroundColor || "rgba(148,163,184,0.1)",
-      }}
-    />
-  );
-
   const vendorGridBills = useMemo(() => vendorDrawerBills.map((bill) => enrichBill(bill)), [vendorDrawerBills, enrichBill]);
   const vendorGridPayments = vendorDrawerPayments;
 
@@ -1223,18 +1199,10 @@ function BillsAndVendors() {
   return (
     <Box>
       <PageHeader
-        title="Bills"
-        subtitle="Track open bills and outstanding payables."
+        title="Expenses"
+        subtitle="Track bills, vendor payments, and operating costs."
         actions={(
           <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", justifyContent: { xs: "flex-start", sm: "flex-end" } }}>
-            <Button
-              variant="outlined"
-              component={RouterLink}
-              to="/vendors"
-              sx={{ borderColor: "primary.main", color: "primary.main" }}
-            >
-              Go to Vendors
-            </Button>
             <Button
               variant="contained"
               startIcon={<Add />}
@@ -1249,6 +1217,7 @@ function BillsAndVendors() {
 
       <Tabs value={activeTab} onChange={(event, value) => setActiveTab(value)} sx={{ mb: 2 }} textColor="primary" indicatorColor="primary">
         <Tab label="Bills" sx={{ color: "rgba(255,255,255,0.7)" }} />
+        <Tab label="Vendors" sx={{ color: "rgba(255,255,255,0.7)" }} />
       </Tabs>
 
       <Box sx={{ display: activeTab === 0 ? "block" : "none" }}>
@@ -1551,65 +1520,52 @@ function BillsAndVendors() {
         ) : visibleVendors.length === 0 ? (
           <Alert severity="info">No vendors found.</Alert>
         ) : (
-          <Grid container spacing={2}>
-            {visibleVendors.map((vendor) => (
-              <Grid item xs={12} md={6} lg={4} key={vendor.id}>
-                <Box
-                  sx={{
-                    backgroundColor: "rgba(255,255,255,0.03)",
-                    border: "1px solid rgba(255,255,255,0.06)",
-                    borderRadius: "16px",
-                    p: 3,
-                    cursor: "pointer",
-                    '&:hover': { border: "1px solid rgba(124,92,252,0.2)", transform: "translateY(-2px)" },
-                    transition: "all 0.2s",
-                  }}
-                  onClick={() => openVendorDrawer(vendor)}
-                >
-                  <Stack direction="row" spacing={1} justifyContent="space-between" alignItems="start" sx={{ mb: 1 }}>
-                    <Typography variant="subtitle1" sx={{ fontWeight: 700, color: "#fff" }}>
-                      {vendor.name}
-                    </Typography>
-                    {vendorCategoryChip(vendor)}
-                  </Stack>
-                  <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.55)", display: "block" }}>
-                    {vendor.email || "-"} � {vendor.phone || "-"}
-                  </Typography>
-                  <Typography variant="body2" sx={{ mt: 1.2, color: "rgba(255,255,255,0.7)" }}>
-                    {vendor.__billCount} bills � {formatMoney(vendor.__outstanding)} outstanding
-                  </Typography>
-                  {vendor.is_1099_eligible ? (
-                    <Chip
-                      size="small"
-                      label="1099"
-                      sx={{
-                        mt: 1.3,
-                        color: "#c4b5fd",
-                        backgroundColor: "rgba(124,92,252,0.16)",
-                        border: "1px solid rgba(124,92,252,0.3)",
-                      }}
-                    />
-                  ) : null}
-                  <Stack
-                    direction="row"
-                    spacing={1}
-                    sx={{ mt: 2 }}
-                    onClick={(event) => event.stopPropagation()}
+          <TableContainer component={Paper} sx={{ borderRadius: "14px", overflow: "hidden" }}>
+            <Table stickyHeader size="small">
+              <TableHead>
+                <TableRow>
+                  <TableCell sx={billTableHeaderSx}>Vendor</TableCell>
+                  <TableCell sx={billTableHeaderSx}>Contact</TableCell>
+                  <TableCell sx={billTableHeaderSx}>Email</TableCell>
+                  <TableCell sx={billTableHeaderSx}>Phone</TableCell>
+                  <TableCell sx={billTableHeaderSx} align="right">
+                    Number of Bills
+                  </TableCell>
+                  <TableCell sx={billTableHeaderSx} align="right">
+                    Total Paid
+                  </TableCell>
+                  <TableCell sx={billTableHeaderSx}>1099 Eligible</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {visibleVendors.map((vendor) => (
+                  <TableRow
+                    hover
+                    key={vendor.id}
+                    onClick={() => openVendorDrawer(vendor)}
+                    sx={{ cursor: "pointer" }}
                   >
-                    <Button size="small" startIcon={<Edit />} onClick={() => openVendorDialog("edit", vendor)} variant="outlined">
-                      Edit
-                    </Button>
-                    <IconButton size="small" onClick={() => openVendorDrawer(vendor)}>
-                      <Visibility />
-                    </IconButton>
-                    <IconButton size="small" onClick={(event) => openVendorMenu(event, vendor.id)}>
-                      <MoreVert />
-                    </IconButton>
-                  </Stack>
-                </Box>
-              </Grid>
-            ))}
-          </Grid>
+                    <TableCell>{vendor.name || "-"}</TableCell>
+                    <TableCell>{vendor.contact_name || "-"}</TableCell>
+                    <TableCell>{vendor.email || "-"}</TableCell>
+                    <TableCell>{vendor.phone || "-"}</TableCell>
+                    <TableCell align="right">{vendor.__billCount}</TableCell>
+                    <TableCell align="right">{formatMoney(vendor.__totalPaid)}</TableCell>
+                    <TableCell>
+                      <Chip
+                        size="small"
+                        label={vendor.is_1099_eligible ? "Yes" : "No"}
+                        sx={{
+                          color: vendor.is_1099_eligible ? "#a78bfa" : "text.secondary",
+                          backgroundColor: vendor.is_1099_eligible ? "rgba(167,139,250,0.18)" : "rgba(148,163,184,0.18)",
+                        }}
+                      />
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
         )}
       </Box>
 

@@ -18,6 +18,7 @@ import PetsIcon from "@mui/icons-material/Pets";
 import ScheduleIcon from "@mui/icons-material/Schedule";
 import SEO from "../components/SEO";
 import { getListingBySlug } from "../services/api";
+import { formatBedroomLabel } from "../utils/unitDisplay";
 
 const PRIMARY_TEXT = "#1a1a2e";
 const SECONDARY_TEXT = "#6b7280";
@@ -98,9 +99,9 @@ function ListingPublic() {
     ? `${listingTitle} | ${addressLine ? `${addressLine} | ` : ""}for rent`
     : "Listing not found";
   const seoDescription = listing
-    ? `${listingTitle} for ${formatCurrency(listing?.rent_amount)} in ${addressLine || "this location"}. ${
-        listing?.bedrooms ?? "N/A"
-      } bed / ${listing?.bathrooms ?? "N/A"} bath, ${listing?.square_feet ?? "N/A"} sqft. Apply online and explore this listing now.`
+    ? `${listingTitle} for ${formatCurrency(listing?.rent_amount)} in ${addressLine || "this location"}. ${formatBedroomLabel(
+        listing?.bedrooms
+      )} / ${listing?.bathrooms ?? "N/A"} bath, ${listing?.square_feet ?? "N/A"} sqft. Apply online and explore this listing now.`
     : "This listing is no longer available.";
 
   const leaseTerm = listing?.listing_lease_term || "12 months";
@@ -111,8 +112,10 @@ function ListingPublic() {
       : "Contact manager";
   const petPolicy = listing?.pet_policy || "Contact manager";
 
+  const bedroomLabel = formatBedroomLabel(listing?.bedrooms);
+
   const specs = [
-    { label: "Bedrooms", value: listing?.bedrooms ?? "N/A" },
+    { label: "Bedrooms", value: bedroomLabel },
     { label: "Bathrooms", value: listing?.bathrooms ?? "N/A" },
     { label: "Sq Ft", value: listing?.square_feet ? `${listing.square_feet}` : "N/A" },
   ];
@@ -130,9 +133,9 @@ function ListingPublic() {
         "@context": "https://schema.org",
         "@type": "Apartment",
         name: `${listingTitle} at ${addressLine}`,
-        description: `${listing?.bedrooms ?? "N/A"} bed / ${listing?.bathrooms ?? "N/A"} bath, ${
-          listing?.square_feet ?? "N/A"
-        } sqft for ${formatCurrency(listing?.rent_amount)} at ${addressLine}.`,
+          description: `${bedroomLabel} / ${listing?.bathrooms ?? "N/A"} bath, ${
+            listing?.square_feet ?? "N/A"
+          } sqft for ${formatCurrency(listing?.rent_amount)} at ${addressLine}.`,
         floorSize: {
           "@type": "QuantitativeValue",
           value: listing?.square_feet ? `${listing.square_feet}` : "0",

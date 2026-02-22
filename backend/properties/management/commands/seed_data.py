@@ -768,7 +768,7 @@ class Command(BaseCommand):
                         property=prop,
                         organization=organization,
                         unit_number=f"Suite {100 + idx}",
-                        bedrooms=0,
+                        bedrooms=0,  # 0 indicates non-residential/commercial seed units
                         bathrooms=Decimal("1.0"),
                         square_feet=random.randint(1100, 5000),
                         rent_amount=self._money(random.randint(1800, 6500)),

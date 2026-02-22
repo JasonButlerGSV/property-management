@@ -17,9 +17,7 @@ import ProtectedRoute from "./components/ProtectedRoute";
 import Dashboard from "./pages/Dashboard";
 import Documents from "./pages/Documents";
 import Accounting from "./pages/Accounting";
-import BankAccounts from "./pages/banking/BankAccounts";
-import BankTransactions from "./pages/banking/BankTransactions";
-import BankReconciliation from "./components/BankReconciliation";
+import Banking from "./components/Banking";
 import MaintenanceList from "./pages/MaintenanceList";
 import MaintenanceForm from "./pages/MaintenanceForm";
 import ExpenseForm from "./pages/ExpenseForm";
@@ -504,6 +502,7 @@ function AppContent() {
                   }
                 />
                 <Route path="/bills" element={<BillsAndVendors />} />
+                <Route path="/bills-vendors" element={<BillsAndVendors />} />
                 <Route
                   path="/accounting"
                   element={
@@ -516,7 +515,15 @@ function AppContent() {
                   path="/banking"
                   element={
                     <EnterpriseRoute>
-                      <BankAccounts />
+                      <Banking />
+                    </EnterpriseRoute>
+                  }
+                />
+                <Route
+                  path="/banking/accounts"
+                  element={
+                    <EnterpriseRoute>
+                      <Navigate to="/banking?tab=accounts" replace />
                     </EnterpriseRoute>
                   }
                 />
@@ -524,7 +531,7 @@ function AppContent() {
                   path="/banking/transactions"
                   element={
                     <EnterpriseRoute>
-                      <BankTransactions />
+                      <Navigate to="/banking?tab=feeds" replace />
                     </EnterpriseRoute>
                   }
                 />
@@ -532,7 +539,7 @@ function AppContent() {
                   path="/banking/reconciliation"
                   element={
                     <EnterpriseRoute>
-                      <BankReconciliation />
+                      <Navigate to="/banking?tab=reconciliation" replace />
                     </EnterpriseRoute>
                   }
                 />

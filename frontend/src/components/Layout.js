@@ -1,4 +1,5 @@
 import AccountBalanceOutlinedIcon from "@mui/icons-material/AccountBalanceOutlined";
+import AccountBalanceIcon from "@mui/icons-material/AccountBalance";
 import AccountBalanceWalletOutlinedIcon from "@mui/icons-material/AccountBalanceWalletOutlined";
 import AssignmentIcon from "@mui/icons-material/Assignment";
 import AssignmentIndOutlinedIcon from "@mui/icons-material/AssignmentIndOutlined";
@@ -31,10 +32,8 @@ import PaymentsOutlinedIcon from "@mui/icons-material/PaymentsOutlined";
 import GroupOutlinedIcon from "@mui/icons-material/GroupOutlined";
 import AssignmentTurnedInIcon from "@mui/icons-material/AssignmentTurnedIn";
 import ReceiptOutlinedIcon from "@mui/icons-material/ReceiptOutlined";
-import CompareArrowsIcon from "@mui/icons-material/CompareArrows";
 import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 import StorefrontOutlinedIcon from "@mui/icons-material/StorefrontOutlined";
-import SwapHorizOutlinedIcon from "@mui/icons-material/SwapHorizOutlined";
 import VerifiedUserOutlinedIcon from "@mui/icons-material/VerifiedUserOutlined";
 import ContentCopyOutlinedIcon from "@mui/icons-material/ContentCopyOutlined";
 import {
@@ -124,11 +123,9 @@ const FINANCE_MODULE_GROUP = {
   headerIcon: <AccountBalanceWalletOutlinedIcon />,
   items: [
     { label: "Payments", path: "/payments", icon: <PaymentsOutlinedIcon /> },
-    { label: "Bills & Vendors", path: "/bills", icon: <ReceiptOutlinedIcon /> },
+    { label: "Expenses", path: "/bills", icon: <ReceiptOutlinedIcon /> },
     { label: "Accounting", path: "/accounting", icon: <MenuBookOutlinedIcon /> },
-    { label: "Bank Accounts", path: "/banking", icon: <AccountBalanceOutlinedIcon /> },
-    { label: "Bank Feeds", path: "/banking/transactions", icon: <SwapHorizOutlinedIcon /> },
-    { label: "Reconciliation", path: "/banking/reconciliation", icon: <CompareArrowsIcon /> },
+    { label: "Banking", path: "/banking", icon: <AccountBalanceIcon /> },
   ],
 };
 
@@ -171,7 +168,7 @@ const PM_OPERATIONS_GROUP = {
 
 const AI_AGENTS_GROUP = {
   key: "aiAgents",
-  label: "AI Agents",
+  label: "Agents",
   headerIcon: <SmartToyIcon />,
   path: "/agents",
 };
@@ -220,7 +217,7 @@ const FS_FINANCE_GROUP = {
   headerIcon: <AccountBalanceWalletOutlinedIcon />,
   items: [
     { label: "Payments", path: "/payments", icon: <PaymentsOutlinedIcon />, enabled: true },
-    { label: "Bills & Vendors", path: "/fs/bills", icon: <ReceiptOutlinedIcon />, enabled: true },
+    { label: "Expenses", path: "/fs/bills", icon: <ReceiptOutlinedIcon />, enabled: true },
     { label: "Accounting", path: "/accounting", icon: <MenuBookOutlinedIcon />, enabled: true },
   ],
 };
@@ -241,7 +238,9 @@ const getSectionTitle = (pathname, isFS = false) => {
   if (pathname.startsWith("/fs/customers")) return "Customers";
   if (pathname.startsWith("/fs/jobs")) return "Jobs";
   if (pathname.startsWith("/fs/technicians")) return "Technicians";
-  if (pathname.startsWith("/fs/bills")) return "Bills & Vendors";
+  if (pathname.startsWith("/bills-vendors")) return "Expenses";
+  if (pathname.startsWith("/bills")) return "Expenses";
+  if (pathname.startsWith("/fs/bills")) return "Expenses";
   if (pathname.startsWith("/accounting")) return "Finance";
   if (pathname.startsWith("/upgrade")) return "Finance";
   if (pathname.startsWith("/banking")) return "Finance";
@@ -259,7 +258,7 @@ const getSectionTitle = (pathname, isFS = false) => {
   const aiAgents = ["/agents"];
 
   if (pathname === "/dashboard") return "Dashboard";
-  if (aiAgents.some((path) => pathname.startsWith(path))) return "AI Agents";
+  if (aiAgents.some((path) => pathname.startsWith(path))) return "Agents";
   if (pathname.startsWith("/leads")) return "Marketing";
   if (marketing.some((path) => pathname.startsWith(path))) return "Marketing";
   if (leasing.some((path) => pathname.startsWith(path))) return "Leasing";
@@ -345,10 +344,10 @@ function Layout({ children }) {
   const propertyManagementGroupsForPlan = useMemo(
     () =>
       [
+        AI_AGENTS_GROUP,
         MARKETING_GROUP,
         LEASING_GROUP,
         PM_OPERATIONS_GROUP,
-        AI_AGENTS_GROUP,
         FINANCE_MODULE_GROUP,
       ].map((group) => {
         if (group.key !== "finance") return group;

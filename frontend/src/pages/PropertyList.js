@@ -31,6 +31,7 @@ import DeleteIcon from "@mui/icons-material/Delete";
 import EditIcon from "@mui/icons-material/Edit";
 import HomeWorkIcon from "@mui/icons-material/HomeWork";
 import SearchIcon from "@mui/icons-material/Search";
+import { formatBedroomLabel } from "../utils/unitDisplay";
 import {
   createLease,
   deleteProperty,
@@ -359,7 +360,7 @@ function getTypeLabel(value) {
 
 function getUnitSpecs(unit) {
   const specs = [];
-  if (unit?.bedrooms !== null && unit?.bedrooms !== undefined) specs.push(`${unit.bedrooms} BR`);
+  specs.push(formatBedroomLabel(unit?.bedrooms));
   if (unit?.bathrooms !== null && unit?.bathrooms !== undefined) specs.push(`${unit.bathrooms} BA`);
   if (unit?.square_feet !== null && unit?.square_feet !== undefined) specs.push(`${unit.square_feet} sqft`);
   return specs.length > 0 ? specs.join(" \u2022 ") : "Specs coming soon";

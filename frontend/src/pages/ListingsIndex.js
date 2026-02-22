@@ -11,6 +11,7 @@ import {
   Typography,
 } from "@mui/material";
 import HomeWorkIcon from "@mui/icons-material/HomeWork";
+import { formatBedroomLabel } from "../utils/unitDisplay";
 import SEO from "../components/SEO";
 import { extractList, getListings } from "../services/api";
 
@@ -34,7 +35,9 @@ function ListingCard({ listing }) {
   const unitLabel = listing.unit_number ? `Unit ${listing.unit_number}` : "";
   const title = listing.listing_title || `${propertyName}${unitLabel ? ` - ${unitLabel}` : ""}`;
   const address = listing.full_address || propertyName || "Listing";
-  const details = `${listing.bedrooms ?? "�"} br - ${listing.bathrooms ?? "�"} ba - ${listing.square_feet ?? "�"} sqft`;
+  const details = `${formatBedroomLabel(listing?.bedrooms)} - ${listing?.bathrooms ?? "N/A"} ba - ${
+    listing?.square_feet ?? "N/A"
+  } sqft`;
   const listingUrl = `/listing/${listing.listing_slug}`;
 
   return (
