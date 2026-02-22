@@ -1,16 +1,16 @@
-import ViewColumnIcon from "@mui/icons-material/ViewColumn";
-import AddRoundedIcon from "@mui/icons-material/AddRounded";
 import CalendarTodayIcon from "@mui/icons-material/CalendarToday";
 import CancelIcon from "@mui/icons-material/Cancel";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import CloseIcon from "@mui/icons-material/Close";
 import DescriptionIcon from "@mui/icons-material/Description";
+import ViewColumnIcon from "@mui/icons-material/ViewColumn";
+import ViewHeadlineIcon from "@mui/icons-material/ViewHeadline";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
 import PendingActionsIcon from "@mui/icons-material/PendingActions";
 import SearchIcon from "@mui/icons-material/Search";
 import VisibilityIcon from "@mui/icons-material/Visibility";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import {
   Alert,
   Box,
@@ -38,6 +38,8 @@ import {
   Tab,
   Tabs,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Tooltip,
   Typography,
 } from "@mui/material";
@@ -132,7 +134,7 @@ function getUnitMeta(application) {
 
 function unitLabel(application) {
   const { propertyName, unitNumber } = getUnitMeta(application);
-  if (propertyName && unitNumber) return `${propertyName} � Unit ${unitNumber}`;
+  if (propertyName && unitNumber) return `${propertyName} · Unit ${unitNumber}`;
   if (propertyName) return propertyName;
   if (unitNumber) return `Unit ${unitNumber}`;
   return "-";
@@ -166,6 +168,42 @@ function ratioMeta(monthlyIncome, rentAmount) {
   if (ratio >= 3) return { value: ratio, color: "#27ca40", text: `${ratio.toFixed(1)}x rent ?` };
   if (ratio >= 2) return { value: ratio, color: "#fbbf24", text: `${ratio.toFixed(1)}x rent` };
   return { value: ratio, color: "#ef4444", text: `${ratio.toFixed(1)}x rent ?` };
+}
+
+function getScreeningStatus(application) {
+  const screening = application?.screening || {};
+  const statusValue = application?.screening_status || screening?.status;
+  const hasScreeningData = Boolean(
+    application?.screening_id ||
+      application?.screening ||
+      application?.screening_status ||
+      application?.credit_check_status ||
+      application?.background_check_status ||
+      application?.consent_status ||
+      screening?.credit_score ||
+      screening?.background_check ||
+      screening?.consent_status
+  );
+
+  const normalizedStatus = typeof statusValue === "string" ? statusValue.toLowerCase() : "";
+
+  const creditDone = Boolean(application?.credit_check_status || screening?.credit_score);
+  const backgroundCheckValue = application?.background_check_status || screening?.background_check;
+  const backgroundDone =
+    typeof backgroundCheckValue === "string"
+      ? backgroundCheckValue.toLowerCase() !== "pending"
+      : Boolean(backgroundCheckValue);
+  const consentDone =
+    application?.consent_status === "consented" || screening?.consent_status === "consented";
+
+  const isComplete =
+    normalizedStatus === "complete" ||
+    normalizedStatus === "completed" ||
+    normalizedStatus === "passed" ||
+    normalizedStatus === "approved" ||
+    (creditDone && backgroundDone && consentDone);
+
+  return { hasScreeningData, isComplete, creditDone, backgroundDone, consentDone };
 }
 
 const tableHeaderSx = {
@@ -240,6 +278,84 @@ function SubtleCardList({ items, title }) {
   );
 }
 
+function KanbanCard({ application, onView, onApprove, onDeny }) {
+  const { propertyName, unitNumber, rentAmount } = getUnitMeta(application);
+  const ratio = ratioMeta(application.monthly_income, rentAmount);
+  const hasScreening = Boolean(application.screening_id || application.screening);
+
+  return (
+    <Card
+      variant="outlined"
+      onClick={() => onView?.(application)}
+      sx={{
+        p: 1.5,
+        cursor: "pointer",
+        border: "1px solid",
+        borderColor: "divider",
+        borderRadius: 1.5,
+        backgroundColor: "background.paper",
+        "&:hover": {
+          borderColor: "rgba(124,92,252,0.4)",
+          boxShadow: "0 2px 8px rgba(0,0,0,0.08)",
+        },
+        transition: "border-color 0.15s, box-shadow 0.15s",
+      }}
+    >
+      <Typography sx={{ fontWeight: 600, fontSize: 13, color: "text.primary" }}>
+        {getApplicantName(application)}
+      </Typography>
+      <Typography sx={{ fontSize: 12, color: "text.secondary", mt: 0.3 }}>
+        {application.email || "-"}
+      </Typography>
+
+      <Box sx={{ mt: 1, display: "flex", alignItems: "center", gap: 0.5 }}>
+        <Typography sx={{ fontSize: 11, color: "text.secondary" }}>
+          {propertyName && unitNumber ? `${propertyName} · Unit ${unitNumber}` : propertyName || "-"}
+        </Typography>
+      </Box>
+
+      <Box sx={{ mt: 1, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        <Box>
+          <Typography sx={{ fontSize: 12, fontWeight: 600, color: "text.primary" }}>
+            {formatCurrency(application.monthly_income)}
+          </Typography>
+          {ratio.value ? <Typography sx={{ fontSize: 11, color: ratio.color }}>{ratio.text}</Typography> : null}
+        </Box>
+
+        <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
+          {hasScreening ? (
+            <Chip
+              size="small"
+              label="Screened"
+              sx={{
+                height: 18,
+                fontSize: "0.6rem",
+                backgroundColor: "rgba(124,92,252,0.12)",
+                color: "#7C5CFC",
+              }}
+            />
+          ) : (
+            <Chip
+              size="small"
+              label="No screening"
+              sx={{
+                height: 18,
+                fontSize: "0.6rem",
+                backgroundColor: "rgba(158,158,158,0.12)",
+                color: "#9e9e9e",
+              }}
+            />
+          )}
+        </Box>
+      </Box>
+
+      <Typography sx={{ fontSize: 11, color: "text.disabled", mt: 0.8 }}>
+        Applied {formatRelative(application.created_at)}
+      </Typography>
+    </Card>
+  );
+}
+
 function TabPanel({ value, index, children }) {
   if (value !== index) return null;
   return <Box sx={{ mt: 1.5 }}>{children}</Box>;
@@ -254,6 +370,7 @@ function Applications() {
   const [kpiFilter, setKpiFilter] = useState("all");
   const [sortOrder, setSortOrder] = useState("desc");
   const [search, setSearch] = useState("");
+  const [viewMode, setViewMode] = useState("table");
   const [selectedApp, setSelectedApp] = useState(null);
   const [activeTab, setActiveTab] = useState(0);
   const [menuAnchor, setMenuAnchor] = useState(null);
@@ -283,7 +400,15 @@ function Applications() {
     const normalized = search.trim().toLowerCase();
     const nowDate = new Date();
     const filteredRows = applications.filter((application) => {
-      if (statusFilter !== "all" && application.status !== statusFilter) return false;
+      if (statusFilter !== "all") {
+        if (statusFilter === "screening") {
+          if (!["under_review", "pending"].includes(application.status)) return false;
+        } else if (statusFilter === "screened") {
+          if (application.status !== "screened") return false;
+        } else if (application.status !== statusFilter) {
+          return false;
+        }
+      }
       if (kpiFilter === "pending_review") {
         if (!["submitted", "pending", "under_review"].includes(application.status)) return false;
       }
@@ -321,6 +446,42 @@ function Applications() {
 
     return filteredRows;
   }, [applications, statusFilter, kpiFilter, sortOrder, search]);
+
+  const kanbanColumns = useMemo(
+    () => [
+      {
+        key: "submitted",
+        label: "Submitted",
+        color: "#ff9800",
+        items: filtered.filter((application) => application.status === "submitted"),
+      },
+      {
+        key: "screening",
+        label: "Screening",
+        color: "#7C5CFC",
+        items: filtered.filter((application) => ["under_review", "pending"].includes(application.status)),
+      },
+      {
+        key: "screened",
+        label: "Reviewed",
+        color: "#3b82f6",
+        items: filtered.filter((application) => application.status === "screened"),
+      },
+      {
+        key: "approved",
+        label: "Approved",
+        color: "#27ca40",
+        items: filtered.filter((application) => application.status === "approved"),
+      },
+      {
+        key: "denied",
+        label: "Denied",
+        color: "#ef4444",
+        items: filtered.filter((application) => application.status === "denied"),
+      },
+    ],
+    [filtered]
+  );
 
   const now = new Date();
   const thisMonthCount = applications.filter((application) => {
@@ -372,8 +533,8 @@ function Applications() {
       return;
     }
     if (filterValue === "pending_review") {
-      setStatusFilter("all");
-      setKpiFilter("pending_review");
+      setStatusFilter("screening");
+      setKpiFilter("all");
       return;
     }
     if (filterValue === "this_month") {
@@ -476,7 +637,7 @@ function Applications() {
           entry.reason_for_leaving,
         ]
           .filter(Boolean)
-          .join(" � ");
+          .join(" · ");
         list.push({ title: entryTitle, description: entryDesc || "Residence details provided." });
       });
     }
@@ -489,7 +650,7 @@ function Applications() {
           application.current_landlord_phone,
         ]
           .filter(Boolean)
-          .join(" � "),
+          .join(" · "),
       });
     }
 
@@ -526,13 +687,13 @@ function Applications() {
           title: reference.name || reference.reference_name || `Reference ${index + 1}`,
           description: [reference.relationship || reference.reference_relationship, reference.phone || reference.reference_phone]
             .filter(Boolean)
-            .join(" � "),
+            .join(" · "),
         });
       });
     } else if (application.reference_name || application.reference_phone || application.reference_relationship) {
       list.push({
         title: application.reference_name || "Reference",
-        description: [application.reference_relationship, application.reference_phone].filter(Boolean).join(" � "),
+        description: [application.reference_relationship, application.reference_phone].filter(Boolean).join(" · "),
       });
     }
 
@@ -574,49 +735,40 @@ function Applications() {
       />
       <KPIDashboard items={summaryStats.map((stat) => ({ ...stat, onClick: () => handleKPIClick(stat.filter) }))} />
 
-      <Box
-        sx={{
-          display: "flex",
-          justifyContent: "space-between",
-          gap: 1,
-          mb: 1.3,
-          flexWrap: "wrap",
-          alignItems: "center",
-        }}
-      >
-        <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 1 }}>
-          <TextField
-            size="small"
-            placeholder="Search by name or unit..."
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            InputProps={{
-              startAdornment: (
-                <InputAdornment position="start">
-                  <SearchIcon sx={{ color: "text.secondary", fontSize: 18 }} />
-                </InputAdornment>
-              ),
-            }}
-            sx={{ minWidth: 260 }}
-          />
+      <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 1, mb: 1.3 }}>
+        <TextField
+          size="small"
+          placeholder="Search by name or unit..."
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          InputProps={{
+            startAdornment: (
+              <InputAdornment position="start">
+                <SearchIcon sx={{ color: "text.secondary", fontSize: 18 }} />
+              </InputAdornment>
+            ),
+          }}
+          sx={{ minWidth: 260 }}
+        />
 
-          <FormControl size="small" sx={{ minWidth: 180 }}>
-            <Select
-              value={statusFilter}
-              onChange={(event) => {
-                setStatusFilter(event.target.value);
-                setKpiFilter("all");
-              }}
-            >
-              <MenuItem value="all">All Statuses</MenuItem>
-              <MenuItem value="pending">Pending</MenuItem>
-              <MenuItem value="submitted">Submitted</MenuItem>
-              <MenuItem value="under_review">Under Review</MenuItem>
-              <MenuItem value="approved">Approved</MenuItem>
-              <MenuItem value="denied">Denied</MenuItem>
-              <MenuItem value="withdrawn">Withdrawn</MenuItem>
-            </Select>
-          </FormControl>
+        <FormControl size="small" sx={{ minWidth: 180 }}>
+          <Select
+            value={statusFilter}
+            onChange={(event) => {
+              setStatusFilter(event.target.value);
+              setKpiFilter("all");
+            }}
+          >
+            <MenuItem value="all">All Statuses</MenuItem>
+            <MenuItem value="submitted">Submitted</MenuItem>
+            <MenuItem value="screening">Screening</MenuItem>
+            <MenuItem value="screened">Reviewed</MenuItem>
+            <MenuItem value="approved">Approved</MenuItem>
+            <MenuItem value="denied">Denied</MenuItem>
+            <MenuItem value="lease_created">Lease Created</MenuItem>
+            <MenuItem value="withdrawn">Withdrawn</MenuItem>
+          </Select>
+        </FormControl>
 
           <FormControl size="small" sx={{ minWidth: 180 }}>
             <Select value={sortOrder} onChange={(event) => setSortOrder(event.target.value)}>
@@ -625,42 +777,48 @@ function Applications() {
             </Select>
           </FormControl>
 
-          <Tooltip title="Coming soon">
-            <span>
-              <IconButton size="small" disabled>
-                <ViewColumnIcon fontSize="small" />
-              </IconButton>
-            </span>
-          </Tooltip>
+          <ToggleButtonGroup
+            size="small"
+            exclusive
+            value={viewMode}
+            onChange={(event, value) => {
+              if (value) setViewMode(value);
+            }}
+            sx={{
+              "& .MuiToggleButton-root": {
+                border: "1px solid",
+                borderColor: "divider",
+                color: "text.secondary",
+                px: 1,
+                py: 0.5,
+              },
+              "& .MuiToggleButton-root.Mui-selected": {
+                backgroundColor: "rgba(124,92,252,0.15)",
+                color: "#7C5CFC",
+                borderColor: "rgba(124,92,252,0.4)",
+              },
+            }}
+          >
+            <ToggleButton value="table">
+              <ViewHeadlineIcon fontSize="small" />
+            </ToggleButton>
+            <ToggleButton value="kanban">
+              <ViewColumnIcon fontSize="small" />
+            </ToggleButton>
+          </ToggleButtonGroup>
         </Box>
-
-        <Button
-          component={Link}
-          to="/listings"
-          startIcon={<AddRoundedIcon />}
-          variant="outlined"
-          size="small"
-          sx={{
-            borderColor: "divider",
-            color: "text.secondary",
-            textTransform: "none",
-            "&:hover": { borderColor: ACCENT, color: "text.primary" },
-          }}
-        >
-          Open Listings
-        </Button>
-      </Box>
 
       {error ? <Alert severity="error" sx={{ mb: 1.5 }}>{error}</Alert> : null}
 
-      <TableContainer
-        component={Paper}
-        sx={{
-          borderRadius: 2,
-          border: "1px solid",
-          borderColor: "divider",
-          bgcolor: "background.paper",
-        }}
+      {viewMode === "table" ? (
+        <TableContainer
+          component={Paper}
+          sx={{
+            borderRadius: 2,
+            border: "1px solid",
+            borderColor: "divider",
+            bgcolor: "background.paper",
+          }}
       >
         <Table>
           <TableHead>
@@ -670,13 +828,14 @@ function Applications() {
               <TableCell sx={tableHeaderSx}>Applied</TableCell>
               <TableCell sx={tableHeaderSx}>Income</TableCell>
               <TableCell sx={tableHeaderSx}>Status</TableCell>
+              <TableCell sx={tableHeaderSx}>Screening</TableCell>
               <TableCell sx={tableHeaderSx} align="right">Actions</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
             {loading ? (
               <TableRow>
-                <TableCell colSpan={6} sx={{ borderBottom: "none", py: 8 }}>
+                <TableCell colSpan={7} sx={{ borderBottom: "none", py: 8 }}>
                   <Box sx={{ display: "grid", placeItems: "center" }}>
                     <CircularProgress size={24} />
                   </Box>
@@ -684,7 +843,7 @@ function Applications() {
               </TableRow>
             ) : filtered.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={6} sx={{ borderBottom: "none", py: 8 }}>
+                <TableCell colSpan={7} sx={{ borderBottom: "none", py: 8 }}>
                   <EmptyState
                     icon={<DescriptionIcon />}
                     title="No applications yet"
@@ -700,6 +859,7 @@ function Applications() {
             {!loading &&
               filtered.map((application) => {
                 const ratio = ratioMeta(application.monthly_income, getUnitMeta(application).rentAmount);
+                const screeningStatus = getScreeningStatus(application);
                 return (
                   <TableRow
                     key={application.id}
@@ -722,7 +882,11 @@ function Applications() {
                       <Typography sx={{ fontWeight: 600 }}>{getApplicantName(application)}</Typography>
                       <Typography sx={{ color: MUTED, fontSize: "0.75rem" }}>{application.email || "-"}</Typography>
                     </TableCell>
-                    <TableCell>{unitLabel(application)}</TableCell>
+                    <TableCell>
+                      <Typography variant="body2" sx={{ color: "text.primary" }}>
+                        {unitLabel(application)}
+                      </Typography>
+                    </TableCell>
                     <TableCell>
                       <Typography>{formatDate(application.created_at)}</Typography>
                       <Typography sx={{ color: MUTED, fontSize: "0.75rem" }}>{formatRelative(application.created_at)}</Typography>
@@ -735,6 +899,77 @@ function Applications() {
                     </TableCell>
                     <TableCell>
                       <Chip size="small" label={titleCase(application.status)} sx={statusChipStyle(application.status)} />
+                      {application.status === "approved" && application.lease_id ? (
+                        <Chip
+                          size="small"
+                          label="Lease →"
+                          variant="outlined"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            navigate(`/leases/${application.lease_id}/edit`);
+                          }}
+                          sx={{
+                            ml: 0.5,
+                            fontSize: "0.65rem",
+                            height: 20,
+                            cursor: "pointer",
+                            borderColor: "#7C5CFC",
+                            color: "#7C5CFC",
+                          }}
+                        />
+                      ) : null}
+                      {application.screening_id ? (
+                        <Chip
+                          size="small"
+                          label="Screening"
+                          variant="outlined"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            navigate(`/screenings/${application.screening_id}`);
+                          }}
+                          sx={{
+                            ml: 0.5,
+                            fontSize: "0.65rem",
+                            height: 20,
+                            cursor: "pointer",
+                            borderColor: "divider",
+                            color: "text.secondary",
+                          }}
+                        />
+                      ) : null}
+                    </TableCell>
+                    <TableCell>
+                      {!screeningStatus.hasScreeningData ? (
+                        <Typography sx={{ color: "text.disabled", fontSize: 12, fontStyle: "italic" }}>
+                          —
+                        </Typography>
+                      ) : screeningStatus.isComplete ? (
+                        <Chip
+                          size="small"
+                          label="Complete"
+                          sx={{
+                            height: 20,
+                            fontSize: "0.65rem",
+                            bgcolor: "rgba(39,202,64,0.12)",
+                            color: "#27ca40",
+                          }}
+                        />
+                      ) : (
+                        <Box sx={{ display: "flex", flexDirection: "column", gap: 0.3 }}>
+                          <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
+                            <Box sx={{ width: 6, height: 6, borderRadius: "50%", bgcolor: screeningStatus.creditDone ? "#27ca40" : "#ff9800" }} />
+                            <Typography sx={{ fontSize: 11, color: "text.secondary" }}>Credit</Typography>
+                          </Box>
+                          <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
+                            <Box sx={{ width: 6, height: 6, borderRadius: "50%", bgcolor: screeningStatus.backgroundDone ? "#27ca40" : "#ff9800" }} />
+                            <Typography sx={{ fontSize: 11, color: "text.secondary" }}>Background</Typography>
+                          </Box>
+                          <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
+                            <Box sx={{ width: 6, height: 6, borderRadius: "50%", bgcolor: screeningStatus.consentDone ? "#27ca40" : "#ff9800" }} />
+                            <Typography sx={{ fontSize: 11, color: "text.secondary" }}>Consent</Typography>
+                          </Box>
+                        </Box>
+                      )}
                     </TableCell>
                     <TableCell align="right" onClick={(event) => event.stopPropagation()}>
                       <Box sx={{ display: "inline-flex", alignItems: "center", gap: 0.4 }}>
@@ -788,6 +1023,102 @@ function Applications() {
           </TableBody>
         </Table>
       </TableContainer>
+      ) : (
+        <Box
+          sx={{
+            display: "flex",
+            gap: 2,
+            overflowX: "auto",
+            pb: 2,
+            minHeight: 500,
+          }}
+        >
+          {loading ? (
+            <Box sx={{ borderRadius: 2, border: "1px solid", borderColor: "divider", backgroundColor: "background.paper", minHeight: 500, flex: 1, display: "grid", placeItems: "center" }}>
+              <CircularProgress size={24} />
+            </Box>
+          ) : (
+            kanbanColumns.map((column) => (
+              <Box
+                key={column.key}
+                sx={{
+                  minWidth: 280,
+                  maxWidth: 320,
+                  flex: "1 1 280px",
+                  display: "flex",
+                  flexDirection: "column",
+                }}
+              >
+                <Box
+                  sx={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    mb: 1.5,
+                    px: 0.5,
+                  }}
+                >
+                  <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                    <Box sx={{ width: 8, height: 8, borderRadius: "50%", backgroundColor: column.color }} />
+                    <Typography
+                      sx={{
+                        fontWeight: 600,
+                        fontSize: 13,
+                        color: "text.primary",
+                        textTransform: "uppercase",
+                        letterSpacing: "0.04em",
+                      }}
+                    >
+                      {column.label}
+                    </Typography>
+                  </Box>
+                  <Chip
+                    size="small"
+                    label={column.items.length}
+                    sx={{
+                      height: 20,
+                      fontSize: "0.7rem",
+                      backgroundColor: "action.hover",
+                      color: "text.secondary",
+                    }}
+                  />
+                </Box>
+
+                <Box
+                  sx={{
+                    flex: 1,
+                    backgroundColor: (theme) => (theme.palette.mode === "dark" ? "rgba(255,255,255,0.02)" : "rgba(0,0,0,0.02)"),
+                    borderRadius: 2,
+                    border: "1px solid",
+                    borderColor: "divider",
+                    p: 1,
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 1,
+                    overflowY: "auto",
+                    maxHeight: 600,
+                  }}
+                >
+                  {column.items.map((application) => (
+                    <KanbanCard
+                      key={application.id}
+                      application={application}
+                      onView={openDrawer}
+                      onApprove={handleApprove}
+                      onDeny={handleDeny}
+                    />
+                  ))}
+                  {column.items.length === 0 && (
+                    <Typography sx={{ color: "text.disabled", fontSize: 12, textAlign: "center", py: 4 }}>
+                      No applications
+                    </Typography>
+                  )}
+                </Box>
+              </Box>
+            ))
+          )}
+        </Box>
+      )}
 
       <Menu
         anchorEl={menuAnchor}
@@ -844,7 +1175,7 @@ function Applications() {
         onClose={closeDrawer}
         PaperProps={{
           sx: {
-            width: { xs: "100%", md: "550px" },
+            width: { xs: "100%", md: "600px" },
             backgroundColor: "background.paper",
             p: 0,
           },
@@ -1026,4 +1357,8 @@ function Applications() {
 }
 
 export default Applications;
+
+
+
+
 

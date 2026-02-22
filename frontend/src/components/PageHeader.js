@@ -14,7 +14,16 @@ function toSafeText(value) {
   }
 }
 
-function PageHeader({ title, subtitle, actions = null }) {
+function PageHeader({
+  title,
+  subtitle,
+  actions = null,
+  titleTypographyProps = {},
+  subtitleTypographyProps = {},
+}) {
+  const { sx: titleTypographySx = {}, ...titleTypographyRest } = titleTypographyProps;
+  const { sx: subtitleTypographySx = {}, ...subtitleTypographyRest } =
+    subtitleTypographyProps;
   const safeTitle = toSafeText(title);
   const safeSubtitle = toSafeText(subtitle);
   return (
@@ -30,11 +39,29 @@ function PageHeader({ title, subtitle, actions = null }) {
       }}
     >
       <Box>
-        <Typography variant="h4" sx={{ fontWeight: 700, fontSize: { xs: "1.15rem", sm: "1.25rem" }, lineHeight: 1.2 }}>
+        <Typography
+          variant="h4"
+          sx={{
+            fontWeight: 700,
+            fontSize: { xs: "1.15rem", sm: "1.25rem" },
+            lineHeight: 1.2,
+            ...titleTypographySx,
+          }}
+          {...titleTypographyRest}
+        >
           {safeTitle}
         </Typography>
         {safeSubtitle ? (
-          <Typography variant="body2" color="text.secondary" sx={{ fontSize: "0.75rem", mt: 0.2 }}>
+          <Typography
+            variant="body2"
+            color="text.secondary"
+            sx={{
+              fontSize: "0.75rem",
+              mt: 0.2,
+              ...subtitleTypographySx,
+            }}
+            {...subtitleTypographyRest}
+          >
             {safeSubtitle}
           </Typography>
         ) : null}

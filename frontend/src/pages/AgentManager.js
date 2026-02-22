@@ -114,18 +114,6 @@ const SCAN_FREQUENCY_OPTIONS = [
   { value: "daily", label: "Once daily" },
 ];
 
-const SKILL_FILTER_OPTIONS = [
-  { value: "all", label: "All" },
-  { value: "primitives", label: "Primitives" },
-  { value: "industry", label: "Industry" },
-  { value: "collections", label: "Collections", channelColor: CHANNEL_COLORS.collections },
-  { value: "leasing", label: "Leasing", channelColor: CHANNEL_COLORS.leasing },
-  { value: "maintenance", label: "Maintenance", channelColor: CHANNEL_COLORS.maintenance },
-  { value: "bookkeeping", label: "Bookkeeping", channelColor: CHANNEL_COLORS.bookkeeping },
-  { value: "compliance", label: "Compliance", channelColor: CHANNEL_COLORS.compliance },
-  { value: "marketing", label: "Marketing", channelColor: CHANNEL_COLORS.marketing },
-];
-
 const CHANNEL_DESCRIPTIONS = {
   collections: "Review late payment follow ups and collection flow.",
   leasing: "Review lease changes and tenant onboarding tasks.",
@@ -401,7 +389,8 @@ function AgentManager() {
   const [activityLog, setActivityLog] = useState([]);
   const [activityLoading, setActivityLoading] = useState(false);
   const [activityFilter, setActivityFilter] = useState("all");
-  const [skillFilter, setSkillFilter] = useState("all");
+  const [skillChannelFilter, setSkillChannelFilter] = useState("all");
+  const [skillTypeFilter, setSkillTypeFilter] = useState("all");
 
   const channelOrder = useMemo(() => {
     return AGENT_CHANNEL_OPTIONS.reduce((acc, option, index) => {
@@ -415,17 +404,20 @@ function AgentManager() {
   }, [skillsData]);
 
   const filteredSkills = useMemo(() => {
-    if (skillFilter === "all") {
-      return allSkills;
+    let result = allSkills;
+
+    if (skillTypeFilter === "primitive") {
+      result = result.filter((skill) => `${skill?.type || ""}`.trim() === "primitive");
+    } else if (skillTypeFilter === "industry") {
+      result = result.filter((skill) => `${skill?.type || ""}`.trim() === "industry");
     }
-    if (skillFilter === "primitives") {
-      return allSkills.filter((skill) => `${skill?.type || ""}`.trim() === "primitive");
+
+    if (skillChannelFilter !== "all") {
+      result = result.filter((skill) => Array.isArray(skill?.channels) && skill.channels.includes(skillChannelFilter));
     }
-    if (skillFilter === "industry") {
-      return allSkills.filter((skill) => `${skill?.type || ""}`.trim() === "industry");
-    }
-    return allSkills.filter((skill) => Array.isArray(skill?.channels) && skill.channels.includes(skillFilter));
-  }, [allSkills, skillFilter]);
+
+    return result;
+  }, [allSkills, skillChannelFilter, skillTypeFilter]);
 
   const groupedSkills = useMemo(() => {
     const groups = {};
@@ -440,6 +432,7 @@ function AgentManager() {
   }, [filteredSkills]);
 
   const totalCatalogSkills = Array.isArray(allSkills) ? allSkills.length : 0;
+  const hasActiveSkillFilter = skillChannelFilter !== "all" || skillTypeFilter !== "all";
 
   const getDefaultSkillsForChannel = (channel) => {
     const normalized = normalizeAgentChannelValue(channel);
@@ -1125,39 +1118,92 @@ function AgentManager() {
         </>
       ) : activeTab === 1 ? (
         <Box>
-          <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.8, mb: 1 }}>
-            {SKILL_FILTER_OPTIONS.map((option) => {
-              const isActive = skillFilter === option.value;
-              const isChannel = Boolean(option.channelColor);
-              return (
-                <Chip
-                  key={option.value}
-                  size="small"
-                  clickable
-                  onClick={() => setSkillFilter(option.value)}
-                  sx={{
-                    fontSize: "0.72rem", fontWeight: 600, borderRadius: "6px",
-                    bgcolor: isActive ? "#7C5CFC" : "background.paper",
-                    color: isActive ? "#fff" : "text.secondary",
-                    border: isActive ? "none" : 1,
-                    borderColor: isActive ? "transparent" : "divider",
-                    "&:hover": { bgcolor: isActive ? "#6a4de0" : "action.hover" },
-                  }}
-                  label={
-                    isChannel ? (
-                      <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-                        <Box sx={{ width: 6, height: 6, borderRadius: "50%", bgcolor: option.channelColor }} />
-                        {option.label}
-                      </Box>
-                    ) : option.label
-                  }
-                />
-              );
-            })}
+          <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, mb: 2 }}>
+            <FormControl size="small" sx={{ minWidth: 160 }}>
+              <InputLabel id="skill-channel-filter-label">Channel</InputLabel>
+              <Select
+                labelId="skill-channel-filter-label"
+                label="Channel"
+                value={skillChannelFilter}
+                onChange={(e) => setSkillChannelFilter(e.target.value)}
+                sx={{
+                  fontSize: "0.82rem",
+                  borderRadius: "8px",
+                  "& .MuiSelect-select": { py: 0.9 },
+                }}
+              >
+                <MenuItem value="all">
+                  <Typography sx={{ fontSize: "0.82rem" }}>All Channels</Typography>
+                </MenuItem>
+                {AGENT_CHANNEL_OPTIONS.map((option) => (
+                  <MenuItem key={option.value} value={option.value}>
+                    <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                      <Box
+                        sx={{
+                          width: 8,
+                          height: 8,
+                          borderRadius: "50%",
+                          bgcolor: CHANNEL_COLORS[option.value] || "#9ca3af",
+                          flexShrink: 0,
+                        }}
+                      />
+                      <Typography sx={{ fontSize: "0.82rem" }}>{option.label}</Typography>
+                    </Box>
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+
+            <FormControl size="small" sx={{ minWidth: 140 }}>
+              <InputLabel id="skill-type-filter-label">Type</InputLabel>
+              <Select
+                labelId="skill-type-filter-label"
+                label="Type"
+                value={skillTypeFilter}
+                onChange={(e) => setSkillTypeFilter(e.target.value)}
+                sx={{
+                  fontSize: "0.82rem",
+                  borderRadius: "8px",
+                  "& .MuiSelect-select": { py: 0.9 },
+                }}
+              >
+                <MenuItem value="all">
+                  <Typography sx={{ fontSize: "0.82rem" }}>All Types</Typography>
+                </MenuItem>
+                <MenuItem value="primitive">
+                  <Typography sx={{ fontSize: "0.82rem" }}>Primitive</Typography>
+                </MenuItem>
+                <MenuItem value="industry">
+                  <Typography sx={{ fontSize: "0.82rem" }}>Industry</Typography>
+                </MenuItem>
+              </Select>
+            </FormControl>
+
+            {hasActiveSkillFilter && (
+              <Button
+                size="small"
+                onClick={() => {
+                  setSkillChannelFilter("all");
+                  setSkillTypeFilter("all");
+                }}
+                sx={{
+                  textTransform: "none",
+                  fontSize: "0.75rem",
+                  fontWeight: 600,
+                  color: "text.secondary",
+                  minWidth: "auto",
+                  px: 1,
+                  "&:hover": { color: "text.primary" },
+                }}
+              >
+                Clear filters
+              </Button>
+            )}
+
+            <Typography sx={{ fontSize: "0.72rem", color: "text.disabled", ml: "auto" }}>
+              Showing {filteredSkills.length} of {totalCatalogSkills} skills
+            </Typography>
           </Box>
-          <Typography sx={{ fontSize: "0.72rem", color: "text.disabled", mt: 1, mb: 2 }}>
-            Showing {filteredSkills.length} of {totalCatalogSkills} skills
-          </Typography>
 
           {groupedSkills.length === 0 ? (
             <Box sx={{ py: 2, color: "text.disabled", fontSize: "0.78rem" }}>No skills match this filter.</Box>
@@ -1198,18 +1244,20 @@ function AgentManager() {
                             {skill.name}
                           </Typography>
                         </Box>
-                        <Chip
-                          label="Coming Soon"
-                          size="small"
-                          sx={{
-                            height: 18,
-                            fontSize: "0.58rem",
-                            fontWeight: 600,
-                            bgcolor: "action.hover",
-                            color: "text.disabled",
-                            flexShrink: 0,
-                          }}
-                        />
+                          {isComingSoon && (
+                            <Chip
+                              label="Coming Soon"
+                              size="small"
+                              sx={{
+                                height: 18,
+                                fontSize: "0.58rem",
+                                fontWeight: 600,
+                                bgcolor: "action.hover",
+                                color: "text.disabled",
+                                flexShrink: 0,
+                              }}
+                            />
+                          )}
                       </Box>
                       <Typography
                         sx={{

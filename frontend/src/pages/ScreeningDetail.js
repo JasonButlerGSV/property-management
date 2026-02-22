@@ -61,7 +61,7 @@ const recommendationSx = (recommendation, theme) => ({
 });
 
 function ScreeningDetail() {
-  const { role } = useUser();
+  const { role, isLandlord } = useUser();
   const { id } = useParams();
   const [screening, setScreening] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -86,12 +86,12 @@ function ScreeningDetail() {
         setLoading(false);
       }
     };
-    if (role === "admin") {
+    if (isLandlord) {
       load();
     } else {
       setLoading(false);
     }
-  }, [id, role]);
+  }, [id, role, isLandlord]);
 
   const incomeThreshold = useMemo(() => {
     if (!activeLease?.monthly_rent) {
@@ -107,7 +107,7 @@ function ScreeningDetail() {
     return Number(screening.monthly_income) >= incomeThreshold;
   }, [incomeThreshold, screening?.monthly_income]);
 
-  if (role !== "admin") {
+  if (!isLandlord) {
     return (
       <Paper sx={{ p: 2, bgcolor: "background.paper" }}>
         <Typography sx={{ fontSize: 13, color: "text.secondary" }}>

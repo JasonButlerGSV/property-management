@@ -1,4 +1,4 @@
-﻿import ArrowForwardIosIcon from "@mui/icons-material/ArrowForwardIos";
+import ArrowForwardIosIcon from "@mui/icons-material/ArrowForwardIos";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import CloseIcon from "@mui/icons-material/Close";
@@ -111,7 +111,7 @@ const getPropertyAndUnit = (screening) => {
   }
   if (property) return property;
   if (unit) return `Unit ${unit}`;
-  return "—";
+  return "–";
 };
 
 const getConsentStatusMeta = (value) => {
@@ -187,7 +187,7 @@ function TabPanel({ value, index, children }) {
 
 function ScreeningList() {
   const navigate = useNavigate();
-  const { role } = useUser();
+  const { role, isLandlord } = useUser();
 
   const [screenings, setScreenings] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -219,12 +219,12 @@ function ScreeningList() {
   }, []);
 
   useEffect(() => {
-    if (role === "admin") {
+    if (isLandlord) {
       loadScreenings();
     } else {
       setLoading(false);
     }
-  }, [role, loadScreenings]);
+  }, [role, isLandlord, loadScreenings]);
 
   const showSnackbar = useCallback((message, severity = "success") => {
     setSnackbar({ open: true, message, severity });
@@ -477,7 +477,7 @@ function ScreeningList() {
     }
   };
 
-  if (role !== "admin") {
+  if (!isLandlord) {
     return (
       <Paper sx={{ p: 2, bgcolor: "background.paper" }}>
         <Typography sx={{ fontSize: 13, color: "text.secondary" }}>
@@ -769,7 +769,7 @@ function ScreeningList() {
         onClose={handleCloseDrawer}
         PaperProps={{
           sx: {
-            width: { xs: "100%", md: 550 },
+            width: { xs: "100%", md: 600 },
             backgroundColor: "background.paper",
             borderLeft: "1px solid",
             borderColor: "divider",
@@ -1151,6 +1151,7 @@ function ScreeningList() {
 }
 
 export default ScreeningList;
+
 
 
 

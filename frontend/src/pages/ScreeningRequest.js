@@ -9,7 +9,7 @@ import { alpha } from "@mui/material/styles";
 
 function ScreeningRequest() {
   const navigate = useNavigate();
-  const { role } = useUser();
+  const { role, isLandlord } = useUser();
   const theme = useTheme();
   const [tenant, setTenant] = useState("");
   const [tenants, setTenants] = useState([]);
@@ -35,12 +35,12 @@ function ScreeningRequest() {
         setLoading(false);
       }
     };
-    if (role === "admin") {
+    if (isLandlord) {
       loadTenants();
     } else {
       setLoading(false);
     }
-  }, [role]);
+  }, [role, isLandlord]);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -98,7 +98,7 @@ function ScreeningRequest() {
     }
   };
 
-  if (role !== "admin") {
+  if (!isLandlord) {
     return (
       <Paper sx={{ p: 2, bgcolor: "background.paper" }}>
         <Typography sx={{ fontSize: 13, color: "text.secondary" }}>

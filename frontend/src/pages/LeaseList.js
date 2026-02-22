@@ -35,8 +35,6 @@ import {
   Tab,
   Tabs,
   TextField,
-  ToggleButton,
-  ToggleButtonGroup,
   Tooltip,
   Typography,
   useMediaQuery,
@@ -83,7 +81,15 @@ const STEP_LABELS = [
   "Landlord Signed",
   "Lease Active",
 ];
-const STATUS_OPTIONS = ["all", "active", "pending", "expired", "terminated"];
+const STATUS_FILTER_OPTIONS = [
+  { value: "all", label: "All Statuses" },
+  { value: "active", label: "Active" },
+  { value: "pending", label: "Pending" },
+  { value: "draft", label: "Draft" },
+  { value: "expiring60", label: "Expiring Soon" },
+  { value: "expired", label: "Expired" },
+  { value: "terminated", label: "Terminated" },
+];
 const SORT_OPTIONS = [
   { value: "newest", label: "Newest first" },
   { value: "oldest", label: "Oldest first" },
@@ -263,7 +269,7 @@ function expirationMeta(lease) {
   const status = resolveLeaseStatus(lease);
   const endDate = parseDate(lease.end_date);
   if (!endDate || !["active", "pending_signature", "draft"].includes(status)) {
-    return { label: status === "active" ? "�" : "�", color: MUTED };
+    return { label: status === "active" ? "–" : "–", color: MUTED };
   }
 
   const days = parseDaysUntil(lease.end_date);
@@ -342,7 +348,6 @@ function LeaseList() {
   const [propertyFilter, setPropertyFilter] = useState("all");
   const [sortOption, setSortOption] = useState("newest");
   const [showExpiringOnly, setShowExpiringOnly] = useState(false);
-  const [leaseQuickFilter, setLeaseQuickFilter] = useState("all");
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedId, setSelectedId] = useState(null);
@@ -426,6 +431,7 @@ function LeaseList() {
         _unit: unit,
         _propertyName: propertyName,
         _unitNumber: unit.unit_number || "",
+        _applicationId: lease.application || lease.application_id,
         _tenantDisplayName: `${tenant.first_name || ""} ${tenant.last_name || ""}`.trim() || `Tenant #${tenant.id || lease.tenant || "-"}`,
         _tenantEmail: tenant.email || "-",
         _status: status,
@@ -451,7 +457,17 @@ function LeaseList() {
 
     if (statusFilter !== "all") {
       result = result.filter((lease) => {
-        if (statusFilter === "pending") return ["pending_signature", "draft"].includes(lease._status);
+        if (statusFilter === "pending") return lease._status === "pending_signature";
+        if (statusFilter === "draft") return lease._status === "draft";
+        if (statusFilter === "expiring60") {
+          const days = parseDaysUntil(lease.end_date);
+          return (
+            lease._status === "active" &&
+            Number.isFinite(days) &&
+            days >= 0 &&
+            days <= 60
+          );
+        }
         return lease._status === statusFilter;
       });
     }
@@ -464,18 +480,6 @@ function LeaseList() {
       result = result.filter((lease) => {
         const days = parseDaysUntil(lease.end_date);
         return lease._status === "active" && Number.isFinite(days) && days <= 30;
-      });
-    }
-
-    if (leaseQuickFilter === "expiring60") {
-      result = result.filter((lease) => {
-        const days = parseDaysUntil(lease.end_date);
-        return (
-          lease._status === "active" &&
-          Number.isFinite(days) &&
-          days >= 0 &&
-          days <= 60
-        );
       });
     }
 
@@ -509,7 +513,7 @@ function LeaseList() {
     }
 
     return result;
-  }, [enriched, statusFilter, propertyFilter, showExpiringOnly, leaseQuickFilter, search, sortOption]);
+  }, [enriched, statusFilter, propertyFilter, showExpiringOnly, search, sortOption]);
 
   const filteredLeaseIds = filtered.map((lease) => lease.id);
   const allFilteredSelected =
@@ -579,25 +583,22 @@ function LeaseList() {
     if (!filter || filter === "all") {
       setStatusFilter("all");
       setShowExpiringOnly(false);
-      setLeaseQuickFilter("all");
       return;
     }
     if (filter === "active") {
       setStatusFilter("active");
       setShowExpiringOnly(false);
-      setLeaseQuickFilter("all");
       return;
     }
     if (filter === "pending") {
       setStatusFilter("pending");
       setShowExpiringOnly(false);
-      setLeaseQuickFilter("all");
       return;
     }
     if (filter === "expiring60") {
-      setStatusFilter("all");
+      setStatusFilter("expiring60");
       setShowExpiringOnly(false);
-      setLeaseQuickFilter("expiring60");
+      return;
     }
   };
 
@@ -721,7 +722,7 @@ function LeaseList() {
     }
     if (lease.tenant_signature) return "Awaiting landlord signature.";
     if (lease.signature_status === "sent" || lease.signature_status === "viewed") {
-      return `Awaiting tenant signature � sent ${formatDate(lease.updated_at)}`;
+      return `Awaiting tenant signature – sent ${formatDate(lease.updated_at)}`;
     }
     if (lease.lease_document) return "Lease document generated; awaiting tenant signing.";
     return "Draft lease not yet generated.";
@@ -822,7 +823,7 @@ function LeaseList() {
       setActionLoading(`sign-${lease.id}`);
       await landlordSignLease(lease.id, { signature });
       await loadData();
-      showSnackbar("Lease signed by landlord � now active");
+      showSnackbar("Lease signed by landlord – now active");
     } catch {
       showSnackbar("Unable to sign lease as landlord", "error");
     } finally {
@@ -1075,9 +1076,9 @@ function LeaseList() {
         ? { text: "Sent for tenant signing", date: selectedLease.updated_at }
         : null,
       selectedLease.tenant_signature ? { text: "Tenant signed", date: selectedLease.tenant_signed_date } : null,
-      selectedLease.landlord_signature ? { text: "Landlord signed � lease active", date: selectedLease.landlord_signed_date } : null,
+      selectedLease.landlord_signature ? { text: "Landlord signed – lease active", date: selectedLease.landlord_signed_date } : null,
       ...selectedLeasePayments.slice(0, 2).map((payment) => ({
-        text: `Payment received � ${formatCurrency(payment.amount)}`,
+        text: `Payment received – ${formatCurrency(payment.amount)}`,
         date: payment.payment_date,
       })),
       selectedLease._status === "active" && isExpiringSoon(selectedLease, 30)
@@ -1152,11 +1153,10 @@ function LeaseList() {
               size="small"
               variant="outlined"
               sx={{ borderColor: "warning.main", color: "warning.main" }}
-              onClick={() => {
-                setLeaseQuickFilter("all");
-                setShowExpiringOnly((value) => !value);
-              }}
-            >
+                onClick={() => {
+                  setShowExpiringOnly((value) => !value);
+                }}
+              >
               View Expiring
             </Button>
           </Box>
@@ -1188,52 +1188,18 @@ function LeaseList() {
                 ),
               }}
             />
-            <ToggleButtonGroup
+            <Select
               size="small"
               value={statusFilter}
-              exclusive
-              onChange={(event, value) => {
-                if (!value) return;
-                setStatusFilter(value);
-                  setLeaseQuickFilter("all");
-                }}
-              sx={{
-                display: "flex",
-                flexWrap: "nowrap",
-                overflowX: "auto",
-                "& .MuiToggleButton-root": {
-                  textTransform: "none",
-                  color: MUTED,
-                  minWidth: 76,
-                  px: 1.2,
-                  py: 0.4,
-                  whiteSpace: "nowrap",
-                  borderColor: "divider",
-                },
-                "& .MuiToggleButton-root.Mui-selected": {
-                  color: "text.primary",
-                  backgroundColor: "rgba(124,58,237,0.2)",
-                  borderColor: "rgba(124,58,237,0.45)",
-                },
-              }}
+              onChange={(event) => setStatusFilter(event.target.value)}
+              sx={{ minWidth: 180 }}
             >
-              {STATUS_OPTIONS.map((status) => (
-                <ToggleButton
-                  key={status}
-                  value={status}
-                >
-                  {status === "all"
-                    ? "All"
-                    : status === "active"
-                      ? "Active"
-                      : status === "pending"
-                        ? "Pending"
-                        : status === "expired"
-                          ? "Expired"
-                          : "Terminated"}
-                </ToggleButton>
+              {STATUS_FILTER_OPTIONS.map((option) => (
+                <MenuItem value={option.value} key={option.value}>
+                  {option.label}
+                </MenuItem>
               ))}
-            </ToggleButtonGroup>
+            </Select>
 
             <Select
               size="small"
@@ -1339,13 +1305,13 @@ function LeaseList() {
                         sx={{ color: "text.secondary" }}
                       />
                    </TableCell>
-                   <TableCell sx={tableHeaderSx}>Property � Unit</TableCell>
+                   <TableCell sx={tableHeaderSx}>Property · Unit</TableCell>
                    <TableCell sx={tableHeaderSx}>Tenant</TableCell>
                    <TableCell sx={{ ...tableHeaderSx, display: { xs: "none", md: "table-cell" } }}>Term</TableCell>
                    <TableCell sx={tableHeaderSx}>Rent</TableCell>
-                   <TableCell sx={tableHeaderSx}>Status</TableCell>
-                   <TableCell sx={tableHeaderSx}>Renewal</TableCell>
-                   <TableCell sx={{ ...tableHeaderSx, display: { xs: "none", md: "table-cell" } }}>Expiration</TableCell>
+                    <TableCell sx={{ ...tableHeaderSx, display: { xs: "none", md: "table-cell" } }}>Expiration</TableCell>
+                    <TableCell sx={tableHeaderSx}>Status</TableCell>
+                    <TableCell sx={tableHeaderSx}>Renewal</TableCell>
                    <TableCell sx={{ ...tableHeaderSx, textAlign: "right" }}>Actions</TableCell>
                  </TableRow>
                </TableHead>
@@ -1397,13 +1363,32 @@ function LeaseList() {
                         >
                           {lease._tenantDisplayName ? lease._tenantEmail : "Unassigned"}
                         </Typography>
+                        {lease._applicationId ? (
+                          <Chip
+                            size="small"
+                            label="From Application"
+                            variant="outlined"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              navigate(`/applications/${lease._applicationId}`);
+                            }}
+                            sx={{
+                              mt: 0.3,
+                              fontSize: "0.65rem",
+                              height: 18,
+                              cursor: "pointer",
+                              borderColor: "divider",
+                              color: "text.secondary",
+                            }}
+                          />
+                        ) : null}
                       </TableCell>
                       <TableCell sx={{ display: { xs: "none", md: "table-cell" } }}>
                           <Typography variant="body2" sx={{ color: "text.primary", fontWeight: 600 }}>
-                            {formatMonthYear(lease.start_date)}  �  {formatMonthYear(lease.end_date)}
+                            {formatMonthYear(lease.start_date)} – {formatMonthYear(lease.end_date)}
                           </Typography>
                           <Typography variant="caption" sx={{ color: MUTED }}>
-                            {term || "�"}
+                            {term || "–"}
                           </Typography>
                         </TableCell>
                       <TableCell>
@@ -1414,16 +1399,16 @@ function LeaseList() {
                           (~{formatCurrency(Number(lease.monthly_rent || 0) * 12)}/yr)
                         </Typography>
                       </TableCell>
-                      <TableCell>{statusChip(lease)}</TableCell>
-                      <TableCell>{renewalChip(lease)}</TableCell>
-                      <TableCell sx={{ display: { xs: "none", md: "table-cell" } }}>
+                       <TableCell sx={{ display: { xs: "none", md: "table-cell" } }}>
                           <Box sx={{ display: "inline-flex", alignItems: "center", gap: 0.7, color: expiration.color }}>
                             {expiration.icon}
                             <Typography variant="body2" sx={{ color: expiration.color, lineHeight: 1.4 }}>
                               {expiration.label}
                             </Typography>
                           </Box>
-                      </TableCell>
+                        </TableCell>
+                       <TableCell>{statusChip(lease)}</TableCell>
+                       <TableCell>{renewalChip(lease)}</TableCell>
                       <TableCell align="right">
                           <Box
                             sx={{
@@ -1529,7 +1514,7 @@ function LeaseList() {
         onClose={closeDrawer}
         PaperProps={{
           sx: {
-            width: { xs: "100%", md: 640 },
+            width: { xs: "100%", md: 600 },
             backgroundColor: "background.paper",
             color: "text.primary",
             borderLeft: "1px solid",
@@ -1640,7 +1625,7 @@ function LeaseList() {
                     { label: "End Date", value: formatDate(selectedLease.end_date) },
                     {
                       label: "Lease Term",
-                      value: monthDiff(selectedLease.start_date, selectedLease.end_date) || "—",
+                      value: monthDiff(selectedLease.start_date, selectedLease.end_date) || "–",
                     },
                     { label: "Created", value: formatDate(selectedLease.created_at) },
                     { label: "Status", value: selectedLease._statusMeta.label },
@@ -2080,4 +2065,8 @@ function LeaseList() {
 }
 
 export default LeaseList;
+
+
+
+
 

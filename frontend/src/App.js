@@ -465,6 +465,7 @@ function AppContent() {
                 <Route path="/listings" element={<MyListings />} />
                 <Route path="/syndication" element={<SyndicationDashboard />} />
                 <Route path="/agents" element={<AgentManager />} />
+                <Route path="/agent-manager" element={<AgentManager />} />
                 <Route path="/vendors" element={<Vendors />} />
                 <Route path="/screening" element={<Navigate to="/screenings" replace />} />
                 <Route path="/screenings" element={<ScreeningList />} />

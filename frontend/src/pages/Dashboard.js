@@ -29,7 +29,7 @@ import {
 } from "@mui/material";
 import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
 import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
-import AddRoundedIcon from "@mui/icons-material/AddRounded";
+import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 import SmartToyIcon from "@mui/icons-material/SmartToy";
 import { useNavigate } from "react-router-dom";
 import {
@@ -3461,94 +3461,96 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
         {profilesLoading ? (
           <Typography className="dashboard-agent-loading">Loading agent channels...</Typography>
         ) : (
-          <Box className="dashboard-agent-grid">
-            {activeAgentChannels.map((agent) => {
-              const pendingTasks = getChannelTaskCount(agent);
-              const IconComponent = agent?.icon || SmartToyIcon;
-              const lastScan = agent?.lastScanAt;
-              const cardKey = agent?.id || `${agent?.label || "agent"}-${agent?.channelValue}`;
-              const isActive = Boolean(agent?.is_active);
-              const isScanning = Boolean(agent?.id && channelBusy[agent.id]);
-              const isSelected = justActivatedChannel === agent?.id;
-              const cardClass = [
-                "dashboard-agent-card",
-                !isActive ? "offline" : "",
-                isScanning ? "scanning" : "",
-                isSelected ? "selected" : "",
-              ]
-                .filter(Boolean)
-                .join(" ");
+          <>
+            <Box className="dashboard-agent-grid">
+              {activeAgentChannels.map((agent) => {
+                const pendingTasks = getChannelTaskCount(agent);
+                const IconComponent = agent?.icon || SmartToyIcon;
+                const lastScan = agent?.lastScanAt;
+                const cardKey = agent?.id || `${agent?.label || "agent"}-${agent?.channelValue}`;
+                const isActive = Boolean(agent?.is_active);
+                const isScanning = Boolean(agent?.id && channelBusy[agent.id]);
+                const isSelected = justActivatedChannel === agent?.id;
+                const cardClass = [
+                  "dashboard-agent-card",
+                  !isActive ? "offline" : "",
+                  isScanning ? "scanning" : "",
+                  isSelected ? "selected" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ");
 
-              const iconColor = agent?.color || "currentColor";
+                const iconColor = agent?.color || "currentColor";
 
-              return (
-                <Box key={cardKey} className={cardClass} role="button">
-                  <Box className="dashboard-agent-card-top">
-                    <span
-                      className="dashboard-agent-card-icon"
-                      style={{ color: iconColor }}
-                      aria-hidden="true"
-                    >
-                      <IconComponent
-                        size={13}
-                        style={{ width: 13, height: 13, color: iconColor }}
+                return (
+                  <Box key={cardKey} className={cardClass} role="button">
+                    <Box className="dashboard-agent-card-top">
+                      <span
+                        className="dashboard-agent-card-icon"
+                        style={{ color: iconColor }}
+                        aria-hidden="true"
+                      >
+                        <IconComponent
+                          size={13}
+                          style={{ width: 13, height: 13, color: iconColor }}
+                        />
+                      </span>
+                      <span>{agent?.label || "Agent"}</span>
+                      {agent?.ai_enhanced ? <span className="task-ai-badge">AI</span> : null}
+                      <span className="agent-pending-badge">{pendingTasks}</span>
+                      <button
+                        type="button"
+                        className={`dashboard-agent-toggle${isActive ? " on" : ""}`}
+                        onClick={() => handleToggleAgent(agent?.profile || agent)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            handleToggleAgent(agent?.profile || agent);
+                          }
+                        }}
+                        disabled={Boolean(isScanning)}
+                        aria-pressed={isActive}
+                        aria-label={`Toggle ${agent?.label || "agent"} channel`}
+                      >
+                        <span className="dashboard-agent-toggle-knob" />
+                      </button>
+                    </Box>
+
+                    <p className="agent-card-summary">
+                      {agent?.summary || "No description."}
+                    </p>
+                    <Box className="agent-card-status">
+                      <span
+                        className={`agent-status-dot ${isActive ? "pulse" : ""}`}
+                        aria-hidden="true"
                       />
-                    </span>
-                    <span>{agent?.label || "Agent"}</span>
-                    {agent?.ai_enhanced ? <span className="task-ai-badge">AI</span> : null}
-                    <span className="agent-pending-badge">{pendingTasks}</span>
-                    <button
-                      type="button"
-                      className={`dashboard-agent-toggle${isActive ? " on" : ""}`}
-                      onClick={() => handleToggleAgent(agent?.profile || agent)}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter" || event.key === " ") {
-                          event.preventDefault();
-                          handleToggleAgent(agent?.profile || agent);
-                        }
-                      }}
-                      disabled={Boolean(isScanning)}
-                      aria-pressed={isActive}
-                      aria-label={`Toggle ${agent?.label || "agent"} channel`}
-                    >
-                      <span className="dashboard-agent-toggle-knob" />
-                    </button>
+                      <span>
+                        Last scan: {lastScan ? formatRelativeTime(lastScan, Date.now()) : "Never"}
+                      </span>
+                    </Box>
                   </Box>
-
-                  <p className="agent-card-summary">
-                    {agent?.summary || "No description."}
-                  </p>
-                  <Box className="agent-card-status">
-                    <span
-                      className={`agent-status-dot ${isActive ? "pulse" : ""}`}
-                      aria-hidden="true"
-                    />
-                    <span>
-                      Last scan: {lastScan ? formatRelativeTime(lastScan, Date.now()) : "Never"}
-                    </span>
-                  </Box>
-                </Box>
-              );
-            })}
-
-            <Box
-              className="dashboard-agent-card dashboard-agent-card-new"
-              role="button"
-              tabIndex={0}
-              onClick={() => {
-                navigate("/agents");
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  navigate("/agents");
-                }
-              }}
-            >
-              <AddRoundedIcon className="dashboard-agent-card-new-plus" />
-              <Typography className="dashboard-agent-card-new-label">New Agent</Typography>
+                );
+              })}
             </Box>
-          </Box>
+            <Box sx={{ display: "flex", justifyContent: "flex-end", mt: 1.5 }}>
+              <Typography
+                onClick={() => navigate("/agents")}
+                sx={{
+                  fontSize: "0.75rem",
+                  fontWeight: 600,
+                  color: "#7C5CFC",
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 0.5,
+                  "&:hover": { textDecoration: "underline" },
+                }}
+              >
+                Manage Agents
+                <ArrowForwardIcon sx={{ fontSize: 14 }} />
+              </Typography>
+            </Box>
+          </>
         )}
       </Paper>
 

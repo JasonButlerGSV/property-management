@@ -128,10 +128,10 @@ function LeaseSigning() {
       <Box sx={{ minHeight: "100vh", py: 4, px: 2, bgcolor: "background.default", color: "text.primary" }}>
        <Paper sx={{ maxWidth: 980, mx: "auto", p: { xs: 2, md: 3 }, border: "1px solid", borderColor: "divider" }}>
         <Typography variant="h4" sx={{ mb: 0.2, fontWeight: 700 }}>
-          Tenant Screening Authorization
+          Lease Agreement Review
         </Typography>
         <Typography sx={{ color: "text.secondary", mb: 2 }}>
-          Please review and sign the lease agreement.
+          Review the terms below and sign to finalize your lease.
         </Typography>
 
         <Typography sx={{ fontWeight: 700, fontSize: 20, mb: 0.4 }}>

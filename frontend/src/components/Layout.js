@@ -171,7 +171,7 @@ const AI_AGENTS_GROUP = {
   key: "aiAgents",
   label: "AI Agents",
   headerIcon: <SmartToyIcon />,
-  path: "/agent-manager",
+  path: "/agents",
 };
 
 const FS_OPERATIONS_GROUP = {
@@ -254,7 +254,7 @@ const getSectionTitle = (pathname, isFS = false) => {
   const leasing = ["/applications", "/screening", "/leases"];
   const operations = ["/tenants", "/maintenance", "/documents", "/templates", "/messages", "/vendors", "/my-maintenance"];
   const finance = ["/payments", "/bills", "/accounting", "/banking"];
-  const aiAgents = ["/agent-manager"];
+  const aiAgents = ["/agents"];
 
   if (pathname === "/dashboard") return "Dashboard";
   if (aiAgents.some((path) => pathname.startsWith(path))) return "AI Agents";
