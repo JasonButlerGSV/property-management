@@ -646,9 +646,21 @@ function SyndicationDashboard() {
 
     if (activePlatforms.length === 0) {
       return (
-        <Alert severity="info">
-          Add a channel above to load syndication controls.
-        </Alert>
+        <Box sx={{ py: 6, textAlign: "center" }}>
+          <Typography
+            sx={{
+              fontSize: "0.9rem",
+              fontWeight: 600,
+              color: "text.secondary",
+              mb: 0.5,
+            }}
+          >
+            No syndication channels configured
+          </Typography>
+          <Typography sx={{ fontSize: "0.78rem", color: "text.disabled" }}>
+            Click "+ Channel" above to connect Zillow, Realtor.com, Craigslist, or other listing platforms.
+          </Typography>
+        </Box>
       );
     }
 
@@ -835,16 +847,16 @@ function SyndicationDashboard() {
                 setIsAddingChannel(true);
               }}
               sx={{
-                padding: "2px 10px",
-                minWidth: 0,
-                minHeight: 22,
-                height: 22,
-                borderRadius: 20,
-                borderStyle: "dashed",
-                color: "text.secondary",
+                fontSize: "0.78rem",
+                fontWeight: 600,
+                color: "#7C5CFC",
+                borderColor: "#7C5CFC",
+                borderRadius: "8px",
                 textTransform: "none",
-                borderColor: "rgba(148,163,184,0.3)",
-                fontSize: 11,
+                "&:hover": {
+                  borderColor: "#7C5CFC",
+                  bgcolor: "rgba(124, 92, 252, 0.06)",
+                },
               }}
             >
               + Channel
@@ -1439,112 +1451,89 @@ function SyndicationDashboard() {
         gap: 0,
       }}
     >
-      <PageHeader
-        title="Syndication"
-        subtitle="Distribute and monitor listings across channels."
-        titleTypographyProps={{ sx: { fontSize: "18px", fontWeight: 700 } }}
-        subtitleTypographyProps={{
-          sx: { fontSize: "12px", color: "#94a3b8" },
-        }}
-        actions={
-          <Box sx={{ display: "flex", gap: 1, alignItems: "center" }}>
-            <Button
-              variant="outlined"
-              size="small"
-              onClick={handleCopyFeedUrl}
-              startIcon={<ContentCopyIcon />}
-              sx={{
-                fontSize: "11px",
-                padding: "5px 10px",
-                minHeight: "unset",
-              }}
-            >
-              Copy Feed URL
-            </Button>
-            <IconButton
-              size="small"
-              onClick={() => setFeedSettingsOpen((current) => !current)}
-              title="Feed Settings"
-              sx={{ width: 28, height: 28 }}
-            >
-              <SettingsIcon />
-            </IconButton>
-          </Box>
-        }
-      />
-
+      <Box sx={{ mb: 2 }}>
+        <PageHeader
+          title="Syndication"
+          subtitle="Distribute and monitor listings across channels."
+          titleTypographyProps={{ sx: { fontSize: "1.25rem", fontWeight: 700 } }}
+          subtitleTypographyProps={{
+            sx: { fontSize: "0.85rem", color: "text.secondary" },
+          }}
+          actions={
+            <Box sx={{ display: "flex", gap: 1, alignItems: "center", ml: "auto" }}>
+              <Button
+                variant="outlined"
+                size="small"
+                onClick={handleCopyFeedUrl}
+                startIcon={<ContentCopyIcon />}
+                sx={{
+                  fontSize: "11px",
+                  padding: "5px 10px",
+                  minHeight: "unset",
+                }}
+              >
+                Copy Feed URL
+              </Button>
+              <IconButton
+                size="small"
+                onClick={() => setFeedSettingsOpen((current) => !current)}
+                title="Feed Settings"
+                sx={{ width: 28, height: 28 }}
+              >
+                <SettingsIcon />
+              </IconButton>
+            </Box>
+          }
+        />
+      </Box>
       <Box
         sx={{
           display: "flex",
           gap: "10px",
           alignItems: "center",
-          height: "30px",
-          maxHeight: "30px",
-          marginTop: "12px",
-          marginBottom: "6px",
         }}
       >
         <Box
           sx={{
-            display: "inline-flex",
-            borderRadius: "6px",
-            border: "1px solid rgba(148,163,184,0.18)",
-            overflow: "hidden",
-            flexShrink: 0,
-            height: 30,
-            maxHeight: 30,
+            display: "flex",
+            gap: 0,
+            borderBottom: 1,
+            borderColor: "divider",
+            mb: 2.5,
           }}
         >
-          <Button
-            variant="text"
-            onClick={() => setTab(0)}
-            sx={{
-              border: "none",
-              backgroundColor: tab === 0 ? "#7C3AED" : "transparent",
-              color: tab === 0 ? "#fff" : "#64748b",
-              fontSize: 11,
-              fontWeight: 600,
-              padding: "5px 16px",
-              textTransform: "none",
-              cursor: "pointer",
-              transition: "all 0.15s",
-              minHeight: 30,
-              height: 30,
-              maxHeight: 30,
-            }}
-          >
-            Matrix
-          </Button>
-          <Button
-            variant="text"
-            onClick={() => setTab(1)}
-            sx={{
-              border: "none",
-              backgroundColor: tab === 1 ? "#7C3AED" : "transparent",
-              color: tab === 1 ? "#fff" : "#64748b",
-              fontSize: 11,
-              fontWeight: 600,
-              padding: "5px 16px",
-              textTransform: "none",
-              cursor: "pointer",
-              transition: "all 0.15s",
-              minHeight: 30,
-              height: 30,
-              maxHeight: 30,
-            }}
-          >
-            Analytics
-          </Button>
+          {[
+            { label: "Matrix", value: 0 },
+            { label: "Analytics", value: 1 },
+          ].map((t) => (
+            <Box
+              key={t.value}
+              onClick={() => setTab(t.value)}
+              sx={{
+                px: 2.5,
+                py: 1.2,
+                cursor: "pointer",
+                borderBottom:
+                  tab === t.value ? "2px solid #7C5CFC" : "2px solid transparent",
+                mb: "-1px",
+                transition: "all 0.15s",
+                display: "flex",
+                alignItems: "center",
+                gap: 0.6,
+              }}
+            >
+              <Typography
+                sx={{
+                  fontSize: "0.85rem",
+                  fontWeight: tab === t.value ? 700 : 500,
+                  color: tab === t.value ? "#7C5CFC" : "text.disabled",
+                }}
+              >
+                {t.label}
+              </Typography>
+            </Box>
+          ))}
         </Box>
-
-        <Box
-          sx={{
-            width: 1,
-            height: 20,
-            background: "rgba(148,163,184,0.18)",
-            flexShrink: 0,
-          }}
-        />
 
           <TextField
             select
