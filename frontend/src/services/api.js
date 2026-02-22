@@ -190,6 +190,14 @@ export const provideAgentTaskInput = (id, input) =>
   api.post(`agent/tasks/${id}/provide-input/`, { input });
 export const getAgentTaskSummary = () => api.get("agent/tasks/summary/");
 export const runAgentSkill = (id) => api.post(`agent/skills/${id}/run/`);
+export const getCustomSkills = () => api.get("/agent/custom-skills/");
+export const getCustomSkill = (id) => api.get(`/agent/custom-skills/${id}/`);
+export const createCustomSkill = (data) => api.post("/agent/custom-skills/", data);
+export const updateCustomSkill = (id, data) => api.patch(`/agent/custom-skills/${id}/`, data);
+export const deleteCustomSkill = (id) => api.delete(`/agent/custom-skills/${id}/`);
+export const getSkillVariables = () => api.get("/agent/custom-skills/variables/");
+export const getSkillEntities = () => api.get("/agent/custom-skills/entities/");
+export const getAgentActivityLog = (params = {}) => api.get("/agent/activity-log/", { params });
 
 export const getLeads = (params = {}) => api.get("leads/", { params });
 export const getLead = (id) => api.get(`leads/${id}/`);
@@ -200,6 +208,7 @@ export const addLeadActivity = (id, data) => api.post(`leads/${id}/add_activity/
 export const scheduleTour = (id, data) => api.post(`leads/${id}/schedule_tour/`, data);
 export const completeTour = (id, data) => api.post(`leads/${id}/complete_tour/`, data);
 export const markLeadLost = (id, data) => api.post(`leads/${id}/mark_lost/`, data);
+export const sendLeadEmail = (id, data) => api.post(`leads/${id}/send-email/`, data);
 export const convertLeadToApplication = (id) => api.post(`leads/${id}/convert_to_application/`);
 export const getLeadSummary = () => api.get("leads/summary/");
 export const getLeadPipeline = () => api.get("leads/pipeline/");
@@ -666,6 +675,30 @@ export const getListings = (params = {}) => api.get("listings/", { params });
 export const getListingBySlug = (slug) => api.get(`listings/${slug}/`);
 export const submitListingApplication = (slug, data) =>
   api.post(`listings/${slug}/apply/`, data);
+export const uploadListingPhoto = (unitId, file, caption = "") => {
+  const formData = new FormData();
+  formData.append("unit", unitId);
+  formData.append("image", file);
+  if (caption) formData.append("caption", caption);
+  return api.post("listing-photos/", formData, {
+    headers: { "Content-Type": "multipart/form-data" },
+  });
+};
+export const getListingPhotos = (unitId) => api.get(`listing-photos/?unit=${unitId}`);
+export const deleteListingPhoto = (photoId) => api.delete(`listing-photos/${photoId}/`);
+
+export const getPropertyPhotos = (propertyId) => api.get(`/property-photos/?property=${propertyId}`);
+export const uploadPropertyPhoto = (propertyId, file, caption = "", isPrimary = false) => {
+  const formData = new FormData();
+  formData.append("property", propertyId);
+  formData.append("image", file);
+  if (caption) formData.append("caption", caption);
+  if (isPrimary) formData.append("is_primary", "true");
+  return api.post("/property-photos/", formData, {
+    headers: { "Content-Type": "multipart/form-data" },
+  });
+};
+export const deletePropertyPhoto = (photoId) => api.delete(`/property-photos/${photoId}/`);
 
 export const getBlogPosts = (params) => api.get("blog/", { params });
 export const getBlogPost = (slug) => api.get(`blog/${slug}/`);

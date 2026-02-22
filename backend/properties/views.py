@@ -61,6 +61,8 @@ from .mixins import (
 )
 from .models import (
     AccountingCategory,
+    Lead,
+    LeadActivity,
     BankAccount,
     ImportedTransaction,
     ClassificationRule,
@@ -98,6 +100,8 @@ from .models import (
     AgentProfile,
     AIUsageLog,
     CustomSkill,
+    ListingPhoto,
+    PropertyPhoto,
 )
 from .permissions import (
     CanAccessAccounting,
@@ -127,6 +131,8 @@ from .serializers import (
     RentLedgerEntrySerializer,
     TransactionSerializer,
     UserSummarySerializer,
+    ListingPhotoSerializer,
+    PropertyPhotoSerializer,
     PublicUnitListingSerializer,
     RentalApplicationSerializer,
     RentalApplicationPublicSerializer,
@@ -150,6 +156,7 @@ from .serializers import (
     ClassificationRuleSerializer,
     AgentProfileSerializer,
     CustomSkillSerializer,
+    LeadDetailSerializer,
 )
 from .signals import recalculate_lease_balances
 from .utils import (
@@ -2994,7 +3001,7 @@ class UnitViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
     serializer_class = UnitSerializer
 
     def get_queryset(self):
-        queryset = super().get_queryset()
+        queryset = super().get_queryset().select_related("property")
         property_id = self.request.query_params.get("property_id")
         is_listed = self.request.query_params.get("is_listed")
         if property_id:
@@ -3044,6 +3051,56 @@ class TenantViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
         if self.action in {"list", "retrieve"}:
             return [IsAuthenticated()]
         return [IsAuthenticated(), IsManagerOrAbove(), IsNotReadOnly()]
+
+
+class ListingPhotoViewSet(viewsets.ModelViewSet):
+    serializer_class = ListingPhotoSerializer
+    parser_classes = [MultiPartParser, FormParser]
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        org = resolve_request_organization(self.request)
+        if not org:
+            return ListingPhoto.objects.none()
+        qs = ListingPhoto.objects.filter(organization=org)
+        unit_id = self.request.query_params.get("unit")
+        if unit_id:
+            qs = qs.filter(unit_id=unit_id)
+        return qs
+
+    def perform_create(self, serializer):
+        org = resolve_request_organization(self.request)
+        serializer.save(organization=org)
+
+    def perform_destroy(self, instance):
+        if instance.image:
+            instance.image.delete(save=False)
+        instance.delete()
+
+
+class PropertyPhotoViewSet(viewsets.ModelViewSet):
+    serializer_class = PropertyPhotoSerializer
+    parser_classes = [MultiPartParser, FormParser]
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        org = resolve_request_organization(self.request)
+        if not org:
+            return PropertyPhoto.objects.none()
+        qs = PropertyPhoto.objects.filter(organization=org)
+        property_id = self.request.query_params.get("property")
+        if property_id:
+            qs = qs.filter(property_id=property_id)
+        return qs
+
+    def perform_create(self, serializer):
+        org = resolve_request_organization(self.request)
+        serializer.save(organization=org)
+
+    def perform_destroy(self, instance):
+        if instance.image:
+            instance.image.delete(save=False)
+        instance.delete()
 
 
 class LeaseViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
@@ -4531,6 +4588,90 @@ class ScreeningConsentPublicView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
+
+class LeadSendEmailView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk=None):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response(
+                {"detail": "No organization assigned to this user."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        lead = Lead.objects.filter(pk=pk, organization=organization).first()
+        if not lead:
+            return Response(
+                {"detail": "Lead not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        subject = (request.data.get("subject") or "").strip()
+        body = (request.data.get("body") or "").strip()
+        if not subject or not body:
+            return Response(
+                {"error": "Subject and body are required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if not lead.email:
+            return Response(
+                {"error": "Lead has no email address."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        user = request.user
+        from_name = (f"{user.first_name} {user.last_name}".strip() or user.username)
+        organization_name = organization.name if organization else ""
+        from_email = (
+            settings.DEFAULT_FROM_EMAIL
+            or getattr(settings, "EMAIL_HOST_USER", "")
+            or "noreply@onyx-pm.com"
+        )
+
+        html_body = (
+            '<div style="font-family: -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, sans-serif; '
+            'max-width: 600px; margin: 0 auto;">'
+            f"<div style=\"padding: 20px;\">{body.replace(chr(10), '<br>')}</div>"
+            '<div style="padding: 15px 20px; border-top: 1px solid #e5e7eb; color: #6b7280; '
+            f'font-size: 13px;"><p style="margin: 0;">{from_name}</p>'
+            + (f'<p style="margin: 4px 0 0;">{organization_name}</p>' if organization_name else "")
+            + "</div></div>"
+        )
+
+        now = timezone.now()
+        try:
+            send_mail(
+                subject=subject,
+                message=body,
+                from_email=from_email,
+                recipient_list=[lead.email],
+                html_message=html_body,
+                fail_silently=False,
+            )
+        except Exception as exc:
+            return Response(
+                {"error": f"Failed to send email: {exc}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+        LeadActivity.objects.create(
+            lead=lead,
+            activity_type=LeadActivity.ACTIVITY_TYPE_EMAIL_SENT,
+            description=f"Email sent: {subject}",
+            subject=subject,
+            body=body,
+            created_by=request.user,
+        )
+
+        lead.last_activity_at = now
+        lead.last_contacted_at = now
+        lead.updated_at = now
+        lead.save(update_fields=["last_activity_at", "last_contacted_at", "updated_at"])
+
+        return Response(LeadDetailSerializer(lead).data, status=status.HTTP_200_OK)
 
 
 class DocumentViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):

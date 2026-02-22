@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib.auth.models import User
 from datetime import date
 from decimal import Decimal
@@ -176,6 +177,30 @@ class Property(models.Model):
         return f"{self.name} ({self.city}, {self.state})"
 
 
+class PropertyPhoto(models.Model):
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.CASCADE,
+        related_name="property_photos",
+    )
+    property = models.ForeignKey(
+        Property,
+        on_delete=models.CASCADE,
+        related_name="photos",
+    )
+    image = models.ImageField(upload_to="property_photos/%Y/%m/")
+    caption = models.CharField(max_length=200, blank=True)
+    sort_order = models.IntegerField(default=0)
+    is_primary = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-is_primary", "sort_order", "created_at"]
+
+    def __str__(self):
+        return f"Photo for {self.property.name} - {self.image.name}"
+
+
 class Unit(models.Model):
     property = models.ForeignKey(
         Property, on_delete=models.CASCADE, related_name="units"
@@ -298,6 +323,29 @@ class ListingSyndication(models.Model):
 
     def __str__(self):
         return f"{self.unit} -> {self.get_platform_display()} ({self.status})"
+
+
+class ListingPhoto(models.Model):
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.CASCADE,
+        related_name="listing_photos",
+    )
+    unit = models.ForeignKey(
+        Unit,
+        on_delete=models.CASCADE,
+        related_name="uploaded_photos",
+    )
+    image = models.ImageField(upload_to="listing_photos/%Y/%m/")
+    caption = models.CharField(max_length=200, blank=True)
+    sort_order = models.IntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["sort_order", "created_at"]
+
+    def __str__(self):
+        return f"Photo for Unit {self.unit_id} - {self.image.name}"
 
 
 class Tenant(models.Model):
@@ -2695,12 +2743,21 @@ class AgentTask(models.Model):
     skill = models.ForeignKey(
         AgentSkill, on_delete=models.SET_NULL, null=True, blank=True, related_name="tasks"
     )
+    custom_skill = models.ForeignKey(
+        "CustomSkill",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="agent_tasks",
+    )
     title = models.CharField(max_length=255)
     description = models.TextField(blank=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="pending")
     priority = models.CharField(max_length=20, choices=PRIORITY_CHOICES, default="medium")
     proposed_action = models.JSONField(default=dict, blank=True)
     suggested_actions = models.JSONField(default=list, blank=True)
+    skill_snapshot = models.JSONField(default=dict, blank=True)
+    executed_action = models.JSONField(default=dict, blank=True)
     metadata = models.JSONField(default=dict, blank=True)
     result = models.JSONField(default=dict, blank=True)
     input_prompt = models.TextField(blank=True)
@@ -2720,6 +2777,34 @@ class AgentTask(models.Model):
 
     def __str__(self):
         return f"[{self.status}] {self.title}"
+
+
+class AgentActivityLog(models.Model):
+    EVENT_TYPES = [
+        ("scan_started", "Scan Started"),
+        ("scan_completed", "Scan Completed"),
+        ("task_created", "Task Created"),
+        ("action_executed", "Action Executed"),
+        ("action_failed", "Action Failed"),
+        ("skill_triggered", "Skill Triggered"),
+    ]
+
+    organization = models.ForeignKey(
+        Organization, on_delete=models.CASCADE, related_name="agent_activity_logs"
+    )
+    event_type = models.CharField(max_length=50)
+    actor = models.CharField(max_length=100, blank=True)
+    target_type = models.CharField(max_length=50, blank=True)
+    target_id = models.CharField(max_length=50, blank=True)
+    metadata = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["organization", "created_at"]),
+            models.Index(fields=["organization", "event_type"]),
+        ]
 
 
 class AgentChatMessage(models.Model):
@@ -2846,6 +2931,20 @@ class CustomSkill(models.Model):
         ("send_sms", "Send SMS"),
     ]
 
+    TRIGGER_TYPES = [
+        ("scan", "Scan"),
+        ("schedule", "Schedule"),
+        ("event", "Event"),
+        ("manual", "Manual"),
+    ]
+
+    PRIORITY_CHOICES = [
+        ("low", "Low"),
+        ("medium", "Medium"),
+        ("high", "High"),
+        ("ai_decide", "AI Decide"),
+    ]
+
     organization = models.ForeignKey(
         Organization, on_delete=models.CASCADE, related_name="custom_skills"
     )
@@ -2854,6 +2953,7 @@ class CustomSkill(models.Model):
         help_text="Display name, e.g. 'Send Late Rent Reminder'",
     )
     key = models.SlugField(max_length=100)
+    slug = models.SlugField(max_length=120)
     template_type = models.CharField(max_length=50, choices=SKILL_TEMPLATES)
     description = models.TextField(blank=True, help_text="What this skill does")
     configuration = models.JSONField(
@@ -2864,15 +2964,32 @@ class CustomSkill(models.Model):
             "delay days, target status, etc."
         ),
     )
+    icon_color = models.CharField(max_length=20, default="#7C5CFC", blank=True)
+    trigger_type = models.CharField(max_length=20, default="scan", choices=TRIGGER_TYPES)
+    trigger_conditions = models.JSONField(default=dict, blank=True)
+    trigger_schedule = models.CharField(max_length=100, blank=True, default="")
+    prompt_template = models.TextField(blank=True, default="")
+    suggested_actions = models.JSONField(default=list, blank=True)
+    default_priority = models.CharField(
+        max_length=20, default="medium", choices=PRIORITY_CHOICES
+    )
+    output_chips = models.JSONField(default=list, blank=True)
+    recommendation_template = models.TextField(blank=True, default="")
     is_active = models.BooleanField(default=True)
+    is_stock = models.BooleanField(default=False)
+    version = models.PositiveIntegerField(default=1)
     created_by = models.ForeignKey(
-        "auth.User", on_delete=models.SET_NULL, null=True, blank=True
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="created_skills",
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        unique_together = [("organization", "key")]
+        unique_together = [("organization", "key"), ("organization", "slug")]
         ordering = ["name"]
 
     def __str__(self):

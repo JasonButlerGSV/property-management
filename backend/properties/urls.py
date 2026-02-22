@@ -67,6 +67,7 @@ from .views import (
     ImportedTransactionViewSet,
     ScreeningRequestViewSet,
     ScreeningConsentPublicView,
+    LeadSendEmailView,
     LeaseSigningPublicView,
     VerifyEmailView,
     ResendVerificationView,
@@ -95,8 +96,9 @@ from .views import (
     sitemap_xml_view,
     AgentProfileViewSet,
     AIUsageSummaryView,
-    CustomSkillViewSet,
     SkillsLibraryView,
+    ListingPhotoViewSet,
+    PropertyPhotoViewSet,
 )
 from .auth_views import (
     PasswordResetConfirmView,
@@ -128,6 +130,10 @@ from .ai_views import AiChatView
 from .agent_views import (
     AgentChatHistoryView,
     AgentChatView,
+    AgentActivityLogView,
+    CustomSkillEntitiesView,
+    CustomSkillVariablesView,
+    CustomSkillViewSet,
     AgentSkillListView,
     AgentSkillRunView,
     AgentTaskApproveView,
@@ -200,7 +206,9 @@ router.register("fs/pricebook/items", PricebookItemViewSet, basename="fs-pricebo
 router.register("fs/estimates", EstimateViewSet, basename="fs-estimate")
 router.register("fs/service-agreements", ServiceAgreementViewSet, basename="service-agreement")
 router.register(r"agent-profiles", AgentProfileViewSet, basename="agent-profiles")
-router.register(r"custom-skills", CustomSkillViewSet, basename="custom-skills")
+router.register(r"agent/custom-skills", CustomSkillViewSet, basename="custom-skill")
+router.register(r"listing-photos", ListingPhotoViewSet, basename="listing-photo")
+router.register("property-photos", PropertyPhotoViewSet, basename="property-photo")
 
 urlpatterns = [
     path(
@@ -394,6 +402,11 @@ urlpatterns = [
         "screening/consent/<str:token>/",
         ScreeningConsentPublicView.as_view(),
         name="screening-consent",
+    ),
+    path(
+        "leads/<int:pk>/send-email/",
+        LeadSendEmailView.as_view(),
+        name="lead-send-email",
     ),
     path(
         "lease/sign/<str:token>/",
@@ -661,6 +674,21 @@ urlpatterns = [
     ),
     path("agent/skills/", AgentSkillListView.as_view(), name="agent-skill-list-compat"),
     path("agent/skills/<int:pk>/run/", AgentSkillRunView.as_view(), name="agent-skill-run-compat"),
+    path(
+        "api/agent/custom-skills/variables/",
+        CustomSkillVariablesView.as_view(),
+        name="custom-skill-variables",
+    ),
+    path(
+        "api/agent/custom-skills/entities/",
+        CustomSkillEntitiesView.as_view(),
+        name="custom-skill-entities",
+    ),
+    path(
+        "api/agent/activity-log/",
+        AgentActivityLogView.as_view(),
+        name="agent-activity-log",
+    ),
     path("agent/skills-library/", SkillsLibraryView.as_view(), name="skills-library"),
     path(
         "fs/estimates/public/<str:token>/",

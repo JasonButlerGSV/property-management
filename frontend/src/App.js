@@ -107,6 +107,7 @@ const SPAboutPage = React.lazy(() => import("./pages/SPAboutPage"));
 const SPRegisterPage = React.lazy(() => import("./pages/SPRegisterPage"));
 const TermsOfService = React.lazy(() => import("./pages/TermsOfService"));
 const PrivacyPolicy = React.lazy(() => import("./pages/PrivacyPolicy"));
+const AgentManager = React.lazy(() => import("./pages/AgentManager"));
 
 const PM_LIGHT_PRIMARY = "#7c3aed";
 const PM_DARK_PRIMARY = "#7c5cfc";
@@ -463,6 +464,7 @@ function AppContent() {
                 <Route path="/tenants/:id/edit" element={<TenantForm />} />
                 <Route path="/listings" element={<MyListings />} />
                 <Route path="/syndication" element={<SyndicationDashboard />} />
+                <Route path="/agents" element={<AgentManager />} />
                 <Route path="/vendors" element={<Vendors />} />
                 <Route path="/screening" element={<Navigate to="/screenings" replace />} />
                 <Route path="/screenings" element={<ScreeningList />} />

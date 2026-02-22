@@ -1,7 +1,8 @@
-import { useLocation, useNavigate } from "react-router-dom";
+﻿import { useLocation, useNavigate } from "react-router-dom";
 import { useEffect, useMemo, useState } from "react";
 import {
   Alert,
+  alpha,
   Box,
   Button,
   Checkbox,
@@ -16,16 +17,16 @@ import {
   Drawer,
   FormControlLabel,
   IconButton,
-  InputAdornment,
   MenuItem,
   Snackbar,
   Stack,
   TextField,
   Typography,
 } from "@mui/material";
-import AddRoundedIcon from "@mui/icons-material/AddRounded";
+import AddIcon from "@mui/icons-material/Add";
 import ArrowBack from "@mui/icons-material/ArrowBack";
 import CloseIcon from "@mui/icons-material/Close";
+import AddPhotoAlternateIcon from "@mui/icons-material/AddPhotoAlternate";
 import DeleteIcon from "@mui/icons-material/Delete";
 import EditIcon from "@mui/icons-material/Edit";
 import HomeWorkIcon from "@mui/icons-material/HomeWork";
@@ -36,8 +37,11 @@ import {
   extractList,
   getLeases,
   getProperties,
+  getPropertyPhotos,
   getTenants,
   getUnits,
+  uploadPropertyPhoto,
+  deletePropertyPhoto,
   updateUnit,
 } from "../services/api";
 import { useUser } from "../services/userContext";
@@ -45,6 +49,266 @@ import { useUser } from "../services/userContext";
 const BASIC_UNIT_LIMIT = 10;
 const BASIC_UNITS_BANNER_THRESHOLD = 8;
 const BASIC_UNITS_BANNER_STORAGE_KEY = "property-basic-unit-limit-banner-dismissed";
+const PROPERTY_TYPES = ["All Types", "Single Family", "Multifamily", "Commercial", "Self Storage", "Short-Term Rental"];
+const TYPE_BADGE_COLORS = {
+  "Single Family": "rgba(16,185,129,0.85)",
+  "Multifamily": "rgba(59,130,246,0.85)",
+  "Commercial": "rgba(168,85,247,0.85)",
+  "Self Storage": "rgba(245,158,11,0.85)",
+  "Short-Term Rental": "rgba(236,72,153,0.85)",
+  "Residential": "rgba(16,185,129,0.85)",
+};
+
+const RESIDENCE_TYPE_FIELDS = ["unit_count", "unitCount", "total_units", "totalUnits", "units_count", "number_of_units"];
+const VACANT_COUNT_FIELDS = [
+  "vacant_count",
+  "vacantCount",
+  "vacant_units",
+  "vacantUnits",
+  "vacant_units_count",
+  "vacantUnitsCount",
+];
+const OCCUPIED_COUNT_FIELDS = [
+  "occupied_count",
+  "occupiedCount",
+  "occupied_units",
+  "occupiedUnits",
+  "occupied_units_count",
+  "occupiedUnitsCount",
+];
+
+function toFiniteNumber(value) {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) return null;
+  return numeric;
+}
+
+function getPropertyTypeLabel(property) {
+  return property?.property_type || property?.type || property?.category || property?.propertyType || "Residential";
+}
+
+function getPropertyUnitCount(property) {
+  if (Array.isArray(property?.units)) {
+    return property.units.length;
+  }
+
+  const raw = RESIDENCE_TYPE_FIELDS.map((field) => toFiniteNumber(property?.[field])).find((value) => value !== null);
+  if (raw === null || raw === undefined) {
+    return 0;
+  }
+
+  return Math.max(0, raw);
+}
+
+function getPropertyVacantCount(property) {
+  if (Array.isArray(property?.units)) {
+    return property.units.filter((unit) => unit?.is_available).length;
+  }
+
+  const raw = VACANT_COUNT_FIELDS.map((field) => toFiniteNumber(property?.[field])).find((value) => value !== null);
+  if (raw === null || raw === undefined) {
+    return null;
+  }
+
+  return Math.max(0, raw);
+}
+
+function getPropertyOccupiedCount(property) {
+  const raw = OCCUPIED_COUNT_FIELDS.map((field) => toFiniteNumber(property?.[field])).find((value) => value !== null);
+  if (raw === null || raw === undefined) {
+    return null;
+  }
+
+  return Math.max(0, raw);
+}
+
+function getPropertyOccupancyFromRecord(property) {
+  const unitCount = getPropertyUnitCount(property);
+
+  if (Array.isArray(property?.units)) {
+    const vacantCount = property.units.filter((unit) => unit?.is_available).length;
+    const occupiedCount = Math.max(unitCount - vacantCount, 0);
+    const occupancyPct = unitCount > 0 ? Math.round((occupiedCount / unitCount) * 100) : 0;
+    return { unitCount, occupiedCount, vacantCount, occupancyPct };
+  }
+
+  const vacantFromRecord = getPropertyVacantCount(property);
+  const occupiedFromRecord = getPropertyOccupiedCount(property);
+
+  let occupiedCount = occupiedFromRecord;
+  let vacantCount = vacantFromRecord;
+
+  if (occupiedCount === null && vacantCount !== null && unitCount > 0) {
+    occupiedCount = Math.max(unitCount - vacantCount, 0);
+  } else if (vacantCount === null && occupiedCount !== null && unitCount > 0) {
+    vacantCount = Math.max(unitCount - occupiedCount, 0);
+  } else if (occupiedCount === null && vacantCount === null) {
+    occupiedCount = 0;
+    vacantCount = 0;
+  }
+
+  const cappedOccupied = unitCount > 0 ? Math.min(occupiedCount, unitCount) : occupiedCount;
+  const cappedVacant = unitCount > 0 ? Math.min(vacantCount, unitCount - cappedOccupied) : vacantCount;
+  const occupancyPct = unitCount > 0 ? Math.round((cappedOccupied / unitCount) * 100) : 0;
+
+  return {
+    unitCount,
+    occupiedCount: Math.max(cappedOccupied, 0),
+    vacantCount: Math.max(cappedVacant, 0),
+    occupancyPct,
+  };
+}
+
+const PropertyCard = ({ property, onOpen }) => {
+  const occupancy = getPropertyOccupancyFromRecord(property);
+  const { unitCount, occupiedCount, vacantCount, occupancyPct } = occupancy;
+  const propertyType = getTypeLabel(getPropertyTypeLabel(property));
+  const typeBadgeColor =
+    TYPE_BADGE_COLORS[propertyType] || TYPE_BADGE_COLORS.Residential;
+  const propertyPhoto =
+    Array.isArray(property?.photos) && property.photos.length > 0
+      ? property.photos[0]?.url || property.photos[0]?.image
+      : null;
+
+  return (
+    <Box
+      onClick={() => onOpen(property)}
+      sx={{
+        borderRadius: "12px",
+        overflow: "hidden",
+        border: 1,
+        borderColor: "divider",
+        bgcolor: "background.paper",
+        cursor: "pointer",
+        transition: "all 0.2s ease",
+        display: "flex",
+        flexDirection: "column",
+        "&:hover": {
+          borderColor: "rgba(124,92,252,0.25)",
+          transform: "translateY(-2px)",
+          boxShadow: "0 8px 24px rgba(124,92,252,0.07)",
+        },
+      }}
+    >
+      <Box sx={{ height: 130, position: "relative", overflow: "hidden" }}>
+        {propertyPhoto ? (
+          <Box
+            component="img"
+            src={propertyPhoto}
+            alt={property.name}
+            sx={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+          />
+        ) : (
+            <Box
+              sx={{
+                width: "100%",
+                height: "100%",
+                background: "linear-gradient(135deg, #667eea 0%, #764ba2 100%)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+            <HomeWorkIcon sx={{ fontSize: 28, color: "text.disabled" }} />
+          </Box>
+        )}
+        <Box
+          sx={{
+            position: "absolute",
+            top: 8,
+            left: 8,
+            fontSize: "0.625rem",
+            fontWeight: 700,
+            letterSpacing: "0.04em",
+            px: 1,
+            py: 0.25,
+            borderRadius: "4px",
+            bgcolor: typeBadgeColor,
+            color: "common.white",
+            textTransform: "uppercase",
+            backdropFilter: "blur(4px)",
+          }}
+        >
+          {propertyType}
+        </Box>
+        {vacantCount > 0 ? (
+          <Box
+            sx={{
+              position: "absolute",
+              top: 8,
+              right: 8,
+              fontSize: "0.625rem",
+              fontWeight: 700,
+              px: 1,
+              py: 0.25,
+              borderRadius: "4px",
+              bgcolor: "rgba(245,158,11,0.9)",
+              color: "common.white",
+              backdropFilter: "blur(4px)",
+            }}
+          >
+            {vacantCount} vacant
+          </Box>
+        ) : null}
+      </Box>
+
+      <Box sx={{ px: 1.8, pt: 1.5, flex: 1 }}>
+        <Typography
+          sx={{
+            fontSize: "0.875rem",
+            fontWeight: 700,
+            color: "text.primary",
+            lineHeight: 1.3,
+            mb: 0.25,
+          }}
+        >
+          {property.name}
+        </Typography>
+        <Typography sx={{ fontSize: "0.72rem", color: "text.disabled", lineHeight: 1.4 }}>
+          {formatAddress(property)}
+        </Typography>
+      </Box>
+
+      <Box sx={{ px: 1.8, pb: 1.5, pt: 1 }}>
+        <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 0.6 }}>
+          <Typography sx={{ fontSize: "0.7rem", color: "text.secondary" }}>
+            <Box component="span" sx={{ fontWeight: 700, color: "text.primary" }}>
+              {occupiedCount}
+            </Box>
+            <Box component="span" sx={{ color: "text.disabled" }}>
+              {" "}
+              / {unitCount} units
+            </Box>
+          </Typography>
+        </Box>
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1, width: "100%" }}>
+          <Box sx={{ flex: 1, height: 3, bgcolor: "action.hover", borderRadius: 4, overflow: "hidden" }}>
+            <Box
+              sx={{
+                width: `${occupancyPct}%`,
+                height: "100%",
+                borderRadius: 4,
+                bgcolor: occupancyColor(occupancyPct),
+                transition: "width 0.3s ease",
+              }}
+            />
+          </Box>
+          <Typography
+            sx={{
+              fontSize: "0.66rem",
+              fontWeight: 600,
+              minWidth: 28,
+              textAlign: "right",
+              color: occupancyColor(occupancyPct),
+            }}
+          >
+            {occupancyPct}%
+          </Typography>
+        </Box>
+      </Box>
+    </Box>
+  );
+};
 
 function formatCurrency(value) {
   const amount = Number.parseFloat(value);
@@ -98,7 +362,7 @@ function getUnitSpecs(unit) {
   if (unit?.bedrooms !== null && unit?.bedrooms !== undefined) specs.push(`${unit.bedrooms} BR`);
   if (unit?.bathrooms !== null && unit?.bathrooms !== undefined) specs.push(`${unit.bathrooms} BA`);
   if (unit?.square_feet !== null && unit?.square_feet !== undefined) specs.push(`${unit.square_feet} sqft`);
-  return specs.length > 0 ? specs.join(" � ") : "Specs coming soon";
+  return specs.length > 0 ? specs.join(" \u2022 ") : "Specs coming soon";
 }
 
 function buildUnitPayload(unit, updates = {}) {
@@ -128,8 +392,8 @@ function buildUnitPayload(unit, updates = {}) {
 }
 
 function occupancyColor(occupancyPct) {
-  if (occupancyPct === 100) return "#27ca40";
-  if (occupancyPct > 70) return "#fbbf24";
+  if (occupancyPct === 100) return "#22c55e";
+  if (occupancyPct >= 75) return "#f59e0b";
   return "#ef4444";
 }
 
@@ -144,12 +408,15 @@ function PropertyList() {
   const [actionBusy, setActionBusy] = useState(false);
   const [error, setError] = useState("");
 
-  const [searchTerm, setSearchTerm] = useState("");
-  const [typeFilter, setTypeFilter] = useState("All");
+  const [search, setSearch] = useState("");
+  const [typeFilter, setTypeFilter] = useState("All Types");
 
   const [selectedProperty, setSelectedProperty] = useState(null);
   const [selectedUnitId, setSelectedUnitId] = useState(null);
   const [drawerMode, setDrawerMode] = useState("units");
+  const [propertyPhotos, setPropertyPhotos] = useState([]);
+  const [photosLoading, setPhotosLoading] = useState(false);
+  const [photoUploading, setPhotoUploading] = useState(false);
 
   const [snackbar, setSnackbar] = useState({ open: false, message: "", severity: "success" });
   const [basicUnitsBannerDismissed, setBasicUnitsBannerDismissed] = useState(() => {
@@ -284,11 +551,11 @@ function PropertyList() {
   };
 
   const filteredProperties = useMemo(() => {
-    const normalizedFilter = normalizeType(typeFilter);
-    const query = searchTerm.trim().toLowerCase();
+    const query = search.trim().toLowerCase();
     return properties.filter((property) => {
-      if (normalizedFilter !== "all") {
-        if (normalizeType(property?.property_type) !== normalizedFilter) return false;
+      if (typeFilter !== "All Types") {
+        const propertyType = String(getPropertyTypeLabel(property)).trim().toLowerCase();
+        if (propertyType !== String(typeFilter).trim().toLowerCase()) return false;
       }
       if (!query) return true;
       const haystack = [
@@ -303,7 +570,7 @@ function PropertyList() {
         .join(" ");
       return haystack.includes(query);
     });
-  }, [properties, searchTerm, typeFilter]);
+  }, [properties, search, typeFilter]);
 
   const resolvedSelectedProperty = useMemo(() => {
     if (!selectedProperty) return null;
@@ -339,9 +606,11 @@ function PropertyList() {
     );
   }, [selectedUnitLease, tenantsById]);
 
-  const occupiedUnits = units.filter(isUnitOccupied).length;
-  const totalUnits = units.length;
-  const vacantUnits = Math.max(totalUnits - occupiedUnits, 0);
+  const totalUnits = properties.reduce((sum, property) => sum + getPropertyUnitCount(property), 0);
+  const totalVacant = properties.reduce(
+    (sum, property) => sum + getPropertyOccupancyFromRecord(property).vacantCount,
+    0
+  );
   const planRaw =
     organization?.plan_name ||
     organization?.plan?.name ||
@@ -355,42 +624,6 @@ function PropertyList() {
     lowerPlan === "basic" &&
     totalUnits >= BASIC_UNITS_BANNER_THRESHOLD &&
     !basicUnitsBannerDismissed;
-  const portfolioRevenue = units
-    .filter(isUnitOccupied)
-    .reduce((sum, unit) => sum + Number.parseFloat(unit?.rent_amount || 0), 0);
-
-  const typePillColors = {
-    all: {
-      border: "rgba(255,255,255,0.18)",
-      bg: "rgba(255,255,255,0.02)",
-      labelColor: "#fff",
-      chipColor: "default",
-    },
-    residential: {
-      border: "rgba(16,185,129,0.35)",
-      bg: "rgba(16,185,129,0.08)",
-      labelColor: "#6ee7b7",
-      chipColor: "success",
-    },
-    commercial: {
-      border: "rgba(59,130,246,0.35)",
-      bg: "rgba(59,130,246,0.08)",
-      labelColor: "#93c5fd",
-      chipColor: "info",
-    },
-  };
-
-  function getTypeTone(value) {
-    const normalized = normalizeType(value);
-    return normalized === "commercial"
-      ? typePillColors.commercial
-      : {
-          border: "rgba(16,185,129,0.25)",
-          bg: "rgba(16,185,129,0.08)",
-          labelColor: "#86efac",
-          chipColor: "success",
-        };
-  }
 
   const showSnackbar = (message, severity = "success") => {
     setSnackbar({ open: true, message, severity });
@@ -399,6 +632,22 @@ function PropertyList() {
   const handleCloseSnackbar = (_, reason) => {
     if (reason === "clickaway") return;
     setSnackbar((prev) => ({ ...prev, open: false }));
+  };
+
+  const loadPropertyPhotos = async (propertyId) => {
+    if (!propertyId) {
+      setPropertyPhotos([]);
+      return;
+    }
+    try {
+      setPhotosLoading(true);
+      const response = await getPropertyPhotos(propertyId);
+      setPropertyPhotos(Array.isArray(response.data) ? response.data : response.data?.results || []);
+    } catch (err) {
+      setPropertyPhotos([]);
+    } finally {
+      setPhotosLoading(false);
+    }
   };
 
   const dismissBasicUnitsBanner = () => {
@@ -412,12 +661,44 @@ function PropertyList() {
     setSelectedProperty(property);
     setSelectedUnitId(null);
     setDrawerMode("units");
+    loadPropertyPhotos(property?.id);
   };
 
   const closeDrawer = () => {
     setSelectedProperty(null);
     setSelectedUnitId(null);
     setDrawerMode("units");
+    setPropertyPhotos([]);
+  };
+
+  const handleUploadPropertyPhoto = async (event) => {
+    const files = Array.from(event.target.files || []);
+    if (files.length === 0 || !resolvedSelectedProperty) return;
+
+    try {
+      setPhotoUploading(true);
+      for (const file of files) {
+        await uploadPropertyPhoto(resolvedSelectedProperty.id, file);
+      }
+      showSnackbar("Photos uploaded successfully.");
+      loadPropertyPhotos(resolvedSelectedProperty.id);
+    } catch (err) {
+      showSnackbar("Failed to upload photos.", "error");
+    } finally {
+      setPhotoUploading(false);
+    }
+  };
+
+  const handleDeletePropertyPhoto = async (photoId) => {
+    try {
+      await deletePropertyPhoto(photoId);
+      setPropertyPhotos((previousPhotos) =>
+        previousPhotos.filter((photo) => photo.id !== photoId)
+      );
+      showSnackbar("Photo deleted.");
+    } catch (err) {
+      showSnackbar("Failed to delete photo.", "error");
+    }
   };
 
   const openUnitDetail = (unit, event) => {
@@ -546,59 +827,6 @@ function PropertyList() {
     }
   };
 
-  const statCards = [
-    {
-      title: "Properties",
-      value: properties.length,
-      valueColor: "#fff",
-      background: "rgba(255,255,255,0.02)",
-      borderColor: "rgba(255,255,255,0.08)",
-      icon: HomeWorkIcon,
-      iconColor: "#a5b4fc",
-      labelColor: "#e2e8f0",
-    },
-    {
-      title: "Total Units",
-      value: totalUnits,
-      valueColor: "#38bdf8",
-      background: "rgba(59,130,246,0.08)",
-      borderColor: "rgba(59,130,246,0.3)",
-      icon: null,
-      iconColor: "#7dd3fc",
-      labelColor: "#bae6fd",
-    },
-    {
-      title: "Occupied",
-      value: occupiedUnits,
-      valueColor: "#86efac",
-      background: "rgba(34,197,94,0.08)",
-      borderColor: "rgba(34,197,94,0.3)",
-      icon: null,
-      iconColor: "#86efac",
-      labelColor: "#bbf7d0",
-    },
-    {
-      title: "Vacant",
-      value: vacantUnits,
-      valueColor: "#facc15",
-      background: "rgba(250,204,21,0.1)",
-      borderColor: "rgba(251,191,36,0.35)",
-      icon: null,
-      iconColor: "#fbbf24",
-      labelColor: "#fef08a",
-    },
-    {
-      title: "Monthly Revenue",
-      value: formatCurrency(portfolioRevenue),
-      valueColor: "#c4b5fd",
-      background: "rgba(139,92,246,0.12)",
-      borderColor: "rgba(139,92,246,0.35)",
-      icon: null,
-      iconColor: "#ddd6fe",
-      labelColor: "#ddd6fe",
-    },
-  ];
-
   if (loading) {
     return (
       <Box sx={{ minHeight: "70vh", display: "grid", placeItems: "center" }}>
@@ -613,30 +841,41 @@ function PropertyList() {
   }
 
   return (
-    <Box sx={{ color: "#fff", px: { xs: 2, md: 3 }, py: 2.5 }}>
-      <Box
-        sx={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          mb: 3,
-          flexWrap: "wrap",
-          gap: 1.2,
-        }}
-      >
+    <Box sx={{ color: "text.primary", px: { xs: 2, md: 3 }, py: 2.5 }}>
+      <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 2.5 }}>
         <Box>
-          <Typography variant="h5" sx={{ fontWeight: 700, color: "#fff" }}>
+          <Typography variant="h5" sx={{ fontWeight: 700, color: "text.primary", fontSize: "1.25rem" }}>
             Properties
           </Typography>
-          <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.5)" }}>
-            Manage your property portfolio
+          <Typography variant="body2" sx={{ color: "text.secondary", mt: 0.25, fontSize: "0.78rem" }}>
+            {properties.length} properties {"·"} {totalUnits} units {"·"}{" "}
+            {totalVacant > 0 ? (
+              <Box component="span" sx={{ color: "#f59e0b", fontWeight: 600 }}>
+                {totalVacant} vacant
+              </Box>
+            ) : (
+              <Box component="span" sx={{ color: "#22c55e", fontWeight: 600 }}>
+                All occupied
+              </Box>
+            )}
           </Typography>
         </Box>
         <Button
           variant="contained"
-          startIcon={<AddRoundedIcon />}
-          onClick={() => navigate("/properties/new")}
-          sx={{ width: { xs: "100%", sm: "auto" } }}
+          startIcon={<AddIcon />}
+          onClick={() => navigate("/properties/add")}
+          sx={{
+            bgcolor: "#7C5CFC",
+            color: "common.white",
+            fontWeight: 600,
+            textTransform: "none",
+            borderRadius: "10px",
+            px: 2.5,
+            py: 1.2,
+            fontSize: "0.85rem",
+            boxShadow: "none",
+              "&:hover": { bgcolor: "#6a4de0", boxShadow: "none" },
+          }}
         >
           Add Property
         </Button>
@@ -649,8 +888,9 @@ function PropertyList() {
             px: 1.2,
             py: 0.9,
             borderRadius: "10px",
-            border: "1px solid rgba(124,58,237,0.32)",
-            backgroundColor: "rgba(124,58,237,0.12)",
+            border: 1,
+            borderColor: "divider",
+            backgroundColor: "action.selected",
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
@@ -658,7 +898,7 @@ function PropertyList() {
             flexWrap: "wrap",
           }}
         >
-          <Typography sx={{ color: "#c4b5fd", fontSize: 12.5 }}>
+          <Typography sx={{ color: "primary.main", fontSize: 12.5 }}>
             You're using {totalUnits} of {BASIC_UNIT_LIMIT} units on the Basic plan. Upgrade to Pro for unlimited
             units.
           </Typography>
@@ -667,7 +907,7 @@ function PropertyList() {
               size="small"
               onClick={() => navigate("/settings?tab=billing")}
               sx={{
-                color: "#a78bfa",
+                color: "primary.main",
                 fontWeight: 600,
                 textTransform: "none",
                 minWidth: "auto",
@@ -679,7 +919,7 @@ function PropertyList() {
             <IconButton
               size="small"
               onClick={dismissBasicUnitsBanner}
-              sx={{ color: "#c4b5fd", p: 0.4 }}
+              sx={{ color: "primary.main", p: 0.4 }}
               aria-label="Dismiss unit plan banner"
             >
               <CloseIcon sx={{ fontSize: 16 }} />
@@ -693,107 +933,97 @@ function PropertyList() {
         </Alert>
       ) : null}
 
-      <Box
-        sx={{
-          display: "flex",
-          gap: 2,
-          mb: 3,
-          flexWrap: "wrap",
-          alignItems: "stretch",
-        }}
-      >
-        {statCards.map((item) => {
-          const Icon = item.icon;
-          return (
-            <Box
-              key={item.title}
-              sx={{
-                flex: 1,
-                minWidth: 180,
-                p: 2.5,
-                borderRadius: 2,
-                border: `1px solid ${item.borderColor}`,
-                backgroundColor: item.background,
-              }}
-            >
-              <Stack direction="row" spacing={1.2} alignItems="center" sx={{ mb: 1 }}>
-                {Icon ? <Icon sx={{ fontSize: 19, color: item.iconColor }} /> : null}
-                <Typography variant="body2" sx={{ color: item.labelColor, fontWeight: 500 }}>
-                  {item.title}
-                </Typography>
-              </Stack>
-              <Typography variant="h5" sx={{ fontWeight: 700, color: item.valueColor }}>
-                {item.value}
-              </Typography>
-            </Box>
-          );
-        })}
-      </Box>
-
-      <Box sx={{ display: "flex", gap: 2, mb: 3, alignItems: "center", flexWrap: "wrap" }}>
+      <Box sx={{ display: "flex", gap: 1.2, mb: 2.5, alignItems: "center" }}>
         <TextField
           placeholder="Search properties..."
-          value={searchTerm}
-          onChange={(event) => setSearchTerm(event.target.value)}
+          size="small"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
           sx={{
-            flex: { xs: "1 1 100%", md: "1 1 auto" },
-            minWidth: { xs: 0, md: 260 },
-            maxWidth: { xs: "100%", md: 380 },
-            width: { xs: "100%", md: "auto" },
+            flex: "1 1 auto",
+            maxWidth: 300,
+            "& .MuiOutlinedInput-root": {
+              borderRadius: "8px",
+              fontSize: "0.82rem",
+            },
           }}
           InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <SearchIcon sx={{ color: "rgba(255,255,255,0.5)" }} />
-              </InputAdornment>
-            ),
+            startAdornment: <SearchIcon sx={{ color: "text.disabled", fontSize: 18, mr: 0.5 }} />,
           }}
-          size="small"
         />
-        {[
-          { label: "All", value: "all", theme: typePillColors.all },
-          { label: "Residential", value: "residential", theme: typePillColors.residential },
-          { label: "Commercial", value: "commercial", theme: typePillColors.commercial },
-        ].map((option) => {
-          const isActive = normalizeType(typeFilter) === option.value;
-          return (
-            <Chip
-              key={option.value}
-              label={option.label}
-              clickable
-              color={isActive ? option.theme.chipColor : "default"}
-              onClick={() => setTypeFilter(option.label)}
-              variant={isActive ? "filled" : "outlined"}
-              sx={{
-                borderRadius: 999,
-                borderColor: option.theme.border,
-                backgroundColor: isActive ? option.theme.bg : "transparent",
-                color: isActive ? "#fff" : option.theme.labelColor,
-                fontWeight: 600,
-              }}
-            />
-          );
-        })}
+        <TextField
+          select
+          size="small"
+          value={typeFilter}
+          onChange={(event) => setTypeFilter(event.target.value)}
+          sx={{
+            minWidth: 160,
+            "& .MuiOutlinedInput-root": {
+              borderRadius: "8px",
+              fontSize: "0.82rem",
+            },
+          }}
+        >
+          {PROPERTY_TYPES.map((type) => (
+            <MenuItem key={type} value={type} sx={{ fontSize: "0.82rem" }}>
+              {type !== "All Types" && (
+                <Box
+                  sx={{
+                    width: 8,
+                    height: 8,
+                    borderRadius: "50%",
+                    mr: 1,
+                    flexShrink: 0,
+                    bgcolor: TYPE_BADGE_COLORS[type] || "text.disabled",
+                    display: "inline-block",
+                  }}
+                />
+              )}
+              {type}
+            </MenuItem>
+          ))}
+        </TextField>
+
+        <Typography sx={{ ml: "auto", fontSize: "0.75rem", color: "text.disabled" }}>
+          {filteredProperties.length} propert{filteredProperties.length !== 1 ? "ies" : "y"}
+        </Typography>
       </Box>
 
       {properties.length === 0 ? (
         <Box
           sx={{
-            border: "1px dashed rgba(255,255,255,0.18)",
+            border: 1,
+            borderColor: "divider",
             borderRadius: 3,
             p: 8,
             textAlign: "center",
-            backgroundColor: "rgba(255,255,255,0.02)",
+            backgroundColor: "action.hover",
           }}
         >
-          <HomeWorkIcon sx={{ fontSize: 64, color: "rgba(255,255,255,0.24)", mb: 2 }} />
-          <Typography variant="h6" sx={{ color: "#fff", mb: 1 }}>
+          <HomeWorkIcon sx={{ fontSize: 64, color: "text.disabled", mb: 2 }} />
+          <Typography variant="h6" sx={{ color: "text.primary", mb: 1 }}>
             No properties yet
           </Typography>
-          <Typography sx={{ color: "rgba(255,255,255,0.55)", mb: 3 }}>
+          <Typography sx={{ color: "text.secondary", mb: 3 }}>
             Add your first property to start building your portfolio
           </Typography>
-          <Button variant="contained" startIcon={<AddRoundedIcon />} onClick={() => navigate("/properties/new")}>
+          <Button
+            variant="contained"
+            startIcon={<AddIcon />}
+            onClick={() => navigate("/properties/add")}
+            sx={{
+              bgcolor: "#7C5CFC",
+              color: "common.white",
+              fontWeight: 600,
+              textTransform: "none",
+              borderRadius: "10px",
+              px: 2.5,
+              py: 1.2,
+            fontSize: "0.85rem",
+            boxShadow: "none",
+            "&:hover": { bgcolor: "#6a4de0", boxShadow: "none" },
+          }}
+        >
             Add Property
           </Button>
         </Box>
@@ -805,192 +1035,51 @@ function PropertyList() {
         <Box
           sx={{
             display: "grid",
-            gridTemplateColumns: { xs: "1fr", md: "repeat(2, 1fr)", lg: "repeat(3, 1fr)" },
-            gap: 3,
+            gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)", md: "repeat(3, 1fr)", lg: "repeat(4, 1fr)" },
+            gap: 2,
           }}
         >
-          {filteredProperties.map((property) => {
-            const propertyUnits = getPropertyUnits(property.id);
-            const occupancy = getOccupancyStatsForUnits(propertyUnits);
-            const occupancyPct = occupancy.occupancyPct;
-            const propertyType = getTypeLabel(property.property_type);
-            const tone = getTypeTone(property.property_type);
-
-            return (
-              <Box
-                key={property.id}
-                onClick={() => openDrawerForProperty(property)}
-                sx={{
-                  backgroundColor: "rgba(255,255,255,0.03)",
-                  border: "1px solid rgba(255,255,255,0.06)",
-                  borderRadius: "16px",
-                  overflow: "hidden",
-                  cursor: "pointer",
-                  transition: "all 0.2s",
-                  minHeight: 286,
-                  display: "flex",
-                  flexDirection: "column",
-                  justifyContent: "space-between",
-                  '&:hover': {
-                    border: "1px solid rgba(124,92,252,0.2)",
-                    transform: "translateY(-2px)",
-                  },
-                }}
-              >
-                <Box sx={{ p: 2.5, pb: 0 }}>
-                  <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={2}>
-                    <Box>
-                      <Typography variant="subtitle1" sx={{ color: "#fff", fontWeight: 700 }}>
-                        {property.name}
-                      </Typography>
-                      <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.55)" }}>
-                        {formatAddress(property)}
-                      </Typography>
-                    </Box>
-                    <Chip
-                      label={propertyType || "Type"}
-                      size="small"
-                      sx={{
-                        backgroundColor: tone.bg,
-                        border: `1px solid ${tone.border}`,
-                        color: tone.labelColor,
-                        fontWeight: 600,
-                      }}
-                    />
-                  </Stack>
-
-                  <Box
-                    sx={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-around",
-                      px: 2.5,
-                      py: 2,
-                      mt: 1,
-                    }}
-                  >
-                    <Box sx={{ flex: 1, textAlign: "center" }}>
-                      <Typography variant="body2" sx={{ color: "#fff", fontWeight: 700 }}>
-                        {occupancy.total}
-                      </Typography>
-                      <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.55)" }}>
-                        Units
-                      </Typography>
-                    </Box>
-
-                    <Divider orientation="vertical" flexItem sx={{ borderColor: "rgba(255,255,255,0.12)" }} />
-
-                    <Box sx={{ flex: 1, textAlign: "center" }}>
-                      <Typography
-                        variant="body2"
-                        sx={{
-                          color: occupancy.occupied > 0 && occupancy.occupied === occupancy.total
-                            ? "#22c55e"
-                            : "#f59e0b",
-                          fontWeight: 700,
-                        }}
-                      >
-                        {occupancy.occupied}
-                      </Typography>
-                      <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.55)" }}>
-                        Occupied
-                      </Typography>
-                    </Box>
-
-                    <Divider orientation="vertical" flexItem sx={{ borderColor: "rgba(255,255,255,0.12)" }} />
-
-                    <Box sx={{ flex: 1, textAlign: "center" }}>
-                      <Typography
-                        variant="body2"
-                        sx={{
-                          color: occupancy.vacant > 0 ? "#fbbf24" : "#22c55e",
-                          fontWeight: 700,
-                        }}
-                      >
-                        {occupancy.vacant}
-                      </Typography>
-                      <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.55)" }}>
-                        Vacant
-                      </Typography>
-                    </Box>
-                  </Box>
-
-                  <Box sx={{ px: 2.5, pb: 1 }}>
-                    <Box
-                      sx={{
-                        width: "100%",
-                        height: 4,
-                        backgroundColor: "rgba(255,255,255,0.06)",
-                        borderRadius: 2,
-                      }}
-                    >
-                      <Box
-                        sx={{
-                          width: `${occupancyPct}%`,
-                          height: "100%",
-                          backgroundColor: occupancyColor(occupancyPct),
-                          borderRadius: 2,
-                          transition: "width 0.3s",
-                        }}
-                      />
-                    </Box>
-                    <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.4)", mt: 0.5, display: "block" }}>
-                      {occupancyPct}% occupied
-                    </Typography>
-                  </Box>
-
-                  <Box sx={{ px: 2.5, pb: 1 }}>
-                    <Typography variant="body2" sx={{ color: "#7C5CFC", fontWeight: 600 }}>
-                      {formatCurrency(occupancy.monthlyRevenue)}/mo revenue
-                    </Typography>
-                  </Box>
-                </Box>
-
-                <Box
-                  sx={{
-                    mt: "auto",
-                    px: 2.5,
-                    py: 1.5,
-                    borderTop: "1px solid rgba(255,255,255,0.04)",
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                  }}
-                >
-                  <Button
-                    size="small"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      openDrawerForProperty(property);
-                    }}
-                    sx={{ color: "#cbd5e1" }}
-                  >
-                    View Units
-                  </Button>
-                  <Box>
-                    <IconButton
-                      size="small"
-                      onClick={(event) => handleOpenEditProperty(property, event)}
-                      sx={{ color: "rgba(255,255,255,0.75)" }}
-                    >
-                      <EditIcon fontSize="small" />
-                    </IconButton>
-                    <IconButton
-                      size="small"
-                      disabled={actionBusy}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        handleDeleteProperty(property.id);
-                      }}
-                      sx={{ color: "rgba(255,255,255,0.75)" }}
-                    >
-                      <DeleteIcon fontSize="small" />
-                    </IconButton>
-                  </Box>
-                </Box>
-              </Box>
-            );
-          })}
+          {filteredProperties.map((property) => (
+            <PropertyCard key={property.id} property={property} onOpen={openDrawerForProperty} />
+          ))}
+          <Box
+            onClick={() => navigate("/properties/add")}
+            sx={{
+              borderRadius: "12px",
+              border: "2px dashed",
+              borderColor: "divider",
+              bgcolor: "background.paper",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+                minHeight: 260,
+                cursor: "pointer",
+              transition: "all 0.2s",
+              gap: 1,
+              "&:hover": {
+                borderColor: "rgba(124,92,252,0.3)",
+                bgcolor: "rgba(124,92,252,0.03)",
+              },
+            }}
+          >
+            <Box
+              sx={{
+                width: 40,
+                height: 40,
+                borderRadius: "50%",
+                bgcolor: "rgba(124,92,252,0.08)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <AddIcon sx={{ color: "#7C5CFC", fontSize: 20 }} />
+            </Box>
+            <Typography sx={{ fontSize: "0.82rem", fontWeight: 600, color: "text.secondary" }}>
+              Add Property
+            </Typography>
+          </Box>
         </Box>
       )}
 
@@ -1001,20 +1090,20 @@ function PropertyList() {
         PaperProps={{
           sx: {
             width: { xs: "100%", md: "600px" },
-            backgroundColor: "#0f172a",
-            color: "#fff",
+            backgroundColor: "background.default",
+            color: "text.primary",
           },
         }}
       >
         {resolvedSelectedProperty ? (
           <Box>
-            <Box sx={{ p: 3, borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
+            <Box sx={{ p: 3, borderBottom: 1, borderBottomColor: "divider" }}>
               <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 1 }}>
                 <Box>
-                  <Typography variant="h5" sx={{ color: "#fff", fontWeight: 700 }}>
+                  <Typography variant="h5" sx={{ color: "text.primary", fontWeight: 700 }}>
                     {resolvedSelectedProperty.name}
                   </Typography>
-                  <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.5)", mt: 0.5 }}>
+                  <Typography variant="body2" sx={{ color: "text.secondary", mt: 0.5 }}>
                     {formatAddress(resolvedSelectedProperty)}
                   </Typography>
                   <Chip
@@ -1022,55 +1111,54 @@ function PropertyList() {
                     label={getTypeLabel(resolvedSelectedProperty.property_type) || "Type"}
                     sx={{
                       mt: 1,
-                      backgroundColor: getTypeTone(resolvedSelectedProperty.property_type).bg,
-                      border: `1px solid ${getTypeTone(resolvedSelectedProperty.property_type).border}`,
-                      color: getTypeTone(resolvedSelectedProperty.property_type).labelColor,
+                      backgroundColor: TYPE_BADGE_COLORS[getTypeLabel(getPropertyTypeLabel(resolvedSelectedProperty))] || TYPE_BADGE_COLORS.Residential,
+                      color: "common.white",
                       fontWeight: 600,
                     }}
                   />
+                  <IconButton onClick={closeDrawer} sx={{ mt: -0.75, color: "text.secondary" }}>
+                    <CloseIcon />
+                  </IconButton>
+                  </Box>
                 </Box>
-                <IconButton onClick={closeDrawer} sx={{ mt: -0.75, color: "rgba(255,255,255,0.7)" }}>
-                  <CloseIcon />
-                </IconButton>
               </Box>
-            </Box>
 
             {selectedPropertyStats ? (
               <>
-                <Box sx={{ px: 3, py: 2, backgroundColor: "rgba(255,255,255,0.02)" }}>
+                <Box sx={{ px: 3, py: 2, backgroundColor: "action.hover" }}>
                   <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1 }}>
                     Property Stats
                   </Typography>
                   <Stack direction="row" spacing={2} flexWrap="wrap">
                     <Box sx={{ flex: 1, minWidth: 130 }}>
-                      <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.5)" }}>
+                      <Typography variant="caption" sx={{ color: "text.secondary" }}>
                         Total Units
                       </Typography>
-                      <Typography variant="body1" sx={{ color: "#fff", fontWeight: 700 }}>
+                      <Typography variant="body1" sx={{ color: "text.primary", fontWeight: 700 }}>
                         {selectedPropertyStats.total}
                       </Typography>
                     </Box>
                     <Box sx={{ flex: 1, minWidth: 130 }}>
-                      <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.5)" }}>
+                      <Typography variant="caption" sx={{ color: "text.secondary" }}>
                         Occupied
                       </Typography>
-                      <Typography variant="body1" sx={{ color: "#86efac", fontWeight: 700 }}>
+                      <Typography variant="body1" sx={{ color: "#22c55e", fontWeight: 700 }}>
                         {selectedPropertyStats.occupied}
                       </Typography>
                     </Box>
                     <Box sx={{ flex: 1, minWidth: 130 }}>
-                      <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.5)" }}>
+                      <Typography variant="caption" sx={{ color: "text.secondary" }}>
                         Vacant
                       </Typography>
-                      <Typography variant="body1" sx={{ color: "#fbbf24", fontWeight: 700 }}>
+                      <Typography variant="body1" sx={{ color: "#f59e0b", fontWeight: 700 }}>
                         {selectedPropertyStats.vacant}
                       </Typography>
                     </Box>
                     <Box sx={{ flex: 1, minWidth: 130 }}>
-                      <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.5)" }}>
+                      <Typography variant="caption" sx={{ color: "text.secondary" }}>
                         Monthly Revenue
                       </Typography>
-                      <Typography variant="body1" sx={{ color: "#c4b5fd", fontWeight: 700 }}>
+                      <Typography variant="body1" sx={{ color: "primary.main", fontWeight: 700 }}>
                         {formatCurrency(selectedPropertyStats.monthlyRevenue)}
                       </Typography>
                     </Box>
@@ -1081,7 +1169,7 @@ function PropertyList() {
                       sx={{
                         width: "100%",
                         height: 6,
-                        backgroundColor: "rgba(255,255,255,0.06)",
+                        backgroundColor: (theme) => alpha(theme.palette.divider, 0.3),
                         borderRadius: 2,
                       }}
                     >
@@ -1095,18 +1183,126 @@ function PropertyList() {
                         }}
                       />
                     </Box>
-                    <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.5)" }}>
+                    <Typography variant="caption" sx={{ color: "text.secondary" }}>
                       {selectedPropertyStats.occupancyPct}% occupied
                     </Typography>
                   </Box>
                 </Box>
 
+                <Box sx={{ px: 3, py: 2, borderBottom: 1, borderColor: "divider" }}>
+                  <Box
+                    sx={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      mb: 1.5,
+                    }}
+                  >
+                    <Typography variant="subtitle2" sx={{ fontWeight: 600, color: "text.primary" }}>
+                      Property Photos
+                    </Typography>
+                    <Button
+                      variant="outlined"
+                      component="label"
+                      size="small"
+                      startIcon={photoUploading ? <CircularProgress size={14} /> : <AddPhotoAlternateIcon sx={{ fontSize: 16 }} />}
+                      disabled={photoUploading}
+                      sx={{
+                        borderStyle: "dashed",
+                        borderColor: "divider",
+                        color: "text.secondary",
+                        textTransform: "none",
+                        fontSize: "0.75rem",
+                        "&:hover": { borderColor: "primary.main", color: "primary.main" },
+                      }}
+                    >
+                      {photoUploading ? "Uploading..." : "Add Photos"}
+                      <input
+                        type="file"
+                        hidden
+                        multiple
+                        accept="image/*"
+                        onChange={handleUploadPropertyPhoto}
+                      />
+                    </Button>
+                  </Box>
+                  {photosLoading ? (
+                    <Box sx={{ display: "flex", justifyContent: "center", py: 2 }}>
+                      <CircularProgress size={24} />
+                    </Box>
+                  ) : propertyPhotos.length > 0 ? (
+                    <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 1 }}>
+                      {propertyPhotos.map((photo) => (
+                        <Box
+                          key={photo.id}
+                          sx={{
+                            position: "relative",
+                            borderRadius: 1.5,
+                            overflow: "hidden",
+                            aspectRatio: "4/3",
+                            border: 1,
+                            borderColor: "divider",
+                            backgroundColor: "background.paper",
+                          }}
+                        >
+                          <Box
+                            component="img"
+                            src={photo.url || photo.image}
+                            alt={photo.caption || "Property photo"}
+                            sx={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                          />
+                          <IconButton
+                            size="small"
+                            onClick={() => handleDeletePropertyPhoto(photo.id)}
+                            sx={{
+                              position: "absolute",
+                              top: 4,
+                              right: 4,
+                              bgcolor: "background.paper",
+                              color: "text.primary",
+                              width: 22,
+                              height: 22,
+                              "&:hover": { bgcolor: "primary.main", color: "background.paper" },
+                            }}
+                          >
+                            <CloseIcon sx={{ fontSize: 13 }} />
+                          </IconButton>
+                          {photo.is_primary ? (
+                            <Box
+                              sx={{
+                                position: "absolute",
+                                bottom: 4,
+                                left: 4,
+                                bgcolor: "primary.main",
+                                color: "background.paper",
+                                fontSize: "0.6rem",
+                                fontWeight: 700,
+                                px: 0.8,
+                                py: 0.15,
+                                borderRadius: 0.5,
+                              }}
+                            >
+                              Primary
+                            </Box>
+                          ) : null}
+                        </Box>
+                      ))}
+                    </Box>
+                  ) : (
+                    <Box sx={{ py: 2, textAlign: "center" }}>
+                      <Typography variant="body2" sx={{ color: "text.secondary", fontSize: "0.8rem" }}>
+                        No photos yet. Add photos to show on all unit listings.
+                      </Typography>
+                    </Box>
+                  )}
+                </Box>
+
                 <Box sx={{ px: 3, py: 2 }}>
                   <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 1 }}>
-                    <Typography variant="subtitle2" sx={{ color: "#fff", fontWeight: 600 }}>
+                    <Typography variant="subtitle2" sx={{ color: "text.primary", fontWeight: 600 }}>
                       Units
                     </Typography>
-                    <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.5)" }}>
+                    <Typography variant="caption" sx={{ color: "text.secondary" }}>
                       {selectedPropertyUnits.length} total
                     </Typography>
                   </Box>
@@ -1114,7 +1310,7 @@ function PropertyList() {
                   {drawerMode === "units" ? (
                     <>
                       {selectedPropertyUnits.length === 0 ? (
-                        <Typography sx={{ color: "rgba(255,255,255,0.6)" }}>No units found for this property.</Typography>
+                        <Typography sx={{ color: "text.secondary" }}>No units found for this property.</Typography>
                       ) : (
                         <Box>
                           {selectedPropertyUnits.map((unit) => {
@@ -1140,19 +1336,20 @@ function PropertyList() {
                                   p: 2,
                                   mb: 1,
                                   borderRadius: "12px",
-                                  backgroundColor: "rgba(255,255,255,0.02)",
-                                  border: "1px solid rgba(255,255,255,0.04)",
+                                  backgroundColor: "action.hover",
+                                  border: 1,
+                                  borderColor: "divider",
                                   cursor: "pointer",
                                   '&:hover': {
-                                    backgroundColor: "rgba(255,255,255,0.04)",
+                                    backgroundColor: "action.selected",
                                   },
                                 }}
                               >
                                 <Box>
-                                  <Typography variant="body2" sx={{ color: "#fff", fontWeight: 700 }}>
+                                  <Typography variant="body2" sx={{ color: "text.primary", fontWeight: 700 }}>
                                     Unit {unit.unit_number}
                                   </Typography>
-                                  <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.5)" }}>
+                                  <Typography variant="caption" sx={{ color: "text.secondary" }}>
                                     {getUnitSpecs(unit)}
                                   </Typography>
                                 </Box>
@@ -1161,7 +1358,7 @@ function PropertyList() {
                                   <Typography
                                     variant="body2"
                                     sx={{
-                                      color: occupied ? "#fff" : "#fbbf24",
+                                      color: occupied ? "text.primary" : "#f59e0b",
                                       fontStyle: occupied ? "normal" : "italic",
                                     }}
                                   >
@@ -1169,13 +1366,13 @@ function PropertyList() {
                                       ? tenant?.full_name || tenant?.name || "Occupied"
                                       : "Vacant"}
                                   </Typography>
-                                  <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.5)" }}>
+                                  <Typography variant="caption" sx={{ color: "text.secondary" }}>
                                     {occupied ? "Tenant" : "No active lease"}
                                   </Typography>
                                 </Box>
 
                                 <Box sx={{ textAlign: "right" }}>
-                                  <Typography variant="body2" sx={{ color: "#fff", fontWeight: 600 }}>
+                                  <Typography variant="body2" sx={{ color: "text.primary", fontWeight: 600 }}>
                                     {formatCurrencyWithCents(unit.rent_amount)}/mo
                                   </Typography>
                                   <Chip size="small" color={statusColor} label={statusLabel} />
@@ -1193,7 +1390,7 @@ function PropertyList() {
                           size="small"
                           startIcon={<ArrowBack />}
                           onClick={goBackToUnits}
-                          sx={{ color: "rgba(255,255,255,0.7)" }}
+                          sx={{ color: "text.secondary" }}
                         >
                           Back to {resolvedSelectedProperty.name}
                         </Button>
@@ -1201,10 +1398,10 @@ function PropertyList() {
 
                       {selectedUnit ? (
                         <>
-                          <Typography variant="h6" sx={{ color: "#fff", fontWeight: 700, mb: 0.5 }}>
+                          <Typography variant="h6" sx={{ color: "text.primary", fontWeight: 700, mb: 0.5 }}>
                             Unit {selectedUnit.unit_number}
                           </Typography>
-                          <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.5)", mb: 2, display: "block" }}>
+                          <Typography variant="caption" sx={{ color: "text.secondary", mb: 2, display: "block" }}>
                             {getUnitSpecs(selectedUnit)}
                           </Typography>
 
@@ -1227,65 +1424,66 @@ function PropertyList() {
 
                           {selectedUnitTenant ? (
                             <Box sx={{ mt: 2 }}>
-                              <Typography variant="subtitle2" sx={{ color: "#fff", fontWeight: 600 }}>
-                                Tenant
+                            <Typography variant="subtitle2" sx={{ color: "text.primary", fontWeight: 600 }}>
+                              Tenant
+                            </Typography>
+                            <Typography sx={{ color: "text.primary" }}>
+                              {selectedUnitTenant.full_name || selectedUnitTenant.name}
+                            </Typography>
+                            {selectedUnitTenant.email ? (
+                              <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                                {selectedUnitTenant.email}
                               </Typography>
-                              <Typography sx={{ color: "#fff" }}>
-                                {selectedUnitTenant.full_name || selectedUnitTenant.name}
+                            ) : null}
+                            {selectedUnitTenant.phone ? (
+                              <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                                {selectedUnitTenant.phone}
                               </Typography>
-                              {selectedUnitTenant.email ? (
-                                <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.6)" }}>
-                                  {selectedUnitTenant.email}
-                                </Typography>
-                              ) : null}
-                              {selectedUnitTenant.phone ? (
-                                <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.6)" }}>
-                                  {selectedUnitTenant.phone}
-                                </Typography>
-                              ) : null}
+                            ) : null}
                               <Button
                                 size="small"
                                 onClick={() => navigate("/tenants")}
-                                sx={{ mt: 1, color: "#60a5fa" }}
+                                sx={{ mt: 1, color: "primary.main" }}
                               >
                                 View Full Tenant Profile
                               </Button>
                             </Box>
                           ) : (
-                            <Typography sx={{ color: "rgba(255,255,255,0.5)", mt: 2 }}>No active lease</Typography>
+                            <Typography sx={{ color: "text.secondary", mt: 2 }}>No active lease</Typography>
                           )}
 
                           <Box sx={{ mt: 3 }}>
-                            <Typography variant="subtitle2" sx={{ color: "#fff", fontWeight: 600, mb: 1 }}>
-                              Lease
-                            </Typography>
-                            {selectedUnitLease ? (
-                              <Box
-                                sx={{
-                                  border: "1px solid rgba(255,255,255,0.08)",
-                                  borderRadius: 2,
-                                  p: 2,
-                                  backgroundColor: "rgba(255,255,255,0.03)",
-                                }}
-                              >
-                                <Typography variant="body2" sx={{ color: "#fff", mb: 0.5 }}>
-                                  {formatDate(selectedUnitLease.start_date)} ? {formatDate(selectedUnitLease.end_date)}
-                                </Typography>
-                                <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.6)" }}>
-                                  Monthly: {formatCurrencyWithCents(selectedUnitLease.monthly_rent)}
-                                </Typography>
-                                <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.6)", mb: 0.5 }}>
-                                  Term: {selectedUnitLease.term || "N/A"}
-                                </Typography>
-                                <Chip
+                          <Typography variant="subtitle2" sx={{ color: "text.primary", fontWeight: 600, mb: 1 }}>
+                            Lease
+                          </Typography>
+                          {selectedUnitLease ? (
+                            <Box
+                              sx={{
+                                border: 1,
+                                borderColor: "divider",
+                                borderRadius: 2,
+                                p: 2,
+                                backgroundColor: "action.hover",
+                              }}
+                            >
+                              <Typography variant="body2" sx={{ color: "text.primary", mb: 0.5 }}>
+                                {formatDate(selectedUnitLease.start_date)} ? {formatDate(selectedUnitLease.end_date)}
+                              </Typography>
+                              <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                                Monthly: {formatCurrencyWithCents(selectedUnitLease.monthly_rent)}
+                              </Typography>
+                              <Typography variant="body2" sx={{ color: "text.secondary", mb: 0.5 }}>
+                                Term: {selectedUnitLease.term || "N/A"}
+                              </Typography>
+                              <Chip
                                   size="small"
                                   color={selectedUnitLease.is_active ? "success" : "default"}
                                   label={selectedUnitLease.is_active ? "Active" : "Inactive"}
                                 />
-                              </Box>
-                            ) : (
-                              <Typography sx={{ color: "rgba(255,255,255,0.5)" }}>No active lease</Typography>
-                            )}
+                            </Box>
+                          ) : (
+                            <Typography sx={{ color: "text.secondary" }}>No active lease</Typography>
+                          )}
                           </Box>
 
                           <Stack direction="row" spacing={1.5} sx={{ mt: 3, flexWrap: "wrap" }}>
@@ -1479,4 +1677,5 @@ function PropertyList() {
 }
 
 export default PropertyList;
+
 

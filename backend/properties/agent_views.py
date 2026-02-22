@@ -8,8 +8,9 @@ from django.conf import settings
 from django.db import connection
 from django.db.models import Count, Q, Sum
 from django.utils import timezone
+from django.utils.text import slugify
 from django_ratelimit.core import is_ratelimited
-from rest_framework import status
+from rest_framework import status, viewsets
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -23,8 +24,10 @@ from .mixins import resolve_request_organization
 from .models import (
     AIUsageLog,
     AgentChatMessage,
+    AgentActivityLog,
     AgentProfile,
     AgentSkill,
+    CustomSkill,
     AgentTask,
     Lease,
     MaintenanceRequest,
@@ -36,7 +39,13 @@ from .models import (
     Unit,
 )
 from .permissions import IsLandlord
-from .serializers import AgentChatMessageSerializer, AgentSkillSerializer, AgentTaskSerializer
+from .serializers import (
+    AgentActivityLogSerializer,
+    AgentChatMessageSerializer,
+    AgentSkillSerializer,
+    AgentTaskSerializer,
+    CustomSkillSerializer,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -1448,3 +1457,82 @@ class AgentSkillRunView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
+
+class CustomSkillViewSet(viewsets.ModelViewSet):
+    serializer_class = CustomSkillSerializer
+    permission_classes = [IsAuthenticated, IsLandlord]
+
+    def get_queryset(self):
+        org = resolve_request_organization(self.request)
+        if not org:
+            return CustomSkill.objects.none()
+        return CustomSkill.objects.filter(organization=org)
+
+    def perform_create(self, serializer):
+        org = resolve_request_organization(self.request)
+        name = serializer.validated_data.get("name", "")
+        slug = slugify(name) or "custom-skill"
+        base_slug = slug
+        counter = 1
+        while CustomSkill.objects.filter(organization=org, slug=slug).exists():
+            slug = f"{base_slug}-{counter}"
+            counter += 1
+        serializer.save(
+            organization=org,
+            slug=slug,
+            key=slug,
+            created_by=self.request.user,
+        )
+
+    def perform_update(self, serializer):
+        instance = self.get_object()
+        serializer.save(version=instance.version + 1)
+
+
+class CustomSkillVariablesView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        variables = {
+            "tenant": ["name", "email", "phone", "late_payment_count"],
+            "lease": ["monthly_rent", "start_date", "end_date", "days_remaining", "status", "is_active"],
+            "property": ["name", "address", "type", "unit_count", "vacancy_rate"],
+            "unit": ["unit_number", "bedrooms", "bathrooms", "rent_amount", "is_available", "is_listed"],
+            "payment": ["amount", "status", "date", "days_overdue"],
+            "maintenance_request": ["title", "status", "priority", "days_open", "created_at"],
+            "market": ["avg_rent", "vacancy_rate"],
+            "ai": ["recommendation", "recommended_pct", "summary", "risk_score"],
+        }
+        return Response(variables)
+
+
+class CustomSkillEntitiesView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        entities = [
+            {"name": "lease", "label": "Lease", "fields": ["end_date", "start_date", "monthly_rent", "status", "is_active"]},
+            {"name": "tenant", "label": "Tenant", "fields": ["name", "email", "phone", "late_payment_count"]},
+            {"name": "property", "label": "Property", "fields": ["name", "type", "unit_count"]},
+            {"name": "unit", "label": "Unit", "fields": ["bedrooms", "bathrooms", "rent_amount", "is_available", "is_listed"]},
+            {"name": "payment", "label": "Payment", "fields": ["amount", "status", "date"]},
+            {"name": "maintenance_request", "label": "Maintenance Request", "fields": ["title", "status", "priority", "created_at"]},
+        ]
+        return Response(entities)
+
+
+class AgentActivityLogView(APIView):
+    permission_classes = [IsAuthenticated, IsLandlord]
+
+    def get(self, request):
+        org = resolve_request_organization(request)
+        if not org:
+            return Response([])
+        qs = AgentActivityLog.objects.filter(organization=org)
+        event_type = request.query_params.get("event_type")
+        if event_type:
+            qs = qs.filter(event_type=event_type)
+        qs = qs[:200]
+        serializer = AgentActivityLogSerializer(qs, many=True)
+        return Response(serializer.data)

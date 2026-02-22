@@ -1,7 +1,6 @@
 from django.contrib.auth.models import User
 from django.db.models import Sum, Count
 from django.utils import timezone
-from django.utils.text import slugify
 from datetime import timedelta
 from decimal import Decimal
 from datetime import date
@@ -54,6 +53,7 @@ from .models import (
     CustomSkill,
     AgentTask,
     AgentChatMessage,
+    AgentActivityLog,
     AutoPayEnrollment,
     Customer,
     Review,
@@ -65,6 +65,8 @@ from .models import (
     ServiceAgreement,
     ServiceAgreementLine,
     ListingSyndication,
+    ListingPhoto,
+    PropertyPhoto,
 )
 from .mixins import resolve_request_organization
 from .utils import extract_template_placeholders
@@ -187,10 +189,46 @@ class PropertySerializer(serializers.ModelSerializer):
 
 
 class UnitSerializer(serializers.ModelSerializer):
+    property_photos = serializers.SerializerMethodField()
+    property_name = serializers.CharField(source="property.name", read_only=True)
+    property_address_line1 = serializers.CharField(source="property.address_line1", read_only=True, default="")
+    property_address_line2 = serializers.CharField(source="property.address_line2", read_only=True, default="")
+    property_city = serializers.CharField(source="property.city", read_only=True, default="")
+    property_state = serializers.CharField(source="property.state", read_only=True, default="")
+    property_zip_code = serializers.CharField(source="property.zip_code", read_only=True, default="")
+    full_address = serializers.SerializerMethodField()
+
     class Meta:
         model = Unit
         fields = "__all__"
         read_only_fields = ["organization"]
+
+    def get_full_address(self, obj):
+        if not obj.property:
+            return ""
+        parts = [obj.property.address_line1]
+        line2 = (obj.property.address_line2 or "").strip()
+        if line2:
+            parts.append(line2)
+        city_state_zip = f"{obj.property.city}, {obj.property.state} {obj.property.zip_code}".strip()
+        if city_state_zip.strip(", "):
+            parts.append(city_state_zip)
+        return ", ".join([p for p in parts if p])
+
+    def get_property_photos(self, obj):
+        if not obj.property:
+            return []
+        photos = obj.property.photos.all()[:10]
+        request = self.context.get("request")
+        result = []
+        for photo in photos:
+            url = ""
+            if photo.image and request:
+                url = request.build_absolute_uri(photo.image.url)
+            elif photo.image:
+                url = photo.image.url
+            result.append({"id": photo.id, "url": url, "caption": photo.caption, "is_primary": photo.is_primary})
+        return result
 
 
 class ListingSyndicationSerializer(serializers.ModelSerializer):
@@ -284,6 +322,40 @@ class ListingSyndicationSerializer(serializers.ModelSerializer):
                     }
                 )
         return attrs
+
+
+class ListingPhotoSerializer(serializers.ModelSerializer):
+    url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ListingPhoto
+        fields = ["id", "unit", "image", "url", "caption", "sort_order", "created_at"]
+        read_only_fields = ["id", "organization", "created_at"]
+
+    def get_url(self, obj):
+        request = self.context.get("request")
+        if obj.image and request:
+            return request.build_absolute_uri(obj.image.url)
+        elif obj.image:
+            return obj.image.url
+        return None
+
+
+class PropertyPhotoSerializer(serializers.ModelSerializer):
+    url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = PropertyPhoto
+        fields = ["id", "property", "image", "url", "caption", "sort_order", "is_primary", "created_at"]
+        read_only_fields = ["id", "organization", "created_at"]
+
+    def get_url(self, obj):
+        request = self.context.get("request")
+        if obj.image and request:
+            return request.build_absolute_uri(obj.image.url)
+        elif obj.image:
+            return obj.image.url
+        return None
 
 
 class PublicUnitListingSerializer(serializers.ModelSerializer):
@@ -2153,15 +2225,87 @@ class AgentSkillSerializer(serializers.ModelSerializer):
 
 
 class CustomSkillSerializer(serializers.ModelSerializer):
+    used_by_count = serializers.SerializerMethodField()
+    channels = serializers.SerializerMethodField()
+    max_tasks_per_scan = serializers.SerializerMethodField()
+
     class Meta:
         model = CustomSkill
-        fields = "__all__"
-        read_only_fields = ["key", "created_at", "updated_at"]
+        fields = [
+            "id",
+            "slug",
+            "name",
+            "description",
+            "icon_color",
+            "channels",
+            "trigger_type",
+            "trigger_conditions",
+            "trigger_schedule",
+            "prompt_template",
+            "suggested_actions",
+            "default_priority",
+            "output_chips",
+            "recommendation_template",
+            "is_active",
+            "is_stock",
+            "version",
+            "max_tasks_per_scan",
+            "created_at",
+            "updated_at",
+            "used_by_count",
+        ]
+        read_only_fields = [
+            "id",
+            "slug",
+            "created_at",
+            "updated_at",
+            "used_by_count",
+        ]
 
-    def create(self, validated_data):
-        if not validated_data.get("key"):
-            validated_data["key"] = slugify(validated_data.get("name", "")) or "custom-skill"
-        return super().create(validated_data)
+    def get_used_by_count(self, obj):
+        if hasattr(obj, "agent_profiles"):
+            return obj.agent_profiles.count()
+        if hasattr(obj, "agent_tasks"):
+            return obj.agent_tasks.count()
+        return 0
+
+    def get_channels(self, obj):
+        configuration = getattr(obj, "configuration", None)
+        if isinstance(configuration, dict):
+            return configuration.get("channels", [])
+        return []
+
+    def get_max_tasks_per_scan(self, obj):
+        configuration = getattr(obj, "configuration", None)
+        if isinstance(configuration, dict):
+            return configuration.get("max_tasks_per_scan")
+        return None
+
+    def validate_trigger_conditions(self, value):
+        if value and isinstance(value, dict):
+            if "rules" in value and not isinstance(value["rules"], list):
+                raise serializers.ValidationError("rules must be a list")
+        return value
+
+    def validate_suggested_actions(self, value):
+        if value and not isinstance(value, list):
+            raise serializers.ValidationError("suggested_actions must be a list")
+        return value
+
+
+class AgentActivityLogSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AgentActivityLog
+        fields = [
+            "id",
+            "event_type",
+            "actor",
+            "target_type",
+            "target_id",
+            "metadata",
+            "created_at",
+        ]
+        read_only_fields = fields
 
 
 class AgentProfileSerializer(serializers.ModelSerializer):

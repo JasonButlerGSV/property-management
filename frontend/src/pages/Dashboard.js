@@ -5,6 +5,7 @@ import {
   Button,
   Card,
   CardContent,
+  Chip,
   Checkbox,
   CircularProgress,
   Dialog,
@@ -19,6 +20,7 @@ import {
   InputLabel,
   MenuItem,
   Select,
+  Paper,
   Skeleton,
   Snackbar,
   Switch,
@@ -27,6 +29,8 @@ import {
 } from "@mui/material";
 import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
 import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
+import AddRoundedIcon from "@mui/icons-material/AddRounded";
+import SmartToyIcon from "@mui/icons-material/SmartToy";
 import { useNavigate } from "react-router-dom";
 import {
   createAgentProfile,
@@ -2560,6 +2564,10 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     }
   };
 
+  const handleToggleAgent = (agent) => {
+    return onAgentChannelToggle(agent, !agent?.is_active);
+  };
+
   const getChannelTaskCount = useCallback(
     (agentCard) => {
       const channelValue = normalizeAgentChannelValue(agentCard?.channelValue);
@@ -3432,99 +3440,179 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
         </Box>
       </Box>
 
-      <Box className="dashboard-agent-channels">
-        <Box className="dashboard-agent-channels-header">
-          <Typography className="dashboard-agent-channels-title">Agent Channels</Typography>
-          <Typography className="dashboard-agent-channels-count">{`${onlineAgentChannels} of ${activeAgentChannels.length} online`}</Typography>
+      <Paper
+        elevation={0}
+        sx={{
+          p: 2.5,
+          borderRadius: 2.5,
+          border: 1,
+          borderColor: "divider",
+          bgcolor: "background.paper",
+          mb: 3,
+        }}
+      >
+        <Box
+          sx={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            mb: 2,
+          }}
+        >
+          <Typography sx={{ fontSize: "0.85rem", fontWeight: 500, color: "text.secondary" }}>
+            Agent Channels
+          </Typography>
+          <Typography sx={{ fontSize: "0.78rem", color: "text.disabled" }}>
+            {agentProfiles.filter((agent) => agent?.is_active).length} of {agentProfiles.length} online
+          </Typography>
         </Box>
-        <Box className="dashboard-agent-grid">
-          {activeAgentChannels.map((channel) => {
-              const count = getChannelTaskCount(channel);
-              const isEnabled = channel.is_active;
-              const scanValue = channelScan[channel.id] || channel.lastScanAt;
-              const isActivated = justActivatedChannel === channel.id;
-              const isScanning = Boolean(channelBusy[channel.id]);
-              const statusLabel = isScanning
-                ? "Scanning now..."
-                : scanValue
-                  ? `Last scan: ${formatRelativeTime(scanValue, relativeNow)}`
-                  : "Last scan: --";
+        <Box
+          sx={{
+            display: "grid",
+            gridTemplateColumns: { xs: "1fr", md: "repeat(3, 1fr)" },
+            gap: 1.5,
+            mb: 3,
+          }}
+        >
+          {agentProfiles.map((agent) => {
+            const pendingTasks = Number(agent?.pending_tasks || 0);
+            const lastScan = agent?.last_scan || agent?.last_scanned_at;
+            const normalizedChannel = normalizeAgentChannelValue(agent?.channel);
+            const IconComponent = CHANNEL_ICON_MAP[normalizedChannel] || SmartToyIcon;
 
-              return (
+            return (
               <Box
-                key={`${channel.id || channel.label}-${channel.channelValue}`}
-                className={`dashboard-agent-card ${isEnabled ? "" : "offline"} ${isActivated ? "agent-activate-flash" : ""} ${isScanning ? "scanning" : ""}`}
-                sx={{ transition: isActivated ? "border-color 220ms ease" : undefined }}
-                onClick={() => openEditAgentDialog(channel.profile)}
+                key={agent?.id || `${agent?.name || "agent"}-${agent?.channel}`}
+                sx={{
+                  p: 2,
+                  borderRadius: 2,
+                  border: 1,
+                  borderColor: (theme) =>
+                    theme.palette.mode === "dark"
+                      ? "rgba(255,255,255,0.06)"
+                      : "rgba(0,0,0,0.06)",
+                  bgcolor: (theme) =>
+                    theme.palette.mode === "dark"
+                      ? "rgba(255,255,255,0.03)"
+                      : "#f9fafb",
+                  transition: "all 0.15s",
+                }}
               >
-                <Box className="dashboard-agent-card-top">
-                  <span className="dashboard-agent-card-icon" style={{ color: channel.color || fsAccent }}>
-                    <channel.icon size={13} />
-                  </span>
-                  <Box sx={{ display: "inline-flex", alignItems: "center", gap: 0.75 }}>
-                    <Typography>{channel.label}</Typography>
-                    {channel.ai_enhanced ? (
+                <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", mb: 1 }}>
+                  <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                    <Box sx={{ color: "text.secondary", display: "flex", alignItems: "center", lineHeight: 0 }}>
+                      {IconComponent === SmartToyIcon ? (
+                        <SmartToyIcon sx={{ fontSize: 18, color: "text.secondary" }} />
+                      ) : (
+                        <IconComponent size={18} style={{ color: "currentColor", width: 18, height: 18 }} />
+                      )}
+                    </Box>
+                    <Typography sx={{ fontSize: "0.88rem", fontWeight: 600, color: "text.primary" }}>
+                      {agent?.name || "Agent"}
+                    </Typography>
+                    {agent?.ai_enhanced && (
+                      <Chip
+                        label="AI"
+                        size="small"
+                        sx={{
+                          height: 18,
+                          fontSize: "0.56rem",
+                          fontWeight: 700,
+                          borderRadius: "10px",
+                          bgcolor: "rgba(124,92,252,0.08)",
+                          color: "#7C5CFC",
+                        }}
+                      />
+                    )}
+                    <Chip
+                      label={pendingTasks}
+                      size="small"
+                      sx={{
+                        height: 20,
+                        minWidth: 20,
+                        fontSize: "0.68rem",
+                        fontWeight: 700,
+                        borderRadius: "10px",
+                        bgcolor: pendingTasks > 0 ? "#7C5CFC" : "rgba(124,92,252,0.12)",
+                        color: pendingTasks > 0 ? "#fff" : "#7C5CFC",
+                      }}
+                    />
+                  </Box>
+                  <Switch
+                    size="small"
+                    checked={Boolean(agent?.is_active)}
+                    onChange={() => handleToggleAgent(agent)}
+                    sx={{
+                      width: 36,
+                      height: 20,
+                      padding: 0,
+                      "& .MuiSwitch-switchBase": {
+                        padding: "2px",
+                        "&.Mui-checked": {
+                          transform: "translateX(16px)",
+                          color: "#fff",
+                          "& + .MuiSwitch-track": {
+                            backgroundColor: "#7C5CFC",
+                            opacity: 1,
+                          },
+                        },
+                      },
+                      "& .MuiSwitch-thumb": { width: 16, height: 16, boxShadow: "none" },
+                      "& .MuiSwitch-track": {
+                        borderRadius: 10,
+                        bgcolor: (theme) =>
+                          theme.palette.mode === "dark" ? "rgba(255,255,255,0.15)" : "#d1d5db",
+                        opacity: 1,
+                      },
+                    }}
+                  />
+                </Box>
+                <Typography sx={{ fontSize: "0.78rem", color: "text.secondary", mb: 1.2 }}>
+                  {agent?.description || "No description."}
+                </Typography>
+                <Box sx={{ display: "flex", alignItems: "center", gap: 0.6 }}>
                   <Box
                     sx={{
-                      background: isFS ? `${fsAccent}33` : "rgba(124, 58, 237, 0.2)",
-                      color: isFS ? fsAccent : "#a78bfa",
-                      fontSize: "10px",
-                      lineHeight: 1.4,
-                      padding: "1px 6px",
-                          borderRadius: "8px",
-                          fontWeight: 700,
-                          letterSpacing: "0.02em",
-                        }}
-                      >
-                        AI
-                      </Box>
-                    ) : null}
-                  </Box>
-                  <Box className="agent-pending-badge">{count}</Box>
-                  <button
-                    type="button"
-                    className={`dashboard-agent-toggle ${isEnabled ? "on" : "off"}`}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      onAgentChannelToggle(channel, !isEnabled);
+                      width: 6,
+                      height: 6,
+                      borderRadius: "50%",
+                      bgcolor: "#22c55e",
                     }}
-                    aria-label={`Toggle ${channel.label} channel`}
-                    disabled={isScanning}
-                  >
-                    <span className="dashboard-agent-toggle-knob" />
-                  </button>
-                </Box>
-                <Typography className="agent-card-summary">{channel.summary}</Typography>
-                <Box className="agent-card-status">
-                  <span
-                    className={`agent-status-dot ${isEnabled ? "pulse" : ""}`}
-                    style={{ backgroundColor: isEnabled ? C.green : dashboardMutedTextColor }}
                   />
-                  <Typography>{statusLabel}</Typography>
+                  <Typography sx={{ fontSize: "0.72rem", color: "text.secondary" }}>
+                    Last scan: {lastScan ? formatRelativeTime(lastScan, Date.now()) : "Never"}
+                  </Typography>
                 </Box>
               </Box>
             );
-            })}
+          })}
           <Box
-            className="dashboard-agent-card dashboard-agent-card-new"
-            onClick={openCreateAgentDialog}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" || event.key === " ") {
-                event.preventDefault();
-                openCreateAgentDialog();
-              }
+            onClick={() => {
+              navigate("/agents");
+            }}
+            sx={{
+              borderRadius: 2,
+              border: "2px dashed",
+              borderColor: "divider",
+              bgcolor: "transparent",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 0.5,
+              cursor: "pointer",
+              minHeight: 120,
+              transition: "all 0.15s",
+              "&:hover": { borderColor: "rgba(124,92,252,0.3)", bgcolor: "rgba(124,92,252,0.02)" },
             }}
           >
-            <span className="dashboard-agent-card-new-plus">+</span>
-            <Typography className="dashboard-agent-card-new-label">New Agent</Typography>
+            <AddRoundedIcon sx={{ fontSize: 20, color: "text.disabled" }} />
+            <Typography sx={{ fontSize: "0.78rem", fontWeight: 500, color: "text.disabled" }}>
+              New Agent
+            </Typography>
           </Box>
         </Box>
-        {profilesLoading && activeAgentChannels.length === 0 ? (
-          <Typography className="dashboard-agent-loading">Loading agent profiles...</Typography>
-        ) : null}
-      </Box>
+      </Paper>
 
       <Dialog
         open={agentDialogOpen}

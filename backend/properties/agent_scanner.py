@@ -1,16 +1,21 @@
 from datetime import timedelta
 from decimal import Decimal
+import re
 
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.utils import timezone
 
 from .models import (
     AccountingPeriod,
     AgentSkill,
+    AgentActivityLog,
+    CustomSkill,
     ImportedTransaction,
     Lease,
-    MaintenanceRequest,
     Payment,
+    Property,
+    MaintenanceRequest,
+    Tenant,
     RentalApplication,
     RentLedgerEntry,
     ScreeningRequest,
@@ -63,9 +68,164 @@ def _build_action(label, skill, params):
     return {"label": label, "skill": skill, "params": params or {}}
 
 
+ENTITY_MODEL_MAP = {
+    "lease": Lease,
+    "tenant": Tenant,
+    "property": Property,
+    "unit": Unit,
+    "payment": Payment,
+    "maintenance_request": MaintenanceRequest,
+}
+
+OPERATOR_MAP = {
+    "equals": lambda field, value: Q(**{field: value}),
+    "not_equals": lambda field, value: ~Q(**{field: value}),
+    "greater_than": lambda field, value: Q(**{f"{field}__gt": value}),
+    "less_than": lambda field, value: Q(**{f"{field}__lt": value}),
+    "contains": lambda field, value: Q(**{f"{field}__icontains": value}),
+    "is_empty": lambda field, value: Q(**{f"{field}__isnull": True}) | Q(**{field: ""}),
+    "is_not_empty": lambda field, value: ~(Q(**{f"{field}__isnull": True}) | Q(**{field: ""})),
+    "within_days": lambda field, value: Q(
+        **{
+            f"{field}__lte": timezone.now().date() + timedelta(days=int(value)),
+            f"{field}__gte": timezone.now().date(),
+        }
+    ),
+}
+
+
+def evaluate_conditions(organization, conditions):
+    """
+    Given trigger_conditions JSON, return a queryset of matching records.
+    Returns list of (entity_name, queryset) tuples.
+    """
+    if not conditions or not isinstance(conditions, dict):
+        return []
+
+    rules = conditions.get("rules", [])
+    if not rules:
+        return []
+
+    match_type = conditions.get("match", "all")
+
+    entity_rules = {}
+    for rule in rules:
+        entity = rule.get("entity", "")
+        if entity not in ENTITY_MODEL_MAP:
+            continue
+        if entity not in entity_rules:
+            entity_rules[entity] = []
+        entity_rules[entity].append(rule)
+
+    results = []
+    for entity_name, rules_for_entity in entity_rules.items():
+        model = ENTITY_MODEL_MAP[entity_name]
+        qs = model.objects.filter(organization=organization) if hasattr(model, "organization") else model.objects.all()
+
+        if not hasattr(model, "organization"):
+            if hasattr(model, "property"):
+                qs = qs.filter(property__organization=organization)
+            elif hasattr(model, "unit"):
+                qs = qs.filter(unit__property__organization=organization)
+            elif hasattr(model, "tenant"):
+                qs = qs.filter(tenant__organization=organization)
+
+        q_objects = []
+        for rule in rules_for_entity:
+            field = rule.get("field", "")
+            operator = rule.get("operator", "equals")
+            value = rule.get("value", "")
+            if not field or operator not in OPERATOR_MAP:
+                continue
+            try:
+                q_objects.append(OPERATOR_MAP[operator](field, value))
+            except Exception:
+                continue
+
+        if q_objects:
+            if match_type == "all":
+                for q in q_objects:
+                    qs = qs.filter(q)
+            else:
+                combined = q_objects[0]
+                for q in q_objects[1:]:
+                    combined = combined | q
+                qs = qs.filter(combined)
+
+        results.append((entity_name, qs))
+
+    return results
+
+
+def render_template(template, context):
+    """Replace {{entity.field}} placeholders with values from context dict."""
+    if not template:
+        return template
+
+    def replacer(match):
+        key = match.group(1).strip()
+        parts = key.split(".")
+        value = context
+        for part in parts:
+            if isinstance(value, dict):
+                value = value.get(part, "")
+            else:
+                value = getattr(value, part, "")
+            if value == "" or value is None:
+                return ""
+        return str(value)
+
+    return re.sub(r"\{\{(.+?)\}\}", replacer, template)
+
+
+def build_context_for_record(entity_name, record):
+    """Build a template variable context dict from a model record."""
+    context = {entity_name: {}}
+
+    for field in record._meta.get_fields():
+        if hasattr(field, "attname"):
+            try:
+                val = getattr(record, field.attname, None)
+                context[entity_name][field.name] = val
+            except Exception:
+                pass
+
+    if entity_name == "lease":
+        try:
+            if hasattr(record, "end_date") and record.end_date:
+                context["lease"]["days_remaining"] = (record.end_date - timezone.now().date()).days
+        except Exception:
+            pass
+
+        if hasattr(record, "tenant") and record.tenant:
+            context["tenant"] = {}
+            tenant = record.tenant
+            for attr in ["name", "full_name", "email", "phone"]:
+                if hasattr(tenant, attr):
+                    context["tenant"][attr] = getattr(tenant, attr, "")
+
+        if hasattr(record, "unit") and record.unit:
+            context["unit"] = {
+                "unit_number": record.unit.unit_number,
+                "rent_amount": str(record.unit.rent_amount or ""),
+            }
+            if hasattr(record.unit, "property") and record.unit.property:
+                context["property"] = {"name": record.unit.property.name}
+
+    if entity_name == "maintenance_request":
+        try:
+            if hasattr(record, "created_at") and record.created_at:
+                context["maintenance_request"]["days_open"] = (timezone.now() - record.created_at).days
+        except Exception:
+            pass
+
+    return context
+
+
 class AgentScanner:
     def __init__(self, organization):
         self.org = organization
+        self.organization = organization
         self.today = timezone.localdate()
         self.now = timezone.now()
 
@@ -1057,7 +1217,98 @@ class AgentScanner:
                         "suggested_actions": [],
                     }
                 )
+
+        # --- Custom skill scan pass ---
+        try:
+            custom_skills = CustomSkill.objects.filter(
+                organization=self.organization,
+                is_active=True,
+                trigger_type="scan",
+            )
+            for skill in custom_skills:
+                try:
+                    skill_tasks = self._run_custom_skill(skill)
+                    all_tasks.extend(skill_tasks)
+                except Exception as e:
+                    AgentActivityLog.objects.create(
+                        organization=self.organization,
+                        event_type="scan_failed",
+                        actor="scanner",
+                        target_type="skill",
+                        target_id=str(skill.id),
+                        metadata={"error": str(e), "skill_name": skill.name},
+                    )
+        except Exception:
+            pass  # Don't let custom skill errors break the entire scan
+
         return all_tasks
+
+    def _run_custom_skill(self, skill):
+        """Evaluate a custom skill's trigger conditions and generate tasks."""
+        tasks = []
+        entity_results = evaluate_conditions(self.organization, skill.trigger_conditions)
+
+        if not entity_results:
+            return tasks
+
+        task_count = 0
+        max_tasks = skill.max_tasks_per_scan or 50
+
+        for entity_name, queryset in entity_results:
+            for record in queryset[: max_tasks - task_count]:
+                if task_count >= max_tasks:
+                    break
+
+                context = build_context_for_record(entity_name, record)
+
+                title = render_template(skill.recommendation_template, context) or (
+                    f"{skill.name}: {entity_name} #{record.pk}"
+                )
+                description = render_template(skill.prompt_template, context) or skill.description
+
+                rendered_actions = []
+                for action in (skill.suggested_actions or []):
+                    rendered_action = {**action}
+                    if "endpoint" in rendered_action:
+                        rendered_action["endpoint"] = render_template(rendered_action["endpoint"], context)
+                    if "template" in rendered_action:
+                        rendered_action["template"] = render_template(rendered_action["template"], context)
+                    if "payload" in rendered_action and isinstance(rendered_action["payload"], str):
+                        rendered_action["payload"] = render_template(rendered_action["payload"], context)
+                    rendered_actions.append(rendered_action)
+
+                task = {
+                    "title": title,
+                    "description": description,
+                    "priority": skill.default_priority if skill.default_priority != "ai_decide" else "medium",
+                    "suggested_actions": rendered_actions,
+                    "metadata": {
+                        chip: context.get(entity_name, {}).get(chip, "")
+                        for chip in (skill.output_chips or [])
+                    },
+                    "custom_skill_id": skill.id,
+                    "skill_snapshot": {
+                        "name": skill.name,
+                        "version": skill.version,
+                        "trigger_conditions": skill.trigger_conditions,
+                    },
+                    "entity_type": entity_name,
+                    "entity_id": record.pk,
+                }
+                tasks.append(task)
+                task_count += 1
+
+        if tasks:
+            AgentActivityLog.objects.create(
+                organization=self.organization,
+                event_type="skill_triggered",
+                actor="scanner",
+                target_type="skill",
+                target_id=str(skill.id),
+                metadata={"skill_name": skill.name, "tasks_created": len(tasks)},
+            )
+
+        return tasks
 
 
 def channel_to_skill(organization, channel):

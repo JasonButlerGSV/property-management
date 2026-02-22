@@ -23,6 +23,8 @@ import RateReviewIcon from "@mui/icons-material/RateReview";
 import ShareOutlinedIcon from "@mui/icons-material/ShareOutlined";
 import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
 import HomeWorkOutlinedIcon from "@mui/icons-material/HomeWorkOutlined";
+import HomeWorkIcon from "@mui/icons-material/HomeWork";
+import SmartToyIcon from "@mui/icons-material/SmartToy";
 import LightModeIcon from "@mui/icons-material/LightMode";
 import LogoutOutlinedIcon from "@mui/icons-material/LogoutOutlined";
 import PaymentsOutlinedIcon from "@mui/icons-material/PaymentsOutlined";
@@ -96,7 +98,9 @@ const buildFinanceItemsForPlan = (items, hasEnterpriseAccounting) => {
   return items.filter((item) => !isAccountingSuiteFinanceItem(item));
 };
 
-const topNavItems = [{ label: "Dashboard", path: "/dashboard", icon: <DashboardOutlinedIcon /> }];
+const topNavItems = [
+  { label: "Dashboard", path: "/dashboard", icon: <DashboardOutlinedIcon /> },
+];
 
 const tenantNavItems = [
   { label: "My Lease", path: "/my-lease", icon: <AssignmentTurnedInIcon /> },
@@ -132,7 +136,7 @@ const MARKETING_GROUP = {
   headerIcon: <CampaignRoundedIcon />,
   items: [
     { label: "Listings", path: "/listings", icon: <HomeWorkOutlinedIcon /> },
-    { label: "Listing Syndication", path: "/syndication", icon: <ShareOutlinedIcon /> },
+    { label: "Syndication", path: "/syndication", icon: <ShareOutlinedIcon /> },
     { label: "Leads", path: "/leads", icon: <PersonSearchOutlinedIcon /> },
   ],
 };
@@ -153,6 +157,7 @@ const PM_OPERATIONS_GROUP = {
   label: "Operations",
   headerIcon: <BuildRoundedIcon />,
   items: [
+    { label: "Properties", path: "/properties", icon: <HomeWorkIcon /> },
     { label: "Tenants", path: "/tenants", icon: <GroupOutlinedIcon /> },
     { label: "Maintenance", path: "/maintenance", icon: <BuildOutlinedIcon /> },
     { label: "Vendors", path: "/vendors", icon: <StorefrontOutlinedIcon /> },
@@ -162,11 +167,19 @@ const PM_OPERATIONS_GROUP = {
   ],
 };
 
+const AI_AGENTS_GROUP = {
+  key: "aiAgents",
+  label: "AI Agents",
+  headerIcon: <SmartToyIcon />,
+  items: [{ label: "Agent Manager", path: "/agents", icon: <SmartToyIcon /> }],
+};
+
 const FS_OPERATIONS_GROUP = {
   key: "operations",
   label: "Operations",
   headerIcon: <BuildRoundedIcon />,
   items: [
+    { label: "Properties", path: "/properties", icon: <HomeWorkIcon /> },
     { label: "Schedule", path: "/fs/schedule", icon: <CalendarMonthIcon />, enabled: true },
     { label: "Dispatch", path: "/fs/dispatch", icon: <LocalShippingIcon />, enabled: true },
     { label: "Jobs", path: "/fs/jobs", icon: <BuildOutlinedIcon />, enabled: true },
@@ -241,8 +254,10 @@ const getSectionTitle = (pathname, isFS = false) => {
   const leasing = ["/applications", "/screening", "/leases"];
   const operations = ["/tenants", "/maintenance", "/documents", "/templates", "/messages", "/vendors", "/my-maintenance"];
   const finance = ["/payments", "/bills", "/accounting", "/banking"];
+  const aiAgents = ["/agents"];
 
   if (pathname === "/dashboard") return "Dashboard";
+  if (aiAgents.some((path) => pathname.startsWith(path))) return "AI Agents";
   if (pathname.startsWith("/leads")) return "Marketing";
   if (marketing.some((path) => pathname.startsWith(path))) return "Marketing";
   if (leasing.some((path) => pathname.startsWith(path))) return "Leasing";
@@ -327,7 +342,13 @@ function Layout({ children }) {
   const hasEnterpriseAccounting = lowerPlan === "enterprise";
   const propertyManagementGroupsForPlan = useMemo(
     () =>
-      [MARKETING_GROUP, LEASING_GROUP, PM_OPERATIONS_GROUP, FINANCE_MODULE_GROUP].map((group) => {
+      [
+        MARKETING_GROUP,
+        LEASING_GROUP,
+        PM_OPERATIONS_GROUP,
+        AI_AGENTS_GROUP,
+        FINANCE_MODULE_GROUP,
+      ].map((group) => {
         if (group.key !== "finance") return group;
         return {
           ...group,
@@ -357,11 +378,14 @@ function Layout({ children }) {
     return [
       {
         ...operationsGroup,
-        items: operationsGroup.items.filter((item) => ["/maintenance", "/vendors"].includes(item.path)),
+        items: operationsGroup.items.filter((item) =>
+          ["/maintenance", "/vendors", "/properties"].includes(item.path)
+        ),
       },
     ];
   }, [propertyManagementGroupsForPlan]);
   const sidebarNavigation = useMemo(() => {
+    const coreTopNavItems = [...topNavItems];
     if (isOwner) {
       return {
         topNavigationItems: ownerNavItems,
@@ -370,7 +394,7 @@ function Layout({ children }) {
     }
     if (isTenant) {
       return {
-        topNavigationItems: [topNavItems[0], ...tenantNavItems],
+        topNavigationItems: [...coreTopNavItems, ...tenantNavItems],
         groups: [],
       };
     }
@@ -388,24 +412,24 @@ function Layout({ children }) {
     }
     if (isAccountantRole) {
       return {
-        topNavigationItems: [topNavItems[0]],
+        topNavigationItems: coreTopNavItems,
         groups: pmFinanceOnlyGroups,
       };
     }
     if (isMaintenanceRole) {
       return {
-        topNavigationItems: [topNavItems[0]],
+        topNavigationItems: coreTopNavItems,
         groups: pmMaintenanceOnlyGroups,
       };
     }
     if (isReadOnlyRole || isAdminRole || isManagerRole) {
       return {
-        topNavigationItems: [topNavItems[0]],
+        topNavigationItems: coreTopNavItems,
         groups: propertyManagementGroupsForPlan,
       };
     }
     return {
-      topNavigationItems: [topNavItems[0]],
+      topNavigationItems: coreTopNavItems,
       groups: [],
     };
   }, [

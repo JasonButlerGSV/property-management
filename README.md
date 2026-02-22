@@ -5,7 +5,7 @@
 `onyx` is a full-stack property-management and service-pro application with a Django REST Framework backend and a React SPA frontend.  
 The code base is organized around tenant-facing flows, landlord operations, accounting, document/signature workflows, and field-service operations across two verticals (Property Management and Service Pro).
 
-**Last Context Refresh:** February 21, 2026
+**Last Context Refresh:** February 22, 2026
 
 Primary references for onboarding and planning:
 
@@ -28,7 +28,7 @@ Primary references for onboarding and planning:
 
 ## Production infrastructure status
 
-> **Last audited: February 21, 2026**
+> **Last audited: February 22, 2026**
 
 | Item | Status | Notes |
 |------|--------|-------|
@@ -69,10 +69,12 @@ Primary references for onboarding and planning:
   - `Vendor`, `VendorInvitation`, `Bill`, `BillPayment`, `WorkOrder`, `WorkOrderNote`, `VendorInvoice`
   - `TransactionImport`, `ImportedTransaction`, `ClassificationRule`
   - `BankReconciliation`, `ReconciliationMatch`
-  - `Lead`, `LeadActivity`, `AgentSkill`, `AgentTask`, `AgentChatMessage`
-  - `AgentProfile`, `AgentConversation`, `AIUsageLog`, `CustomSkill`
+  - `Lead`, `LeadActivity`
+  - `AgentProfile`, `CustomSkill`, `SkillVariable`, `SkillEntity`, `AgentActivityLog`, `AgentConversation`, `AIUsageLog`
+  - `AgentSkill`, `AgentTask`, `AgentChatMessage`
   - `FSCustomer`, `PricebookCategory`, `PricebookItem`, `Estimate`, `EstimateLineItem`
   - `ServiceAgreement`, `ServiceAgreementLineItem`, `Technician`, `Review`, `Campaign`
+  - `PropertyPhoto`, `ListingPhoto`
 - `backend/properties/serializers.py`
   - Domain serializers + read-only computed fields + validation for public screening/lease forms
 - `backend/properties/views.py`
@@ -148,7 +150,7 @@ Protected/admin endpoints are under `/api/` (JWT required unless noted), served 
   - `/api/accounting/classification-rules/`, `/api/accounting/classification-rules/create-from-transaction/`, `/api/accounting/classification-rules/test/`
   - `/api/accounting/reconciliations/`, `/api/accounting/reconciliations/<id>/add-match/`, `/api/accounting/reconciliations/<id>/remove-match/`, `/api/accounting/reconciliations/<id>/exclude/`, `/api/accounting/reconciliations/<id>/complete/`
 - **Leads + agent workflows**
-  - `/api/leads/`, `/api/leads/<id>/add_activity/`, `/api/leads/<id>/schedule_tour/`, `/api/leads/<id>/complete_tour/`, `/api/leads/<id>/mark_lost/`, `/api/leads/<id>/convert_to_application/`
+  - `/api/leads/`, `/api/leads/<id>/activities/`, `/api/leads/<id>/send-email/`, `/api/leads/<id>/schedule-tour/`, `/api/leads/<id>/complete-tour/`, `/api/leads/<id>/mark-lost/`, `/api/leads/<id>/convert-to-application/`
   - `/api/leads/summary/`, `/api/leads/pipeline/`
   - `/api/agent/skills/`, `/api/agent/tasks/`, `/api/agent/tasks/<id>/approve/`, `/api/agent/tasks/<id>/dismiss/`, `/api/agent/tasks/<id>/execute/`, `/api/agent/tasks/<id>/provide-input/`
   - `/api/agent/tasks/summary/`
@@ -177,7 +179,8 @@ Protected/admin endpoints are under `/api/` (JWT required unless noted), served 
   - `/api/plans/`, `/api/billing/checkout/`, `/api/billing/portal/`, `/api/billing/webhook/`
 - **AI & imports**
   - `/api/ai-usage/summary/`, `/api/import/preview/`, `/api/import/confirm/`
-  - `/api/custom-skills/`, `/api/agent-profiles/`, `/api/agent/scan-all/`, `/api/skills-library/`
+  - `/api/custom-skills/`, `/api/agent-profiles/`, `/api/custom-skills/{id}/variables/`, `/api/custom-skills/{id}/entities/`, `/api/agent-activity/`, `/api/scan-all/`, `/api/agent/chat/`, `/api/agent/chat/history/`
+  - `/api/listing-photos/`, `/api/properties/{id}/photos/`
 
 ## Compact endpoint matrix (agent map)
 
@@ -200,6 +203,9 @@ Protected/admin endpoints are under `/api/` (JWT required unless noted), served 
 | Owner statements | `/api/accounting/owner-statements/`, `/api/accounting/owner-statements/generate/` | GET / POST | Landlord | Existing workflow unchanged |
 | Period + recurring | `/api/accounting/periods/`, `/api/accounting/periods/{id}/lock/`, `/api/accounting/periods/{id}/unlock/`, `/api/accounting/recurring/`, `/api/accounting/recurring/{id}/run/` | CRUD + POST | Landlord | Period lock checks and recurring template run |
 | Vendor ops | `/api/vendors/`, `/api/work-orders/`, `/api/vendor-invoices/`, `/api/vendor-portal/*` | CRUD + action routes | Landlord, vendor | Vendor onboarding, assignment, invoicing, and portal execution |
+| Leads CRM | `/api/leads/`, `/api/leads/{id}/`, `/api/leads/{id}/activities/`, `/api/leads/{id}/send-email/`, `/api/leads/{id}/schedule-tour/`, `/api/leads/{id}/complete-tour/`, `/api/leads/{id}/mark-lost/`, `/api/leads/{id}/convert-to-application/` | CRUD + POST | JWT | Full lead pipeline management + email sending |
+| Agent System | `/api/agent-profiles/`, `/api/custom-skills/`, `/api/custom-skills/{id}/variables/`, `/api/custom-skills/{id}/entities/`, `/api/agent-activity/`, `/api/scan-all/` | CRUD + POST | JWT (Landlord) | Agent orchestration, custom skills, activity log |
+| Photos | `/api/properties/{id}/photos/`, `/api/listing-photos/` | CRUD | JWT | Property and listing photo management |
 | Leads & tasks | `/api/leads/`, `/api/leads/{id}/schedule_tour/`, `/api/agent/tasks/{id}/approve/`, `/api/agent/tasks/{id}/execute/` | CRUD / action routes | Landlord | Lead conversion and AI task orchestration |
 | AI Agents | `/api/agent/chat/`, `/api/agent/tasks/`, `/api/agent/tasks/summary/`, `/api/agent-profiles/`, `/api/agent/scan-all/`, `/api/skills-library/` | GET / POST / PATCH / DELETE | JWT | Agent chat, task CRUD, scanning, profiles |
 | Billing | `/api/plans/`, `/api/billing/checkout/`, `/api/billing/portal/`, `/api/billing/webhook/` | GET / POST | JWT / Public (webhook) | Stripe subscription billing (?? price IDs and webhook secret not yet configured) |
@@ -219,7 +225,7 @@ Protected/admin endpoints are under `/api/` (JWT required unless noted), served 
 - Token obtain/refresh and password reset request endpoints are IP rate-limited through `throttled_views.py` + `RatelimitMiddleware`.
 - Registration endpoint is **not yet rate-limited** (known gap).
 - CSRF middleware and secure response headers are enabled in Django settings.
-- Email verification code exists but **enforcement is bypassed** � users can currently log in without verifying (known issue, fix in progress).
+- Email verification code exists but **enforcement is bypassed** — users can currently log in without verifying (known issue, fix in progress).
 - Public intake routes intentionally bypass auth.
 
 ### Accounting rollout status (agent handoff)
@@ -254,6 +260,8 @@ graph TD
 ```
 
 - `frontend/src/App.js` is the central route registry for the SPA.
+- `frontend/src/pages/AgentManager.js` — Agent orchestration with Skills Library, Skill Builder, Activity Log
+- `frontend/src/pages/Leads.js` — CRM with kanban board, table view, lead drawer with email compose
 - `frontend/src/services/domainContext.js` detects domain mode:
   - `isPMDomain()`: default property-management flow
   - `isSPDomain()`: Service Pro domain behavior
@@ -304,6 +312,7 @@ graph TD
 - `/welcome` -> `Welcome`
 - `/onboarding` -> `Onboarding` ?? **Known broken: loop on completion + skip**
 - `/leads` -> `Leads`
+- `/agent-manager` -> `AgentManager`
 - `/vendor-portal/*` -> `VendorPortal`
 - `/properties`, `/properties/new`, `/properties/:id`, `/properties/:id/edit` -> Property CRUD
 - `/properties/:id/units/new`, `/properties/:id/units/:unitId/edit` -> Unit CRUD
@@ -397,7 +406,16 @@ Optional: Cancelled, On Hold
 Draft -> Sent -> Approved/Declined -> Converted to Work Order
 ```
 
-### 10) Org request context flow
+### 6) Lead email sending flow
+```text
+Lead Drawer → compose email → POST /api/leads/{id}/send-email/
+  → Django send_mail() with HTML template
+  → LeadActivity created (type=email_sent, subject, body)
+  -> Lead.last_activity_at + last_contacted_at updated
+  -> Drawer refresh includes new timeline entry
+```
+
+### 11) Org request context flow
 ```text
 Request -> token/role middleware -> resolve_request_organization
   -> querysets scoped to organization -> permissions + action-level rules
@@ -424,7 +442,8 @@ Management commands (callable manually or via scheduler):
 - `run_recurring_transactions.py` - recurring accounting templates
 - `process_autopay.py` - automated autopay charges
 - `send_rent_reminders.py` - 3-day, due-day, and overdue rent emails
-- `run_agents.py` - skill scanners generating AgentTask entries (optional `--with-ai`)
+- `run_agents.py` - scans database records, evaluates conditions, renders templates, and executes custom skills
+- `run_agents.py` (stock skills package) — lease renewal scanner, late payment detector, maintenance prioritizer, vacancy alert, document expiry check, rent roll reconciliation
 - `cleanup_accounts.py` - duplicate COA category cleanup
 - `seed_data.py` - PM demo dataset
 - `seed_fs_data.py` - SP demo data (with `--only` scoping)
@@ -507,10 +526,10 @@ Each vertical is defined by configuration, not separate codebases:
 | Healthcare | onyx-hc.com | Blue `#3B82F6` | Patient, Appointment, Provider, InsuranceClaim |
 
 ### Key Architecture Migrations for Multi-Vertical
-1. **Unified Contact model** � polymorphic entity replacing separate Tenant/FSCustomer/Vendor models
-2. **Configurable pipelines** � abstract Lead into generic PipelineItem with vertical-specific stages
-3. **Module-gated routing** � data-driven sidebar and route access from vertical registry
-4. **Vertical-specific agent skills** � each vertical registers its own skills into the shared agent framework
+1. **Unified Contact model** — polymorphic entity replacing separate Tenant/FSCustomer/Vendor models
+2. **Configurable pipelines** — abstract Lead into generic PipelineItem with vertical-specific stages
+3. **Module-gated routing** — data-driven sidebar and route access from vertical registry
+4. **Vertical-specific agent skills** — each vertical registers its own skills into the shared agent framework
 
 ## Quick start
 
@@ -588,4 +607,5 @@ JournalEntry(status=posted)
     - /api/accounting/reports/general-ledger/
   -> running balances use account.normal_balance
 ```
+
 

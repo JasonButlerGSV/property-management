@@ -1,10 +1,10 @@
-# Onyx — Product Roadmap
+ï»¿# Onyx â€” Product Roadmap
 
 **Last Updated:** February 21, 2026
 
 ---
 
-## Completed ?
+## Completed âœ…
 
 ### Core Platform
 - [x] Multi-tenant Django + React app with JWT auth
@@ -97,6 +97,72 @@
 - [x] Agent task management (pending/in_progress/completed/dismissed)
 - [x] Custom skill backend model (template-based)
 
+### Agent Manager System (NEW â€” Full Section)
+- [x] Agent Manager dedicated page (`/agent-manager`) with 3-tab layout (Agents, Skills, Activity)
+- [x] AgentProfile model with channel, name, description, is_active, ai_enhanced, skills, last_scan
+- [x] AgentProfile CRUD API endpoints (`/api/agent-profiles/`)
+- [x] CustomSkill model with name, description, trigger_type, conditions, actions, variables, entities, channels, version, is_active, icon_color
+- [x] CustomSkill CRUD API endpoints (`/api/custom-skills/`, `/api/custom-skills/{id}/variables/`, `/api/custom-skills/{id}/entities/`)
+- [x] Skill Builder UI with 5 accordion sections (Metadata, Variables, Conditions, Actions, Test & Preview)
+- [x] AgentActivityLog model for tracking scan/skill/task events
+- [x] Activity Log API endpoint (`/api/agent-activity/`) with event_type filtering
+- [x] Scanner integration: evaluate_conditions, render_template, build_context_for_record, _run_custom_skill
+- [x] Stock skills library with built-in scanning skills (Lease Renewal Scanner, Late Payment Detector, Maintenance Prioritizer, etc.)
+- [x] Agent toggle (activate/deactivate) from both Dashboard and Agent Manager
+- [x] Agent Channels section on Dashboard with compact card grid (icon, name, AI badge, task count, toggle, last scan)
+- [x] "New Agent" ghost card on Dashboard and Agent Manager
+- [x] Channel-specific MUI icon mapping (wallet, document, wrench, ledger, shield, message)
+- [x] Scan All agents button with loading state
+- [x] Agent Manager redesign with professional orchestration cockpit aesthetic (v3 design with SVG channel icons)
+
+### Leads / CRM System (NEW â€” Full Section)
+- [x] Lead model with full CRM fields (source, stage, priority, property/unit FK, budget, tour dates, follow-up, assigned_to)
+- [x] LeadActivity model with activity types (note, email_sent, email_received, phone_call, tour_scheduled, tour_completed, stage_change, etc.)
+- [x] Lead CRUD API endpoints (`/api/leads/`)
+- [x] Lead detail endpoint (`/api/leads/{id}/`)
+- [x] Add lead activity endpoint (`/api/leads/{id}/activities/`)
+- [x] Schedule tour endpoint (`/api/leads/{id}/schedule-tour/`)
+- [x] Complete tour endpoint (`/api/leads/{id}/complete-tour/`)
+- [x] Mark lead lost endpoint (`/api/leads/{id}/mark-lost/`)
+- [x] Convert lead to application endpoint (`/api/leads/{id}/convert-to-application/`)
+- [x] Send email to lead endpoint (`/api/leads/{id}/send-email/`) â€” sends real email via Django email backend + logs LeadActivity
+- [x] Kanban board with 6 pipeline stages (New â†’ Contacted â†’ Touring â†’ Applied â†’ Leased â†’ Lost)
+- [x] Drag-and-drop stage changes on kanban board
+- [x] Table view with sortable columns (Lead, Source, Property, Stage, Priority, Tour, Follow-up, Days)
+- [x] Lead detail drawer with 3 tabs (Activity, Details, Conversion)
+- [x] Activity compose panel with Note/Call/Email modes
+- [x] Real email composition and sending from drawer (Subject, Body, "To:" display, send button with loading state)
+- [x] Warning when lead has no email address
+- [x] Activity timeline with color-coded type chips (Email Sent, Phone Call, Tour, Stage Changed, Note)
+- [x] Timeline connector lines and expandable email body cards
+- [x] Stage progress bar in drawer header
+- [x] Quick stats grid (Days in Pipeline, Interested In, Budget, Move-in)
+- [x] Temperature/Source/Property filters
+- [x] Lead source tracking (Listing, Zillow, Referral, Phone, Walk-in, Email, Social Media, etc.)
+
+### Listing Enhancements
+- [x] Listing photo upload and management (ListingPhoto model, upload/delete/sort endpoints)
+- [x] PropertyPhoto model for property-level photos (separate from listing photos)
+- [x] Photo fallback hierarchy on listing cards: listing photos â†’ property photos â†’ placeholder gradient
+- [x] Photo management section in PropertyList.js drawer and PropertyForm.js edit mode
+- [x] Listing card redesign with status badges, price pills, toggle switches
+- [x] Public listing page improvements
+- [x] Listing builder with rich editing capabilities
+
+### Dashboard Enhancements
+- [x] Command Center with natural language chat input and task execution
+- [x] Context-aware metadata chips on task cards (channel-specific relevant fields only)
+- [x] Keyboard navigation with scroll-into-view and hint display
+- [x] Task card deduplication fix (was showing all tasks as "LEASING")
+- [x] Agent Channels section restored on Dashboard (below Command Center)
+
+### UI/UX Polish
+- [x] Properties page redesign discussion (vacancy-first design, type filters, occupancy bars)
+- [x] Leads page redesign (polished cards, column headers, table, drawer, filter bar)
+- [x] Agent Manager v1 â†’ v2 â†’ v3 design iterations (emojis â†’ letter icons â†’ SVG icons)
+- [x] Dark mode compatibility across all new components
+- [x] Collapsible sidebar with Marketing section (Listings, Syndication, Leads)
+
 ### Billing & Monetization
 - [x] Three-tier pricing model: Basic (free), Pro ($49/user/mo), Enterprise ($99/user/mo)
 - [x] Stripe subscription checkout session integration (code complete)
@@ -114,14 +180,14 @@
 
 ### Registration & Onboarding
 - [x] Enhanced registration: company name, phone, property types, portfolio size, referral source
-- [x] Email verification flow via Resend (code complete — see known issues)
+- [x] Email verification flow via Resend (code complete â€” see known issues)
 - [x] Terms of Service and Privacy Policy pages
-- [x] Onboarding wizard with "Import existing data" vs "Start fresh" choice (code complete — see known issues)
+- [x] Onboarding wizard with "Import existing data" vs "Start fresh" choice (code complete â€” see known issues)
 - [x] CSV data import wizard for properties, tenants, leases, payments
 - [x] Password reset flow
 
 ### Platform Hardening
-- [x] Sentry error monitoring integration (backend + frontend, env-var gated — not yet configured in prod)
+- [x] Sentry error monitoring integration (backend + frontend, env-var gated â€” not yet configured in prod)
 - [x] API rate limiting on AI chat, scan, token, and password reset endpoints
 - [x] Global API error handling with toast notifications
 - [x] SEO meta tags, Open Graph, Twitter cards
@@ -153,22 +219,22 @@
 > These are production issues discovered during the February 21, 2026 pre-launch audit.
 > Nothing else should be worked on until these are resolved.
 
-### Critical Path — Must Fix
+### Critical Path â€” Must Fix
 
 - [ ] **Fix onboarding flow**: "Go to Dashboard" button loops to step 1; "Skip setup for now" does not navigate. Every new user is trapped.
 - [ ] **Fix email verification enforcement**: Users can log in without verifying. Registration may not be sending verification email. Must enforce verification before allowing login.
-- [ ] **Fix SP onboarding**: SP users see PM property/tenant onboarding — need to either create SP-specific onboarding or route SP users directly to dashboard.
+- [ ] **Fix SP onboarding**: SP users see PM property/tenant onboarding â€” need to either create SP-specific onboarding or route SP users directly to dashboard.
 - [ ] **Optimize dashboard load time**: Dashboard data takes unacceptably long to load. Audit API calls, add `select_related`/`prefetch_related`, consider parallel fetching on frontend.
 
-### Infrastructure Config — Must Complete
+### Infrastructure Config â€” Must Complete
 
 - [ ] **Create Stripe products/prices**: Create Pro monthly/yearly and Enterprise monthly/yearly products in Stripe Dashboard. Set `STRIPE_PRO_MONTHLY_PRICE_ID`, `STRIPE_PRO_YEARLY_PRICE_ID`, `STRIPE_ENT_MONTHLY_PRICE_ID`, `STRIPE_ENT_YEARLY_PRICE_ID` in Railway.
 - [ ] **Register Stripe webhook**: Point webhook at `https://www.onyx-pm.com/api/billing/webhook/`, set `STRIPE_WEBHOOK_SECRET` in Railway.
 - [ ] **Set up Sentry**: Create Sentry project, set `SENTRY_DSN` in Railway for both backend and frontend services.
 
-### Seed Data Gaps — Should Fix
+### Seed Data Gaps â€” Should Fix
 
-- [ ] **PM seed data gaps**: Seed data for Syndication, Vendors, Messages, Bills, Accounting Transactions, Bank Accounts/Transactions — these sections are empty in the demo account.
+- [ ] **PM seed data gaps**: Seed data for Syndication, Vendors, Messages, Bills, Accounting Transactions, Bank Accounts/Transactions â€” these sections are empty in the demo account.
 - [ ] **SP seed data verification**: Verify SP seed data renders correctly once onboarding loop is fixed. Likely needs additional seeding for a complete demo experience.
 
 ### Nice-to-Have Before Monday
@@ -206,6 +272,12 @@
 - [ ] Pagination audit on all list views
 - [ ] Database query optimization pass (`select_related`, `prefetch_related`)
 - [ ] Frontend code splitting / lazy loading
+
+### Immediate Next (Phase 2 continuation)
+- [ ] Dashboard Agent Channels section visual fix (match production: white card wrapper, gray card backgrounds, small inline icons, purple toggle, task count badges)
+- [ ] Leads page visual polish (tighter cards, colored column headers, stage chips, segmented view toggle, drawer tabs)
+- [ ] Properties page redesign implementation (vacancy-first grid, type dropdown, occupancy bars)
+- [ ] Agent Manager page implementation from v3 design (SVG icons, health dots, ghost cards, activity timeline)
 
 ---
 
@@ -255,6 +327,12 @@
 - [ ] Push listings to Realtor.com
 - [ ] Inbound lead capture from syndicated listings
 
+### Leads / CRM Expansion
+- [ ] Leads: follow-up reminder system
+- [ ] Leads: bulk actions (mass email, mass stage change)
+- [ ] Leads: lead scoring / auto-prioritization
+- [ ] Properties page: photo gallery with drag-and-drop reorder
+
 ### Real Screening Integration
 - [ ] Certn API integration (requires business approval)
 - [ ] Real credit, criminal, and eviction checks
@@ -264,6 +342,8 @@
 - [ ] AI financial insights (spending trends, anomaly detection)
 - [ ] AI lease assistant (answer tenant questions about their lease)
 - [ ] AI bookkeeping assistant (auto-categorize transactions)
+- [ ] Agent Manager: scheduled scans (cron-based)
+- [ ] Agent Manager: skill marketplace / sharing
 
 ---
 
@@ -337,7 +417,7 @@
 
 ### Multi-Vertical Phasing
 1. **Month 1 post-beta**: Stabilize PM + SP, formalize vertical registry, extract CRM pipeline from Lead model
-2. **Month 2**: Launch CRM vertical (lowest lift — Lead/pipeline already exists)
+2. **Month 2**: Launch CRM vertical (lowest lift â€” Lead/pipeline already exists)
 3. **Month 3**: ITSM vertical (heavily reuses WorkOrder patterns from SP)
 4. **Month 4**: HR vertical (new domain models, reuses accounting + documents)
 5. **Month 5+**: Healthcare and additional verticals
@@ -353,11 +433,12 @@
 
 ## Development Principles
 
-1. **Phase incrementally** — ship working features, don't build everything at once
-2. **Extend, don't rebuild** — add to existing models rather than replacing them
-3. **Test before committing** — run locally, check for errors, then push
-4. **Keep the README updated** — after major features, update README.md for agent context
-5. **Stack discipline** — Django + React + MUI only. No new frameworks without explicit decision.
-6. **Use Codex effectively** — detailed prompts with stack reminders, chat output before committing
-7. **Fix blockers first** — production issues take priority over new features
-8. **Vertical-agnostic core** — new platform features should work across all verticals by default
+1. **Phase incrementally** â€” ship working features, don't build everything at once
+2. **Extend, don't rebuild** â€” add to existing models rather than replacing them
+3. **Test before committing** â€” run locally, check for errors, then push
+4. **Keep the README updated** â€” after major features, update README.md for agent context
+5. **Stack discipline** â€” Django + React + MUI only. No new frameworks without explicit decision.
+6. **Use Codex effectively** â€” detailed prompts with stack reminders, chat output before committing
+7. **Fix blockers first** â€” production issues take priority over new features
+8. **Vertical-agnostic core** â€” new platform features should work across all verticals by default
+
