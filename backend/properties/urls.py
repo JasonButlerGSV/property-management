@@ -685,17 +685,17 @@ urlpatterns = [
     path("agent/skills/", AgentSkillListView.as_view(), name="agent-skill-list-compat"),
     path("agent/skills/<int:pk>/run/", AgentSkillRunView.as_view(), name="agent-skill-run-compat"),
     path(
-        "api/agent/custom-skills/variables/",
+        "agent/custom-skills/variables/",
         CustomSkillVariablesView.as_view(),
         name="custom-skill-variables",
     ),
     path(
-        "api/agent/custom-skills/entities/",
+        "agent/custom-skills/entities/",
         CustomSkillEntitiesView.as_view(),
         name="custom-skill-entities",
     ),
     path(
-        "api/agent/activity-log/",
+        "agent/activity-log/",
         AgentActivityLogView.as_view(),
         name="agent-activity-log",
     ),
