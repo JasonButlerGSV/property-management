@@ -252,6 +252,53 @@ class ListingSyndicationSerializer(serializers.ModelSerializer):
     platform_label = serializers.CharField(source="get_platform_display", read_only=True)
     status_label = serializers.CharField(source="get_status_display", read_only=True)
     unit_detail = UnitSerializer(source="unit", read_only=True)
+    vacancy_status = serializers.SerializerMethodField()
+    is_listed = serializers.SerializerMethodField()
+    property_address = serializers.SerializerMethodField()
+
+    def get_vacancy_status(self, obj):
+        if not obj.unit:
+            return "Unknown"
+        return "Vacant" if obj.unit.is_available else "Occupied"
+
+    def get_is_listed(self, obj):
+        if not obj.unit:
+            return False
+        return obj.unit.is_listed
+
+    def get_property_address(self, obj):
+        if not obj.unit or not obj.unit.property:
+            return ""
+        line2 = (obj.unit.property.address_line2 or "").strip()
+        parts = [obj.unit.property.address_line1]
+        if line2:
+            parts.append(line2)
+        city_state_zip = (
+            f"{obj.unit.property.city}, {obj.unit.property.state} {obj.unit.property.zip_code}"
+        ).strip()
+        parts.append(city_state_zip)
+        return ", ".join([part for part in parts if part]).replace(", ,", ",")
+
+    def update(self, instance, validated_data):
+        if "is_active" in validated_data:
+            is_active = validated_data["is_active"]
+            requested_status = validated_data.get("status")
+
+            if is_active:
+                if requested_status in {
+                    ListingSyndication.STATUS_DRAFT,
+                    ListingSyndication.STATUS_PAUSED,
+                    ListingSyndication.STATUS_EXPIRED,
+                }:
+                    validated_data["status"] = ListingSyndication.STATUS_PENDING
+                elif not requested_status:
+                    validated_data["status"] = ListingSyndication.STATUS_PENDING
+                if validated_data.get("status") != ListingSyndication.STATUS_ERROR:
+                    validated_data["error_message"] = ""
+            elif requested_status is None:
+                validated_data["status"] = ListingSyndication.STATUS_PAUSED
+
+        return super().update(instance, validated_data)
 
     class Meta:
         model = ListingSyndication
@@ -269,14 +316,19 @@ class ListingSyndicationSerializer(serializers.ModelSerializer):
             "platform",
             "platform_label",
             "status",
+            "is_active",
             "status_label",
             "external_listing_id",
             "external_url",
+            "error_message",
             "last_synced",
             "auto_sync",
             "views",
             "inquiries",
             "applications",
+            "vacancy_status",
+            "is_listed",
+            "property_address",
             "created_at",
             "updated_at",
         ]
@@ -293,6 +345,9 @@ class ListingSyndicationSerializer(serializers.ModelSerializer):
             "unit_rent",
             "listing_slug",
             "unit_detail",
+            "vacancy_status",
+            "is_listed",
+            "property_address",
         ]
 
     def validate(self, attrs):
@@ -2320,8 +2375,10 @@ class AgentProfileSerializer(serializers.ModelSerializer):
             "skills",
             "is_active",
             "last_scanned_at",
+            "scan_frequency",
             "scan_interval",
             "ai_enhanced",
+            "auto_execute",
             "is_default",
             "created_at",
             "updated_at",

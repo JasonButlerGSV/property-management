@@ -270,23 +270,29 @@ class ListingSyndication(models.Model):
     PLATFORM_ZILLOW = "zillow"
     PLATFORM_APARTMENTS = "apartments_com"
     PLATFORM_REALTOR = "realtor_com"
+    PLATFORM_ZUMPER = "zumper"
     PLATFORM_FACEBOOK = "facebook"
     PLATFORM_CRAIGSLIST = "craigslist"
     PLATFORM_CHOICES = [
         (PLATFORM_ZILLOW, "Zillow"),
         (PLATFORM_APARTMENTS, "Apartments.com"),
         (PLATFORM_REALTOR, "Realtor.com"),
+        (PLATFORM_ZUMPER, "Zumper"),
         (PLATFORM_FACEBOOK, "Facebook Marketplace"),
         (PLATFORM_CRAIGSLIST, "Craigslist"),
     ]
 
     STATUS_DRAFT = "draft"
     STATUS_ACTIVE = "active"
+    STATUS_PENDING = "pending"
+    STATUS_ERROR = "error"
     STATUS_PAUSED = "paused"
     STATUS_EXPIRED = "expired"
     STATUS_CHOICES = [
         (STATUS_DRAFT, "Draft"),
         (STATUS_ACTIVE, "Active"),
+        (STATUS_PENDING, "Pending"),
+        (STATUS_ERROR, "Error"),
         (STATUS_PAUSED, "Paused"),
         (STATUS_EXPIRED, "Expired"),
     ]
@@ -302,6 +308,7 @@ class ListingSyndication(models.Model):
         related_name="syndications",
     )
     platform = models.CharField(max_length=30, choices=PLATFORM_CHOICES)
+    is_active = models.BooleanField(default=False)
     status = models.CharField(
         max_length=20,
         default=STATUS_DRAFT,
@@ -311,6 +318,7 @@ class ListingSyndication(models.Model):
     external_url = models.URLField(blank=True)
     last_synced = models.DateTimeField(null=True, blank=True)
     auto_sync = models.BooleanField(default=True)
+    error_message = models.TextField(blank=True)
     views = models.IntegerField(default=0)
     inquiries = models.IntegerField(default=0)
     applications = models.IntegerField(default=0)
@@ -2881,6 +2889,14 @@ class AgentProfile(models.Model):
         ("daily", "Daily"),
         ("weekly", "Weekly"),
     ]
+    SCAN_FREQUENCY_CHOICES = [
+        ("manual", "Manual only"),
+        ("15m", "Every 15 minutes"),
+        ("30m", "Every 30 minutes"),
+        ("1h", "Every hour"),
+        ("4h", "Every 4 hours"),
+        ("daily", "Once daily"),
+    ]
 
     organization = models.ForeignKey(
         Organization, on_delete=models.CASCADE, related_name="agent_profiles"
@@ -2901,9 +2917,17 @@ class AgentProfile(models.Model):
         choices=SCAN_INTERVAL_CHOICES,
         default="1hour",
     )
+    scan_frequency = models.CharField(
+        max_length=10,
+        choices=SCAN_FREQUENCY_CHOICES,
+        default="1h",
+    )
     ai_enhanced = models.BooleanField(
         default=False,
         help_text="When enabled, scan results are processed by AI for smarter descriptions and contextual suggestions",
+    )
+    auto_execute = models.BooleanField(
+        default=False,
     )
     is_default = models.BooleanField(
         default=False, help_text="True for the 6 system agents, prevents deletion"

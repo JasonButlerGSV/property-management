@@ -93,12 +93,167 @@ class SyndicationAPITests(TestCase):
         self.assertEqual(second_response.data["created"], 0)
         self.assertEqual(second_response.data["skipped"], 2)
 
-    def test_feed_returns_active_listing_payload(self):
+    def test_matrix_payload_groups_properties_and_units(self):
+        unlisted_unit = Unit.objects.create(
+            organization=self.organization,
+            property=self.property,
+            unit_number="104",
+            bedrooms=1,
+            bathrooms="1.0",
+            square_feet=700,
+            rent_amount="1500.00",
+            is_available=True,
+            is_listed=False,
+            listing_slug="riverside-unit-104",
+            listing_title="",
+            listing_description="",
+            amenities=["Washer Dryer"],
+            pet_policy="",
+        )
         ListingSyndication.objects.create(
             organization=self.organization,
             unit=self.unit,
             platform=ListingSyndication.PLATFORM_ZILLOW,
+            is_active=True,
             status=ListingSyndication.STATUS_ACTIVE,
+            views=10,
+            inquiries=2,
+            applications=1,
+        )
+
+        response = self.client.get("/api/syndication/?matrix=true")
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+        payload = response.data
+        self.assertEqual(len(payload.get("properties", [])), 1)
+
+        property_payload = payload["properties"][0]
+        units = property_payload["units"]
+        unit_ids = [entry["unit_id"] for entry in units]
+        self.assertIn(self.unit.id, unit_ids)
+        self.assertNotIn(unlisted_unit.id, unit_ids)
+
+        unit_payload = next((entry for entry in units if entry["unit_id"] == self.unit.id), None)
+        self.assertIsNotNone(unit_payload)
+        platform_state = unit_payload["platforms"][ListingSyndication.PLATFORM_ZILLOW]
+        self.assertTrue(platform_state["is_active"])
+        self.assertEqual(platform_state["status"], ListingSyndication.STATUS_ACTIVE)
+        self.assertEqual(property_payload["platform_totals"][ListingSyndication.PLATFORM_ZILLOW], 1)
+
+    def test_matrix_payload_includes_all_units_when_requested(self):
+        unlisted_unit = Unit.objects.create(
+            organization=self.organization,
+            property=self.property,
+            unit_number="104",
+            bedrooms=1,
+            bathrooms="1.0",
+            square_feet=700,
+            rent_amount="1500.00",
+            is_available=True,
+            is_listed=False,
+            listing_slug="riverside-unit-104",
+            listing_title="",
+            listing_description="",
+            amenities=["Washer Dryer"],
+            pet_policy="",
+        )
+
+        response = self.client.get("/api/syndication/?matrix=true&include_all_units=true")
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+        payload = response.data
+
+        property_payload = payload["properties"][0]
+        unit_ids = [entry["unit_id"] for entry in property_payload["units"]]
+        self.assertIn(self.unit.id, unit_ids)
+        self.assertIn(unlisted_unit.id, unit_ids)
+
+    def test_bulk_update_create_update_paths(self):
+        listing = ListingSyndication.objects.create(
+            organization=self.organization,
+            unit=self.unit,
+            platform=ListingSyndication.PLATFORM_ZILLOW,
+            is_active=True,
+            status=ListingSyndication.STATUS_ACTIVE,
+            views=0,
+            inquiries=0,
+            applications=0,
+        )
+
+        response = self.client.post(
+            "/api/syndication/listings/bulk-update/",
+            [
+                {
+                    "unit_id": self.unit.id,
+                    "platform": ListingSyndication.PLATFORM_ZILLOW,
+                    "is_active": False,
+                },
+                {
+                    "unit_id": self.unit.id,
+                    "platform": ListingSyndication.PLATFORM_REALTOR,
+                    "is_active": True,
+                },
+            ],
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+        self.assertEqual(response.data["updated"], 1)
+        self.assertEqual(response.data["created"], 1)
+        self.assertEqual(response.data["not_found"], 0)
+        self.assertEqual(response.data["errors"], [])
+
+        listing.refresh_from_db()
+        self.assertFalse(listing.is_active)
+        self.assertEqual(listing.status, ListingSyndication.STATUS_PAUSED)
+
+        created = ListingSyndication.objects.get(
+            unit=self.unit,
+            platform=ListingSyndication.PLATFORM_REALTOR,
+        )
+        self.assertTrue(created.is_active)
+        self.assertEqual(created.status, ListingSyndication.STATUS_PENDING)
+
+    def test_bulk_update_reports_invalid_entries(self):
+        response = self.client.post(
+            "/api/syndication/listings/bulk-update/",
+            [
+                {
+                    "unit_id": 999999,
+                    "platform": ListingSyndication.PLATFORM_ZILLOW,
+                    "is_active": True,
+                },
+                {
+                    "unit_id": self.unit.id,
+                    "platform": ListingSyndication.PLATFORM_ZILLOW,
+                    "is_active": False,
+                },
+            ],
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+        self.assertEqual(response.data["not_found"], 2)
+        self.assertEqual(len(response.data["errors"]), 2)
+
+    def test_feed_returns_active_and_is_listed_listings_only(self):
+        ListingSyndication.objects.create(
+            organization=self.organization,
+            unit=self.unit,
+            platform=ListingSyndication.PLATFORM_ZILLOW,
+            is_active=True,
+            status=ListingSyndication.STATUS_ACTIVE,
+            views=10,
+            inquiries=1,
+            applications=0,
+        )
+        ListingSyndication.objects.create(
+            organization=self.organization,
+            unit=self.unit,
+            platform=ListingSyndication.PLATFORM_FACEBOOK,
+            is_active=False,
+            status=ListingSyndication.STATUS_PAUSED,
+            views=200,
+            inquiries=12,
+            applications=3,
         )
 
         response = self.client.get("/api/syndication/feed/")
@@ -112,11 +267,12 @@ class SyndicationAPITests(TestCase):
         self.assertIn("Dishwasher", listing["amenities"])
         self.assertIn("/listing/riverside-unit-103", listing["listing_url"])
 
-    def test_analytics_returns_totals_and_breakdowns(self):
+    def test_analytics_totals_apply_active_listings_only(self):
         ListingSyndication.objects.create(
             organization=self.organization,
             unit=self.unit,
             platform=ListingSyndication.PLATFORM_ZILLOW,
+            is_active=True,
             status=ListingSyndication.STATUS_ACTIVE,
             views=130,
             inquiries=12,
@@ -126,6 +282,7 @@ class SyndicationAPITests(TestCase):
             organization=self.organization,
             unit=self.unit,
             platform=ListingSyndication.PLATFORM_FACEBOOK,
+            is_active=False,
             status=ListingSyndication.STATUS_PAUSED,
             views=70,
             inquiries=4,
@@ -135,8 +292,8 @@ class SyndicationAPITests(TestCase):
         response = self.client.get("/api/syndication/analytics/")
         self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
         self.assertEqual(response.data["total_active_listings"], 1)
-        self.assertEqual(response.data["total_views"], 200)
-        self.assertEqual(response.data["total_inquiries"], 16)
-        self.assertEqual(response.data["total_applications"], 4)
-        self.assertGreaterEqual(len(response.data["by_platform"]), 2)
-        self.assertGreaterEqual(len(response.data["performance"]), 2)
+        self.assertEqual(response.data["total_views"], 130)
+        self.assertEqual(response.data["total_inquiries"], 12)
+        self.assertEqual(response.data["total_applications"], 3)
+        self.assertEqual(len(response.data["by_platform"]), 1)
+        self.assertEqual(len(response.data["performance"]), 2)

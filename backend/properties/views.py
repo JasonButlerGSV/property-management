@@ -51,8 +51,6 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import agent_skills
-from .agent_skills import SKILL_REGISTRY
 from .mixins import (
     OrganizationQuerySetMixin,
     check_plan_limits,
@@ -9207,44 +9205,448 @@ class CustomSkillViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
         serializer.save(organization=organization, created_by=created_by, key=key)
 
 
+PRIMITIVE_SKILLS = [
+    {
+        "id": "read_records",
+        "name": "Read Records",
+        "description": "Query any data model with filters (tenants, leases, payments, units, etc.)",
+        "category": "Data",
+        "type": "primitive",
+        "channels": ["collections", "leasing", "maintenance", "bookkeeping", "compliance", "marketing"],
+        "status": "coming_soon",
+        "requires_ai": False,
+        "icon": "Storage",
+    },
+    {
+        "id": "write_records",
+        "name": "Write Records",
+        "description": "Create or update records in any data model.",
+        "category": "Data",
+        "type": "primitive",
+        "channels": ["collections", "leasing", "maintenance", "bookkeeping", "compliance", "marketing"],
+        "status": "coming_soon",
+        "requires_ai": False,
+        "icon": "Edit",
+    },
+    {
+        "id": "aggregate_data",
+        "name": "Aggregate Data",
+        "description": "Sum, count, or average across records for reporting.",
+        "category": "Data",
+        "type": "primitive",
+        "channels": ["collections", "leasing", "maintenance", "bookkeeping", "compliance", "marketing"],
+        "status": "coming_soon",
+        "requires_ai": False,
+        "icon": "Functions",
+    },
+    {
+        "id": "send_email",
+        "name": "Send Email",
+        "description": "Send an email using a template with dynamic variables.",
+        "category": "Communication",
+        "type": "primitive",
+        "channels": ["collections", "leasing", "maintenance", "bookkeeping", "compliance", "marketing"],
+        "status": "coming_soon",
+        "requires_ai": False,
+        "icon": "Email",
+    },
+    {
+        "id": "send_notification",
+        "name": "Send Notification",
+        "description": "Create an in-app notification for a user.",
+        "category": "Communication",
+        "type": "primitive",
+        "channels": ["collections", "leasing", "maintenance", "bookkeeping", "compliance", "marketing"],
+        "status": "coming_soon",
+        "requires_ai": False,
+        "icon": "Notifications",
+    },
+    {
+        "id": "send_message",
+        "name": "Send Message",
+        "description": "Send an in-app message to a tenant or team member.",
+        "category": "Communication",
+        "type": "primitive",
+        "channels": ["collections", "leasing", "maintenance", "bookkeeping", "compliance", "marketing"],
+        "status": "coming_soon",
+        "requires_ai": False,
+        "icon": "Chat",
+    },
+    {
+        "id": "read_document",
+        "name": "Read Document",
+        "description": "Parse and extract text from uploaded PDFs, images, or documents.",
+        "category": "Document",
+        "type": "primitive",
+        "channels": ["collections", "leasing", "maintenance", "bookkeeping", "compliance", "marketing"],
+        "status": "coming_soon",
+        "requires_ai": True,
+        "icon": "Description",
+    },
+    {
+        "id": "generate_document",
+        "name": "Generate Document",
+        "description": "Create a document from a template with dynamic data (leases, notices, letters).",
+        "category": "Document",
+        "type": "primitive",
+        "channels": ["collections", "leasing", "maintenance", "bookkeeping", "compliance", "marketing"],
+        "status": "coming_soon",
+        "requires_ai": False,
+        "icon": "NoteAdd",
+    },
+    {
+        "id": "classify",
+        "name": "Classify",
+        "description": "Assign a category or label to input data using AI reasoning.",
+        "category": "Reasoning",
+        "type": "primitive",
+        "channels": ["collections", "leasing", "maintenance", "bookkeeping", "compliance", "marketing"],
+        "status": "coming_soon",
+        "requires_ai": True,
+        "icon": "Category",
+    },
+    {
+        "id": "score_rank",
+        "name": "Score & Rank",
+        "description": "Evaluate items against criteria and output a numeric score or ranking.",
+        "category": "Reasoning",
+        "type": "primitive",
+        "channels": ["collections", "leasing", "maintenance", "bookkeeping", "compliance", "marketing"],
+        "status": "coming_soon",
+        "requires_ai": True,
+        "icon": "Leaderboard",
+    },
+    {
+        "id": "summarize",
+        "name": "Summarize",
+        "description": "Condense information into a concise summary.",
+        "category": "Reasoning",
+        "type": "primitive",
+        "channels": ["collections", "leasing", "maintenance", "bookkeeping", "compliance", "marketing"],
+        "status": "coming_soon",
+        "requires_ai": True,
+        "icon": "Summarize",
+    },
+    {
+        "id": "draft_text",
+        "name": "Draft Text",
+        "description": "Generate natural language output (emails, responses, descriptions).",
+        "category": "Reasoning",
+        "type": "primitive",
+        "channels": ["collections", "leasing", "maintenance", "bookkeeping", "compliance", "marketing"],
+        "status": "coming_soon",
+        "requires_ai": True,
+        "icon": "AutoAwesome",
+    },
+    {
+        "id": "recommend",
+        "name": "Recommend",
+        "description": "Choose between options with reasoning and explain the recommendation.",
+        "category": "Reasoning",
+        "type": "primitive",
+        "channels": ["collections", "leasing", "maintenance", "bookkeeping", "compliance", "marketing"],
+        "status": "coming_soon",
+        "requires_ai": True,
+        "icon": "TipsAndUpdates",
+    },
+]
+
+INDUSTRY_SKILLS = [
+    {
+        "id": "application_screening_advisor",
+        "name": "Application Screening Advisor",
+        "description": "Reviews rental applications (income, credit, history) and recommends approve/deny/conditional with reasoning.",
+        "category": "Leasing",
+        "type": "industry",
+        "channels": ["leasing"],
+        "status": "coming_soon",
+        "requires_ai": True,
+        "icon": "HowToReg",
+    },
+    {
+        "id": "listing_description_generator",
+        "name": "Listing Description Generator",
+        "description": "Generates compelling listing copy from unit details, photos, and amenities for different platforms.",
+        "category": "Leasing",
+        "type": "industry",
+        "channels": ["leasing", "marketing"],
+        "status": "coming_soon",
+        "requires_ai": True,
+        "icon": "AutoFixHigh",
+    },
+    {
+        "id": "lead_scoring",
+        "name": "Lead Scoring",
+        "description": "Evaluates inbound leads and scores by conversion likelihood based on inquiry content and budget match.",
+        "category": "Leasing",
+        "type": "industry",
+        "channels": ["leasing", "marketing"],
+        "status": "coming_soon",
+        "requires_ai": True,
+        "icon": "Score",
+    },
+    {
+        "id": "rental_price_optimizer",
+        "name": "Rental Price Optimizer",
+        "description": "Analyzes comparable units, vacancy duration, and seasonality to suggest optimal rent pricing.",
+        "category": "Leasing",
+        "type": "industry",
+        "channels": ["leasing", "marketing"],
+        "status": "coming_soon",
+        "requires_ai": True,
+        "icon": "TrendingUp",
+    },
+    {
+        "id": "tour_follow_up_drafter",
+        "name": "Tour Follow-Up Drafter",
+        "description": "Drafts personalized follow-up messages after showings, referencing prospect interests and concerns.",
+        "category": "Leasing",
+        "type": "industry",
+        "channels": ["leasing"],
+        "status": "coming_soon",
+        "requires_ai": True,
+        "icon": "FollowTheSigns",
+    },
+    {
+        "id": "lease_renewal_analyzer",
+        "name": "Lease Renewal Analyzer",
+        "description": "Evaluates tenants for renewal based on payment history, maintenance frequency, and market rent comparison.",
+        "category": "Lease Management",
+        "type": "industry",
+        "channels": ["leasing", "collections"],
+        "status": "coming_soon",
+        "requires_ai": True,
+        "icon": "EventRepeat",
+    },
+    {
+        "id": "lease_clause_explainer",
+        "name": "Lease Clause Explainer",
+        "description": "Reads a lease document and provides plain-language explanations of specific clauses for tenants.",
+        "category": "Lease Management",
+        "type": "industry",
+        "channels": ["leasing", "compliance"],
+        "status": "coming_soon",
+        "requires_ai": True,
+        "icon": "MenuBook",
+    },
+    {
+        "id": "move_out_cost_estimator",
+        "name": "Move-Out Cost Estimator",
+        "description": "Estimates security deposit deductions from move-out inspection photos and notes.",
+        "category": "Lease Management",
+        "type": "industry",
+        "channels": ["leasing", "maintenance"],
+        "status": "coming_soon",
+        "requires_ai": True,
+        "icon": "ExitToApp",
+    },
+    {
+        "id": "maintenance_triage",
+        "name": "Maintenance Triage",
+        "description": "Classifies maintenance requests by trade (plumbing, electrical, HVAC), estimates urgency, and suggests initial response.",
+        "category": "Maintenance",
+        "type": "industry",
+        "channels": ["maintenance"],
+        "status": "coming_soon",
+        "requires_ai": True,
+        "icon": "Handyman",
+    },
+    {
+        "id": "vendor_matcher",
+        "name": "Vendor Matcher",
+        "description": "Recommends which vendor to assign based on specialty, availability, past performance, and proximity.",
+        "category": "Maintenance",
+        "type": "industry",
+        "channels": ["maintenance"],
+        "status": "coming_soon",
+        "requires_ai": True,
+        "icon": "Engineering",
+    },
+    {
+        "id": "work_order_cost_reviewer",
+        "name": "Work Order Cost Reviewer",
+        "description": "Reviews vendor invoices against work order scope and flags discrepancies or unexpected charges.",
+        "category": "Maintenance",
+        "type": "industry",
+        "channels": ["maintenance", "bookkeeping"],
+        "status": "coming_soon",
+        "requires_ai": True,
+        "icon": "PriceCheck",
+    },
+    {
+        "id": "property_inspection_summarizer",
+        "name": "Property Inspection Summarizer",
+        "description": "Generates structured condition reports from inspection notes and photos with severity categories.",
+        "category": "Maintenance",
+        "type": "industry",
+        "channels": ["maintenance", "compliance"],
+        "status": "coming_soon",
+        "requires_ai": True,
+        "icon": "Checklist",
+    },
+    {
+        "id": "payment_risk_predictor",
+        "name": "Payment Risk Predictor",
+        "description": "Analyzes tenant payment patterns to predict future delinquency and flag at-risk tenants.",
+        "category": "Collections",
+        "type": "industry",
+        "channels": ["collections"],
+        "status": "coming_soon",
+        "requires_ai": True,
+        "icon": "Warning",
+    },
+    {
+        "id": "collection_communication_drafter",
+        "name": "Collection Communication Drafter",
+        "description": "Drafts escalating collection messages adapted to how overdue the payment is and tenant history.",
+        "category": "Collections",
+        "type": "industry",
+        "channels": ["collections"],
+        "status": "coming_soon",
+        "requires_ai": True,
+        "icon": "MarkEmailRead",
+    },
+    {
+        "id": "expense_categorizer",
+        "name": "Expense Categorizer",
+        "description": "Auto-categorizes vendor invoices and bank transactions to the correct chart of accounts entry.",
+        "category": "Bookkeeping",
+        "type": "industry",
+        "channels": ["bookkeeping"],
+        "status": "coming_soon",
+        "requires_ai": True,
+        "icon": "AccountTree",
+    },
+    {
+        "id": "owner_report_narrator",
+        "name": "Owner Report Narrator",
+        "description": "Generates narrative owner statements from financial data explaining revenue, expenses, and trends.",
+        "category": "Bookkeeping",
+        "type": "industry",
+        "channels": ["bookkeeping"],
+        "status": "coming_soon",
+        "requires_ai": True,
+        "icon": "Analytics",
+    },
+    {
+        "id": "fair_housing_reviewer",
+        "name": "Fair Housing Message Reviewer",
+        "description": "Scans outgoing messages to prospective tenants for potential fair housing violations before sending.",
+        "category": "Compliance",
+        "type": "industry",
+        "channels": ["compliance", "leasing"],
+        "status": "coming_soon",
+        "requires_ai": True,
+        "icon": "Shield",
+    },
+    {
+        "id": "lease_compliance_checker",
+        "name": "Lease Compliance Checker",
+        "description": "Reviews lease documents against local landlord-tenant law requirements and flags missing clauses.",
+        "category": "Compliance",
+        "type": "industry",
+        "channels": ["compliance", "leasing"],
+        "status": "coming_soon",
+        "requires_ai": True,
+        "icon": "FactCheck",
+    },
+    {
+        "id": "insurance_claim_drafter",
+        "name": "Insurance Claim Drafter",
+        "description": "Drafts initial insurance claim narratives from incident details and photos.",
+        "category": "Compliance",
+        "type": "industry",
+        "channels": ["compliance", "maintenance"],
+        "status": "coming_soon",
+        "requires_ai": True,
+        "icon": "HealthAndSafety",
+    },
+    {
+        "id": "tenant_message_responder",
+        "name": "Tenant Message Responder",
+        "description": "Drafts responses to tenant messages by pulling live data from the system for common queries.",
+        "category": "Communication",
+        "type": "industry",
+        "channels": ["leasing", "maintenance", "collections"],
+        "status": "coming_soon",
+        "requires_ai": True,
+        "icon": "QuestionAnswer",
+    },
+    {
+        "id": "review_response_generator",
+        "name": "Review Response Generator",
+        "description": "Drafts responses to online reviews with appropriate tone for positive and negative feedback.",
+        "category": "Communication",
+        "type": "industry",
+        "channels": ["marketing"],
+        "status": "coming_soon",
+        "requires_ai": True,
+        "icon": "Reviews",
+    },
+    {
+        "id": "notice_generator",
+        "name": "Notice Generator",
+        "description": "Generates legal notices (violation, entry, rent increase) with correct statutory language for the jurisdiction.",
+        "category": "Communication",
+        "type": "industry",
+        "channels": ["compliance", "collections", "leasing"],
+        "status": "coming_soon",
+        "requires_ai": False,
+        "icon": "Gavel",
+    },
+    {
+        "id": "listing_photo_analyzer",
+        "name": "Listing Photo Analyzer",
+        "description": "Reviews listing photos and suggests improvements (lighting, angles, missing shots).",
+        "category": "Marketing",
+        "type": "industry",
+        "channels": ["marketing"],
+        "status": "coming_soon",
+        "requires_ai": True,
+        "icon": "PhotoCamera",
+    },
+    {
+        "id": "market_competitor_analyzer",
+        "name": "Market Competitor Analyzer",
+        "description": "Summarizes how your listing compares to competing units on price, amenities, and presentation.",
+        "category": "Marketing",
+        "type": "industry",
+        "channels": ["marketing", "leasing"],
+        "status": "coming_soon",
+        "requires_ai": True,
+        "icon": "CompareArrows",
+    },
+    {
+        "id": "ad_performance_advisor",
+        "name": "Ad Performance Advisor",
+        "description": "Reviews syndication analytics and recommends where to adjust listing content or spend.",
+        "category": "Marketing",
+        "type": "industry",
+        "channels": ["marketing"],
+        "status": "coming_soon",
+        "requires_ai": True,
+        "icon": "Campaign",
+    },
+]
+
 class SkillsLibraryView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        skills = []
-        for key, definition in SKILL_REGISTRY.items():
-            handler_name = definition.get("handler")
-            handler = getattr(agent_skills, handler_name, None)
-            description = (getattr(handler, "__doc__", "") or "").strip()
-            if not description:
-                description = definition.get("description", "")
+        all_skills = PRIMITIVE_SKILLS + INDUSTRY_SKILLS
+        channel_skill_map = {}
 
-            skills.append(
-                {
-                    "key": key,
-                    "name": key.replace("_", " ").title(),
-                    "description": description,
-                    "source": "builtin",
-                }
-            )
+        for skill in all_skills:
+            for channel in skill.get("channels", []):
+                channel_skill_map.setdefault(channel, []).append(skill["id"])
 
-        organization = getattr(request, "organization", None) or resolve_request_organization(request)
-        if organization:
-            custom_skills = CustomSkill.objects.filter(
-                organization=organization,
-                is_active=True,
-            ).order_by("name")
-            for custom_skill in custom_skills:
-                skills.append(
-                    {
-                        "key": custom_skill.key,
-                        "name": custom_skill.name,
-                        "description": custom_skill.description or "",
-                        "source": "custom",
-                    }
-                )
-
-        return Response(skills)
+        return Response(
+            {
+                "primitives": PRIMITIVE_SKILLS,
+                "industry_skills": INDUSTRY_SKILLS,
+                "channel_skill_map": channel_skill_map,
+            }
+        )
 
 
 class AIUsageSummaryView(APIView):
@@ -9331,6 +9733,7 @@ class AIUsageSummaryView(APIView):
             "by_provider": by_provider,
         }
         return Response(response_payload, status=status.HTTP_200_OK)
+
 
 
 

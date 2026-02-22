@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Box,
   Button,
@@ -20,7 +20,6 @@ import {
   Switch,
   TextField,
   Typography,
-  useTheme,
 } from "@mui/material";
 import AddRoundedIcon from "@mui/icons-material/AddRounded";
 import SmartToyIcon from "@mui/icons-material/SmartToy";
@@ -34,6 +33,45 @@ import BuildIcon from "@mui/icons-material/Build";
 import ReceiptLongIcon from "@mui/icons-material/ReceiptLong";
 import VerifiedUserIcon from "@mui/icons-material/VerifiedUser";
 import CampaignIcon from "@mui/icons-material/Campaign";
+import ScheduleIcon from "@mui/icons-material/Schedule";
+import PlayArrowIcon from "@mui/icons-material/PlayArrow";
+import StorageIcon from "@mui/icons-material/Storage";
+import EditIcon from "@mui/icons-material/Edit";
+import FunctionsIcon from "@mui/icons-material/Functions";
+import EmailIcon from "@mui/icons-material/Email";
+import NotificationsIcon from "@mui/icons-material/Notifications";
+import ChatIcon from "@mui/icons-material/Chat";
+import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
+import NoteAddIcon from "@mui/icons-material/NoteAdd";
+import CategoryIcon from "@mui/icons-material/Category";
+import LeaderboardIcon from "@mui/icons-material/Leaderboard";
+import SummarizeIcon from "@mui/icons-material/Summarize";
+import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
+import TipsAndUpdatesIcon from "@mui/icons-material/TipsAndUpdates";
+import HowToRegIcon from "@mui/icons-material/HowToReg";
+import AutoFixHighIcon from "@mui/icons-material/AutoFixHigh";
+import ScoreIcon from "@mui/icons-material/Score";
+import TrendingUpIcon from "@mui/icons-material/TrendingUp";
+import FollowTheSignsIcon from "@mui/icons-material/FollowTheSigns";
+import EventRepeatIcon from "@mui/icons-material/EventRepeat";
+import MenuBookIcon from "@mui/icons-material/MenuBook";
+import ExitToAppIcon from "@mui/icons-material/ExitToApp";
+import HandymanIcon from "@mui/icons-material/Handyman";
+import EngineeringIcon from "@mui/icons-material/Engineering";
+import PriceCheckIcon from "@mui/icons-material/PriceCheck";
+import ChecklistIcon from "@mui/icons-material/Checklist";
+import WarningIcon from "@mui/icons-material/Warning";
+import MarkEmailReadIcon from "@mui/icons-material/MarkEmailRead";
+import AccountTreeIcon from "@mui/icons-material/AccountTree";
+import AnalyticsIcon from "@mui/icons-material/Analytics";
+import ShieldIcon from "@mui/icons-material/Shield";
+import FactCheckIcon from "@mui/icons-material/FactCheck";
+import HealthAndSafetyIcon from "@mui/icons-material/HealthAndSafety";
+import QuestionAnswerIcon from "@mui/icons-material/QuestionAnswer";
+import ReviewsIcon from "@mui/icons-material/Reviews";
+import GavelIcon from "@mui/icons-material/Gavel";
+import PhotoCameraIcon from "@mui/icons-material/PhotoCamera";
+import CompareArrowsIcon from "@mui/icons-material/CompareArrows";
 import {
   createAgentProfile,
   deleteAgentProfile,
@@ -67,25 +105,34 @@ const CHANNEL_COLORS = {
   marketing: "#ec4899",
 };
 
+const SCAN_FREQUENCY_OPTIONS = [
+  { value: "manual", label: "Manual only" },
+  { value: "15m", label: "Every 15 minutes" },
+  { value: "30m", label: "Every 30 minutes" },
+  { value: "1h", label: "Every hour" },
+  { value: "4h", label: "Every 4 hours" },
+  { value: "daily", label: "Once daily" },
+];
 
-const CHANNEL_SKILL_MAP = {
-  collections: ["send_notice", "apply_late_fee", "record_payment", "get_overdue_tenants", "send_message", "email_tenants"],
-  leasing: ["approve_application", "send_renewal_offer", "send_message", "email_tenants"],
-  maintenance: ["assign_vendor", "send_message", "email_tenants"],
-  bookkeeping: ["get_revenue_summary", "generate_rent_charges", "record_payment", "get_property_summary"],
-  compliance: ["get_property_summary", "send_notice", "send_message", "email_tenants"],
-  marketing: ["get_vacancy_rate", "email_tenants", "send_message", "get_property_summary"],
-  custom: null,
-};
+const SKILL_FILTER_OPTIONS = [
+  { value: "all", label: "All" },
+  { value: "primitives", label: "Primitives" },
+  { value: "industry", label: "Industry" },
+  { value: "collections", label: "Collections", channelColor: CHANNEL_COLORS.collections },
+  { value: "leasing", label: "Leasing", channelColor: CHANNEL_COLORS.leasing },
+  { value: "maintenance", label: "Maintenance", channelColor: CHANNEL_COLORS.maintenance },
+  { value: "bookkeeping", label: "Bookkeeping", channelColor: CHANNEL_COLORS.bookkeeping },
+  { value: "compliance", label: "Compliance", channelColor: CHANNEL_COLORS.compliance },
+  { value: "marketing", label: "Marketing", channelColor: CHANNEL_COLORS.marketing },
+];
 
-const CHANNEL_DEFAULT_SKILLS = {
-  collections: ["send_notice", "apply_late_fee", "get_overdue_tenants", "record_payment"],
-  leasing: ["approve_application", "send_renewal_offer", "send_message"],
-  maintenance: ["assign_vendor", "send_message"],
-  bookkeeping: ["get_revenue_summary", "generate_rent_charges", "record_payment"],
-  compliance: ["get_property_summary"],
-  marketing: ["get_vacancy_rate", "email_tenants"],
-  custom: [],
+const CHANNEL_DESCRIPTIONS = {
+  collections: "Review late payment follow ups and collection flow.",
+  leasing: "Review lease changes and tenant onboarding tasks.",
+  maintenance: "Prioritize maintenance requests and repairs.",
+  bookkeeping: "Review bookkeeping and ledger completion tasks.",
+  compliance: "Monitor compliance checks and required updates.",
+  marketing: "Track outreach, campaign and promotion tasks.",
 };
 
 const AGENT_CHANNEL_ALIASES = {
@@ -136,6 +183,68 @@ const CHANNEL_ICON_MAP = {
   bookkeeping: AccountBalanceIcon,
   compliance: VerifiedUserIcon,
   marketing: CampaignIcon,
+};
+
+const SKILL_ICON_MAP = {
+  Storage: StorageIcon,
+  Edit: EditIcon,
+  Functions: FunctionsIcon,
+  Email: EmailIcon,
+  Notifications: NotificationsIcon,
+  Chat: ChatIcon,
+  Description: DescriptionOutlinedIcon,
+  NoteAdd: NoteAddIcon,
+  Category: CategoryIcon,
+  Leaderboard: LeaderboardIcon,
+  Summarize: SummarizeIcon,
+  AutoAwesome: AutoAwesomeIcon,
+  TipsAndUpdates: TipsAndUpdatesIcon,
+  HowToReg: HowToRegIcon,
+  AutoFixHigh: AutoFixHighIcon,
+  Score: ScoreIcon,
+  TrendingUp: TrendingUpIcon,
+  FollowTheSigns: FollowTheSignsIcon,
+  EventRepeat: EventRepeatIcon,
+  MenuBook: MenuBookIcon,
+  ExitToApp: ExitToAppIcon,
+  Handyman: HandymanIcon,
+  Engineering: EngineeringIcon,
+  PriceCheck: PriceCheckIcon,
+  Checklist: ChecklistIcon,
+  Warning: WarningIcon,
+  MarkEmailRead: MarkEmailReadIcon,
+  AccountTree: AccountTreeIcon,
+  Analytics: AnalyticsIcon,
+  Shield: ShieldIcon,
+  FactCheck: FactCheckIcon,
+  HealthAndSafety: HealthAndSafetyIcon,
+  QuestionAnswer: QuestionAnswerIcon,
+  Reviews: ReviewsIcon,
+  Gavel: GavelIcon,
+  PhotoCamera: PhotoCameraIcon,
+  CompareArrows: CompareArrowsIcon,
+  Campaign: CampaignIcon,
+};
+
+const getSkillIcon = (iconName) => SKILL_ICON_MAP[iconName] || SmartToyIcon;
+
+const SKILL_CATEGORY_COLORS = {
+  Data: "#06b6d4",
+  Communication: "#3b82f6",
+  Document: "#f59e0b",
+  Reasoning: "#a855f7",
+  Leasing: "#3b82f6",
+  "Lease Management": "#8b5cf6",
+  Maintenance: "#10b981",
+  Collections: "#f59e0b",
+  Bookkeeping: "#8b5cf6",
+  Compliance: "#06b6d4",
+  Marketing: "#ec4899",
+};
+
+const getSkillCategoryColor = (skill) => {
+  const category = `${skill?.category || "General"}`.trim();
+  return SKILL_CATEGORY_COLORS[category] || "text.secondary";
 };
 
 const ChannelIconBox = ({ channel, size = 34 }) => {
@@ -229,13 +338,40 @@ const formatTimeAgo = (dateStr) => {
   return `${Math.floor(diff / 1440)}d ago`;
 };
 
-function AgentManager() {
-  const theme = useTheme();
+/* ─── Section Header inside the config dialog ─── */
+const ConfigSectionHeader = ({ icon: Icon, label }) => (
+  <Box sx={{ display: "flex", alignItems: "center", gap: 1, mt: 2.5, mb: 1.5 }}>
+    {Icon && <Icon sx={{ fontSize: 16, color: "text.disabled" }} />}
+    <Typography sx={{ fontSize: "0.72rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", color: "text.disabled" }}>
+      {label}
+    </Typography>
+    <Box sx={{ flex: 1, height: "1px", bgcolor: "divider", ml: 0.5 }} />
+  </Box>
+);
 
+const CategoryHeader = ({ label, count }) => (
+  <Box sx={{ display: "flex", alignItems: "center", gap: 1, mt: 3, mb: 1.5, gridColumn: "1 / -1" }}>
+    <Typography sx={{ fontSize: "0.72rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", color: "text.disabled" }}>
+      {label}
+    </Typography>
+    <Chip
+      label={count}
+      size="small"
+      sx={{ height: 18, fontSize: "0.6rem", fontWeight: 700, bgcolor: "action.hover", color: "text.disabled" }}
+    />
+    <Box sx={{ flex: 1, height: "1px", bgcolor: "divider" }} />
+  </Box>
+);
+
+function AgentManager() {
   const [activeTab, setActiveTab] = useState(0);
   const [agentProfiles, setAgentProfiles] = useState([]);
   const [profilesLoading, setProfilesLoading] = useState(false);
-  const [skillsLibrary, setSkillsLibrary] = useState([]);
+  const [skillsData, setSkillsData] = useState({
+    primitives: [],
+    industry_skills: [],
+    channel_skill_map: {},
+  });
   const [skillsLoading, setSkillsLoading] = useState(false);
   const [customSkills, setCustomSkills] = useState([]);
   const [customSkillsLoading, setCustomSkillsLoading] = useState(true);
@@ -244,8 +380,12 @@ function AgentManager() {
   const [agentForm, setAgentForm] = useState({
     name: "",
     channel: "collections",
+    icon_color: CHANNEL_COLORS.collections,
+    description: "",
     is_active: true,
     ai_enhanced: false,
+    scan_frequency: "1h",
+    auto_execute: false,
     skills: [],
   });
   const [agentFormError, setAgentFormError] = useState("");
@@ -261,6 +401,7 @@ function AgentManager() {
   const [activityLog, setActivityLog] = useState([]);
   const [activityLoading, setActivityLoading] = useState(false);
   const [activityFilter, setActivityFilter] = useState("all");
+  const [skillFilter, setSkillFilter] = useState("all");
 
   const channelOrder = useMemo(() => {
     return AGENT_CHANNEL_OPTIONS.reduce((acc, option, index) => {
@@ -268,6 +409,44 @@ function AgentManager() {
       return acc;
     }, {});
   }, []);
+
+  const allSkills = useMemo(() => {
+    return [...(Array.isArray(skillsData.primitives) ? skillsData.primitives : []), ...(Array.isArray(skillsData.industry_skills) ? skillsData.industry_skills : [])];
+  }, [skillsData]);
+
+  const filteredSkills = useMemo(() => {
+    if (skillFilter === "all") {
+      return allSkills;
+    }
+    if (skillFilter === "primitives") {
+      return allSkills.filter((skill) => `${skill?.type || ""}`.trim() === "primitive");
+    }
+    if (skillFilter === "industry") {
+      return allSkills.filter((skill) => `${skill?.type || ""}`.trim() === "industry");
+    }
+    return allSkills.filter((skill) => Array.isArray(skill?.channels) && skill.channels.includes(skillFilter));
+  }, [allSkills, skillFilter]);
+
+  const groupedSkills = useMemo(() => {
+    const groups = {};
+    filteredSkills.forEach((skill) => {
+      const category = `${skill?.category || "Other"}`.trim() || "Other";
+      if (!Array.isArray(groups[category])) {
+        groups[category] = [];
+      }
+      groups[category].push(skill);
+    });
+    return Object.entries(groups).sort(([categoryA], [categoryB]) => categoryA.localeCompare(categoryB));
+  }, [filteredSkills]);
+
+  const totalCatalogSkills = Array.isArray(allSkills) ? allSkills.length : 0;
+
+  const getDefaultSkillsForChannel = (channel) => {
+    const normalized = normalizeAgentChannelValue(channel);
+    return allSkills
+      .filter((skill) => Array.isArray(skill?.channels) && skill.channels.includes(normalized) && skill.status === "active")
+      .map((skill) => getSkillKey(skill));
+  };
 
   const getProfileTaskCount = (profile) => {
     const candidates = [
@@ -289,22 +468,30 @@ function AgentManager() {
 
   const selectedChannelSkillSet = useMemo(() => {
     const normalized = normalizeAgentChannelValue(agentForm.channel);
-    const mapped = CHANNEL_SKILL_MAP[normalized];
+    const mapped = skillsData.channel_skill_map?.[normalized];
     return Array.isArray(mapped) ? new Set(mapped) : null;
-  }, [agentForm.channel]);
+  }, [agentForm.channel, skillsData.channel_skill_map]);
 
   const filteredSkillsLibrary = useMemo(() => {
-    if (!Array.isArray(skillsLibrary)) {
+    if (!Array.isArray(allSkills)) {
       return [];
     }
     if (!selectedChannelSkillSet) {
-      return skillsLibrary;
+      return allSkills;
     }
-    return skillsLibrary.filter((skill) => {
+    return allSkills.filter((skill) => {
       const key = getSkillKey(skill);
       return Boolean(key) && selectedChannelSkillSet.has(key);
     });
-  }, [selectedChannelSkillSet, skillsLibrary]);
+  }, [selectedChannelSkillSet, allSkills]);
+
+  const dialogCoreSkills = useMemo(() => {
+    return filteredSkillsLibrary.filter((skill) => `${skill?.type || ""}`.trim() === "primitive");
+  }, [filteredSkillsLibrary]);
+
+  const dialogIndustrySkills = useMemo(() => {
+    return filteredSkillsLibrary.filter((skill) => `${skill?.type || ""}`.trim() === "industry");
+  }, [filteredSkillsLibrary]);
 
   const activeAgentProfiles = useMemo(() => {
     const normalized = [...(Array.isArray(agentProfiles) ? agentProfiles : [])].map((profile) => {
@@ -342,10 +529,19 @@ function AgentManager() {
     setSkillsLoading(true);
     try {
       const response = await getSkillsLibrary();
-      setSkillsLibrary(extractList(response));
+      const data = response?.data ?? response ?? {};
+      setSkillsData({
+        primitives: Array.isArray(data.primitives) ? data.primitives : [],
+        industry_skills: Array.isArray(data.industry_skills) ? data.industry_skills : [],
+        channel_skill_map: data.channel_skill_map && typeof data.channel_skill_map === "object" ? data.channel_skill_map : {},
+      });
     } catch (error) {
       console.error("Failed to load skills library", error);
-      setSkillsLibrary([]);
+      setSkillsData({
+        primitives: [],
+        industry_skills: [],
+        channel_skill_map: {},
+      });
       setSnackbar({ open: true, message: "Failed to load skills library.", severity: "error" });
     } finally {
       setSkillsLoading(false);
@@ -409,16 +605,24 @@ function AgentManager() {
       ? {
           name: `${profile?.name || ""}`,
           channel: normalizeAgentChannelValue(profile?.channel),
+          icon_color: profile?.icon_color || CHANNEL_COLORS[normalizeAgentChannelValue(profile?.channel)] || CHANNEL_COLORS.collections,
+          description: `${profile?.description || ""}`,
           is_active: Boolean(profile?.is_active),
           ai_enhanced: Boolean(profile?.ai_enhanced),
+          scan_frequency: `${profile?.scan_frequency || "1h"}`,
+          auto_execute: Boolean(profile?.auto_execute),
           skills: normalizeProfileSkills(profile?.skills),
         }
       : {
           name: "",
           channel: "collections",
+          icon_color: CHANNEL_COLORS.collections,
+          description: CHANNEL_DESCRIPTIONS.collections,
           is_active: true,
           ai_enhanced: false,
-          skills: CHANNEL_DEFAULT_SKILLS.collections,
+          scan_frequency: "1h",
+          auto_execute: false,
+          skills: getDefaultSkillsForChannel("collections"),
         };
     setEditingAgent(profile);
     setAgentForm(base);
@@ -467,21 +671,42 @@ function AgentManager() {
 
   const handleAgentChannelChange = (event) => {
     const nextChannel = normalizeAgentChannelValue(event.target.value);
-    const allowedSkills = CHANNEL_SKILL_MAP[nextChannel];
-    const defaults = Array.isArray(CHANNEL_DEFAULT_SKILLS[nextChannel]) ? CHANNEL_DEFAULT_SKILLS[nextChannel] : [];
+    const allowedSkills = Array.isArray(skillsData.channel_skill_map?.[nextChannel]) ? skillsData.channel_skill_map[nextChannel] : null;
+    const defaults = getDefaultSkillsForChannel(nextChannel);
+    const nextColor = CHANNEL_COLORS[nextChannel] || CHANNEL_COLORS.collections;
     setAgentForm((previous) => {
       const current = Array.isArray(previous.skills) ? previous.skills : [];
       const normalizedCurrent = current.map((item) => `${item}`.trim()).filter(Boolean);
       const filtered = Array.isArray(allowedSkills)
         ? normalizedCurrent.filter((skill) => allowedSkills.includes(skill))
         : normalizedCurrent;
-      const nextSkills = editingAgent ? filtered : defaults.filter((skill) => allowedSkills?.includes(skill));
+      const nextSkills = editingAgent ? filtered : defaults.filter((skill) => !allowedSkills || allowedSkills.includes(skill));
+      const nextDescription = editingAgent
+        ? previous.description
+        : CHANNEL_DESCRIPTIONS[nextChannel] || "";
       return {
         ...previous,
         channel: nextChannel,
+        icon_color: editingAgent ? (previous.icon_color || nextColor) : nextColor,
+        description: nextDescription,
         skills: normalizeProfileSkills(nextSkills),
       };
     });
+  };
+
+  const buildAgentPayload = () => {
+    const name = `${agentForm.name || ""}`.trim();
+    return {
+      name,
+      channel: normalizeAgentChannelValue(agentForm.channel),
+      icon_color: `${agentForm.icon_color || CHANNEL_COLORS[normalizeAgentChannelValue(agentForm.channel)] || CHANNEL_COLORS.collections}`,
+      description: `${agentForm.description || ""}`.trim(),
+      is_active: Boolean(agentForm.is_active),
+      ai_enhanced: Boolean(agentForm.ai_enhanced),
+      scan_frequency: agentForm.scan_frequency || "1h",
+      auto_execute: Boolean(agentForm.auto_execute),
+      skills: Array.isArray(agentForm.skills) ? agentForm.skills : [],
+    };
   };
 
   const handleCreateAgent = async () => {
@@ -492,13 +717,7 @@ function AgentManager() {
     }
     try {
       setAgentSaving(true);
-      await createAgentProfile({
-        name,
-        channel: normalizeAgentChannelValue(agentForm.channel),
-        is_active: Boolean(agentForm.is_active),
-        ai_enhanced: Boolean(agentForm.ai_enhanced),
-        skills: Array.isArray(agentForm.skills) ? agentForm.skills : [],
-      });
+      await createAgentProfile(buildAgentPayload());
       await loadProfiles();
       setAgentDialogOpen(false);
       setEditingAgent(null);
@@ -522,13 +741,7 @@ function AgentManager() {
     }
     try {
       setAgentSaving(true);
-      await updateAgentProfile(editingAgent.id, {
-        name,
-        channel: normalizeAgentChannelValue(agentForm.channel),
-        is_active: Boolean(agentForm.is_active),
-        ai_enhanced: Boolean(agentForm.ai_enhanced),
-        skills: Array.isArray(agentForm.skills) ? agentForm.skills : [],
-      });
+      await updateAgentProfile(editingAgent.id, buildAgentPayload());
       await loadProfiles();
       setAgentDialogOpen(false);
       setEditingAgent(null);
@@ -665,12 +878,35 @@ function AgentManager() {
     }
   };
 
+  /* ─── Dialog header with channel icon + color accent ─── */
+  const renderDialogHeader = () => {
+    const channel = normalizeAgentChannelValue(agentForm.channel);
+    const color = CHANNEL_COLORS[channel] || "#7C5CFC";
+    const isEditing = Boolean(editingAgent?.id);
+
+    return (
+      <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
+        <ChannelIconBox channel={channel} size={38} />
+        <Box>
+          <Typography sx={{ fontSize: "1rem", fontWeight: 700, color: "text.primary" }}>
+            {isEditing ? "Configure Agent" : "Create Agent"}
+          </Typography>
+          {isEditing && (
+            <Typography sx={{ fontSize: "0.72rem", color: "text.disabled" }}>
+              {getChannelLabel(channel)} channel · Last scan {formatTimeAgo(editingAgent?.last_scan || editingAgent?.last_scanned_at)}
+            </Typography>
+          )}
+        </Box>
+      </Box>
+    );
+  };
+
   return (
     <Box sx={{ color: "text.primary", px: { xs: 2, md: 3 }, py: 2.5 }}>
       <Box sx={{ display: "flex", gap: 0, borderBottom: 1, borderColor: "divider", mb: 3 }}>
         {[
           { label: "Agents", count: agentProfiles.length },
-          { label: "Skills", count: (skillsLibrary?.length || 0) + (customSkills?.length || 0) },
+          { label: "Skills", count: (skillsData.primitives?.length || 0) + (skillsData.industry_skills?.length || 0) + (customSkills?.length || 0) },
           { label: "Activity", count: activityLog?.length || 0 },
         ].map((tab, index) => (
           <Box
@@ -746,7 +982,7 @@ function AgentManager() {
             variant="contained"
             size="small"
             startIcon={<AddRoundedIcon sx={{ fontSize: 16 }} />}
-            onClick={activeTab === 1 ? handleOpenCreateSkill : () => setAgentDialogOpen(true)}
+            onClick={activeTab === 1 ? handleOpenCreateSkill : handleOpenCreate}
             sx={{
               textTransform: "none", fontWeight: 600, fontSize: "0.82rem",
               bgcolor: "#7C5CFC", borderRadius: "8px", px: 2, boxShadow: "none",
@@ -764,7 +1000,7 @@ function AgentManager() {
             <Box sx={{ display: "grid", placeItems: "center", py: 6 }}>
               <CircularProgress />
             </Box>
-          ) : (
+           ) : (
             <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(3, 1fr)" }, gap: 1.8 }}>
               {activeAgentProfiles.map((agent) => {
                 const isBusy = Boolean(busyByAgentId[Number(agent.id)]);
@@ -773,10 +1009,13 @@ function AgentManager() {
                 const channel = normalizeAgentChannelValue(agent.channel);
                 const lastScan = agent?.last_scan || agent?.last_scanned_at || agent?.lastScanAt;
                 const skillCount = normalizeProfileSkills(agent?.skills).length;
+                const scanFreq = agent?.scan_frequency || "";
+                const scanLabel = SCAN_FREQUENCY_OPTIONS.find(o => o.value === scanFreq)?.label || "";
 
                 return (
                   <Box
                     key={agent.id}
+                    onClick={() => handleOpenEdit(agent)}
                     sx={{
                       p: 2,
                       borderRadius: "10px",
@@ -786,7 +1025,7 @@ function AgentManager() {
                       cursor: "pointer",
                       transition: "all 0.15s",
                       opacity: agent.is_active ? 1 : 0.55,
-                      "&:hover": { borderColor: "rgba(124,92,252,0.25)" },
+                      "&:hover": { borderColor: "rgba(124,92,252,0.25)", boxShadow: "0 0 0 1px rgba(124,92,252,0.08)" },
                     }}
                   >
                     <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", mb: 1 }}>
@@ -815,6 +1054,7 @@ function AgentManager() {
                         size="small"
                         checked={isActive}
                         disabled={isBusy}
+                        onClick={(e) => e.stopPropagation()}
                         onChange={() => handleToggleAgent(agent)}
                         sx={{
                           width: 32,
@@ -864,7 +1104,7 @@ function AgentManager() {
                 );
               })}
               <Box
-                onClick={() => setAgentDialogOpen(true)}
+                onClick={handleOpenCreate}
                 sx={{
                   borderRadius: "10px", border: "2px dashed", borderColor: "divider", bgcolor: "background.paper",
                   display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
@@ -885,109 +1125,234 @@ function AgentManager() {
         </>
       ) : activeTab === 1 ? (
         <Box>
-          {customSkills.length > 0 && (
-            <Box sx={{ mb: 3.5 }}>
-              <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 1.5 }}>
-                <Typography sx={{ fontSize: "0.875rem", fontWeight: 700, color: "text.primary" }}>Custom Skills</Typography>
-                <Chip label={customSkills.length} size="small" sx={{ height: 18, fontSize: "0.6rem", fontWeight: 700, bgcolor: "rgba(124,92,252,0.06)", color: "#7C5CFC" }} />
-              </Box>
-              <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(3, 1fr)" }, gap: 1.5 }}>
-                {customSkills.map((skill) => (
-                  <Box
-                    key={skill.id}
-                    onClick={() => handleOpenEditSkill(skill)}
-                    sx={{
-                      p: 1.8, borderRadius: "10px", bgcolor: "background.paper", border: 1, borderColor: "divider",
-                      cursor: "pointer", transition: "all 0.15s", display: "flex", flexDirection: "column", gap: 1,
-                      "&:hover": { borderColor: "rgba(124,92,252,0.25)" },
-                    }}
-                  >
-                    <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-                      <Box sx={{ display: "flex", alignItems: "center", gap: 0.8 }}>
-                        <Box sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: skill.icon_color || "#7C5CFC", flexShrink: 0 }} />
-                        <Typography sx={{ fontSize: "0.82rem", fontWeight: 700, color: "text.primary" }}>{skill.name}</Typography>
+          <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.8, mb: 1 }}>
+            {SKILL_FILTER_OPTIONS.map((option) => {
+              const isActive = skillFilter === option.value;
+              const isChannel = Boolean(option.channelColor);
+              return (
+                <Chip
+                  key={option.value}
+                  size="small"
+                  clickable
+                  onClick={() => setSkillFilter(option.value)}
+                  sx={{
+                    fontSize: "0.72rem", fontWeight: 600, borderRadius: "6px",
+                    bgcolor: isActive ? "#7C5CFC" : "background.paper",
+                    color: isActive ? "#fff" : "text.secondary",
+                    border: isActive ? "none" : 1,
+                    borderColor: isActive ? "transparent" : "divider",
+                    "&:hover": { bgcolor: isActive ? "#6a4de0" : "action.hover" },
+                  }}
+                  label={
+                    isChannel ? (
+                      <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
+                        <Box sx={{ width: 6, height: 6, borderRadius: "50%", bgcolor: option.channelColor }} />
+                        {option.label}
                       </Box>
-                      <Box sx={{ display: "flex", gap: 0.5 }}>
+                    ) : option.label
+                  }
+                />
+              );
+            })}
+          </Box>
+          <Typography sx={{ fontSize: "0.72rem", color: "text.disabled", mt: 1, mb: 2 }}>
+            Showing {filteredSkills.length} of {totalCatalogSkills} skills
+          </Typography>
+
+          {groupedSkills.length === 0 ? (
+            <Box sx={{ py: 2, color: "text.disabled", fontSize: "0.78rem" }}>No skills match this filter.</Box>
+          ) : (
+            <Box
+              sx={{
+                display: "grid",
+                gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)", md: "repeat(3, 1fr)" },
+                gap: 1.5,
+              }}
+            >
+              {groupedSkills.flatMap(([category, skills]) => [
+                <CategoryHeader key={`${category}-header`} label={category} count={skills.length} />,
+                ...skills.map((skill) => {
+                  const Icon = getSkillIcon(skill?.icon);
+                  const channels = Array.isArray(skill?.channels) ? skill.channels : [];
+                  const isComingSoon = `${skill?.status}` === "coming_soon";
+                  const categoryColor = getSkillCategoryColor(skill);
+                  return (
+                    <Box
+                      key={skill.id}
+                      sx={{
+                        p: 2,
+                        borderRadius: "10px",
+                        border: 1,
+                        borderColor: "divider",
+                        bgcolor: "background.paper",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 0.75,
+                        opacity: isComingSoon ? 0.75 : 1,
+                      }}
+                    >
+                      <Box sx={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 0.75 }}>
+                        <Box sx={{ display: "flex", alignItems: "flex-start", gap: 0.7, minWidth: 0 }}>
+                          <Icon sx={{ fontSize: 20, color: categoryColor, mt: 0.2 }} />
+                          <Typography sx={{ fontSize: "0.82rem", fontWeight: 700, color: "text.primary", lineHeight: 1.35 }}>
+                            {skill.name}
+                          </Typography>
+                        </Box>
                         <Chip
-                          label={skill.is_active ? "Active" : "Inactive"}
+                          label="Coming Soon"
                           size="small"
                           sx={{
-                            height: 18, fontSize: "0.58rem", fontWeight: 600,
-                            bgcolor: skill.is_active ? "rgba(34,197,94,0.08)" : "action.hover",
-                            color: skill.is_active ? "#22c55e" : "text.disabled",
+                            height: 18,
+                            fontSize: "0.58rem",
+                            fontWeight: 600,
+                            bgcolor: "action.hover",
+                            color: "text.disabled",
+                            flexShrink: 0,
                           }}
                         />
-                        <Chip label={`v${skill.version || 1}`} size="small" sx={{ height: 18, fontSize: "0.58rem", fontWeight: 600, bgcolor: "rgba(124,92,252,0.06)", color: "#7C5CFC" }} />
                       </Box>
-                    </Box>
-                    <Typography sx={{ fontSize: "0.72rem", color: "text.secondary", lineHeight: 1.5 }}>{skill.description || "No description"}</Typography>
-                    <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                      <Box sx={{ display: "flex", gap: 0.8 }}>
-                        <Chip label={skill.trigger_type || "scan"} size="small" variant="outlined" sx={{ height: 18, fontSize: "0.6rem", fontWeight: 600, borderColor: "divider", color: "text.secondary", textTransform: "capitalize" }} />
-                        {skill.channels && skill.channels.length > 0 && skill.channels.map(ch => (
-                          <Chip key={ch} label={ch} size="small" sx={{ height: 18, fontSize: "0.6rem", fontWeight: 600, bgcolor: (CHANNEL_COLORS[ch] || "#9ca3af") + "10", color: CHANNEL_COLORS[ch] || "text.secondary", textTransform: "capitalize" }} />
-                        ))}
-                      </Box>
-                      <Typography sx={{ fontSize: "0.62rem", color: "text.disabled" }}>
-                        {skill.used_by_count > 0 ? `${skill.used_by_count} agent${skill.used_by_count !== 1 ? "s" : ""}` : "Unassigned"}
+                      <Typography
+                        sx={{
+                          fontSize: "0.72rem",
+                          color: "text.secondary",
+                          lineHeight: 1.45,
+                          display: "-webkit-box",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          WebkitLineClamp: 2,
+                          WebkitBoxOrient: "vertical",
+                        }}
+                      >
+                        {skill.description}
                       </Typography>
+                      <Box sx={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 0.8, mt: "auto" }}>
+                        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.6, minWidth: 0 }}>
+                          {channels.map((ch) => (
+                            <Chip
+                              key={ch}
+                              label={ch}
+                              size="small"
+                              sx={{
+                                height: 18,
+                                fontSize: "0.6rem",
+                                fontWeight: 600,
+                                bgcolor: `${CHANNEL_COLORS[ch] || "#9ca3af"}12`,
+                                color: CHANNEL_COLORS[ch] || "text.secondary",
+                                textTransform: "capitalize",
+                              }}
+                            />
+                          ))}
+                        </Box>
+                        {Boolean(skill.requires_ai) ? (
+                          <Chip
+                            label="AI"
+                            size="small"
+                            sx={{
+                              height: 18,
+                              fontSize: "0.58rem",
+                              fontWeight: 700,
+                              bgcolor: "rgba(124,92,252,0.08)",
+                              color: "#7C5CFC",
+                            }}
+                          />
+                        ) : null}
+                      </Box>
                     </Box>
-                  </Box>
-                ))}
+                  );
+                }),
+              ])}
+            </Box>
+           )}
+
+           <Box sx={{ mt: 3.2 }}>
+            <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 1.5 }}>
+              <Typography sx={{ fontSize: "0.875rem", fontWeight: 700, color: "text.primary" }}>Custom Skills</Typography>
+              <Chip
+                label={customSkills.length}
+                size="small"
+                sx={{ height: 18, fontSize: "0.6rem", fontWeight: 700, bgcolor: "rgba(124,92,252,0.06)", color: "#7C5CFC" }}
+              />
+            </Box>
+            <Typography sx={{ fontSize: "0.72rem", color: "text.secondary", mb: 1.5 }}>
+              Skills you've created
+            </Typography>
+            <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(3, 1fr)" }, gap: 1.5 }}>
+              {customSkills.map((skill) => (
                 <Box
-                  onClick={handleOpenCreateSkill}
+                  key={skill.id}
+                  onClick={() => handleOpenEditSkill(skill)}
                   sx={{
-                    borderRadius: "10px", border: "2px dashed", borderColor: "divider", bgcolor: "background.paper",
-                    display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
-                    gap: 0.8, cursor: "pointer", transition: "all 0.15s", minHeight: 100,
-                    "&:hover": { borderColor: "rgba(124,92,252,0.3)", bgcolor: "rgba(124,92,252,0.03)" },
+                    p: 1.8, borderRadius: "10px", bgcolor: "background.paper", border: 1, borderColor: "divider",
+                    cursor: "pointer", transition: "all 0.15s", display: "flex", flexDirection: "column", gap: 1,
+                    "&:hover": { borderColor: "rgba(124,92,252,0.25)" },
                   }}
                 >
-                  <Box sx={{ width: 32, height: 32, borderRadius: "50%", bgcolor: "rgba(124,92,252,0.08)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                    <AddRoundedIcon sx={{ fontSize: 16, color: "#7C5CFC" }} />
+                  <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+                    <Box sx={{ display: "flex", alignItems: "center", gap: 0.8 }}>
+                      <Box sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: skill.icon_color || "#7C5CFC", flexShrink: 0 }} />
+                      <Typography sx={{ fontSize: "0.82rem", fontWeight: 700, color: "text.primary" }}>{skill.name}</Typography>
+                    </Box>
+                    <Box sx={{ display: "flex", gap: 0.5 }}>
+                      <Chip
+                        label={skill.is_active ? "Active" : "Inactive"}
+                        size="small"
+                        sx={{
+                          height: 18, fontSize: "0.58rem", fontWeight: 600,
+                          bgcolor: skill.is_active ? "rgba(34,197,94,0.08)" : "action.hover",
+                          color: skill.is_active ? "#22c55e" : "text.disabled",
+                        }}
+                      />
+                      <Chip
+                        label={`v${skill.version || 1}`}
+                        size="small"
+                        sx={{ height: 18, fontSize: "0.58rem", fontWeight: 600, bgcolor: "rgba(124,92,252,0.06)", color: "#7C5CFC" }}
+                      />
+                    </Box>
                   </Box>
-                  <Typography sx={{ fontSize: "0.78rem", fontWeight: 600, color: "text.secondary" }}>Create Skill</Typography>
+                  <Typography sx={{ fontSize: "0.72rem", color: "text.secondary", lineHeight: 1.5 }}>{skill.description || "No description"}</Typography>
+                  <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <Box sx={{ display: "flex", gap: 0.8, flexWrap: "wrap" }}>
+                      <Chip label={skill.trigger_type || "scan"} size="small" variant="outlined" sx={{ height: 18, fontSize: "0.6rem", fontWeight: 600, borderColor: "divider", color: "text.secondary", textTransform: "capitalize" }} />
+                      {skill.channels && skill.channels.length > 0 && skill.channels.map((ch) => (
+                        <Chip
+                          key={ch}
+                          label={ch}
+                          size="small"
+                          sx={{
+                            height: 18, fontSize: "0.6rem", fontWeight: 600,
+                            bgcolor: (CHANNEL_COLORS[ch] || "#9ca3af") + "10",
+                            color: CHANNEL_COLORS[ch] || "text.secondary",
+                            textTransform: "capitalize",
+                          }}
+                        />
+                      ))}
+                    </Box>
+                    <Typography sx={{ fontSize: "0.62rem", color: "text.disabled" }}>
+                      {skill.used_by_count > 0 ? `${skill.used_by_count} agent${skill.used_by_count !== 1 ? "s" : ""}` : "Unassigned"}
+                    </Typography>
+                  </Box>
                 </Box>
+              ))}
+              <Box
+                onClick={handleOpenCreateSkill}
+                sx={{
+                  borderRadius: "10px", border: "2px dashed", borderColor: "divider", bgcolor: "background.paper",
+                  display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
+                  gap: 0.8, cursor: "pointer", transition: "all 0.15s", minHeight: 100,
+                  "&:hover": { borderColor: "rgba(124,92,252,0.3)", bgcolor: "rgba(124,92,252,0.03)" },
+                }}
+              >
+                <Box sx={{ width: 32, height: 32, borderRadius: "50%", bgcolor: "rgba(124,92,252,0.08)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                  <AddRoundedIcon sx={{ fontSize: 16, color: "#7C5CFC" }} />
+                </Box>
+                <Typography sx={{ fontSize: "0.78rem", fontWeight: 600, color: "text.secondary" }}>Create Skill</Typography>
               </Box>
             </Box>
-          )}
-
-          <Box>
-            <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 1.5 }}>
-              <Typography sx={{ fontSize: "0.875rem", fontWeight: 700, color: "text.primary" }}>Stock Skills</Typography>
-              <Chip label={skillsLibrary?.length || 0} size="small" sx={{ height: 18, fontSize: "0.6rem", fontWeight: 700, bgcolor: "action.hover", color: "text.disabled" }} />
-            </Box>
-            <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(3, 1fr)" }, gap: 1.5 }}>
-              {(skillsLibrary || []).map((skill, idx) => {
-                const skillChannel = skill.channel || skill.channels?.[0] || "";
-                const channelColor = CHANNEL_COLORS[skillChannel] || "#9ca3af";
-                return (
-                  <Box
-                    key={idx}
-                    sx={{
-                      p: 1.8, borderRadius: "10px", bgcolor: "background.paper", border: 1, borderColor: "divider",
-                      cursor: "pointer", transition: "all 0.15s", display: "flex", flexDirection: "column", gap: 1,
-                      "&:hover": { borderColor: "rgba(124,92,252,0.25)" },
-                    }}
-                  >
-                    <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-                      <Typography sx={{ fontSize: "0.82rem", fontWeight: 700, color: "text.primary" }}>
-                        {skill.name || skill.label || skill.key}
-                      </Typography>
-                      <Chip label="Stock" size="small" sx={{ height: 18, fontSize: "0.58rem", fontWeight: 600, bgcolor: "action.hover", color: "text.disabled" }} />
-                    </Box>
-                    <Typography sx={{ fontSize: "0.72rem", color: "text.secondary", lineHeight: 1.5 }}>
-                      {skill.description || "Built-in skill"}
-                    </Typography>
-                    <Box sx={{ display: "flex", gap: 0.8 }}>
-                      {skillChannel && (
-                        <Chip label={skillChannel} size="small" sx={{ height: 18, fontSize: "0.6rem", fontWeight: 600, bgcolor: `${channelColor}10`, color: channelColor, textTransform: "capitalize" }} />
-                      )}
-                    </Box>
-                  </Box>
-                );
-              })}
-            </Box>
+            {customSkills.length === 0 && (
+              <Typography sx={{ mt: 1.1, fontSize: "0.72rem", color: "text.disabled" }}>
+                Create custom skills for this property management workspace.
+              </Typography>
+            )}
           </Box>
         </Box>
       ) : (
@@ -1117,14 +1482,29 @@ function AgentManager() {
           )}
         </Box>
       )}
+
+      {/* ─── Agent Configuration Dialog ─── */}
       <Dialog
         open={agentDialogOpen}
         onClose={closeAgentDialog}
         fullWidth
         maxWidth="sm"
+        PaperProps={{
+          sx: {
+            borderRadius: "14px",
+            bgcolor: "background.paper",
+            backgroundImage: "none",
+          },
+        }}
       >
-        <DialogTitle>{editingAgent ? "Edit Agent" : "Create Agent"}</DialogTitle>
-        <DialogContent dividers>
+        <DialogTitle sx={{ pb: 1 }}>
+          {renderDialogHeader()}
+        </DialogTitle>
+        <DialogContent dividers sx={{ px: 3, py: 0 }}>
+
+          {/* ── General ── */}
+          <ConfigSectionHeader icon={SmartToyIcon} label="General" />
+
           <TextField
             label="Agent name"
             value={agentForm.name}
@@ -1132,9 +1512,25 @@ function AgentManager() {
             fullWidth
             error={Boolean(agentFormError)}
             helperText={agentFormError}
+            size="small"
             margin="dense"
           />
-          <FormControl fullWidth margin="dense">
+
+          <TextField
+            label="Description"
+            value={agentForm.description}
+            onChange={(event) => setAgentForm((prev) => ({ ...prev, description: event.target.value }))}
+            fullWidth
+            multiline
+            minRows={2}
+            maxRows={4}
+            size="small"
+            margin="dense"
+            placeholder="What does this agent do?"
+            sx={{ mt: 1 }}
+          />
+
+          <FormControl fullWidth margin="dense" size="small" sx={{ mt: 1 }}>
             <InputLabel id="agent-channel-select-label">Channel</InputLabel>
             <Select
               labelId="agent-channel-select-label"
@@ -1144,80 +1540,279 @@ function AgentManager() {
             >
               {AGENT_CHANNEL_OPTIONS.map((option) => (
                 <MenuItem key={option.value} value={option.value}>
-                  {option.label}
+                  <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                    <Box sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: CHANNEL_COLORS[option.value] || "#9ca3af" }} />
+                    {option.label}
+                  </Box>
                 </MenuItem>
               ))}
             </Select>
           </FormControl>
-          <FormControlLabel
-            control={<Switch checked={Boolean(agentForm.is_active)} onChange={(event) => setAgentForm((prev) => ({ ...prev, is_active: event.target.checked }))} />}
-            label="Active"
-          />
-          <FormControlLabel
-            control={<Switch checked={Boolean(agentForm.ai_enhanced)} onChange={(event) => setAgentForm((prev) => ({ ...prev, ai_enhanced: event.target.checked }))} />}
-            label="AI Enhanced"
-          />
 
-          <Typography variant="subtitle2" sx={{ mt: 2, mb: 1 }}>
-            Skills
-          </Typography>
+          <Box sx={{ display: "flex", gap: 3, mt: 1.5 }}>
+            <FormControlLabel
+              control={
+                <Switch
+                  size="small"
+                  checked={Boolean(agentForm.is_active)}
+                  onChange={(event) => setAgentForm((prev) => ({ ...prev, is_active: event.target.checked }))}
+                />
+              }
+              label={<Typography sx={{ fontSize: "0.82rem" }}>Active</Typography>}
+            />
+            <FormControlLabel
+              control={
+                <Switch
+                  size="small"
+                  checked={Boolean(agentForm.ai_enhanced)}
+                  onChange={(event) => setAgentForm((prev) => ({ ...prev, ai_enhanced: event.target.checked }))}
+                />
+              }
+              label={<Typography sx={{ fontSize: "0.82rem" }}>AI Enhanced</Typography>}
+            />
+          </Box>
+
+          {/* ── Scan & Automation ── */}
+          <ConfigSectionHeader icon={ScheduleIcon} label="Scan & Automation" />
+
+          <FormControl fullWidth margin="dense" size="small">
+            <InputLabel id="scan-freq-label">Scan frequency</InputLabel>
+            <Select
+              labelId="scan-freq-label"
+              label="Scan frequency"
+              value={agentForm.scan_frequency}
+              onChange={(e) => setAgentForm((prev) => ({ ...prev, scan_frequency: e.target.value }))}
+            >
+              {SCAN_FREQUENCY_OPTIONS.map((opt) => (
+                <MenuItem key={opt.value} value={opt.value}>
+                  {opt.label}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+
+          <Box
+            sx={{
+              mt: 1.5,
+              p: 1.5,
+              borderRadius: "8px",
+              border: 1,
+              borderColor: agentForm.auto_execute ? "rgba(124,92,252,0.25)" : "divider",
+              bgcolor: agentForm.auto_execute ? "rgba(124,92,252,0.03)" : "transparent",
+              transition: "all 0.15s",
+            }}
+          >
+            <FormControlLabel
+              control={
+                <Switch
+                  size="small"
+                  checked={Boolean(agentForm.auto_execute)}
+                  onChange={(event) => setAgentForm((prev) => ({ ...prev, auto_execute: event.target.checked }))}
+                />
+              }
+              label={
+                <Box>
+                  <Typography sx={{ fontSize: "0.82rem", fontWeight: 600 }}>Auto-execute tasks</Typography>
+                  <Typography sx={{ fontSize: "0.7rem", color: "text.disabled", lineHeight: 1.4, mt: 0.2 }}>
+                    {agentForm.auto_execute
+                      ? "Tasks found by this agent will be executed automatically without manual approval."
+                      : "Tasks will be queued for your review before execution."}
+                  </Typography>
+                </Box>
+              }
+              sx={{ alignItems: "flex-start", m: 0, "& .MuiFormControlLabel-label": { ml: 0.5 } }}
+            />
+          </Box>
+
+          {/* ── Skills ── */}
+          <ConfigSectionHeader icon={PlayArrowIcon} label="Skills" />
+
           {skillsLoading ? (
-            <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+            <Box sx={{ display: "flex", alignItems: "center", gap: 1, py: 1 }}>
               <CircularProgress size={16} />
               <Typography variant="body2" sx={{ color: "text.secondary" }}>Loading skills...</Typography>
             </Box>
           ) : filteredSkillsLibrary.length === 0 ? (
-            <Typography sx={{ color: "text.secondary" }}>No skills available for this channel.</Typography>
+            <Box sx={{ py: 1.5, px: 1, borderRadius: "8px", bgcolor: "action.hover" }}>
+              <Typography sx={{ color: "text.secondary", fontSize: "0.78rem" }}>No skills available for this channel.</Typography>
+            </Box>
           ) : (
-            <FormGroup sx={{ maxHeight: 280, overflowY: "auto", pr: 0.5 }}>
-              {filteredSkillsLibrary.map((skill, index) => {
-                const key = getSkillKey(skill);
-                if (!key) return null;
-                const checked = (agentForm.skills || []).includes(key);
-                return (
-                  <Box key={key}>
-                    <FormControlLabel
-                      control={
-                        <Checkbox
-                          size="small"
-                          checked={checked}
-                          onChange={(event) => onToggleSkill(key, event.target.checked)}
-                        />
-                      }
-                      label={
-                        <Box>
-                          <Typography>{getSkillName(skill)}</Typography>
-                          <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                            {getSkillDescription(skill)}
-                          </Typography>
-                        </Box>
-                      }
-                    />
-                    {index < filteredSkillsLibrary.length - 1 ? <Divider /> : null}
+            <Box sx={{ maxHeight: 260, overflowY: "auto", pr: 0.5 }}>
+              <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
+                {dialogCoreSkills.length > 0 && (
+                  <Box>
+                    <Typography sx={{ fontSize: "0.68rem", fontWeight: 700, color: "text.secondary", mb: 0.6, px: 0.2 }}>
+                      Core
+                    </Typography>
+                    <FormGroup>
+                        {dialogCoreSkills.map((skill, index) => {
+                          const key = getSkillKey(skill);
+                          if (!key) return null;
+                          const checked = (agentForm.skills || []).includes(key);
+                          return (
+                          <Box
+                            key={key}
+                            sx={{
+                              py: 0.6,
+                              px: 1,
+                              borderRadius: "6px",
+                              transition: "background 0.1s",
+                              "&:hover": { bgcolor: "action.hover" },
+                            }}
+                          >
+                            <FormControlLabel
+                              control={
+                                  <Checkbox
+                                    size="small"
+                                    checked={checked}
+                                    onChange={(event) => onToggleSkill(key, event.target.checked)}
+                                    sx={{
+                                      color: "text.disabled",
+                                      "&.Mui-checked": { color: "#7C5CFC" },
+                                    }}
+                                  />
+                              }
+                              label={
+                                <Box sx={{ ml: 0.3 }}>
+                                  <Typography sx={{ fontSize: "0.82rem", fontWeight: checked ? 600 : 400 }}>
+                                    {getSkillName(skill)}
+                                  </Typography>
+                                  {getSkillDescription(skill) && (
+                                    <Typography sx={{ fontSize: "0.7rem", color: "text.disabled", lineHeight: 1.4 }}>
+                                      {getSkillDescription(skill)}
+                                    </Typography>
+                                  )}
+                                </Box>
+                              }
+                              sx={{ m: 0, alignItems: "flex-start", "& .MuiFormControlLabel-label": { pt: 0.3 } }}
+                            />
+                            {index < dialogCoreSkills.length - 1 && <Divider sx={{ mt: 0.6 }} />}
+                          </Box>
+                        );
+                      })}
+                    </FormGroup>
                   </Box>
-                );
-              })}
-            </FormGroup>
+                )}
+                {dialogCoreSkills.length > 0 && dialogIndustrySkills.length > 0 && <Divider sx={{ my: 1 }} />}
+                {dialogIndustrySkills.length > 0 && (
+                  <Box>
+                    <Typography sx={{ fontSize: "0.68rem", fontWeight: 700, color: "text.secondary", mb: 0.6, px: 0.2 }}>
+                      Industry
+                    </Typography>
+                    <FormGroup>
+                        {dialogIndustrySkills.map((skill, index) => {
+                          const key = getSkillKey(skill);
+                          if (!key) return null;
+                          const checked = (agentForm.skills || []).includes(key);
+                          return (
+                          <Box
+                            key={key}
+                            sx={{
+                              py: 0.6,
+                              px: 1,
+                              borderRadius: "6px",
+                              transition: "background 0.1s",
+                              "&:hover": { bgcolor: "action.hover" },
+                            }}
+                          >
+                            <FormControlLabel
+                              control={
+                                  <Checkbox
+                                    size="small"
+                                    checked={checked}
+                                    onChange={(event) => onToggleSkill(key, event.target.checked)}
+                                    sx={{
+                                      color: "text.disabled",
+                                      "&.Mui-checked": { color: "#7C5CFC" },
+                                    }}
+                                  />
+                              }
+                              label={
+                                <Box sx={{ ml: 0.3 }}>
+                                  <Typography sx={{ fontSize: "0.82rem", fontWeight: checked ? 600 : 400 }}>
+                                    {getSkillName(skill)}
+                                  </Typography>
+                                  {getSkillDescription(skill) && (
+                                    <Typography sx={{ fontSize: "0.7rem", color: "text.disabled", lineHeight: 1.4 }}>
+                                      {getSkillDescription(skill)}
+                                    </Typography>
+                                  )}
+                                </Box>
+                              }
+                              sx={{ m: 0, alignItems: "flex-start", "& .MuiFormControlLabel-label": { pt: 0.3 } }}
+                            />
+                            {index < dialogIndustrySkills.length - 1 && <Divider sx={{ mt: 0.6 }} />}
+                          </Box>
+                        );
+                      })}
+                    </FormGroup>
+                  </Box>
+                )}
+              </Box>
+            </Box>
           )}
+
+          {/* Skill count summary */}
+          {filteredSkillsLibrary.length > 0 && (
+            <Box sx={{ display: "flex", alignItems: "center", gap: 0.8, mt: 1.5, mb: 1 }}>
+              <Chip
+                label={`${(agentForm.skills || []).length} / ${filteredSkillsLibrary.length} selected`}
+                size="small"
+                sx={{
+                  height: 20,
+                  fontSize: "0.65rem",
+                  fontWeight: 600,
+                  bgcolor: "rgba(124,92,252,0.06)",
+                  color: "#7C5CFC",
+                }}
+              />
+              {(agentForm.skills || []).length === 0 && (
+                <Typography sx={{ fontSize: "0.7rem", color: "warning.main" }}>
+                  Agent needs at least one skill to scan.
+                </Typography>
+              )}
+            </Box>
+          )}
+
         </DialogContent>
         <DialogActions sx={{ display: "flex", justifyContent: "space-between", gap: 1, px: 3, py: 2 }}>
           {editingAgent?.id ? (
-            <Button color="error" onClick={handleDeleteAgent} disabled={agentSaving || agentDeleting}>
-              {agentDeleting ? "Deleting..." : "Delete"}
+            <Button
+              color="error"
+              onClick={handleDeleteAgent}
+              disabled={agentSaving || agentDeleting}
+              size="small"
+              sx={{ textTransform: "none", fontWeight: 600 }}
+            >
+              {agentDeleting ? "Deleting..." : "Delete Agent"}
             </Button>
           ) : (
             <Box />
           )}
           <Box sx={{ display: "inline-flex", gap: 1 }}>
-            <Button onClick={closeAgentDialog} disabled={agentSaving || agentDeleting}>
+            <Button
+              onClick={closeAgentDialog}
+              disabled={agentSaving || agentDeleting}
+              size="small"
+              sx={{ textTransform: "none", fontWeight: 600 }}
+            >
               Cancel
             </Button>
             <Button
               variant="contained"
               onClick={editingAgent?.id ? handleUpdateAgent : handleCreateAgent}
               disabled={agentSaving || agentDeleting}
+              size="small"
+              sx={{
+                textTransform: "none",
+                fontWeight: 600,
+                bgcolor: "#7C5CFC",
+                "&:hover": { bgcolor: "#6a4de0" },
+                boxShadow: "none",
+                px: 2.5,
+              }}
             >
-              {agentSaving ? "Saving..." : editingAgent?.id ? "Update" : "Create"}
+              {agentSaving ? "Saving..." : editingAgent?.id ? "Save Changes" : "Create Agent"}
             </Button>
           </Box>
         </DialogActions>
@@ -1245,5 +1840,3 @@ function AgentManager() {
 }
 
 export default AgentManager;
-
-

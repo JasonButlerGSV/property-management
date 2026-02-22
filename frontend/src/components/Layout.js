@@ -171,7 +171,7 @@ const AI_AGENTS_GROUP = {
   key: "aiAgents",
   label: "AI Agents",
   headerIcon: <SmartToyIcon />,
-  items: [{ label: "Agent Manager", path: "/agents", icon: <SmartToyIcon /> }],
+  path: "/agent-manager",
 };
 
 const FS_OPERATIONS_GROUP = {
@@ -254,7 +254,7 @@ const getSectionTitle = (pathname, isFS = false) => {
   const leasing = ["/applications", "/screening", "/leases"];
   const operations = ["/tenants", "/maintenance", "/documents", "/templates", "/messages", "/vendors", "/my-maintenance"];
   const finance = ["/payments", "/bills", "/accounting", "/banking"];
-  const aiAgents = ["/agents"];
+  const aiAgents = ["/agent-manager"];
 
   if (pathname === "/dashboard") return "Dashboard";
   if (aiAgents.some((path) => pathname.startsWith(path))) return "AI Agents";
@@ -453,7 +453,11 @@ function Layout({ children }) {
     () =>
       sidebarNavigation.groups.map((group) => ({
         ...group,
-        items: group.items.filter((item) => item.enabled !== false),
+        ...(Array.isArray(group.items)
+          ? {
+              items: group.items.filter((item) => item.enabled !== false),
+            }
+          : {}),
       })),
     [sidebarNavigation.groups]
   );
@@ -461,7 +465,11 @@ function Layout({ children }) {
     const next = {};
     const initialPath = location.pathname;
     sidebarGroups.forEach((group) => {
-      next[group.key] = group.items.some((item) => initialPath.startsWith(item.path.split("?")[0]));
+      if (Array.isArray(group.items)) {
+        next[group.key] = group.items.some((item) => initialPath.startsWith(item.path.split("?")[0]));
+      } else {
+        next[group.key] = false;
+      }
     });
     return next;
   }, [sidebarGroups, location.pathname]);
@@ -1155,6 +1163,21 @@ function Layout({ children }) {
             {sidebarGroups.length ? (
               <>
                 {sidebarGroups.map((group) => {
+                  if (typeof group.path === "string" && group.path.trim().length > 0 && !Array.isArray(group.items)) {
+                    return (
+                      <Box key={group.key}>
+                        <Divider sx={{ borderColor: sidebarColors.border, mx: "6px", my: 0.4 }} />
+                        <List sx={{ py: 0, mt: 0 }}>
+                          {renderNavItem(
+                            { label: group.label, path: group.path, icon: group.headerIcon },
+                            fsNavActiveColor
+                              ? { accentColor: fsNavActiveColor, onClick: handleDrawerItemClick }
+                              : { onClick: handleDrawerItemClick }
+                          )}
+                        </List>
+                      </Box>
+                    );
+                  }
                 const isExpanded = expandedGroups[group.key];
                 return (
                   <Box key={group.key}>

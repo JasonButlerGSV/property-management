@@ -68,6 +68,14 @@ const C = {
   red: "#ef4444",
   blue: "#60a5fa",
 };
+const AGENT_CHANNEL_COLORS = {
+  collections: "#f59e0b",
+  leasing: "#3b82f6",
+  maintenance: "#10b981",
+  bookkeeping: "#8b5cf6",
+  compliance: "#06b6d4",
+  marketing: "#ec4899",
+};
 const FS_PRIMARY = "#14b8a6";
 const TASK_FEED_PAGE_SIZE = 15;
 const CHAT_FEED_TIMESTAMP_STYLE = {
@@ -300,25 +308,25 @@ export const PM_AGENT_FEED_CONFIG = {
       tabLabel: "COL",
       badgeLabel: "COL",
       matchers: ["collections", "invoice", "payment", "col"],
-      color: C.amber,
-      badgeBg: "rgba(251,191,36,0.16)",
-      badgeBorder: "rgba(251,191,36,0.35)",
+      color: AGENT_CHANNEL_COLORS.collections,
+      badgeBg: "rgba(245,158,11,0.16)",
+      badgeBorder: "rgba(245,158,11,0.35)",
     },
     {
       code: "LEA",
       tabLabel: "LEA",
       badgeLabel: "LEA",
       matchers: ["leasing", "lease", "lea"],
-      color: C.blue,
-      badgeBg: "rgba(96,165,250,0.16)",
-      badgeBorder: "rgba(96,165,250,0.35)",
+      color: AGENT_CHANNEL_COLORS.leasing,
+      badgeBg: "rgba(59,130,246,0.16)",
+      badgeBorder: "rgba(59,130,246,0.35)",
     },
     {
       code: "MNT",
       tabLabel: "MNT",
       badgeLabel: "MNT",
       matchers: ["maintenance", "dispatch", "mnt"],
-      color: C.green,
+      color: AGENT_CHANNEL_COLORS.maintenance,
       badgeBg: "rgba(74,222,128,0.16)",
       badgeBorder: "rgba(74,222,128,0.35)",
     },
@@ -327,27 +335,27 @@ export const PM_AGENT_FEED_CONFIG = {
       tabLabel: "ACC",
       badgeLabel: "ACC",
       matchers: ["bookkeeping", "accounting", "acct"],
-      color: C.purple,
-      badgeBg: C.purpleDim,
-      badgeBorder: C.purpleBorder,
+      color: AGENT_CHANNEL_COLORS.bookkeeping,
+      badgeBg: "rgba(139,92,246,0.16)",
+      badgeBorder: "rgba(139,92,246,0.35)",
     },
     {
       code: "CMP",
       tabLabel: "CMP",
       badgeLabel: "CMP",
       matchers: ["compliance", "license", "certificate"],
-      color: C.red,
-      badgeBg: "rgba(248,113,113,0.16)",
-      badgeBorder: "rgba(248,113,113,0.35)",
+      color: AGENT_CHANNEL_COLORS.compliance,
+      badgeBg: "rgba(6,182,212,0.16)",
+      badgeBorder: "rgba(6,182,212,0.35)",
     },
     {
       code: "MKT",
       tabLabel: "MKT",
       badgeLabel: "MKT",
       matchers: ["marketing", "campaign", "promotion"],
-      color: "#a78bfa",
-      badgeBg: "rgba(167,139,250,0.16)",
-      badgeBorder: "rgba(167,139,250,0.35)",
+      color: AGENT_CHANNEL_COLORS.marketing,
+      badgeBg: "rgba(236,72,153,0.16)",
+      badgeBorder: "rgba(236,72,153,0.35)",
     },
   ],
   runOrder: ["COL", "LEA", "MNT", "ACC", "CMP"],
@@ -405,7 +413,7 @@ export const FS_AGENT_FEED_CONFIG = {
       matchers: ["reviews", "review", "rating", "feedback", "customer feedback"],
       label: "Reviews",
       summary: "Monitor and respond to customer reviews",
-      color: C.green,
+      color: AGENT_CHANNEL_COLORS.maintenance,
       badgeBg: "rgba(74,222,128,0.1)",
       badgeBorder: "rgba(74,222,128,0.15)",
     },
@@ -430,14 +438,14 @@ const AGENT_LIBRARY = {
     code: "COL",
     label: "Collections",
     icon: IconCollections,
-    color: C.amber,
+    color: AGENT_CHANNEL_COLORS.collections,
     summary: "Review late payment follow ups and collection flow.",
   },
   LEA: {
     code: "LEA",
     label: "Leasing",
     icon: IconLeasing,
-    color: C.blue,
+    color: AGENT_CHANNEL_COLORS.leasing,
     summary: "Review lease changes and tenant onboarding tasks.",
   },
   MNT: {
@@ -451,21 +459,21 @@ const AGENT_LIBRARY = {
     code: "ACC",
     label: "Bookkeeping",
     icon: IconBookkeeping,
-    color: C.purple,
+    color: AGENT_CHANNEL_COLORS.bookkeeping,
     summary: "Review bookkeeping and ledger completion tasks.",
   },
   CMP: {
     code: "CMP",
     label: "Compliance",
     icon: IconCompliance,
-    color: C.red,
+    color: AGENT_CHANNEL_COLORS.compliance,
     summary: "Monitor compliance checks and required updates.",
   },
   MKT: {
     code: "MKT",
     label: "Marketing",
     icon: IconMarketing,
-    color: "#a78bfa",
+    color: AGENT_CHANNEL_COLORS.marketing,
     summary: "Track outreach, campaign and promotion tasks.",
   },
 };
@@ -1716,7 +1724,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
           channelValue,
           label: profile?.name || getAgentChannelLabel(channelValue),
           icon,
-          color: profile?.icon_color || base.color || fsAccent,
+          color: AGENT_CHANNEL_COLORS[channelValue] || profile?.icon_color || base.color || fsAccent,
           summary: profile?.description || base.summary || "Operational agent channel.",
           is_active: Boolean(profile?.is_active),
           ai_enhanced: Boolean(profile?.ai_enhanced),
@@ -2389,7 +2397,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     setAgentForm({
       name: "",
       channel: "collections",
-      icon_color: agentColorPresets[0],
+      icon_color: AGENT_CHANNEL_COLORS.collections,
       description: "",
       scan_interval: "1hour",
       ai_enhanced: false,
@@ -2437,6 +2445,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     const defaults = Array.isArray(CHANNEL_DEFAULT_SKILLS[nextChannel])
       ? CHANNEL_DEFAULT_SKILLS[nextChannel]
       : [];
+    const nextColor = AGENT_CHANNEL_COLORS[nextChannel] || AGENT_CHANNEL_COLORS.collections;
 
     setAgentForm((previous) => {
       const current = Array.isArray(previous.skills) ? previous.skills : [];
@@ -2453,6 +2462,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
       return {
         ...previous,
         channel: nextChannel,
+        icon_color: editingAgent ? (previous.icon_color || nextColor) : nextColor,
         skills: normalizeProfileSkills(nextSkills),
       };
     });
@@ -3440,178 +3450,106 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
         </Box>
       </Box>
 
-      <Paper
-        elevation={0}
-        sx={{
-          p: 2.5,
-          borderRadius: 2.5,
-          border: 1,
-          borderColor: "divider",
-          bgcolor: "background.paper",
-          mb: 3,
-        }}
-      >
-        <Box
-          sx={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            mb: 2,
-          }}
-        >
-          <Typography sx={{ fontSize: "0.85rem", fontWeight: 500, color: "text.secondary" }}>
-            Agent Channels
-          </Typography>
-          <Typography sx={{ fontSize: "0.78rem", color: "text.disabled" }}>
-            {agentProfiles.filter((agent) => agent?.is_active).length} of {agentProfiles.length} online
+      <Paper className="dashboard-agent-channels" elevation={0}>
+        <Box className="dashboard-agent-channels-header">
+          <Typography className="dashboard-agent-channels-title">Agent Channels</Typography>
+          <Typography className="dashboard-agent-channels-count">
+            {onlineAgentChannels} of {activeAgentChannels.length} online
           </Typography>
         </Box>
-        <Box
-          sx={{
-            display: "grid",
-            gridTemplateColumns: { xs: "1fr", md: "repeat(3, 1fr)" },
-            gap: 1.5,
-            mb: 3,
-          }}
-        >
-          {agentProfiles.map((agent) => {
-            const pendingTasks = Number(agent?.pending_tasks || 0);
-            const lastScan = agent?.last_scan || agent?.last_scanned_at;
-            const normalizedChannel = normalizeAgentChannelValue(agent?.channel);
-            const IconComponent = CHANNEL_ICON_MAP[normalizedChannel] || SmartToyIcon;
 
-            return (
-              <Box
-                key={agent?.id || `${agent?.name || "agent"}-${agent?.channel}`}
-                sx={{
-                  p: 2,
-                  borderRadius: 2,
-                  border: 1,
-                  borderColor: (theme) =>
-                    theme.palette.mode === "dark"
-                      ? "rgba(255,255,255,0.06)"
-                      : "rgba(0,0,0,0.06)",
-                  bgcolor: (theme) =>
-                    theme.palette.mode === "dark"
-                      ? "rgba(255,255,255,0.03)"
-                      : "#f9fafb",
-                  transition: "all 0.15s",
-                }}
-              >
-                <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", mb: 1 }}>
-                  <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-                    <Box sx={{ color: "text.secondary", display: "flex", alignItems: "center", lineHeight: 0 }}>
-                      {IconComponent === SmartToyIcon ? (
-                        <SmartToyIcon sx={{ fontSize: 18, color: "text.secondary" }} />
-                      ) : (
-                        <IconComponent size={18} style={{ color: "currentColor", width: 18, height: 18 }} />
-                      )}
-                    </Box>
-                    <Typography sx={{ fontSize: "0.88rem", fontWeight: 600, color: "text.primary" }}>
-                      {agent?.name || "Agent"}
-                    </Typography>
-                    {agent?.ai_enhanced && (
-                      <Chip
-                        label="AI"
-                        size="small"
-                        sx={{
-                          height: 18,
-                          fontSize: "0.56rem",
-                          fontWeight: 700,
-                          borderRadius: "10px",
-                          bgcolor: "rgba(124,92,252,0.08)",
-                          color: "#7C5CFC",
-                        }}
+        {profilesLoading ? (
+          <Typography className="dashboard-agent-loading">Loading agent channels...</Typography>
+        ) : (
+          <Box className="dashboard-agent-grid">
+            {activeAgentChannels.map((agent) => {
+              const pendingTasks = getChannelTaskCount(agent);
+              const IconComponent = agent?.icon || SmartToyIcon;
+              const lastScan = agent?.lastScanAt;
+              const cardKey = agent?.id || `${agent?.label || "agent"}-${agent?.channelValue}`;
+              const isActive = Boolean(agent?.is_active);
+              const isScanning = Boolean(agent?.id && channelBusy[agent.id]);
+              const isSelected = justActivatedChannel === agent?.id;
+              const cardClass = [
+                "dashboard-agent-card",
+                !isActive ? "offline" : "",
+                isScanning ? "scanning" : "",
+                isSelected ? "selected" : "",
+              ]
+                .filter(Boolean)
+                .join(" ");
+
+              const iconColor = agent?.color || "currentColor";
+
+              return (
+                <Box key={cardKey} className={cardClass} role="button">
+                  <Box className="dashboard-agent-card-top">
+                    <span
+                      className="dashboard-agent-card-icon"
+                      style={{ color: iconColor }}
+                      aria-hidden="true"
+                    >
+                      <IconComponent
+                        size={13}
+                        style={{ width: 13, height: 13, color: iconColor }}
                       />
-                    )}
-                    <Chip
-                      label={pendingTasks}
-                      size="small"
-                      sx={{
-                        height: 20,
-                        minWidth: 20,
-                        fontSize: "0.68rem",
-                        fontWeight: 700,
-                        borderRadius: "10px",
-                        bgcolor: pendingTasks > 0 ? "#7C5CFC" : "rgba(124,92,252,0.12)",
-                        color: pendingTasks > 0 ? "#fff" : "#7C5CFC",
+                    </span>
+                    <span>{agent?.label || "Agent"}</span>
+                    {agent?.ai_enhanced ? <span className="task-ai-badge">AI</span> : null}
+                    <span className="agent-pending-badge">{pendingTasks}</span>
+                    <button
+                      type="button"
+                      className={`dashboard-agent-toggle${isActive ? " on" : ""}`}
+                      onClick={() => handleToggleAgent(agent?.profile || agent)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          handleToggleAgent(agent?.profile || agent);
+                        }
                       }}
-                    />
+                      disabled={Boolean(isScanning)}
+                      aria-pressed={isActive}
+                      aria-label={`Toggle ${agent?.label || "agent"} channel`}
+                    >
+                      <span className="dashboard-agent-toggle-knob" />
+                    </button>
                   </Box>
-                  <Switch
-                    size="small"
-                    checked={Boolean(agent?.is_active)}
-                    onChange={() => handleToggleAgent(agent)}
-                    sx={{
-                      width: 36,
-                      height: 20,
-                      padding: 0,
-                      "& .MuiSwitch-switchBase": {
-                        padding: "2px",
-                        "&.Mui-checked": {
-                          transform: "translateX(16px)",
-                          color: "#fff",
-                          "& + .MuiSwitch-track": {
-                            backgroundColor: "#7C5CFC",
-                            opacity: 1,
-                          },
-                        },
-                      },
-                      "& .MuiSwitch-thumb": { width: 16, height: 16, boxShadow: "none" },
-                      "& .MuiSwitch-track": {
-                        borderRadius: 10,
-                        bgcolor: (theme) =>
-                          theme.palette.mode === "dark" ? "rgba(255,255,255,0.15)" : "#d1d5db",
-                        opacity: 1,
-                      },
-                    }}
-                  />
+
+                  <p className="agent-card-summary">
+                    {agent?.summary || "No description."}
+                  </p>
+                  <Box className="agent-card-status">
+                    <span
+                      className={`agent-status-dot ${isActive ? "pulse" : ""}`}
+                      aria-hidden="true"
+                    />
+                    <span>
+                      Last scan: {lastScan ? formatRelativeTime(lastScan, Date.now()) : "Never"}
+                    </span>
+                  </Box>
                 </Box>
-                <Typography sx={{ fontSize: "0.78rem", color: "text.secondary", mb: 1.2 }}>
-                  {agent?.description || "No description."}
-                </Typography>
-                <Box sx={{ display: "flex", alignItems: "center", gap: 0.6 }}>
-                  <Box
-                    sx={{
-                      width: 6,
-                      height: 6,
-                      borderRadius: "50%",
-                      bgcolor: "#22c55e",
-                    }}
-                  />
-                  <Typography sx={{ fontSize: "0.72rem", color: "text.secondary" }}>
-                    Last scan: {lastScan ? formatRelativeTime(lastScan, Date.now()) : "Never"}
-                  </Typography>
-                </Box>
-              </Box>
-            );
-          })}
-          <Box
-            onClick={() => {
-              navigate("/agents");
-            }}
-            sx={{
-              borderRadius: 2,
-              border: "2px dashed",
-              borderColor: "divider",
-              bgcolor: "transparent",
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 0.5,
-              cursor: "pointer",
-              minHeight: 120,
-              transition: "all 0.15s",
-              "&:hover": { borderColor: "rgba(124,92,252,0.3)", bgcolor: "rgba(124,92,252,0.02)" },
-            }}
-          >
-            <AddRoundedIcon sx={{ fontSize: 20, color: "text.disabled" }} />
-            <Typography sx={{ fontSize: "0.78rem", fontWeight: 500, color: "text.disabled" }}>
-              New Agent
-            </Typography>
+              );
+            })}
+
+            <Box
+              className="dashboard-agent-card dashboard-agent-card-new"
+              role="button"
+              tabIndex={0}
+              onClick={() => {
+                navigate("/agents");
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  navigate("/agents");
+                }
+              }}
+            >
+              <AddRoundedIcon className="dashboard-agent-card-new-plus" />
+              <Typography className="dashboard-agent-card-new-label">New Agent</Typography>
+            </Box>
           </Box>
-        </Box>
+        )}
       </Paper>
 
       <Dialog

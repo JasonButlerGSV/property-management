@@ -148,12 +148,14 @@ from .agent_views import (
 )
 from .syndication_views import (
     BulkPublishView,
+    SyndicationBulkUpdateView,
     SyndicationActivateView,
     SyndicationAnalyticsView,
     SyndicationDetailView,
     SyndicationFeedView,
     SyndicationListCreateView,
     SyndicationPauseView,
+    SyndicationSyncView,
 )
 
 router = DefaultRouter()
@@ -609,6 +611,16 @@ urlpatterns = [
     path("banking/rules/<int:pk>/", ClassificationRuleDetailView.as_view(), name="banking-rule-detail"),
     path("banking/auto-classify/", AutoClassifyView.as_view(), name="banking-auto-classify"),
     path("syndication/", SyndicationListCreateView.as_view(), name="syndication-list-create"),
+    path(
+        "syndication/listings/bulk-update/",
+        SyndicationBulkUpdateView.as_view(),
+        name="syndication-bulk-update",
+    ),
+    path(
+        "syndication/listings/sync/",
+        SyndicationSyncView.as_view(),
+        name="syndication-sync",
+    ),
     path("syndication/<int:pk>/", SyndicationDetailView.as_view(), name="syndication-detail"),
     path(
         "syndication/<int:pk>/activate/",

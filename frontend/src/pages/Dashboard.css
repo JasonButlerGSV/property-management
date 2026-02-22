@@ -1312,11 +1312,11 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
 
 .dashboard-agent-channels-title {
-  margin-bottom: 8px;
+  margin-bottom: 0;
   color: var(--dashboard-text-secondary);
   font-size: 13px;
   font-weight: 600;
@@ -1330,26 +1330,32 @@
 .dashboard-agent-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
+  gap: 12px;
 }
 
 .dashboard-agent-card {
-  padding: 10px 12px;
+  padding: 14px 16px;
   border-radius: 10px;
   border: 1px solid var(--dashboard-border-faint);
   background: var(--dashboard-panel-bg-faint);
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  min-height: 118px;
-  transition: opacity 160ms ease, background-color 160ms ease;
+  gap: 10px;
+  min-height: 136px;
+  transition: opacity 200ms ease, background-color 200ms ease, filter 200ms ease;
   cursor: pointer;
 }
 
 .dashboard-agent-card.offline {
   background: var(--dashboard-panel-bg-quieter);
-  border-color: var(--dashboard-panel-bg);
-  opacity: 0.5;
+  border-color: var(--dashboard-border-ghost);
+  opacity: 0.45;
+  filter: grayscale(0.35);
+}
+
+.dashboard-agent-card.offline:hover {
+  opacity: 0.6;
+  filter: grayscale(0.2);
 }
 
 .dashboard-agent-card.selected {
@@ -1443,6 +1449,7 @@
   gap: 8px;
   color: var(--dashboard-text-quiet);
   font-size: 10px;
+  margin-top: auto;
 }
 
 .agent-status-dot {
@@ -1458,22 +1465,25 @@
 }
 
 .dashboard-agent-channels {
-  margin-top: 16px;
-  border-top: 1px solid var(--dashboard-border-faint);
-  padding: 20px 20px 14px;
-  background: var(--dashboard-surface-muted);
+  margin-top: 20px;
+  border-top: none;
+  border: 1px solid var(--dashboard-border-faint);
+  padding: 20px 20px 18px;
+  background: var(--dashboard-surface-strong);
+  border-radius: 0;
 }
 
 .dashboard-agent-toggle {
   margin-left: auto;
-  width: 32px;
-  height: 18px;
-  border-radius: 9px;
+  width: 28px;
+  height: 15px;
+  border-radius: 8px;
   border: none;
   padding: 0;
   position: relative;
   cursor: pointer;
   background: var(--dashboard-toggle-off);
+  flex-shrink: 0;
 }
 
 .dashboard-agent-toggle:disabled {
@@ -1486,8 +1496,8 @@
 }
 
 .dashboard-agent-toggle-knob {
-  width: 14px;
-  height: 14px;
+  width: 11px;
+  height: 11px;
   border-radius: 50%;
   background: var(--dashboard-knob);
   position: absolute;
@@ -1497,7 +1507,7 @@
 }
 
 .dashboard-agent-toggle.on .dashboard-agent-toggle-knob {
-  left: 16px;
+  left: 15px;
 }
 
 .dashboard-agent-toggle:focus-visible {
@@ -1791,6 +1801,32 @@ body:has(.dashboard-page-light) .agent-builder-dialog-actions .MuiButton-root:no
 .dashboard-page-light .dashboard-fs-activity-entry,
 .dashboard-page-light .dashboard-agent-card:not(.selected):not(.scanning) {
   border-color: #e2e4e8;
+}
+
+.dashboard-page-light .dashboard-agent-channels {
+  background: #ffffff;
+  border-color: #e2e4e8;
+}
+
+.dashboard-page-light .dashboard-agent-card {
+  background: #f9fafb;
+  border-color: #e2e4e8;
+}
+
+.dashboard-page-light .dashboard-agent-card:hover {
+  background: #f3f4f6;
+}
+
+.dashboard-page-light .dashboard-agent-card.offline {
+  background: #f9fafb;
+  border-color: #ececf2;
+  opacity: 0.45;
+  filter: grayscale(0.35);
+}
+
+.dashboard-page-light .dashboard-agent-card.offline:hover {
+  opacity: 0.6;
+  filter: grayscale(0.2);
 }
 
 .dashboard-page-light .dashboard-chat-input-row {

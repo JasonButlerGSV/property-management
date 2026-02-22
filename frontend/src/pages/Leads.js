@@ -321,6 +321,13 @@ const stageIndex = (stage = "new", steps = PIPELINE_STAGES) => {
   return (steps || []).findIndex((step) => step.key === normalized);
 };
 
+const toApiStage = (boardStage = "") => {
+  const normalized = normalizeStage(boardStage);
+  if (normalized === "touring") return "tour_scheduled";
+  if (["new", "contacted", "applied", "leased", "lost"].includes(normalized)) return normalized;
+  return "new";
+};
+
 function TabPanel({ value, index, children }) {
   if (value !== index) return null;
   return <Box sx={{ mt: 1.5 }}>{children}</Box>;
@@ -688,7 +695,9 @@ function Leads() {
     if (source.droppableId === destination.droppableId && source.index === destination.index) return;
 
     const leadId = draggableId;
-    const newStage = destination.droppableId;
+    const boardStage = destination.droppableId;
+    const newStage = toApiStage(boardStage);
+    const stageLabel = PIPELINE_STAGES.find((step) => step.key === boardStage)?.label || boardStage;
 
     setLeads((prev) =>
       prev.map((lead) =>
@@ -699,7 +708,7 @@ function Leads() {
     try {
       await updateLead(leadId, { stage: newStage });
       await refreshLeads();
-      showSnackbar(`Lead moved to ${PIPELINE_STAGES.find((step) => step.key === newStage)?.label || newStage}`);
+      showSnackbar(`Lead moved to ${stageLabel}`);
     } catch {
       await refreshLeads();
       showSnackbar("Failed to update lead stage.", "error");

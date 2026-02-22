@@ -1,93 +1,150 @@
+
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Alert,
   Box,
   Button,
   Card,
   CardContent,
-  Checkbox,
+  Collapse,
   Chip,
-  FormControl,
   FormControlLabel,
   IconButton,
-  InputLabel,
   MenuItem,
   Paper,
-  Select,
   Snackbar,
-  Step,
-  StepLabel,
-  Stepper,
   Switch,
-  Tab,
-  Tabs,
   Table,
   TableBody,
   TableCell,
   TableContainer,
   TableHead,
   TableRow,
+  TableSortLabel,
+  ListItemText,
   TextField,
+  Tooltip,
   Typography,
 } from "@mui/material";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
-import PauseCircleOutlineIcon from "@mui/icons-material/PauseCircleOutline";
-import PlayCircleOutlineIcon from "@mui/icons-material/PlayCircleOutline";
-import PublishIcon from "@mui/icons-material/Publish";
-import ShareIcon from "@mui/icons-material/Share";
+import AddCircleOutlineIcon from "@mui/icons-material/AddCircleOutline";
+import CloseIcon from "@mui/icons-material/Close";
+import SettingsIcon from "@mui/icons-material/Settings";
+import SyncIcon from "@mui/icons-material/Sync";
 import {
-  activateSyndication,
-  bulkPublish,
-  deleteSyndication,
+  bulkUpdateSyndication,
+  createSyndication,
   extractList,
+  getUnit,
   getProperties,
   getSyndicationAnalytics,
   getSyndicationFeed,
   getSyndications,
-  getUnits,
-  pauseSyndication,
+  updateUnit,
+  syncSyndication,
+  updateSyndication,
 } from "../../services/api";
 import PageHeader from "../../components/PageHeader";
-import EmptyState from "../../components/EmptyState";
 
 const PLATFORM_OPTIONS = [
   { value: "zillow", label: "Zillow", color: "#006AFF" },
-  { value: "apartments_com", label: "Apartments.com", color: "#8B2BE2" },
-  { value: "realtor_com", label: "Realtor.com", color: "#D92228" },
+  { value: "apartments_com", label: "Apartments.com", color: "#8B5CF6" },
+  { value: "realtor_com", label: "Realtor.com", color: "#D22B2B" },
+  { value: "zumper", label: "Zumper", color: "#10B981" },
   { value: "facebook", label: "Facebook Marketplace", color: "#1877F2" },
-  { value: "craigslist", label: "Craigslist", color: "#5A0C8C" },
+  { value: "craigslist", label: "Craigslist", color: "#5A2D82" },
+];
+
+const PLATFORM_BY_VALUE = Object.fromEntries(
+  PLATFORM_OPTIONS.map((platform) => [platform.value, platform])
+);
+
+const STATUS_OPTIONS = [
+  { value: "all", label: "All" },
+  { value: "active", label: "Active" },
+  { value: "inactive", label: "Inactive" },
+  { value: "error", label: "Error" },
 ];
 
 const STATUS_COLORS = {
-  draft: "#6B7280",
-  active: "#059669",
-  paused: "#D97706",
-  expired: "#B91C1C",
+  active: "#10b981",
+  pending: "#f59e0b",
+  error: "#ef4444",
+  draft: "#6b7280",
+  paused: "#6b7280",
+  expired: "#6b7280",
 };
 
-const PUBLISH_STEPS = ["Select Units", "Select Platforms", "Review & Publish"];
+const ACCENT = "#7C5CFC";
+const MATRIX_LEFT_COLUMNS = {
+  property: 300,
+  listUnit: 104,
+  bedBath: 94,
+  rent: 96,
+  vacancy: 96,
+};
+const ACTIVE_CHANNELS_STORAGE_KEY = "syndication_active_channels_v1";
 
 function formatDateTime(value) {
   if (!value) return "Never";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "Never";
-  return date.toLocaleString();
+  const valueDate = new Date(value);
+  if (Number.isNaN(valueDate.getTime())) return "Never";
+  return valueDate.toLocaleString();
+}
+
+function normalizeVacancyStatus(unit) {
+  const raw = (unit?.vacancy_status || "").toString().trim();
+  if (!raw) {
+    if (typeof unit?.is_available === "boolean") {
+      return unit.is_available ? "Vacant" : "Occupied";
+    }
+    return "Unknown";
+  }
+
+  const lower = raw.toLowerCase();
+  if (lower === "not listed" || lower === "not_listed") {
+    if (typeof unit?.is_available === "boolean") {
+      return unit.is_available ? "Vacant" : "Occupied";
+    }
+    return unit?.is_listed ? "Occupied" : "Unknown";
+  }
+
+  if (["vacant", "available"].includes(lower)) {
+    return "Vacant";
+  }
+
+  if (["occupied"].includes(lower)) {
+    return "Occupied";
+  }
+
+  return raw;
 }
 
 function toSafeNumber(value, fallback = 0) {
-  const numeric = Number(value);
-  return Number.isFinite(numeric) ? numeric : fallback;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : fallback;
 }
 
-function platformLabel(platform) {
-  const match = PLATFORM_OPTIONS.find((item) => item.value === platform);
-  return match ? match.label : platform;
+function clamp(value, min, max) {
+  if (Number.isNaN(value)) return min;
+  return Math.max(min, Math.min(max, value));
 }
 
-function platformColor(platform) {
-  const match = PLATFORM_OPTIONS.find((item) => item.value === platform);
-  return match ? match.color : "#6B7280";
+function getCellTooltip(cell) {
+  if (!cell) {
+    return "Inactive";
+  }
+
+  if (cell.status === "error") {
+    return cell.error_message || "Error";
+  }
+
+  if (cell.status === "pending") {
+    return "Pending";
+  }
+
+  return cell.is_active ? "Active" : "Inactive";
 }
 
 function feedApiUrl() {
@@ -100,31 +157,60 @@ function feedApiUrl() {
   }
 }
 
+function buildInstructions() {
+  return [
+    "Zillow: Submit your feed URL in Zillow Rental Manager and enable XML import.",
+    "Apartments.com: Provide this feed URL via their partner feed onboarding flow.",
+    "Realtor.com: Share the feed URL with your account representative.",
+    "Zumper: Connect through the feed endpoint in your Zumper portal.",
+    "Facebook Marketplace: Use feed ingestion or manual import flows.",
+    "Craigslist: Use your XML feed and keep listing details synchronized.",
+  ];
+}
+
+function mapPlatformColor(platform) {
+  return PLATFORM_BY_VALUE[platform]?.color || "#6b7280";
+}
+
 function SyndicationDashboard() {
-  const [tab, setTab] = useState(0);
-  const [loadingListings, setLoadingListings] = useState(true);
-  const [loadingUnits, setLoadingUnits] = useState(true);
+  const navigate = useNavigate();
+  const [loadingMatrix, setLoadingMatrix] = useState(false);
   const [loadingAnalytics, setLoadingAnalytics] = useState(true);
 
-  const [syndications, setSyndications] = useState([]);
+  const [tab, setTab] = useState(0);
   const [properties, setProperties] = useState([]);
-  const [units, setUnits] = useState([]);
   const [analytics, setAnalytics] = useState(null);
+  const [matrixPayload, setMatrixPayload] = useState({
+    platforms: PLATFORM_OPTIONS.map(({ value }) => ({ value })),
+    properties: [],
+  });
   const [feedPreview, setFeedPreview] = useState([]);
 
-  const [publishStep, setPublishStep] = useState(0);
-  const [selectedUnitIds, setSelectedUnitIds] = useState([]);
-  const [selectedPlatforms, setSelectedPlatforms] = useState([
-    PLATFORM_OPTIONS[0].value,
-  ]);
-  const [showListedOnly, setShowListedOnly] = useState(true);
-  const [publishing, setPublishing] = useState(false);
-
   const [filters, setFilters] = useState({
-    platform: "",
-    status: "",
-    propertyId: "",
+    property: "",
+    status: "all",
   });
+  const [activeChannelValues, setActiveChannelValues] = useState(() => {
+    try {
+      if (typeof localStorage === "undefined") return [];
+      const persisted = localStorage.getItem(ACTIVE_CHANNELS_STORAGE_KEY);
+      if (!persisted) return [];
+      const parsed = JSON.parse(persisted);
+      if (!Array.isArray(parsed)) return [];
+      return Array.from(new Set(parsed.filter((value) => PLATFORM_BY_VALUE[value])));
+    } catch (error) {
+      return [];
+    }
+  });
+  const [pendingChannel, setPendingChannel] = useState("");
+  const [loadingAction, setLoadingAction] = useState(false);
+  const [feedSettingsOpen, setFeedSettingsOpen] = useState(false);
+
+  const [analyticsSort, setAnalyticsSort] = useState({
+    field: "property",
+    direction: "asc",
+  });
+
   const [snackbar, setSnackbar] = useState({
     open: false,
     severity: "success",
@@ -133,34 +219,9 @@ function SyndicationDashboard() {
 
   const apiFeedUrl = feedApiUrl();
 
-  const propertyMap = useMemo(() => {
-    const map = {};
-    properties.forEach((property) => {
-      map[property.id] = property.name;
-    });
-    return map;
-  }, [properties]);
-
   const showToast = useCallback((severity, message) => {
     setSnackbar({ open: true, severity, message });
   }, []);
-
-  const loadSyndications = useCallback(async () => {
-    setLoadingListings(true);
-    try {
-      const params = {};
-      if (filters.platform) params.platform = filters.platform;
-      if (filters.status) params.status = filters.status;
-      if (filters.propertyId) params.property_id = filters.propertyId;
-      const response = await getSyndications(params);
-      setSyndications(extractList(response.data));
-    } catch (error) {
-      setSyndications([]);
-      showToast("error", "Unable to load syndication records.");
-    } finally {
-      setLoadingListings(false);
-    }
-  }, [filters.platform, filters.status, filters.propertyId, showToast]);
 
   const loadProperties = useCallback(async () => {
     try {
@@ -168,22 +229,90 @@ function SyndicationDashboard() {
       setProperties(extractList(response.data));
     } catch (error) {
       setProperties([]);
+      showToast("error", "Unable to load properties.");
     }
-  }, []);
+  }, [showToast]);
 
-  const loadUnits = useCallback(async () => {
-    setLoadingUnits(true);
+  const loadMatrix = useCallback(async () => {
+    setLoadingMatrix(true);
     try {
-      const params = showListedOnly ? { is_listed: true } : {};
-      const response = await getUnits(params);
-      setUnits(extractList(response.data));
+      const params = {
+        matrix: true,
+        include_all_units: true,
+      };
+      if (filters.property) params.property_id = filters.property;
+      if (filters.status && filters.status !== "all") params.status = filters.status;
+
+      const response = await getSyndications(params);
+      const payload = response.data || {};
+      setMatrixPayload({
+        platforms: Array.isArray(payload.platforms)
+          ? payload.platforms
+          : PLATFORM_OPTIONS.map(({ value, label }) => ({ value, label })),
+        properties: Array.isArray(payload.properties)
+          ? payload.properties
+          : [],
+      });
     } catch (error) {
-      setUnits([]);
-      showToast("error", "Unable to load units for publishing.");
+      setMatrixPayload({ platforms: PLATFORM_OPTIONS, properties: [] });
+      showToast("error", "Unable to load syndication matrix.");
     } finally {
-      setLoadingUnits(false);
+      setLoadingMatrix(false);
     }
-  }, [showListedOnly, showToast]);
+  }, [filters.property, filters.status, showToast]);
+
+  const matrixPlatforms = useMemo(() => {
+    const payloadPlatforms = Array.isArray(matrixPayload.platforms)
+      ? matrixPayload.platforms
+      : [];
+
+    const mergedPlatforms = payloadPlatforms
+      .filter((platform) => platform?.value)
+      .map((platform) => ({
+        ...PLATFORM_BY_VALUE[platform.value],
+        ...platform,
+      }))
+      .filter(
+        (platform, index, items) =>
+          items.findIndex((entry) => entry.value === platform.value) === index
+      );
+
+    PLATFORM_OPTIONS.forEach((platform) => {
+      if (!mergedPlatforms.some((entry) => entry.value === platform.value)) {
+        mergedPlatforms.push(platform);
+      }
+    });
+
+    return mergedPlatforms;
+  }, [matrixPayload.platforms]);
+
+  const activePlatforms = useMemo(() => {
+    const selected = new Set(
+      activeChannelValues.filter((value) => PLATFORM_BY_VALUE[value])
+    );
+    return matrixPlatforms.filter((platform) => selected.has(platform.value));
+  }, [matrixPlatforms, activeChannelValues]);
+
+  const availableChannels = useMemo(() => {
+    return matrixPlatforms.filter(
+      (platform) => !activeChannelValues.includes(platform.value)
+    );
+  }, [matrixPlatforms, activeChannelValues]);
+
+  const stickyOffsets = {
+    property: 0,
+    listUnit: MATRIX_LEFT_COLUMNS.property,
+    bedBath: MATRIX_LEFT_COLUMNS.property + MATRIX_LEFT_COLUMNS.listUnit,
+    rent:
+      MATRIX_LEFT_COLUMNS.property +
+      MATRIX_LEFT_COLUMNS.listUnit +
+      MATRIX_LEFT_COLUMNS.bedBath,
+    vacancy:
+      MATRIX_LEFT_COLUMNS.property +
+      MATRIX_LEFT_COLUMNS.listUnit +
+      MATRIX_LEFT_COLUMNS.bedBath +
+      MATRIX_LEFT_COLUMNS.rent,
+  };
 
   const loadAnalytics = useCallback(async () => {
     setLoadingAnalytics(true);
@@ -192,7 +321,7 @@ function SyndicationDashboard() {
       setAnalytics(response.data || null);
     } catch (error) {
       setAnalytics(null);
-      showToast("error", "Unable to load syndication analytics.");
+      showToast("error", "Unable to load analytics.");
     } finally {
       setLoadingAnalytics(false);
     }
@@ -208,456 +337,1321 @@ function SyndicationDashboard() {
   }, []);
 
   useEffect(() => {
+    try {
+      if (typeof localStorage === "undefined") return;
+      localStorage.setItem(
+        ACTIVE_CHANNELS_STORAGE_KEY,
+        JSON.stringify(activeChannelValues)
+      );
+    } catch (error) {
+      // Ignore storage write failures in non-persistent environments.
+    }
+  }, [activeChannelValues]);
+
+  useEffect(() => {
     loadProperties();
-  }, [loadProperties]);
-
-  useEffect(() => {
-    loadSyndications();
-  }, [loadSyndications]);
-
-  useEffect(() => {
-    loadUnits();
-  }, [loadUnits]);
-
-  useEffect(() => {
-    loadAnalytics();
     loadFeedPreview();
-  }, [loadAnalytics, loadFeedPreview]);
+  }, [loadProperties, loadFeedPreview]);
 
-  const selectedUnits = useMemo(
-    () => units.filter((unit) => selectedUnitIds.includes(unit.id)),
-    [units, selectedUnitIds]
-  );
+  useEffect(() => {
+    loadMatrix();
+    loadAnalytics();
+  }, [loadMatrix, loadAnalytics]);
 
-  const handlePause = async (item) => {
-    try {
-      await pauseSyndication(item.id);
-      showToast("success", "Listing paused.");
-      await Promise.all([loadSyndications(), loadAnalytics()]);
-    } catch (error) {
-      showToast("error", "Unable to pause listing.");
-    }
-  };
+  const platformTotals = useMemo(() => {
+    const totals = {};
+    (activePlatforms || []).forEach((platform) => {
+      totals[platform.value] = 0;
+    });
 
-  const handleActivate = async (item) => {
-    try {
-      await activateSyndication(item.id);
-      showToast("success", "Listing activated.");
-      await Promise.all([loadSyndications(), loadAnalytics(), loadFeedPreview()]);
-    } catch (error) {
-      showToast("error", "Unable to activate listing.");
-    }
-  };
+    matrixPayload.properties.forEach((property) => {
+      (property.units || []).forEach((unit) => {
+        (activePlatforms || []).forEach((platform) => {
+          const state = unit.platforms?.[platform.value];
+          if (state?.is_active && state.status !== "error") {
+            totals[platform.value] = (totals[platform.value] || 0) + 1;
+          }
+        });
+      });
+    });
 
-  const handleRemove = async (item) => {
-    try {
-      await deleteSyndication(item.id);
-      showToast("success", "Syndication removed.");
-      await Promise.all([loadSyndications(), loadAnalytics(), loadFeedPreview()]);
-    } catch (error) {
-      showToast("error", "Unable to remove syndication.");
-    }
-  };
+    return totals;
+  }, [activePlatforms, matrixPayload.properties]);
+
+  const platformLabelMap = useMemo(() => {
+    const map = {};
+    matrixPlatforms.forEach((platform) => {
+      map[platform.value] = platform.label || PLATFORM_BY_VALUE[platform.value]?.label || platform.value;
+    });
+    return map;
+  }, [matrixPlatforms]);
+
+  const hasProperties = properties.length > 0;
 
   const handleCopyFeedUrl = async () => {
     try {
       await navigator.clipboard.writeText(apiFeedUrl);
-      showToast("success", "Feed URL copied.");
+      showToast("success", "Feed URL copied to clipboard.");
     } catch (error) {
       showToast("error", "Unable to copy feed URL.");
     }
   };
 
-  const handleToggleUnit = (unitId) => {
-    setSelectedUnitIds((current) =>
-      current.includes(unitId)
-        ? current.filter((id) => id !== unitId)
-        : [...current, unitId]
-    );
-  };
-
-  const handleTogglePlatform = (platform) => {
-    setSelectedPlatforms((current) =>
-      current.includes(platform)
-        ? current.filter((item) => item !== platform)
-        : [...current, platform]
-    );
-  };
-
-  const canContinue = useMemo(() => {
-    if (publishStep === 0) return selectedUnitIds.length > 0;
-    if (publishStep === 1) return selectedPlatforms.length > 0;
-    return true;
-  }, [publishStep, selectedUnitIds.length, selectedPlatforms.length]);
-
-  const handlePublish = async () => {
-    setPublishing(true);
+  const handleSyncAll = async () => {
+    setLoadingAction(true);
     try {
-      const response = await bulkPublish({
-        unit_ids: selectedUnitIds,
-        platforms: selectedPlatforms,
+      await syncSyndication({
+        include_inactive: false,
       });
-      const created = toSafeNumber(response.data?.created);
-      const skipped = toSafeNumber(response.data?.skipped);
-      showToast(
-        "success",
-        `Published ${created} syndications${
-          skipped ? `, skipped ${skipped} existing` : ""
-        }.`
-      );
-      setPublishStep(0);
-      setSelectedUnitIds([]);
-      await Promise.all([loadSyndications(), loadAnalytics(), loadFeedPreview()]);
+      await Promise.all([loadMatrix(), loadAnalytics(), loadFeedPreview()]);
+      showToast("success", "Sync requested for active listings.");
     } catch (error) {
-      showToast("error", "Bulk publish failed.");
+      showToast("error", "Unable to start sync.");
     } finally {
-      setPublishing(false);
+      setLoadingAction(false);
     }
   };
 
-  const platformTotals = analytics?.by_platform || [];
-  const maxPlatformListings = Math.max(
-    1,
-    ...platformTotals.map((item) => toSafeNumber(item.active_listings))
-  );
+  const refreshAllData = useCallback(async () => {
+    await Promise.all([loadMatrix(), loadAnalytics(), loadFeedPreview()]);
+  }, [loadAnalytics, loadFeedPreview, loadMatrix]);
 
-  const renderActiveListingsTab = () => (
-    <Paper sx={{ p: 2 }}>
-      <Box
+  const handleCellToggle = async (unit, platform) => {
+    const state = unit.platforms?.[platform] || null;
+
+    setLoadingAction(true);
+    try {
+      if (!state) {
+        await createSyndication({
+          unit_id: unit.unit_id,
+          platform,
+          is_active: true,
+        });
+        await refreshAllData();
+        showToast("success", "Listing enabled.");
+        return;
+      }
+
+      const nextActive = !state.is_active;
+      await updateSyndication(state.listing_id, {
+        is_active: nextActive,
+      });
+      await refreshAllData();
+      showToast("success", `Listing is now ${nextActive ? "on" : "off"}.`);
+    } catch (error) {
+      showToast("error", "Unable to update listing state.");
+    } finally {
+      setLoadingAction(false);
+    }
+  };
+
+  const handleUnitListingToggle = async (unit) => {
+    setLoadingAction(true);
+    try {
+      const unitResponse = await getUnit(unit.unit_id);
+      const unitPayload = unitResponse?.data || {};
+      const nextIsListed = !Boolean(unit.is_listed);
+      const safeNumber = (value, fallback = 0) => {
+        const parsed = Number(value);
+        return Number.isFinite(parsed) ? parsed : fallback;
+      };
+
+      await updateUnit(unit.unit_id, {
+        property:
+          unitPayload?.property?.id ||
+          unitPayload?.property ||
+          unit.property_id ||
+          unitPayload?.property_id,
+        unit_number: unitPayload?.unit_number || unit.unit_number || "",
+        bedrooms: safeNumber(unitPayload?.bedrooms ?? unit.bedrooms, 0),
+        bathrooms: safeNumber(unitPayload?.bathrooms ?? unit.bathrooms, 0),
+        square_feet: safeNumber(unitPayload?.square_feet ?? unit.square_feet, 0),
+        rent_amount: safeNumber(unitPayload?.rent_amount ?? unit.rent_amount, 0),
+        is_available:
+          typeof unitPayload?.is_available === "boolean"
+            ? unitPayload.is_available
+            : Boolean(unit.is_available),
+        is_listed: nextIsListed,
+      });
+      await refreshAllData();
+      showToast(
+        "success",
+        nextIsListed ? "Unit listed." : "Unit unlisted."
+      );
+    } catch (error) {
+      showToast("error", "Unable to update listing status.");
+    } finally {
+      setLoadingAction(false);
+    }
+  };
+
+  const computePropertyState = useCallback((property) => {
+    let totalCells = 0;
+    let activeCells = 0;
+
+    (property.units || []).forEach((unit) => {
+      activePlatforms.forEach((platform) => {
+        const state = unit.platforms?.[platform.value];
+        totalCells += 1;
+        if (state?.is_active) {
+          activeCells += 1;
+        }
+      });
+    });
+
+    return {
+      totalCells,
+      activeCells,
+      allOn: totalCells > 0 && activeCells === totalCells,
+      someOn: activeCells > 0,
+    };
+  }, [activePlatforms]);
+
+  const handlePropertyToggleAll = async (property, targetState) => {
+    const payload = [];
+
+    (property.units || []).forEach((unit) => {
+      activePlatforms.forEach((platform) => {
+        const state = unit.platforms?.[platform.value];
+        if (state || targetState) {
+          payload.push({
+            unit_id: unit.unit_id,
+            platform: platform.value,
+            is_active: targetState,
+          });
+        }
+      });
+    });
+
+    if (payload.length === 0) {
+      showToast("info", "No eligible unit/platform pairs found.");
+      return;
+    }
+
+    setLoadingAction(true);
+    try {
+      const response = await bulkUpdateSyndication(payload);
+      await refreshAllData();
+      showToast(
+        "success",
+        `${response.data?.updated || 0} listing state${
+          (response.data?.updated || 0) === 1 ? "" : "s"
+        } updated.`
+      );
+    } catch (error) {
+      showToast("error", "Unable to update property listings.");
+    } finally {
+      setLoadingAction(false);
+    }
+  };
+
+  const analyticsRows = useMemo(() => {
+    const rows = Array.isArray(analytics?.performance)
+      ? analytics.performance.map((item) => ({
+          ...item,
+          property_label: item.property_name || "Unknown Property",
+          unit_label: item.unit_number || "-",
+        }))
+      : [];
+
+    const { field, direction } = analyticsSort;
+    const copy = [...rows];
+
+    copy.sort((a, b) => {
+      const isNumeric = [
+        "views",
+        "inquiries",
+        "applications",
+        "conversion_rate",
+      ].includes(field);
+      const left = isNumeric ? toSafeNumber(a[field]) : String(a[field] || "").toLowerCase();
+      const right = isNumeric
+        ? toSafeNumber(b[field])
+        : String(b[field] || "").toLowerCase();
+
+      if (isNumeric) {
+        return direction === "asc" ? left - right : right - left;
+      }
+
+      if (left < right) return direction === "asc" ? -1 : 1;
+      if (left > right) return direction === "asc" ? 1 : -1;
+      return 0;
+    });
+
+    return copy;
+  }, [analytics, analyticsSort]);
+
+  const handleSortAnalytics = (field) => {
+    setAnalyticsSort((current) => ({
+      field,
+      direction:
+        current.field === field
+          ? current.direction === "asc"
+            ? "desc"
+            : "asc"
+          : "asc",
+    }));
+  };
+
+  const performanceFieldLabel = {
+    property: "Property",
+    unit: "Unit",
+    platform: "Platform",
+    status: "Status",
+    views: "Views",
+    inquiries: "Inquiries",
+    applications: "Applications",
+    conversion_rate: "Conversion Rate",
+    last_synced: "Last Synced",
+  };
+
+  const renderStateCell = (state, unit, platformValue) => {
+    const tooltipLabel = getCellTooltip(state);
+
+  return (
+    <Tooltip title={tooltipLabel}>
+      <span>
+        <Switch
+          size="small"
+          checked={Boolean(state?.is_active)}
+          disabled={loadingAction}
+          onChange={() => handleCellToggle(unit, platformValue)}
+          sx={{
+            p: 0.25,
+            "& .MuiSwitch-switchBase": {
+              color: "rgba(148, 163, 184, 0.6)",
+            },
+            "& .MuiSwitch-thumb": {
+              boxShadow: "none",
+            },
+            "& .MuiSwitch-switchBase.Mui-checked": {
+              color: ACCENT,
+            },
+            "& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track": {
+              backgroundColor: ACCENT,
+            },
+            "& .MuiSwitch-track": {
+              opacity: 1,
+            },
+          }}
+        />
+      </span>
+    </Tooltip>
+  );
+};
+
+  const matrixEmptyState = useMemo(() => {
+    if (loadingMatrix) {
+      return <Typography color="text.secondary">Loading syndication matrix...</Typography>;
+    }
+
+    if (!hasProperties) {
+      return (
+        <Alert severity="info">
+          Add properties and units to start syndicating your listings.
+        </Alert>
+      );
+    }
+
+    return null;
+  }, [loadingMatrix, hasProperties]);
+
+  const renderMatrixTab = () => {
+    const visiblePlatformCount = activePlatforms.length;
+    const activeChannelsView = (
+      <Box sx={{ display: "flex", gap: 0.75, flexWrap: "wrap" }}>
+        {activePlatforms.map((platform) => (
+          <Chip
+            key={platform.value}
+            size="small"
+            label={platform.label || platform.value}
+            onDelete={() =>
+              setActiveChannelValues((current) =>
+                current.filter((value) => value !== platform.value)
+              )
+            }
+            deleteIcon={<CloseIcon />}
+            sx={{
+              backgroundColor: `${mapPlatformColor(platform.value)}22`,
+              color: mapPlatformColor(platform.value),
+            }}
+          />
+        ))}
+      </Box>
+    );
+
+    return (
+      <Paper
         sx={{
+          p: 2,
+          borderRadius: 2,
           display: "grid",
-          gridTemplateColumns: { xs: "1fr", md: "repeat(3, 1fr)" },
           gap: 2,
-          mb: 2,
+          backgroundColor: "transparent",
         }}
       >
-        <FormControl fullWidth size="small">
-          <InputLabel id="syndication-filter-platform-label">Platform</InputLabel>
-          <Select
-            labelId="syndication-filter-platform-label"
-            label="Platform"
-            value={filters.platform}
-            onChange={(event) =>
-              setFilters((current) => ({ ...current, platform: event.target.value }))
-            }
-          >
-            <MenuItem value="">All</MenuItem>
-            {PLATFORM_OPTIONS.map((item) => (
-              <MenuItem key={item.value} value={item.value}>
-                {item.label}
-              </MenuItem>
-            ))}
-          </Select>
-        </FormControl>
-        <FormControl fullWidth size="small">
-          <InputLabel id="syndication-filter-property-label">Property</InputLabel>
-          <Select
-            labelId="syndication-filter-property-label"
+        <Box
+          sx={{
+            display: "grid",
+            gridTemplateColumns: {
+              xs: "1fr",
+              md: "1fr 1fr 220px auto 120px",
+            },
+            gap: 1.5,
+            alignItems: "center",
+          }}
+        >
+          <TextField
+            select
+            fullWidth
+            size="small"
             label="Property"
-            value={filters.propertyId}
+            value={filters.property}
             onChange={(event) =>
               setFilters((current) => ({
                 ...current,
-                propertyId: event.target.value,
+                property: event.target.value,
               }))
             }
           >
-            <MenuItem value="">All</MenuItem>
-            {properties.map((property) => (
+            <MenuItem value="">All Properties</MenuItem>
+            {(properties || []).map((property) => (
               <MenuItem key={property.id} value={property.id}>
                 {property.name}
               </MenuItem>
             ))}
-          </Select>
-        </FormControl>
-        <FormControl fullWidth size="small">
-          <InputLabel id="syndication-filter-status-label">Status</InputLabel>
-          <Select
-            labelId="syndication-filter-status-label"
+          </TextField>
+
+          <TextField
+            select
+            fullWidth
+            size="small"
             label="Status"
             value={filters.status}
             onChange={(event) =>
-              setFilters((current) => ({ ...current, status: event.target.value }))
+              setFilters((current) => ({
+                ...current,
+                status: event.target.value,
+              }))
             }
           >
-            <MenuItem value="">All</MenuItem>
-            <MenuItem value="draft">Draft</MenuItem>
-            <MenuItem value="active">Active</MenuItem>
-            <MenuItem value="paused">Paused</MenuItem>
-            <MenuItem value="expired">Expired</MenuItem>
-          </Select>
-        </FormControl>
-      </Box>
+            {STATUS_OPTIONS.map((statusOption) => (
+              <MenuItem key={statusOption.value} value={statusOption.value}>
+                {statusOption.label}
+              </MenuItem>
+            ))}
+          </TextField>
 
-      {loadingListings ? (
-        <Typography color="text.secondary">Loading syndications...</Typography>
-      ) : syndications.length === 0 ? (
-        filters.platform || filters.status || filters.propertyId ? (
-          <Alert severity="info">No syndication records match the selected filters.</Alert>
-        ) : (
-          <EmptyState
-            icon={<ShareIcon />}
-            title="No syndicated listings"
-            description="Publish your listings to Zillow, Apartments.com, and other platforms to reach more renters."
-            actionLabel="Publish Listings"
-            onAction={() => setTab(1)}
-            actionVariant="contained"
-            actionSx={{ backgroundColor: "#7c3aed" }}
-            minHeight={260}
-          />
-        )
-      ) : (
-        <TableContainer>
-          <Table size="small">
-            <TableHead>
-              <TableRow>
-                <TableCell>Property</TableCell>
-                <TableCell>Unit</TableCell>
-                <TableCell>Platform</TableCell>
-                <TableCell>Status</TableCell>
-                <TableCell align="right">Views</TableCell>
-                <TableCell align="right">Inquiries</TableCell>
-                <TableCell>Last Synced</TableCell>
-                <TableCell align="right">Actions</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {syndications.map((item) => (
-                <TableRow key={item.id} hover>
-                  <TableCell>{item.property_name || "-"}</TableCell>
-                  <TableCell>{item.unit_number || "-"}</TableCell>
-                  <TableCell>
-                    <Chip
-                      size="small"
-                      label={item.platform_label || platformLabel(item.platform)}
-                      sx={{
-                        bgcolor: `${platformColor(item.platform)}22`,
-                        color: platformColor(item.platform),
-                      }}
-                    />
-                  </TableCell>
-                  <TableCell>
-                    <Chip
-                      size="small"
-                      label={item.status_label || item.status}
-                      sx={{
-                        bgcolor: `${STATUS_COLORS[item.status] || "#6B7280"}22`,
-                        color: STATUS_COLORS[item.status] || "#6B7280",
-                      }}
-                    />
-                  </TableCell>
-                  <TableCell align="right">{toSafeNumber(item.views)}</TableCell>
-                  <TableCell align="right">{toSafeNumber(item.inquiries)}</TableCell>
-                  <TableCell>{formatDateTime(item.last_synced)}</TableCell>
-                  <TableCell align="right">
-                    {item.status === "active" ? (
-                      <IconButton
-                        size="small"
-                        title="Pause"
-                        onClick={() => handlePause(item)}
-                      >
-                        <PauseCircleOutlineIcon fontSize="small" />
-                      </IconButton>
-                    ) : (
-                      <IconButton
-                        size="small"
-                        title="Activate"
-                        onClick={() => handleActivate(item)}
-                      >
-                        <PlayCircleOutlineIcon fontSize="small" />
-                      </IconButton>
-                    )}
-                    <IconButton
-                      size="small"
-                      title="Remove"
-                      onClick={() => handleRemove(item)}
-                    >
-                      <DeleteOutlineIcon fontSize="small" />
-                    </IconButton>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </TableContainer>
-      )}
-    </Paper>
-  );
-
-  const renderPublishTab = () => (
-    <Paper sx={{ p: 2 }}>
-      <Stepper activeStep={publishStep} sx={{ mb: 3 }}>
-        {PUBLISH_STEPS.map((step) => (
-          <Step key={step}>
-            <StepLabel>{step}</StepLabel>
-          </Step>
-        ))}
-      </Stepper>
-
-      {publishStep === 0 ? (
-        <Box>
-          <FormControlLabel
-            control={
-              <Switch
-                checked={showListedOnly}
-                onChange={(event) => setShowListedOnly(event.target.checked)}
-              />
+          <TextField
+            select
+            fullWidth
+            size="small"
+            label="Add Channel"
+            value={pendingChannel}
+            onChange={(event) =>
+              setPendingChannel(event.target.value)
             }
-            label="Only show currently listed units"
-            sx={{ mb: 1.5 }}
-          />
-          {loadingUnits ? (
-            <Typography color="text.secondary">Loading units...</Typography>
-          ) : units.length === 0 ? (
-            <Alert severity="info">No units available for publishing.</Alert>
-          ) : (
-            <TableContainer>
+            disabled={availableChannels.length === 0}
+          >
+            {availableChannels.length === 0 ? (
+              <MenuItem value="" disabled>
+                All channels added
+              </MenuItem>
+            ) : null}
+            {availableChannels.map((platform) => (
+              <MenuItem key={platform.value} value={platform.value}>
+                <ListItemText primary={platform.label} />
+              </MenuItem>
+            ))}
+          </TextField>
+
+          <Button
+            size="small"
+            variant="outlined"
+            startIcon={<AddCircleOutlineIcon />}
+            onClick={() => {
+              if (!pendingChannel) return;
+              setActiveChannelValues((current) => {
+                if (current.includes(pendingChannel)) return current;
+                return [...current, pendingChannel];
+              });
+              setPendingChannel("");
+            }}
+            disabled={!pendingChannel}
+          >
+            Add Channel
+          </Button>
+
+          <Box
+            sx={{
+              display: "flex",
+              justifyContent: "flex-end",
+              alignItems: "center",
+              gap: 1,
+              flexWrap: "wrap",
+            }}
+            >
+            <Button
+              variant="outlined"
+              size="small"
+              startIcon={<SyncIcon />}
+              onClick={handleSyncAll}
+              disabled={loadingAction}
+            >
+              Sync All
+            </Button>
+          </Box>
+        </Box>
+
+        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.8, minHeight: 28 }}>
+          {activeChannelsView}
+          {activePlatforms.length === 0 && (
+            <Typography variant="caption" color="text.secondary">
+              Add a channel to begin syndicating units.
+            </Typography>
+          )}
+        </Box>
+
+        {matrixEmptyState || (
+          <TableContainer
+            sx={{
+              borderRadius: 2,
+              border: 1,
+              borderColor: "divider",
+              maxHeight: "68vh",
+              overflowX: "auto",
+            }}
+            component={Paper}
+          >
+            <Table
+              size="small"
+              stickyHeader
+              sx={{
+                borderCollapse: "separate",
+                "& .MuiTableCell-root": {
+                  borderColor: "divider",
+                  whiteSpace: "nowrap",
+                },
+                "& .MuiTableRow-root:hover .MuiTableCell-root": {
+                  backgroundColor: "rgba(255,255,255,0.03)",
+                },
+              }}
+            >
+              <TableHead>
+                  <TableRow>
+                    <TableCell
+                      sx={{
+                      minWidth: MATRIX_LEFT_COLUMNS.property,
+                      width: MATRIX_LEFT_COLUMNS.property,
+                      position: "sticky",
+                      left: 0,
+                      zIndex: 6,
+                      backgroundColor: "background.paper",
+                    }}
+                  >
+                    Property / Unit
+                  </TableCell>
+                    <TableCell
+                      sx={{
+                      minWidth: MATRIX_LEFT_COLUMNS.listUnit,
+                      width: MATRIX_LEFT_COLUMNS.listUnit,
+                      position: "sticky",
+                      left: stickyOffsets.listUnit,
+                      zIndex: 6,
+                      backgroundColor: "background.paper",
+                      px: 1,
+                    }}
+                    align="center"
+                  >
+                    List Unit
+                  </TableCell>
+                    <TableCell
+                      sx={{
+                      minWidth: MATRIX_LEFT_COLUMNS.bedBath,
+                      width: MATRIX_LEFT_COLUMNS.bedBath,
+                      position: "sticky",
+                      left: stickyOffsets.bedBath,
+                      zIndex: 6,
+                      backgroundColor: "background.paper",
+                      px: 1,
+                    }}
+                    align="center"
+                  >
+                    Bed / Bath
+                  </TableCell>
+                    <TableCell
+                      sx={{
+                      minWidth: MATRIX_LEFT_COLUMNS.rent,
+                      width: MATRIX_LEFT_COLUMNS.rent,
+                      position: "sticky",
+                      left: stickyOffsets.rent,
+                      zIndex: 6,
+                      backgroundColor: "background.paper",
+                      px: 1,
+                    }}
+                    align="right"
+                  >
+                    $Rent
+                  </TableCell>
+                    <TableCell
+                      sx={{
+                      minWidth: MATRIX_LEFT_COLUMNS.vacancy,
+                      width: MATRIX_LEFT_COLUMNS.vacancy,
+                      position: "sticky",
+                      left: stickyOffsets.vacancy,
+                      zIndex: 6,
+                      backgroundColor: "background.paper",
+                      px: 1,
+                    }}
+                  >
+                    Vacancy
+                  </TableCell>
+                  {(activePlatforms || []).map((platform) => (
+                    <TableCell
+                      key={platform.value}
+                      align="center"
+                      sx={{ minWidth: 120, width: 120 }}
+                    >
+                      <Box
+                        sx={{
+                          display: "flex",
+                          flexDirection: "column",
+                          alignItems: "center",
+                          gap: 0.3,
+                        }}
+                      >
+                        <Chip
+                          size="small"
+                          label={platformLabelMap[platform.value] || platform.value}
+                          sx={{
+                            backgroundColor: `${mapPlatformColor(platform.value)}22`,
+                            color: mapPlatformColor(platform.value),
+                            height: 22,
+                          }}
+                        />
+                        <Typography variant="caption" color="text.secondary">
+                          {toSafeNumber(platformTotals[platform.value])} active
+                        </Typography>
+                      </Box>
+                    </TableCell>
+                  ))}
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {matrixPayload.properties.length === 0 ? (
+                  <TableRow>
+                    <TableCell
+                      colSpan={visiblePlatformCount + 5}
+                      sx={{ borderBottom: "none", py: 2 }}
+                    >
+                      <Alert severity="info" sx={{ mt: 1 }}>
+                        No units available for this filter set.
+                      </Alert>
+                    </TableCell>
+                  </TableRow>
+                ) : null}
+
+                {(matrixPayload.properties || []).flatMap((property) => {
+                  const propertyUnits = (property.units || []).filter(
+                    (unit) => unit?.unit_id
+                  );
+                  if (propertyUnits.length === 0) {
+                    return [];
+                  }
+
+                  const propertyState = computePropertyState(property);
+                  const rows = [];
+                  const baseFrozenSpacerStyle = {
+                    backgroundColor: "background.paper",
+                    px: 1,
+                    py: 1,
+                  };
+
+                    rows.push(
+                      <TableRow key={`property-${property.property_id}`}>
+                        <TableCell
+                          sx={{
+                            position: "sticky",
+                            left: 0,
+                            zIndex: 5,
+                            backgroundColor: "rgba(124, 92, 252, 0.04)",
+                            height: 56,
+                            width: MATRIX_LEFT_COLUMNS.property,
+                            minWidth: MATRIX_LEFT_COLUMNS.property,
+                            borderRight: "1px solid",
+                          borderRightColor: "divider",
+                          px: 1,
+                          py: 1,
+                        }}
+                      >
+                        <Box
+                          sx={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: 1,
+                            flexWrap: "nowrap",
+                          }}
+                        >
+                          <Box
+                            sx={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 0.5,
+                              overflow: "hidden",
+                              minWidth: 0,
+                              flex: 1,
+                            }}
+                          >
+                            <Typography fontWeight={700} noWrap>
+                              {property.property_name || "Untitled Property"}
+                            </Typography>
+                            <Typography
+                              component="span"
+                              variant="body2"
+                              color="text.secondary"
+                              noWrap
+                              sx={{ opacity: 0.8 }}
+                            >
+                              - {property.property_address || "No address"}
+                            </Typography>
+                          </Box>
+                          <FormControlLabel
+                            label="Select all"
+                            sx={{
+                              whiteSpace: "nowrap",
+                              "& .MuiFormControlLabel-label": {
+                                fontSize: 12,
+                                color: "text.secondary",
+                              },
+                            }}
+                            control={
+                              <Switch
+                                size="small"
+                                checked={Boolean(propertyState.allOn)}
+                                indeterminate={propertyState.someOn && !propertyState.allOn}
+                                onChange={(event) =>
+                                  handlePropertyToggleAll(
+                                    property,
+                                    event.target.checked
+                                  )
+                                }
+                                disabled={!propertyState.totalCells || loadingAction}
+                                sx={{
+                                  "& .MuiSwitch-switchBase": {
+                                    color: "rgba(148, 163, 184, 0.6)",
+                                  },
+                                  "& .MuiSwitch-thumb": {
+                                    boxShadow: "none",
+                                  },
+                                  "& .MuiSwitch-switchBase.Mui-checked": {
+                                    color: ACCENT,
+                                  },
+                                  "& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track": {
+                                    backgroundColor: ACCENT,
+                                  },
+                                  "& .MuiSwitch-track": {
+                                    opacity: 1,
+                                  },
+                                }}
+                              />
+                            }
+                          />
+                        </Box>
+                       </TableCell>
+                        <TableCell
+                          sx={{
+                            ...baseFrozenSpacerStyle,
+                            position: "sticky",
+                            left: stickyOffsets.listUnit,
+                            zIndex: 5,
+                            backgroundColor: "rgba(124, 92, 252, 0.04)",
+                            borderRight: "1px solid",
+                            borderRightColor: "divider",
+                          minWidth: MATRIX_LEFT_COLUMNS.listUnit,
+                          width: MATRIX_LEFT_COLUMNS.listUnit,
+                        }}
+                        align="center"
+                      />
+                        <TableCell
+                          sx={{
+                            ...baseFrozenSpacerStyle,
+                            position: "sticky",
+                            left: stickyOffsets.bedBath,
+                            zIndex: 5,
+                            backgroundColor: "rgba(124, 92, 252, 0.04)",
+                            borderRight: "1px solid",
+                            borderRightColor: "divider",
+                          minWidth: MATRIX_LEFT_COLUMNS.bedBath,
+                          width: MATRIX_LEFT_COLUMNS.bedBath,
+                        }}
+                        align="center"
+                      />
+                        <TableCell
+                          sx={{
+                            ...baseFrozenSpacerStyle,
+                            position: "sticky",
+                            left: stickyOffsets.rent,
+                            zIndex: 5,
+                            backgroundColor: "rgba(124, 92, 252, 0.04)",
+                            borderRight: "1px solid",
+                            borderRightColor: "divider",
+                          minWidth: MATRIX_LEFT_COLUMNS.rent,
+                          width: MATRIX_LEFT_COLUMNS.rent,
+                        }}
+                        align="right"
+                      />
+                        <TableCell
+                          sx={{
+                            ...baseFrozenSpacerStyle,
+                            position: "sticky",
+                            left: stickyOffsets.vacancy,
+                            zIndex: 5,
+                            backgroundColor: "rgba(124, 92, 252, 0.04)",
+                            minWidth: MATRIX_LEFT_COLUMNS.vacancy,
+                            width: MATRIX_LEFT_COLUMNS.vacancy,
+                        }}
+                        align="center"
+                      />
+                    </TableRow>
+                  );
+
+                  propertyUnits.forEach((unit) => {
+                      const isListedUnit = Boolean(unit.is_listed);
+                      const isNotListed = !isListedUnit;
+                      const vacancyStatus = normalizeVacancyStatus(unit);
+                      const vacancyIsVacant = ["vacant", "available"].includes(
+                        (vacancyStatus || "").toLowerCase()
+                      );
+                    const unitRowKey = `${property.property_id}-${unit.unit_id}`;
+
+                    rows.push(
+                      <TableRow
+                        hover={!isNotListed}
+                        key={unitRowKey}
+                        sx={{
+                          height: 48,
+                          opacity: isNotListed ? 0.55 : 1,
+                        }}
+                      >
+                        <TableCell
+                            sx={{
+                              position: "sticky",
+                              left: 0,
+                              backgroundColor: "background.paper",
+                              zIndex: 4,
+                              width: MATRIX_LEFT_COLUMNS.property,
+                            minWidth: MATRIX_LEFT_COLUMNS.property,
+                            borderRight: "1px solid",
+                            borderRightColor: "divider",
+                            pl: 2,
+                            py: 1,
+                          }}
+                        >
+                          <Box sx={{ pl: 1 }}>
+                            <Typography fontWeight={500}>Unit {unit.unit_number}</Typography>
+                          </Box>
+                        </TableCell>
+                        <TableCell
+                          align="center"
+                            sx={{
+                              width: MATRIX_LEFT_COLUMNS.listUnit,
+                              minWidth: MATRIX_LEFT_COLUMNS.listUnit,
+                              position: "sticky",
+                              left: stickyOffsets.listUnit,
+                              backgroundColor: "background.paper",
+                              zIndex: 4,
+                              py: 1,
+                              px: 1,
+                            }}
+                        >
+                          <Tooltip title="Set unit listing status">
+                            <span>
+                              <Switch
+                                size="small"
+                                checked={isListedUnit}
+                                disabled={loadingAction}
+                                onChange={() => handleUnitListingToggle(unit)}
+                                sx={{
+                                  "& .MuiSwitch-switchBase": {
+                                    color: "rgba(148, 163, 184, 0.6)",
+                                  },
+                                  "& .MuiSwitch-thumb": {
+                                    boxShadow: "none",
+                                  },
+                                  "& .MuiSwitch-switchBase.Mui-checked": {
+                                    color: ACCENT,
+                                  },
+                                  "& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track": {
+                                    backgroundColor: ACCENT,
+                                  },
+                                  "& .MuiSwitch-track": {
+                                    opacity: 1,
+                                  },
+                                }}
+                              />
+                            </span>
+                          </Tooltip>
+                        </TableCell>
+                        <TableCell
+                          align="center"
+                            sx={{
+                              width: MATRIX_LEFT_COLUMNS.bedBath,
+                              minWidth: MATRIX_LEFT_COLUMNS.bedBath,
+                              position: "sticky",
+                              left: stickyOffsets.bedBath,
+                              backgroundColor: "background.paper",
+                              zIndex: 4,
+                              py: 1,
+                              px: 1,
+                            }}
+                        >{`${unit.bedrooms}/${unit.bathrooms}`}</TableCell>
+                        <TableCell
+                          align="right"
+                            sx={{
+                              width: MATRIX_LEFT_COLUMNS.rent,
+                              minWidth: MATRIX_LEFT_COLUMNS.rent,
+                              position: "sticky",
+                              left: stickyOffsets.rent,
+                              backgroundColor: "background.paper",
+                              zIndex: 4,
+                              py: 1,
+                              px: 1,
+                            }}
+                        >
+                          {toSafeNumber(unit.rent_amount).toLocaleString("en-US", {
+                            style: "currency",
+                            currency: "USD",
+                            maximumFractionDigits: 0,
+                          })}
+                        </TableCell>
+                        <TableCell
+                            sx={{
+                              width: MATRIX_LEFT_COLUMNS.vacancy,
+                              minWidth: MATRIX_LEFT_COLUMNS.vacancy,
+                              position: "sticky",
+                              left: stickyOffsets.vacancy,
+                              backgroundColor: "background.paper",
+                              zIndex: 4,
+                              py: 1,
+                              px: 1,
+                            }}
+                        >
+                          <Chip
+                            size="small"
+                            label={vacancyStatus}
+                            sx={{
+                              height: 24,
+                              minHeight: 24,
+                              borderRadius: 1,
+                              color: vacancyIsVacant ? "#10b981" : "text.secondary",
+                              backgroundColor: vacancyIsVacant
+                                ? "rgba(16, 185, 129, 0.2)"
+                                : "rgba(107, 114, 128, 0.2)",
+                              maxWidth: 120,
+                            }}
+                          />
+                        </TableCell>
+                        {(activePlatforms || []).map((platform) => {
+                          const state = unit.platforms?.[platform.value] || null;
+                          return (
+                              <TableCell
+                                key={`${unitRowKey}-${platform.value}`}
+                                align="center"
+                                sx={{
+                                  width: 120,
+                                  minWidth: 120,
+                                  py: 0.75,
+                                  opacity: isListedUnit ? 1 : 0.55,
+                                }}
+                              >
+                                {renderStateCell(
+                                  state,
+                                  unit,
+                                  platform.value
+                                )}
+                              </TableCell>
+                            );
+                        })}
+                      </TableRow>
+                    );
+                  });
+
+                  return rows;
+                })}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        )}
+      </Paper>
+    );
+  };
+
+  const maxPlatformMetric = useMemo(() => {
+    const rows = Array.isArray(analytics?.by_platform)
+      ? analytics.by_platform
+      : [];
+    const maxActive = Math.max(1, ...rows.map((item) => toSafeNumber(item.active_listings)));
+    const maxViews = Math.max(1, ...rows.map((item) => toSafeNumber(item.views)));
+    return { maxActive, maxViews };
+  }, [analytics]);
+
+  const renderAnalyticsTab = () => {
+    const rows = Array.isArray(analytics?.by_platform)
+      ? analytics.by_platform
+      : [];
+
+    return (
+      <Paper sx={{ p: 2, display: "grid", gap: 2 }}>
+        {loadingAnalytics ? (
+          <Typography color="text.secondary">Loading analytics...</Typography>
+        ) : !analytics ? (
+          <Alert severity="info">No analytics available.</Alert>
+        ) : (
+          <>
+            <Box
+              sx={{
+                display: "grid",
+                gridTemplateColumns: {
+                  xs: "1fr",
+                  sm: "repeat(2, 1fr)",
+                  lg: "repeat(4, 1fr)",
+                },
+                gap: 2,
+              }}
+            >
+              <Card variant="outlined">
+                <CardContent>
+                  <Typography variant="caption" color="text.secondary">
+                    Total Active Listings
+                  </Typography>
+                  <Typography variant="h5" sx={{ mt: 0.5 }}>
+                    {toSafeNumber(analytics.total_active_listings)}
+                  </Typography>
+                </CardContent>
+              </Card>
+              <Card variant="outlined">
+                <CardContent>
+                  <Typography variant="caption" color="text.secondary">
+                    Total Views
+                  </Typography>
+                  <Typography variant="h5" sx={{ mt: 0.5 }}>
+                    {toSafeNumber(analytics.total_views)}
+                  </Typography>
+                </CardContent>
+              </Card>
+              <Card variant="outlined">
+                <CardContent>
+                  <Typography variant="caption" color="text.secondary">
+                    Total Inquiries
+                  </Typography>
+                  <Typography variant="h5" sx={{ mt: 0.5 }}>
+                    {toSafeNumber(analytics.total_inquiries)}
+                  </Typography>
+                </CardContent>
+              </Card>
+              <Card variant="outlined">
+                <CardContent>
+                  <Typography variant="caption" color="text.secondary">
+                    Total Applications
+                  </Typography>
+                  <Typography variant="h5" sx={{ mt: 0.5 }}>
+                    {toSafeNumber(analytics.total_applications)}
+                  </Typography>
+                </CardContent>
+              </Card>
+            </Box>
+
+            <Paper variant="outlined" sx={{ p: 2 }}>
+              <Typography variant="subtitle2" sx={{ mb: 1.5 }}>
+                Platform Performance
+              </Typography>
+              {rows.length === 0 ? (
+                <Typography variant="body2" color="text.secondary">
+                  No platform data yet.
+                </Typography>
+              ) : (
+                <Box sx={{ display: "grid", gap: 1.2 }}>
+                  {rows.map((platform) => {
+                    const activeValue = toSafeNumber(platform.active_listings);
+                    const viewsValue = toSafeNumber(platform.views);
+                    const activeWidth = (activeValue / maxPlatformMetric.maxActive) * 100;
+                    const viewsWidth = (viewsValue / maxPlatformMetric.maxViews) * 100;
+                    return (
+                      <Box key={platform.platform}>
+                        <Box
+                          sx={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            mb: 0.5,
+                          }}
+                        >
+                          <Typography variant="caption">
+                            {platformLabelMap[platform.platform] ||
+                              PLATFORM_BY_VALUE[platform.platform]?.label ||
+                              platform.platform}
+                          </Typography>
+                          <Typography variant="caption">
+                            {activeValue} active / {viewsValue} views
+                          </Typography>
+                        </Box>
+                        <Box sx={{ display: "grid", gap: 0.4 }}>
+                          <Box>
+                            <Typography variant="caption" color="text.secondary">
+                              Active
+                            </Typography>
+                            <Box
+                              sx={{
+                                mt: 0.2,
+                                height: 10,
+                                borderRadius: 999,
+                                backgroundColor: "action.hover",
+                                overflow: "hidden",
+                              }}
+                            >
+                              <Box
+                                sx={{
+                                  width: `${clamp(activeWidth, 0, 100)}%`,
+                                  height: "100%",
+                                  backgroundColor: ACCENT,
+                                }}
+                              />
+                            </Box>
+                          </Box>
+                          <Box>
+                            <Typography variant="caption" color="text.secondary">
+                              Views
+                            </Typography>
+                            <Box
+                              sx={{
+                                mt: 0.2,
+                                height: 10,
+                                borderRadius: 999,
+                                backgroundColor: "action.hover",
+                                overflow: "hidden",
+                              }}
+                            >
+                              <Box
+                                sx={{
+                                  width: `${clamp(viewsWidth, 0, 100)}%`,
+                                  height: "100%",
+                                  backgroundColor: "#94a3b8",
+                                }}
+                              />
+                            </Box>
+                          </Box>
+                        </Box>
+                      </Box>
+                    );
+                  })}
+                </Box>
+              )}
+            </Paper>
+
+            <TableContainer component={Paper} variant="outlined">
               <Table size="small">
                 <TableHead>
                   <TableRow>
-                    <TableCell padding="checkbox" />
-                    <TableCell>Property</TableCell>
-                    <TableCell>Unit</TableCell>
-                    <TableCell align="right">Rent</TableCell>
-                    <TableCell align="right">Beds/Baths</TableCell>
-                    <TableCell>Status</TableCell>
+                    <TableCell>
+                      <TableSortLabel
+                        active={analyticsSort.field === "property"}
+                        direction={analyticsSort.field === "property" ? analyticsSort.direction : "asc"}
+                        onClick={() => handleSortAnalytics("property")}
+                      >
+                        {performanceFieldLabel.property}
+                      </TableSortLabel>
+                    </TableCell>
+                    <TableCell>
+                      <TableSortLabel
+                        active={analyticsSort.field === "unit"}
+                        direction={analyticsSort.field === "unit" ? analyticsSort.direction : "asc"}
+                        onClick={() => handleSortAnalytics("unit")}
+                      >
+                        {performanceFieldLabel.unit}
+                      </TableSortLabel>
+                    </TableCell>
+                    <TableCell>
+                      <TableSortLabel
+                        active={analyticsSort.field === "platform"}
+                        direction={analyticsSort.field === "platform" ? analyticsSort.direction : "asc"}
+                        onClick={() => handleSortAnalytics("platform")}
+                      >
+                        {performanceFieldLabel.platform}
+                      </TableSortLabel>
+                    </TableCell>
+                    <TableCell>
+                      <TableSortLabel
+                        active={analyticsSort.field === "status"}
+                        direction={analyticsSort.field === "status" ? analyticsSort.direction : "asc"}
+                        onClick={() => handleSortAnalytics("status")}
+                      >
+                        {performanceFieldLabel.status}
+                      </TableSortLabel>
+                    </TableCell>
+                    <TableCell align="right">
+                      <TableSortLabel
+                        active={analyticsSort.field === "views"}
+                        direction={analyticsSort.field === "views" ? analyticsSort.direction : "asc"}
+                        onClick={() => handleSortAnalytics("views")}
+                      >
+                        {performanceFieldLabel.views}
+                      </TableSortLabel>
+                    </TableCell>
+                    <TableCell align="right">
+                      <TableSortLabel
+                        active={analyticsSort.field === "inquiries"}
+                        direction={analyticsSort.field === "inquiries" ? analyticsSort.direction : "asc"}
+                        onClick={() => handleSortAnalytics("inquiries")}
+                      >
+                        {performanceFieldLabel.inquiries}
+                      </TableSortLabel>
+                    </TableCell>
+                    <TableCell align="right">
+                      <TableSortLabel
+                        active={analyticsSort.field === "applications"}
+                        direction={analyticsSort.field === "applications" ? analyticsSort.direction : "asc"}
+                        onClick={() => handleSortAnalytics("applications")}
+                      >
+                        {performanceFieldLabel.applications}
+                      </TableSortLabel>
+                    </TableCell>
+                    <TableCell align="right">
+                      <TableSortLabel
+                        active={analyticsSort.field === "conversion_rate"}
+                        direction={analyticsSort.field === "conversion_rate" ? analyticsSort.direction : "asc"}
+                        onClick={() => handleSortAnalytics("conversion_rate")}
+                      >
+                        {performanceFieldLabel.conversion_rate}
+                      </TableSortLabel>
+                    </TableCell>
+                    <TableCell>
+                      <TableSortLabel
+                        active={analyticsSort.field === "last_synced"}
+                        direction={analyticsSort.field === "last_synced" ? analyticsSort.direction : "asc"}
+                        onClick={() => handleSortAnalytics("last_synced")}
+                      >
+                        {performanceFieldLabel.last_synced}
+                      </TableSortLabel>
+                    </TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {units.map((unit) => (
-                    <TableRow key={unit.id} hover>
-                      <TableCell padding="checkbox">
-                        <Checkbox
-                          checked={selectedUnitIds.includes(unit.id)}
-                          onChange={() => handleToggleUnit(unit.id)}
-                        />
-                      </TableCell>
-                      <TableCell>
-                        {propertyMap[unit.property] || `Property #${unit.property}`}
-                      </TableCell>
-                      <TableCell>{unit.unit_number}</TableCell>
-                      <TableCell align="right">
-                        {Number(unit.rent_amount || 0).toLocaleString("en-US", {
-                          style: "currency",
-                          currency: "USD",
-                          maximumFractionDigits: 0,
-                        })}
-                      </TableCell>
-                      <TableCell align="right">
-                        {unit.bedrooms}/{unit.bathrooms}
-                      </TableCell>
-                      <TableCell>
-                        <Chip
-                          size="small"
-                          label={unit.is_listed ? "Listed" : "Unlisted"}
-                          color={unit.is_listed ? "success" : "default"}
-                        />
-                      </TableCell>
-                    </TableRow>
-                  ))}
+                  {analyticsRows.map((row) => {
+                    const rowStatus = row.status || "draft";
+                    return (
+                      <TableRow
+                        key={row.id}
+                        hover
+                        onClick={() => {
+                          if (row.property_id && row.unit_id) {
+                            navigate(`/properties/${row.property_id}/units/${row.unit_id}/edit`);
+                          }
+                        }}
+                        sx={{ cursor: row.property_id && row.unit_id ? "pointer" : "default" }}
+                      >
+                        <TableCell>{row.property_label}</TableCell>
+                        <TableCell>{row.unit_label}</TableCell>
+                        <TableCell>
+                          <Chip
+                            size="small"
+                            label={platformLabelMap[row.platform] || row.platform}
+                            sx={{
+                              backgroundColor: `${mapPlatformColor(row.platform)}22`,
+                              color: mapPlatformColor(row.platform),
+                            }}
+                          />
+                        </TableCell>
+                        <TableCell>
+                          <Chip
+                            size="small"
+                            label={rowStatus}
+                            sx={{
+                              backgroundColor: `${STATUS_COLORS[rowStatus] || "#6b7280"}22`,
+                              color: STATUS_COLORS[rowStatus] || "#6b7280",
+                            }}
+                          />
+                        </TableCell>
+                        <TableCell align="right">{toSafeNumber(row.views)}</TableCell>
+                        <TableCell align="right">{toSafeNumber(row.inquiries)}</TableCell>
+                        <TableCell align="right">{toSafeNumber(row.applications)}</TableCell>
+                        <TableCell align="right">
+                          {toSafeNumber(row.conversion_rate).toFixed(2)}%
+                        </TableCell>
+                        <TableCell>{formatDateTime(row.last_synced)}</TableCell>
+                      </TableRow>
+                    );
+                  })}
                 </TableBody>
               </Table>
             </TableContainer>
-          )}
-        </Box>
-      ) : null}
+          </>
+        )}
+      </Paper>
+    );
+  };
 
-      {publishStep === 1 ? (
-        <Box
+  return (
+    <Box sx={{ p: { xs: 2, md: 3 }, display: "grid", gap: 2 }}>
+      <PageHeader
+        title="Syndication"
+        subtitle="Matrix distribution and analytics for live property syndication."
+        actions={
+          <Box
+            sx={{ display: "flex", gap: 1, alignItems: "center" }}
+          >
+            <Button
+              variant="outlined"
+              size="small"
+              onClick={handleCopyFeedUrl}
+              startIcon={<ContentCopyIcon />}
+            >
+              Copy Feed URL
+            </Button>
+            <IconButton
+              size="small"
+              onClick={() => setFeedSettingsOpen((current) => !current)}
+              title="Feed Settings"
+            >
+              <SettingsIcon />
+            </IconButton>
+          </Box>
+        }
+      />
+
+      <Box sx={{ display: "flex", borderBottom: 1, borderColor: "divider" }}>
+        <Button
+          variant="text"
+          onClick={() => setTab(0)}
           sx={{
-            display: "grid",
-            gridTemplateColumns: { xs: "1fr", md: "repeat(2, 1fr)" },
-            gap: 2,
+            borderBottom: tab === 0 ? `2px solid ${ACCENT}` : "none",
+            borderRadius: 0,
+            color: tab === 0 ? ACCENT : "text.secondary",
+            minWidth: 140,
           }}
         >
-          {PLATFORM_OPTIONS.map((platform) => {
-            const checked = selectedPlatforms.includes(platform.value);
-            return (
-              <Card
-                key={platform.value}
-                variant="outlined"
-                sx={{
-                  borderColor: checked ? `${platform.color}66` : "divider",
-                }}
-              >
-                <CardContent
-                  sx={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: 1.5,
-                  }}
-                >
-                  <Box>
-                    <Typography sx={{ fontWeight: 600 }}>{platform.label}</Typography>
-                    <Chip
-                      size="small"
-                      label="Feed Ready"
-                      sx={{
-                        mt: 0.8,
-                        bgcolor: `${platform.color}22`,
-                        color: platform.color,
-                      }}
-                    />
-                  </Box>
-                  <Checkbox
-                    checked={checked}
-                    onChange={() => handleTogglePlatform(platform.value)}
-                  />
-                </CardContent>
-              </Card>
-            );
-          })}
-        </Box>
-      ) : null}
+          Syndication
+        </Button>
+        <Button
+          variant="text"
+          onClick={() => setTab(1)}
+          sx={{
+            borderBottom: tab === 1 ? `2px solid ${ACCENT}` : "none",
+            borderRadius: 0,
+            color: tab === 1 ? ACCENT : "text.secondary",
+            minWidth: 140,
+          }}
+        >
+          Analytics
+        </Button>
+      </Box>
 
-      {publishStep === 2 ? (
-        <Box sx={{ display: "grid", gap: 2 }}>
-          <Alert severity="info">
-            You are publishing {selectedUnitIds.length} unit(s) to{" "}
-            {selectedPlatforms.length} platform(s).
-          </Alert>
-
-          <Paper variant="outlined" sx={{ p: 2 }}>
-            <Typography variant="subtitle2" sx={{ mb: 1 }}>
-              Selected Units
-            </Typography>
-            {selectedUnits.length === 0 ? (
-              <Typography variant="body2" color="text.secondary">
-                No units selected.
-              </Typography>
-            ) : (
-              selectedUnits.map((unit) => (
-                <Typography variant="body2" key={unit.id}>
-                  {propertyMap[unit.property] || `Property #${unit.property}`} -
-                  Unit {unit.unit_number}
-                </Typography>
-              ))
-            )}
-          </Paper>
-
-          <Paper variant="outlined" sx={{ p: 2 }}>
-            <Typography variant="subtitle2" sx={{ mb: 1 }}>
-              Selected Platforms
-            </Typography>
-            <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
-              {selectedPlatforms.map((platform) => (
-                <Chip
-                  key={platform}
-                  label={platformLabel(platform)}
-                  sx={{
-                    bgcolor: `${platformColor(platform)}22`,
-                    color: platformColor(platform),
-                  }}
-                />
-              ))}
-            </Box>
-          </Paper>
-
+      <Collapse in={feedSettingsOpen} timeout="auto" unmountOnExit>
+        <Paper sx={{ p: 2, display: "grid", gap: 2 }}>
+          <Typography variant="subtitle1">Feed Settings</Typography>
           <TextField
             fullWidth
             size="small"
-            label="Feed URL"
+            label="Public Feed URL"
             value={apiFeedUrl}
             InputProps={{
               readOnly: true,
@@ -668,303 +1662,47 @@ function SyndicationDashboard() {
               ),
             }}
           />
-        </Box>
-      ) : null}
 
-      <Box sx={{ display: "flex", justifyContent: "space-between", mt: 3 }}>
-        <Button
-          disabled={publishStep === 0 || publishing}
-          onClick={() => setPublishStep((step) => Math.max(0, step - 1))}
-        >
-          Back
-        </Button>
-
-        {publishStep < PUBLISH_STEPS.length - 1 ? (
-          <Button
-            variant="contained"
-            disabled={!canContinue || publishing}
-            onClick={() =>
-              setPublishStep((step) =>
-                Math.min(PUBLISH_STEPS.length - 1, step + 1)
-              )
-            }
-          >
-            Next
-          </Button>
-        ) : (
-          <Button
-            variant="contained"
-            startIcon={<PublishIcon />}
-            disabled={
-              publishing ||
-              selectedUnitIds.length === 0 ||
-              selectedPlatforms.length === 0
-            }
-            onClick={handlePublish}
-          >
-            Publish to Selected Platforms
-          </Button>
-        )}
-      </Box>
-    </Paper>
-  );
-
-  const renderAnalyticsTab = () => (
-    <Paper sx={{ p: 2 }}>
-      {loadingAnalytics ? (
-        <Typography color="text.secondary">Loading analytics...</Typography>
-      ) : !analytics ? (
-        <Alert severity="info">No analytics available yet.</Alert>
-      ) : (
-        <>
-          <Box
-            sx={{
-              display: "grid",
-              gridTemplateColumns: {
-                xs: "1fr",
-                sm: "repeat(2, 1fr)",
-                lg: "repeat(4, 1fr)",
-              },
-              gap: 2,
-              mb: 3,
-            }}
-          >
-            <Card variant="outlined">
-              <CardContent>
-                <Typography variant="caption" color="text.secondary">
-                  Total Active Listings
+          <Card variant="outlined">
+            <CardContent sx={{ display: "grid", gap: 1 }}>
+              <Typography variant="subtitle2">Submission Instructions</Typography>
+              {buildInstructions().map((item) => (
+                <Typography key={item} variant="body2">
+                  {item}
                 </Typography>
-                <Typography variant="h5" sx={{ mt: 0.5 }}>
-                  {toSafeNumber(analytics.total_active_listings)}
+              ))}
+            </CardContent>
+          </Card>
+
+          <Card variant="outlined">
+            <CardContent>
+              <Typography variant="subtitle2">Feed Preview (First 3 Listings)</Typography>
+              {feedPreview.length === 0 ? (
+                <Typography variant="body2" color="text.secondary">
+                  No active feed items yet.
                 </Typography>
-              </CardContent>
-            </Card>
-            <Card variant="outlined">
-              <CardContent>
-                <Typography variant="caption" color="text.secondary">
-                  Total Views
-                </Typography>
-                <Typography variant="h5" sx={{ mt: 0.5 }}>
-                  {toSafeNumber(analytics.total_views)}
-                </Typography>
-              </CardContent>
-            </Card>
-            <Card variant="outlined">
-              <CardContent>
-                <Typography variant="caption" color="text.secondary">
-                  Total Inquiries
-                </Typography>
-                <Typography variant="h5" sx={{ mt: 0.5 }}>
-                  {toSafeNumber(analytics.total_inquiries)}
-                </Typography>
-              </CardContent>
-            </Card>
-            <Card variant="outlined">
-              <CardContent>
-                <Typography variant="caption" color="text.secondary">
-                  Total Applications
-                </Typography>
-                <Typography variant="h5" sx={{ mt: 0.5 }}>
-                  {toSafeNumber(analytics.total_applications)}
-                </Typography>
-              </CardContent>
-            </Card>
-          </Box>
+              ) : (
+                <Box
+                  component="pre"
+                  sx={{
+                    m: 0,
+                    p: 1.5,
+                    borderRadius: 1,
+                    bgcolor: "action.hover",
+                    overflow: "auto",
+                    fontSize: 12,
+                  }}
+                >
+                  {JSON.stringify({ listings: feedPreview.slice(0, 3) }, null, 2)}
+                </Box>
+              )}
+            </CardContent>
+          </Card>
+        </Paper>
+      </Collapse>
 
-          <Paper variant="outlined" sx={{ p: 2, mb: 3 }}>
-            <Typography variant="subtitle2" sx={{ mb: 1.5 }}>
-              Listings by Platform
-            </Typography>
-            {platformTotals.length === 0 ? (
-              <Typography variant="body2" color="text.secondary">
-                No platform data yet.
-              </Typography>
-            ) : (
-              <Box sx={{ display: "grid", gap: 1.2 }}>
-                {platformTotals.map((row) => {
-                  const value = toSafeNumber(row.active_listings);
-                  const widthPercent = `${(value / maxPlatformListings) * 100}%`;
-                  return (
-                    <Box key={row.platform}>
-                      <Box
-                        sx={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          mb: 0.4,
-                          fontSize: 12,
-                        }}
-                      >
-                        <Typography variant="caption">
-                          {platformLabel(row.platform)}
-                        </Typography>
-                        <Typography variant="caption">{value}</Typography>
-                      </Box>
-                      <Box
-                        sx={{
-                          height: 10,
-                          borderRadius: 999,
-                          bgcolor: "action.hover",
-                          overflow: "hidden",
-                        }}
-                      >
-                        <Box
-                          sx={{
-                            width: widthPercent,
-                            height: "100%",
-                            bgcolor: platformColor(row.platform),
-                          }}
-                        />
-                      </Box>
-                    </Box>
-                  );
-                })}
-              </Box>
-            )}
-          </Paper>
-
-          <TableContainer component={Paper} variant="outlined">
-            <Table size="small">
-              <TableHead>
-                <TableRow>
-                  <TableCell>Unit</TableCell>
-                  <TableCell>Platform</TableCell>
-                  <TableCell align="right">Views</TableCell>
-                  <TableCell align="right">Inquiries</TableCell>
-                  <TableCell align="right">Applications</TableCell>
-                  <TableCell align="right">Conversion Rate</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {(analytics.performance || []).slice(0, 20).map((item) => (
-                  <TableRow key={item.id} hover>
-                    <TableCell>
-                      {item.property_name || "Property"} - Unit{" "}
-                      {item.unit_number || "-"}
-                    </TableCell>
-                    <TableCell>
-                      <Chip
-                        size="small"
-                        label={platformLabel(item.platform)}
-                        sx={{
-                          bgcolor: `${platformColor(item.platform)}22`,
-                          color: platformColor(item.platform),
-                        }}
-                      />
-                    </TableCell>
-                    <TableCell align="right">{toSafeNumber(item.views)}</TableCell>
-                    <TableCell align="right">{toSafeNumber(item.inquiries)}</TableCell>
-                    <TableCell align="right">{toSafeNumber(item.applications)}</TableCell>
-                    <TableCell align="right">
-                      {toSafeNumber(item.conversion_rate).toFixed(1)}%
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </TableContainer>
-        </>
-      )}
-    </Paper>
-  );
-
-  const renderFeedSettingsTab = () => (
-    <Paper sx={{ p: 2, display: "grid", gap: 2 }}>
-      <TextField
-        fullWidth
-        size="small"
-        label="Public Feed URL"
-        value={apiFeedUrl}
-        InputProps={{
-          readOnly: true,
-          endAdornment: (
-            <IconButton size="small" onClick={handleCopyFeedUrl}>
-              <ContentCopyIcon fontSize="small" />
-            </IconButton>
-          ),
-        }}
-      />
-
-      <Paper variant="outlined" sx={{ p: 2 }}>
-        <Typography variant="subtitle2" sx={{ mb: 1 }}>
-          Submission Instructions
-        </Typography>
-        <Typography variant="body2" sx={{ mb: 0.6 }}>
-          Zillow: Submit your feed URL at Zillow Rental Manager.
-        </Typography>
-        <Typography variant="body2" sx={{ mb: 0.6 }}>
-          Apartments.com: Contact partnerships@apartments.com with your feed URL.
-        </Typography>
-        <Typography variant="body2" sx={{ mb: 0.6 }}>
-          Realtor.com: Request rental feed onboarding and provide your URL.
-        </Typography>
-        <Typography variant="body2" sx={{ mb: 0.6 }}>
-          Facebook Marketplace: Use feed ingestion or manual publishing tools.
-        </Typography>
-        <Typography variant="body2">
-          Craigslist: Use manual posting workflow and keep listing details in sync.
-        </Typography>
-      </Paper>
-
-      <Paper variant="outlined" sx={{ p: 2 }}>
-        <Typography variant="subtitle2" sx={{ mb: 1 }}>
-          Feed Preview (First 3 Listings)
-        </Typography>
-        {feedPreview.length === 0 ? (
-          <Typography variant="body2" color="text.secondary">
-            No active listings available in feed preview.
-          </Typography>
-        ) : (
-          <Box
-            component="pre"
-            sx={{
-              m: 0,
-              p: 1.5,
-              borderRadius: 1,
-              bgcolor: "background.default",
-              fontSize: 12,
-              overflow: "auto",
-            }}
-          >
-            {JSON.stringify({ listings: feedPreview.slice(0, 3) }, null, 2)}
-          </Box>
-        )}
-      </Paper>
-    </Paper>
-  );
-
-  return (
-    <Box sx={{ p: { xs: 2, md: 3 } }}>
-      <PageHeader
-        title="Listing Syndication"
-        subtitle="Manage external publishing, monitor performance, and share feed data."
-        actions={(
-          <Button
-            variant="outlined"
-            onClick={handleCopyFeedUrl}
-            startIcon={<ContentCopyIcon />}
-          >
-            Copy Feed URL
-          </Button>
-        )}
-      />
-
-      <Tabs
-        value={tab}
-        onChange={(_event, next) => setTab(next)}
-        variant="scrollable"
-        scrollButtons="auto"
-        sx={{ mb: 2 }}
-      >
-        <Tab label="Active Listings" />
-        <Tab label="Publish New" />
-        <Tab label="Analytics" />
-        <Tab label="Feed Settings" />
-      </Tabs>
-
-      {tab === 0 ? renderActiveListingsTab() : null}
-      {tab === 1 ? renderPublishTab() : null}
-      {tab === 2 ? renderAnalyticsTab() : null}
-      {tab === 3 ? renderFeedSettingsTab() : null}
+      {tab === 0 && renderMatrixTab()}
+      {tab === 1 && renderAnalyticsTab()}
 
       <Snackbar
         open={snackbar.open}
@@ -986,3 +1724,4 @@ function SyndicationDashboard() {
 }
 
 export default SyndicationDashboard;
+

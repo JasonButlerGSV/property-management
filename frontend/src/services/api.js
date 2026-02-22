@@ -163,6 +163,8 @@ export const deleteSyndication = (id) => api.delete(`syndication/${id}/`);
 export const activateSyndication = (id) => api.post(`syndication/${id}/activate/`);
 export const pauseSyndication = (id) => api.post(`syndication/${id}/pause/`);
 export const bulkPublish = (data) => api.post("syndication/bulk-publish/", data);
+export const bulkUpdateSyndication = (payload) => api.post("syndication/listings/bulk-update/", payload);
+export const syncSyndication = (payload = {}) => api.post("syndication/listings/sync/", payload);
 export const getSyndicationFeed = (params = {}) =>
   api.get("syndication/feed/", { params });
 export const getSyndicationAnalytics = () => api.get("syndication/analytics/");
