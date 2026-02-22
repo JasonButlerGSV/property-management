@@ -943,7 +943,7 @@ const [periods, setPeriods] = useState([]);
       getTrialBalanceReport({ as_of: prevMonthWindow.end }),
     ]);
     setDashboardPnL(pnlRes.data || null);
-    setDashboardCashflow(parseList(cashflowRes.data));
+    setDashboardCashflow(parseList(cashflowRes.data?.cashflow || cashflowRes.data));
     setRentRoll(parseRent(rentRes.data || {}));
     setAccountBalances(parseList(trialRes.data));
     const priorTrialTotals = trialBalanceBucket(parseList(priorTrialRes?.data));
@@ -1414,7 +1414,10 @@ const [periods, setPeriods] = useState([]);
     }
     if (type === "cashflow") {
       const res = await getAccountingCashflow(clean(reportFilters.cashflow));
-      setReportData((prev) => ({ ...prev, cashflow: parseList(res.data) }));
+      setReportData((prev) => ({
+        ...prev,
+        cashflow: parseList(res.data?.cashflow || res.data),
+      }));
     }
     if (type === "trial") {
       const res = await getTrialBalanceReport(clean(reportFilters.trial));
@@ -2267,7 +2270,7 @@ const [periods, setPeriods] = useState([]);
   const dashboardCashflowSeries = useMemo(() => {
     const now = new Date();
     const rows = [];
-    let hasData = false;
+    let hasData = parseList(dashboardCashflow).length > 0;
     for (let i = 5; i >= 0; i--) {
       const monthDate = new Date(now.getFullYear(), now.getMonth() - i, 1);
       const key = `${monthDate.getFullYear()}-${String(monthDate.getMonth() + 1).padStart(2, "0")}`;
@@ -2339,8 +2342,12 @@ const [periods, setPeriods] = useState([]);
     () => receivableAging.reduce((sum, row) => sum + parseNumber(row.value), 0),
     [receivableAging]
   );
-  const pnlRevenueRows = parseList(reportData.pnl?.revenue_accounts || reportData.pnl?.revenue);
-  const pnlExpenseRows = parseList(reportData.pnl?.expense_accounts || reportData.pnl?.expenses);
+  const pnlRevenueRows = parseList(
+    reportData.pnl?.income || reportData.pnl?.revenue_accounts || reportData.pnl?.revenue
+  );
+  const pnlExpenseRows = parseList(
+    reportData.pnl?.expenses || reportData.pnl?.expense_accounts || reportData.pnl?.expense
+  );
   const balanceAssetRows = parseList(reportData.balance?.assets);
   const balanceLiabilityRows = parseList(reportData.balance?.liabilities);
   const balanceEquityRows = parseList(reportData.balance?.equity);
@@ -2689,8 +2696,8 @@ const [periods, setPeriods] = useState([]);
                           <XAxis dataKey="month" />
                           <YAxis tickFormatter={(value) => `$${value.toLocaleString()}`} />
                           <RechartsTooltip contentStyle={{ backgroundColor: theme.palette.background.paper }} />
-                          <Bar dataKey="income" fill={accent} />
-                          <Bar dataKey="expenses" fill="#6b7280" />
+      <Bar dataKey="income" fill={debitColor} />
+      <Bar dataKey="expenses" fill={creditColor} />
                           <Line dataKey="netIncome" stroke="#22d3ee" />
                         </BarChart>
                       </ResponsiveContainer>
@@ -3439,7 +3446,7 @@ const [periods, setPeriods] = useState([]);
                         <TableBody>
                           {pnlRevenueRows.map((row) => (
                             <TableRow key={row.account_id || row.id}>
-                              <TableCell>{row.account_name || row.name || "Revenue"}</TableCell>
+                              <TableCell>{row.category || row.account_name || row.name || "Income"}</TableCell>
                               <TableCell align="right" sx={{ fontFamily: "monospace", color: "success.main" }}>
                                 {money(row.total || row.amount || 0)}
                               </TableCell>
@@ -3447,7 +3454,7 @@ const [periods, setPeriods] = useState([]);
                           ))}
                           {pnlExpenseRows.map((row) => (
                             <TableRow key={row.account_id || row.id}>
-                              <TableCell>{row.account_name || row.name || "Expense"}</TableCell>
+                              <TableCell>{row.category || row.account_name || row.name || "Expense"}</TableCell>
                               <TableCell align="right" sx={{ fontFamily: "monospace", color: "error.main" }}>
                                 {money(row.total || row.amount || 0)}
                               </TableCell>
