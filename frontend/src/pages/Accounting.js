@@ -770,6 +770,8 @@ function Accounting() {
   const [rentRoll, setRentRoll] = useState({ rows: [], summary: {} });
   const [accountBalances, setAccountBalances] = useState([]);
   const [dashboardPrevCashPosition, setDashboardPrevCashPosition] = useState(0);
+  const [dashboardCollectionFilter, setDashboardCollectionFilter] = useState("pending");
+  const [insightsExpanded, setInsightsExpanded] = useState(false);
   const [journalEntries, setJournalEntries] = useState([]);
   const [journalBusy, setJournalBusy] = useState({});
   const [expandedJournal, setExpandedJournal] = useState({});
@@ -946,7 +948,7 @@ function Accounting() {
   const [recurringDeleteName, setRecurringDeleteName] = useState("");
   const [recurringMessage, setRecurringMessage] = useState("");
   const [recurringFormError, setRecurringFormError] = useState("");
-  const [showRecurringSection, setShowRecurringSection] = useState(true);
+  const [showRecurringSection, setShowRecurringSection] = useState(false);
   const [recurringPreview, setRecurringPreview] = useState(null);
   const [showRecurringPreviewDialog, setShowRecurringPreviewDialog] = useState(false);
   const [recurringPreviewName, setRecurringPreviewName] = useState("");
@@ -3413,6 +3415,171 @@ const nonHeaderCategoryAccounts = useMemo(
     [rentRoll.rows]
   );
 
+  const dashboardRentCollectionRows = useMemo(
+    () =>
+      formattedRentRollRows.map((row) => {
+        const outstandingAmount = parseNumber(row.outstandingBalance ?? row.balanceDue ?? 0);
+        const statusLabel = String(row.status?.label || "").toLowerCase();
+        const hasNoPayment = row.hasNoPayments || !row.chargePaid;
+        const daysSince = parseNumber(row.daysSince);
+        const isPaid = statusLabel === "current" && outstandingAmount <= 0;
+        const isPartial = row.chargePaid && outstandingAmount > 0;
+        const isLate = statusLabel.includes("late") || statusLabel.includes("overdue") || daysSince > 30 || outstandingAmount > 0 || hasNoPayment;
+        const statusText = isPaid ? "Paid" : isPartial ? "Partial" : isLate ? "Late" : "Unpaid";
+        return {
+          ...row,
+          outstandingAmount,
+          statusText,
+          statusStyle:
+            statusText === "Paid"
+              ? { bg: "rgba(39,202,64,0.15)", color: "#27ca40", label: "Paid" }
+              : statusText === "Partial"
+              ? { bg: "rgba(251,191,36,0.15)", color: "#f59e0b", label: "Partial" }
+              : statusText === "Late"
+              ? { bg: "rgba(239,68,68,0.15)", color: "#ef4444", label: "Late" }
+              : { bg: "rgba(239,68,68,0.15)", color: "#ef4444", label: "Unpaid" },
+        };
+      }),
+    [formattedRentRollRows]
+  );
+
+  const dashboardRentCollectionCount = dashboardRentCollectionRows.length;
+  const dashboardRentCollectionPaidCount = useMemo(
+    () => dashboardRentCollectionRows.filter((row) => row.statusText === "Paid").length,
+    [dashboardRentCollectionRows]
+  );
+  const dashboardRentCollectionOutstanding = useMemo(
+    () => dashboardRentCollectionRows.reduce((sum, row) => sum + parseNumber(row.outstandingAmount), 0),
+    [dashboardRentCollectionRows]
+  );
+  const dashboardBankAccounts = [];
+  const dashboardHasBankAccounts = dashboardBankAccounts.length > 0;
+  const dashboardUnreviewedBankCount = 0;
+  const dashboardPendingRows = useMemo(
+    () =>
+      dashboardRentCollectionRows.filter((row) => {
+        const statusLabel = String(row.status?.label || row.statusText || "").toLowerCase();
+        const outstandingAmount = parseNumber(row.outstandingBalance ?? row.balanceDue ?? row.outstandingAmount ?? 0);
+        const isPaid = statusLabel === "current" && outstandingAmount <= 0;
+        const isFullyPaid = row.chargePaid && outstandingAmount <= 0;
+        return !isPaid && !isFullyPaid;
+      }),
+    [dashboardRentCollectionRows]
+  );
+  const dashboardDisplayRows = useMemo(
+    () => (dashboardCollectionFilter === "pending" ? dashboardPendingRows : dashboardRentCollectionRows),
+    [dashboardCollectionFilter, dashboardPendingRows, dashboardRentCollectionRows]
+  );
+  const dashboardRentCollectionPendingCount = dashboardPendingRows.length;
+
+  const dashboardRecurringDueCount = useMemo(
+    () => parseList(recurringTemplates).filter((template) => recurringIsDue(template.next_run_date, recurringToday)).length,
+    [recurringTemplates, recurringToday]
+  );
+
+  const dashboardPriorMonthComparison = useMemo(() => {
+    const rows = parseList(dashboardCashflowSeries.rows);
+    const now = new Date();
+    const priorMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const priorMonthKey = `${priorMonth.getFullYear()}-${String(priorMonth.getMonth() + 1).padStart(2, "0")}`;
+    const priorMonthName = monthAbbrev(priorMonth);
+    const priorRow = rows.find((row) => row.key === priorMonthKey);
+    const priorIncome = parseNumber(priorRow?.income);
+    const priorExpense = parseNumber(priorRow?.expenses);
+    const priorNet = parseNumber(priorRow?.netIncome);
+    const computeTrend = (current, previous) => {
+      const currentValue = parseNumber(current);
+      const previousValue = parseNumber(previous);
+      if (!Number.isFinite(currentValue) || !Number.isFinite(previousValue) || previousValue === 0) return null;
+      const pct = ((currentValue - previousValue) / Math.abs(previousValue)) * 100;
+      return {
+        arrow: pct >= 0 ? "↑" : "↓",
+        pct: Number.isFinite(pct) ? Math.abs(pct) : 0,
+        color: pct >= 0 ? "success.main" : "error.main",
+      };
+    };
+    return {
+      incomeTrend: computeTrend(summaryIncome, priorIncome),
+      expenseTrend: computeTrend(summaryExpense, priorExpense),
+      netTrend: computeTrend(summaryNet, priorNet),
+      priorMonthName,
+      priorNet,
+    };
+  }, [dashboardCashflowSeries.rows, summaryIncome, summaryExpense, summaryNet]);
+
+  const dashboardMetricCards = useMemo(
+    () => [
+      { label: "Income", value: summaryIncome, trend: dashboardPriorMonthComparison.incomeTrend },
+      { label: "Expenses", value: summaryExpense, trend: dashboardPriorMonthComparison.expenseTrend },
+      { label: "Net Operating Income", value: summaryNet, trend: dashboardPriorMonthComparison.netTrend },
+    ],
+    [dashboardPriorMonthComparison.expenseTrend, dashboardPriorMonthComparison.incomeTrend, dashboardPriorMonthComparison.netTrend, summaryIncome, summaryExpense, summaryNet]
+  );
+
+  const dashboardInsights = useMemo(() => {
+    const insights = [];
+    const rentMonthName = monthAbbrev(new Date());
+    const pendingRentRows = dashboardPendingRows;
+    if (pendingRentRows.length) {
+      const worstOffender = pendingRentRows.reduce((best, row) => {
+        const bestScore = Math.max(
+          parseNumber(best.daysSince),
+          parseNumber(best.outstandingBalance ?? best.balanceDue ?? best.outstandingAmount ?? 0)
+        );
+        const rowScore = Math.max(parseNumber(row.daysSince), parseNumber(row.outstandingBalance ?? row.balanceDue ?? row.outstandingAmount ?? 0));
+        return rowScore > bestScore ? row : best;
+      }, pendingRentRows[0]);
+      const daysPastDue = parseNumber(worstOffender.daysSince);
+      insights.push({
+        id: "rent-collection",
+        text: `${pendingRentRows.length} units haven't paid ${rentMonthName} rent. ${worstOffender.tenant || "A tenant"} (${worstOffender.unit || "-"}) is ${daysPastDue > 0 ? daysPastDue : 0} days past due.`,
+        actionLabel: "View details →",
+        action: () => setTab(4),
+      });
+    }
+
+    if (dashboardHasBankAccounts && dashboardUnreviewedBankCount > 0) {
+      insights.push({
+        id: "banking",
+        text: `${dashboardUnreviewedBankCount} unreviewed bank transactions.`,
+        actionLabel: "Review →",
+        action: () => navigate("/banking"),
+      });
+    }
+
+    if (dashboardRecurringDueCount > 0) {
+      insights.push({
+        id: "recurring",
+        text: `${dashboardRecurringDueCount} recurring transactions are due today.`,
+        actionLabel: "Run all →",
+        action: () => setShowRecurringManager(true),
+      });
+    }
+
+    const priorNet = dashboardPriorMonthComparison.priorNet;
+    if (Number.isFinite(priorNet) && priorNet !== 0) {
+      const netDelta = summaryNet - priorNet;
+      const netPct = ((netDelta) / Math.abs(priorNet)) * 100;
+      insights.push({
+        id: "net-income",
+        text: `Net income is ${netDelta >= 0 ? "up" : "down"} ${Math.abs(netPct).toFixed(1)}% vs ${dashboardPriorMonthComparison.priorMonthName}.`,
+      });
+    }
+
+    return insights;
+  }, [
+    dashboardPendingRows,
+    dashboardRecurringDueCount,
+    dashboardHasBankAccounts,
+    dashboardPriorMonthComparison.priorMonthName,
+    dashboardPriorMonthComparison.priorNet,
+    dashboardUnreviewedBankCount,
+    navigate,
+    setShowRecurringManager,
+    setTab,
+    summaryNet,
+  ]);
+
   const recurringPreviewRows = parseList(
     recurringPreview?.lines ||
       recurringPreview?.entries ||
@@ -3642,61 +3809,18 @@ const nonHeaderCategoryAccounts = useMemo(
       ) : null}
 
       {!loading && tab === 0 ? (
-        <Box sx={{ display: "grid", gap: 1.5, backgroundColor: qbPalette.pageBg }}>
-          <Paper
-            sx={{
-              border: "1px solid",
-              borderColor: "rgba(124, 92, 252, 0.28)",
-              backgroundColor: qbPalette.purpleBg,
-              p: "12px 20px",
-              borderRadius: "10px",
-              boxShadow: "none",
-            }}
-          >
-            <Box sx={{ alignItems: "center", display: "flex", gap: 1.5, justifyContent: "space-between", flexWrap: "wrap" }}>
-              <Box sx={{ display: "flex", alignItems: "center", gap: 1, minWidth: 0, flex: 1 }}>
-                <Typography sx={{ fontSize: 24, lineHeight: 1 }}>💳</Typography>
-                <Box sx={{ minWidth: 0 }}>
-                  <Typography sx={{ color: qbPalette.textPrimary, fontWeight: 700 }}>
-                    {new Intl.DateTimeFormat("en-US", { month: "short" }).format(new Date())} Rent Charges
-                  </Typography>
-                  <Typography sx={{ color: qbPalette.textMuted, fontSize: 13, mt: 0.5 }}>
-                    Charges {money(monthChargesGenerated)} · Payments {money(monthPaymentsReceived)} · Outstanding {money(monthChargeOutstanding)}
-                  </Typography>
-                </Box>
-              </Box>
-              <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
-                <Button
-                  size="small"
-                  variant="contained"
-                  onClick={openGenerateRentChargesDialog}
-                  sx={{
-                    bgcolor: qbPalette.accentPurple,
-                    color: "#fff",
-                    textTransform: "none",
-                    fontWeight: 700,
-                    "&:hover": { bgcolor: "#6d47f0" },
-                  }}
-                >
-                  Generate Charges
-                </Button>
-                <Button
-                  size="small"
-                  variant="outlined"
-                  onClick={openLateFeesDialog}
-                  sx={{
-                    textTransform: "none",
-                    borderColor: qbPalette.accentPurple,
-                    color: qbPalette.accentPurple,
-                  }}
-                >
-                  Late Fees
-                </Button>
-              </Box>
-            </Box>
-          </Paper>
+        <Box sx={{ display: "grid", gap: "12px", backgroundColor: qbPalette.pageBg }}>
           {!dashboardHasTransactions ? (
-            <Paper sx={{ border: "1px solid", borderColor: qbPalette.cardBorder, p: 6, textAlign: "center", borderRadius: "16px", bgcolor: qbPalette.cardBg }}>
+            <Paper
+              sx={{
+                border: "1px solid",
+                borderColor: "divider",
+                p: { xs: 4, md: 6 },
+                textAlign: "center",
+                borderRadius: "16px",
+                bgcolor: "background.paper",
+              }}
+            >
               <Typography sx={{ fontSize: 24, fontWeight: 700, mb: 1 }}>Set up your books</Typography>
               <Typography sx={{ color: "text.secondary", mb: 2 }}>
                 Record your first transaction to start tracking your finances
@@ -3729,341 +3853,555 @@ const nonHeaderCategoryAccounts = useMemo(
             </Paper>
           ) : (
             <>
-              <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: { xs: "1fr", md: "repeat(4, 1fr)" } }}>
-                {kpiCards.map((card) => {
-                  const trend = card.trend;
-                  return (
-                    <Card
-                      key={card.label}
-                      sx={{ border: "1px solid", borderColor: qbPalette.cardBorder, p: 2.5, borderRadius: "12px", bgcolor: qbPalette.cardBg }}
+              {dashboardInsights.length > 0 ? (
+                <Paper
+                  sx={{
+                    border: "1px solid",
+                    borderColor: "divider",
+                    p: "10px 16px",
+                    borderRadius: "16px",
+                    bgcolor: "background.paper",
+                    borderLeft: "3px solid #7C5CFC",
+                    backgroundColor: "rgba(124, 92, 252, 0.04)",
+                    overflow: "hidden",
+                  }}
+                >
+                  <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1 }}>
+                    <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
+                      <Box
+                        sx={{
+                          width: 16,
+                          height: 16,
+                          borderRadius: 4,
+                          display: "grid",
+                          alignItems: "center",
+                          justifyItems: "center",
+                          fontSize: 9,
+                          color: "#7C5CFC",
+                          bgcolor: "rgba(124, 92, 252, 0.1)",
+                          lineHeight: 1,
+                        }}
+                      >
+                        ✦
+                      </Box>
+                      <Typography
+                        sx={{
+                          fontSize: 10,
+                          letterSpacing: "0.04em",
+                          fontWeight: 600,
+                          textTransform: "uppercase",
+                          color: "text.secondary",
+                        }}
+                      >
+                        INSIGHTS
+                      </Typography>
+                    </Box>
+                    {dashboardInsights.length > 2 ? (
+                      <Button
+                        size="small"
+                        variant="text"
+                        onClick={() => setInsightsExpanded((open) => !open)}
+                        sx={{ textTransform: "none", color: accent, fontWeight: 500, fontSize: 11, p: 0, minWidth: "auto" }}
+                      >
+                        {insightsExpanded ? "Show less" : `${dashboardInsights.length - 2} more`}
+                      </Button>
+                    ) : null}
+                  </Box>
+                  <Box sx={{ display: "grid", gap: "2px", mt: "4px" }}>
+                    {(insightsExpanded ? dashboardInsights : dashboardInsights.slice(0, 2)).map((insight) => (
+                      <Box key={insight.id} sx={{ display: "flex", alignItems: "flex-start", gap: 0.5 }}>
+                        <Typography sx={{ color: "text.disabled", mt: 0.35 }}>•</Typography>
+                        <Box sx={{ display: "flex", gap: 0.75, flexWrap: "wrap", alignItems: "flex-start", flex: 1 }}>
+                          <Typography sx={{ flex: 1, fontSize: 12, lineHeight: "18px", color: "text.primary", fontWeight: 400 }}>{insight.text}</Typography>
+                          {insight.actionLabel ? (
+                            <Button
+                              size="small"
+                              variant="text"
+                              onClick={insight.action}
+                              sx={{ textTransform: "none", color: accent, fontSize: 11, fontWeight: 600, p: 0, minWidth: "auto", lineHeight: "18px" }}
+                            >
+                              {insight.actionLabel}
+                            </Button>
+                          ) : null}
+                        </Box>
+                      </Box>
+                    ))}
+                  </Box>
+                </Paper>
+              ) : null}
+
+              <Box sx={{ display: "grid", gap: "12px", gridTemplateColumns: { xs: "1fr", md: "repeat(3, 1fr)" } }}>
+                {dashboardMetricCards.map((card) => (
+                  <Paper
+                    key={card.label}
+                    sx={{
+                      border: "1px solid",
+                      borderColor: "divider",
+                      p: "14px 18px",
+                      borderRadius: "16px",
+                      bgcolor: "background.paper",
+                      overflow: "hidden",
+                    }}
+                  >
+                    <Typography
+                      sx={{
+                        fontSize: 12,
+                        fontWeight: 500,
+                        color: "text.secondary",
+                        mb: 1,
+                      }}
                     >
-                      <CardContent sx={{ p: 0 }}>
-                        <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", mb: 1.5 }}>
-                          <Typography
-                            sx={{
-                              fontSize: 12,
-                              letterSpacing: "0.05em",
-                              textTransform: "uppercase",
-                              fontWeight: 500,
-                              color: qbPalette.textMuted,
-                            }}
-                          >
-                            {card.label}
-                          </Typography>
-                          <Box
-                            sx={{
-                              width: 32,
-                              height: 32,
-                              borderRadius: 2,
-                              display: "grid",
-                              placeItems: "center",
-                              backgroundColor: card.iconBg,
-                              fontSize: 16,
-                            }}
-                          >
-                            {card.icon}
-                          </Box>
-                        </Box>
-                        <Typography sx={{ fontSize: 26, fontWeight: 700, color: card.valueColor }}>{card.value}</Typography>
-                        <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, mt: 1 }}>
-                          <Typography sx={{ fontWeight: 700, color: trend.color, fontSize: 12, letterSpacing: 0.5 }}>
-                            {trend.arrow} {trend.text}
-                          </Typography>
-                          <Typography sx={{ color: qbPalette.textMuted, fontSize: 12 }}>{card.subtitle}</Typography>
-                        </Box>
-                      </CardContent>
-                    </Card>
-                  );
-                })}
+                      {card.label}
+                    </Typography>
+                    <Typography sx={{ fontSize: 24, fontWeight: 700, color: "text.primary" }}>{money(card.value)}</Typography>
+                    {card.trend ? (
+                      <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, mt: 1 }}>
+                        <Typography
+                          sx={{
+                            fontSize: 11,
+                            fontWeight: 700,
+                            color: card.trend.color,
+                            letterSpacing: 0.5,
+                          }}
+                        >
+                          {card.trend.arrow} {card.trend.pct.toFixed(1)}%
+                        </Typography>
+                        <Typography sx={{ color: "text.disabled", fontSize: 11 }}>vs last month</Typography>
+                      </Box>
+                    ) : null}
+                  </Paper>
+                ))}
               </Box>
 
-              <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: { xs: "1fr", md: "1fr 360px" } }}>
-                <Box sx={{ display: "grid", gap: 1.5 }}>
-                  <Paper sx={{ border: "1px solid", borderColor: qbPalette.cardBorder, p: 2, borderRadius: "12px", bgcolor: qbPalette.cardBg }}>
-                    <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1, flexWrap: "wrap", mb: 1.5 }}>
-                      <Typography sx={{ fontWeight: 700, color: qbPalette.textPrimary }}>Income vs Expenses</Typography>
-                      <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, fontSize: 12, color: qbPalette.textMuted }}>
-                        <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-                          <Box sx={{ width: 8, height: 8, borderRadius: "999px", backgroundColor: qbPalette.green }} />
-                          <Typography sx={{ fontSize: 12, color: qbPalette.textMuted }}>Income</Typography>
-                        </Box>
-                        <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-                          <Box sx={{ width: 8, height: 8, borderRadius: "999px", backgroundColor: qbPalette.red }} />
-                          <Typography sx={{ fontSize: 12, color: qbPalette.textMuted }}>Expenses</Typography>
-                        </Box>
+              <Box sx={{ display: "grid", gap: "12px", gridTemplateColumns: { xs: "1fr", md: "2fr 340px" }, alignItems: "start" }}>
+                <Box sx={{ display: "grid", gap: "12px" }}>
+                  <Paper
+                    sx={{
+                      border: "1px solid",
+                      borderColor: "divider",
+                      p: "16px 20px",
+                      borderRadius: "16px",
+                      bgcolor: "background.paper",
+                      overflow: "hidden",
+                    }}
+                  >
+                    <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1, flexWrap: "wrap" }}>
+                      <Box>
+                        <Typography sx={{ fontWeight: 600, color: "text.primary", fontSize: 14 }}>
+                          Rent Collection
+                        </Typography>
+                        <Typography sx={{ color: "text.secondary", fontSize: 12, mt: 0.25 }}>
+                          {dashboardRentCollectionPaidCount} of {dashboardRentCollectionCount} units collected · {money(dashboardRentCollectionOutstanding)} outstanding
+                        </Typography>
+                      </Box>
+                      <Box sx={{ display: "flex", gap: 0.75, alignItems: "center" }}>
+                        <Button
+                          size="small"
+                          onClick={() => setDashboardCollectionFilter("pending")}
+                            sx={{
+                              minWidth: "auto",
+                              p: "3px 10px",
+                              textTransform: "none",
+                              fontSize: 11,
+                              fontWeight: 600,
+                              lineHeight: 1,
+                              color: dashboardCollectionFilter === "pending" ? "#7C5CFC" : "text.secondary",
+                              border: "1px solid",
+                              borderColor: dashboardCollectionFilter === "pending" ? "rgba(124, 92, 252, 0.25)" : "divider",
+                              bgcolor: dashboardCollectionFilter === "pending" ? "rgba(124, 92, 252, 0.08)" : "transparent",
+                              borderRadius: 6,
+                            }}
+                        >
+                          Pending ({dashboardRentCollectionPendingCount})
+                        </Button>
+                        <Button
+                          size="small"
+                          onClick={() => setDashboardCollectionFilter("all")}
+                            sx={{
+                              minWidth: "auto",
+                              p: "3px 10px",
+                              textTransform: "none",
+                              fontSize: 11,
+                              fontWeight: 600,
+                              lineHeight: 1,
+                              color: dashboardCollectionFilter === "all" ? "#7C5CFC" : "text.secondary",
+                              border: "1px solid",
+                              borderColor: dashboardCollectionFilter === "all" ? "rgba(124, 92, 252, 0.25)" : "divider",
+                              bgcolor: dashboardCollectionFilter === "all" ? "rgba(124, 92, 252, 0.08)" : "transparent",
+                              borderRadius: 6,
+                            }}
+                        >
+                          All ({dashboardRentCollectionCount})
+                        </Button>
                       </Box>
                     </Box>
-                    {dashboardCashflowSeries.hasData ? (
-                      <Box sx={{ position: "relative", height: 260 }}>
-                        <Box sx={{ pl: 4, position: "relative", height: "100%" }}>
-                          <Box sx={{ position: "absolute", inset: 0 }}>
-                            {dashboardCashflowTicks.map((tick, tickIndex) => (
-                              <Box
-                                key={`${tick}-${tickIndex}`}
-                                sx={{
-                                  position: "absolute",
-                                  top: `${(tickIndex / (dashboardCashflowTicks.length - 1)) * 100}%`,
-                                  width: "calc(100% - 12px)",
-                                  borderTop: "1px dashed rgba(0,0,0,0.16)",
-                                  left: 0,
-                                }}
-                              >
-                                <Typography
-                                  sx={{
-                                    position: "absolute",
-                                    right: "100%",
-                                    transform: "translate(-8px, -50%)",
-                                    color: qbPalette.textMuted,
-                                    fontSize: 11,
-                                    whiteSpace: "nowrap",
-                                  }}
-                                >
-                                  {formatK(tick)}
-                                </Typography>
-                              </Box>
-                            ))}
-                          </Box>
-                          <Box
-                            sx={{
-                              position: "relative",
+                    <Box
+                      sx={{
+                        mt: 1.5,
+                        display: "grid",
+                        borderRadius: 0,
+                        overflow: "hidden",
+                        gridTemplateColumns: "2fr 0.5fr 1.3fr 0.9fr 0.7fr 0.7fr 0.9fr",
+                      }}
+                    >
+                      {["Property", "Unit", "Tenant", "Rent", "Status", "Last Paid", "Outstanding"].map((column) => (
+                        <Typography
+                          key={column}
+                          sx={{
+                            fontSize: 10,
+                            fontWeight: 600,
+                            textTransform: "uppercase",
+                            letterSpacing: "0.05em",
+                            color: "text.disabled",
+                            px: 2.5,
+                            py: 0.75,
+                            bgcolor: "action.hover",
+                            display: "flex",
+                            alignItems: "center",
+                          }}
+                        >
+                          {column}
+                        </Typography>
+                      ))}
+                    </Box>
+                     {dashboardDisplayRows.length === 0 && dashboardCollectionFilter === "pending" ? (
+                       <Box sx={{ py: 3, textAlign: "center" }}>
+                         <Typography sx={{ color: "success.main", fontWeight: 600, fontSize: 14 }}>All caught up</Typography>
+                         <Typography sx={{ color: "text.secondary", fontSize: 12, mt: 0.5 }}>
+                           Every unit has paid this month.
+                         </Typography>
+                       </Box>
+                     ) : (
+                       <>
+                         {dashboardDisplayRows.map((row) => (
+                           <Box
+                             key={row.id}
+                             sx={{
                               display: "grid",
-                              gridTemplateColumns: `repeat(${dashboardCashflowChartRows.length}, 1fr)`,
-                              alignItems: "end",
-                              height: "100%",
-                              gap: 1.5,
+                              gridTemplateColumns: "2fr 0.5fr 1.3fr 0.9fr 0.7fr 0.7fr 0.9fr",
+                              alignItems: "center",
+                              px: 2.5,
+                              py: 1,
+                              gap: 1,
+                              borderBottom: "1px solid",
+                              borderColor: "divider",
+                              "&:hover": { bgcolor: "action.hover" },
                             }}
                           >
-                            {dashboardCashflowChartRows.map((row) => {
-                              const incomeHeight = dashboardCashflowMax ? (parseNumber(row.income) / dashboardCashflowMax) * 100 : 0;
-                              const expenseHeight = dashboardCashflowMax ? (parseNumber(row.expenses) / dashboardCashflowMax) * 100 : 0;
-                              return (
-                                <Box key={row.key} sx={{ display: "grid", justifyItems: "center", gap: 1 }}>
-                                  <Box sx={{ display: "flex", alignItems: "flex-end", gap: "3px", minHeight: 120 }}>
-                                    <Box sx={{ width: 24, height: `${incomeHeight}%`, borderRadius: "4px 4px 0 0", bgcolor: qbPalette.green }} />
-                                    <Box sx={{ width: 24, height: `${expenseHeight}%`, borderRadius: "4px 4px 0 0", bgcolor: qbPalette.red }} />
-                                  </Box>
-                                  <Typography sx={{ textAlign: "center", fontSize: 11, color: qbPalette.textMuted }}>{row.month}</Typography>
-                                </Box>
-                              );
-                            })}
-                          </Box>
-                        </Box>
-                      </Box>
-                    ) : (
-                      <Typography sx={{ color: qbPalette.textMuted }}>No income or expense activity in the last 6 months</Typography>
-                    )}
-                  </Paper>
-                  <Paper sx={{ border: "1px solid", borderColor: qbPalette.cardBorder, p: 1.5, borderRadius: "12px", bgcolor: qbPalette.cardBg }}>
-                    <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1, mb: 1 }}>
-                      <Typography sx={{ fontWeight: 700, color: qbPalette.textPrimary }}>Recent Transactions</Typography>
-                      <Link
-                        component="button"
-                        onClick={() => setTab(1)}
-                        sx={{ color: qbPalette.accentPurple, fontWeight: 600, fontSize: 13, textDecoration: "none" }}
-                      >
-                        View All →
-                      </Link>
-                    </Box>
-                    {recentDashboardTransactions.length === 0 ? (
-                      <Typography sx={{ color: qbPalette.textMuted }}>No transactions found</Typography>
-                    ) : (
-                      <Box sx={{ display: "grid" }}>
-                        {recentDashboardTransactions.map((entry) => {
-                          const statusStyle = statusColor(entry.status);
-                          return (
-                            <Box
-                              key={entry.id}
-                              sx={{
-                                display: "grid",
-                                gridTemplateColumns: "72px 1fr auto auto",
-                                alignItems: "center",
-                                gap: 1.5,
-                                py: 1,
-                                borderBottom: "1px solid rgba(229, 233, 240, 0.7)",
+                             <Typography
+                               sx={{
+                                 fontSize: 12,
+                                 fontWeight: 500,
+                                 color: "text.primary",
+                                 overflow: "hidden",
+                                textOverflow: "ellipsis",
+                                whiteSpace: "nowrap",
                               }}
+                              title={row.propertyName}
                             >
-                              <Typography sx={{ color: qbPalette.textMuted, fontSize: 12, width: 72 }}>{entry.date}</Typography>
-                              <Typography
-                                sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: qbPalette.textPrimary }}
-                              >
-                                {entry.memo}
-                              </Typography>
-                              <Typography
-                                align="right"
+                              {row.propertyName}
+                            </Typography>
+                            <Typography
+                               sx={{ fontSize: 12, color: "text.secondary", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                               title={row.unit}
+                             >
+                               {row.unit}
+                             </Typography>
+                             <Typography
                                 sx={{
-                                  fontFamily: "monospace",
-                                  fontVariantNumeric: "tabular-nums",
-                                  fontWeight: 600,
-                                  whiteSpace: "nowrap",
-                                  color: entry.amount >= 0 ? qbPalette.green : qbPalette.red,
-                                }}
-                              >
-                                {money(entry.amount)}
-                              </Typography>
-                              <Chip
-                                size="small"
-                                label={entry.status}
-                                sx={{ ...statusStyle, borderRadius: "999px", textTransform: "capitalize", fontWeight: 600 }}
-                              />
-                            </Box>
-                          );
-                        })}
-                      </Box>
-                    )}
-                  </Paper>
-                </Box>
-                <Box sx={{ display: "grid", gap: 1.5 }}>
-                  <Paper sx={{ border: "1px solid", borderColor: qbPalette.cardBorder, p: 1.75, borderRadius: "12px", bgcolor: qbPalette.cardBg }}>
-                    <Typography sx={{ fontWeight: 700, color: qbPalette.textPrimary }}>Rent Collection</Typography>
-                    <Box sx={{ display: "grid", justifyItems: "center", mt: 1.5, mb: 1.5 }}>
-                      {(() => {
-                        const rate = Math.max(0, Math.min(100, summaryCollectionRate));
-                        const strokeWidth = 10;
-                        const radius = 46;
-                        const circumference = 2 * Math.PI * radius;
-                        const dashOffset = circumference * (1 - rate / 100);
-                        const collectionColor =
-                          rate >= 90 ? qbPalette.green : rate >= 70 ? qbPalette.amber : qbPalette.red;
-                        return (
-                          <Box sx={{ width: 110, height: 110 }}>
-                            <Box sx={{ position: "relative", width: 110, height: 110 }}>
-                              <svg width="110" height="110" viewBox="0 0 110 110">
-                                <g transform="translate(55 55)">
-                                  <circle cx="0" cy="0" r={radius} fill="none" stroke={qbPalette.cardBorder} strokeWidth={strokeWidth} />
-                                  <circle
-                                    cx="0"
-                                    cy="0"
-                                    r={radius}
-                                    fill="none"
-                                    stroke={collectionColor}
-                                    strokeWidth={strokeWidth}
-                                    strokeLinecap="round"
-                                    strokeDasharray={`${circumference - dashOffset} ${dashOffset}`}
-                                    transform="rotate(-90)"
-                                  />
-                                </g>
-                              </svg>
-                              <Box sx={{ position: "absolute", inset: 0, display: "grid", placeItems: "center" }}>
-                                <Box sx={{ textAlign: "center", lineHeight: 1 }}>
-                                  <Typography sx={{ fontWeight: 700, color: qbPalette.textPrimary }}>{rate.toFixed(0)}%</Typography>
-                                  <Typography sx={{ mt: 0.3, color: qbPalette.textMuted, fontSize: 11 }}>collected</Typography>
-                                </Box>
-                              </Box>
-                            </Box>
-                          </Box>
-                        );
-                      })()}
-                    </Box>
-                    <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 1 }}>
-                      <Box sx={{ textAlign: "center" }}>
-                        <Typography sx={{ color: qbPalette.textMuted, fontSize: 11 }}>Expected</Typography>
-                        <Typography sx={{ color: qbPalette.blue, fontWeight: 600 }}>{money(summaryExpectedMonthlyRent)}</Typography>
-                      </Box>
-                      <Box sx={{ textAlign: "center" }}>
-                        <Typography sx={{ color: qbPalette.textMuted, fontSize: 11 }}>Collected</Typography>
-                        <Typography sx={{ color: qbPalette.green, fontWeight: 600 }}>{money(summaryPaidThisMonth)}</Typography>
-                      </Box>
-                      <Box sx={{ textAlign: "center" }}>
-                        <Typography sx={{ color: qbPalette.textMuted, fontSize: 11 }}>Remaining</Typography>
-                        <Typography sx={{ color: qbPalette.red, fontWeight: 600 }}>{money(summaryRemainingRent)}</Typography>
-                      </Box>
-                    </Box>
-                  </Paper>
-                  <Paper sx={{ border: "1px solid", borderColor: qbPalette.cardBorder, p: 1.5, borderRadius: "12px", bgcolor: qbPalette.cardBg }}>
-                    <Typography sx={{ mb: 1.2, fontWeight: 700, color: qbPalette.textPrimary }}>Accounts Receivable Aging</Typography>
-                    {totalReceivableOutstanding <= 0 ? (
-                      <Typography sx={{ color: qbPalette.textMuted }}>No outstanding receivables</Typography>
-                    ) : (
-                      <>
-                        <Box sx={{ display: "flex", height: 6, borderRadius: "999px", overflow: "hidden", mb: 1.5 }}>
-                          {receivableAging.map((row) => {
-                            const pct = totalReceivableOutstanding ? (parseNumber(row.value) / totalReceivableOutstanding) * 100 : 0;
-                            return <Box key={row.label} sx={{ width: `${pct}%`, backgroundColor: row.color, minWidth: 4 }} />;
-                          })}
-                        </Box>
-                        <Box sx={{ display: "grid" }}>
-                          {receivableAging.map((row) => (
-                            <Box
-                              key={row.label}
+                                  fontSize: 12,
+                                  fontWeight: 500,
+                                  color: "text.primary",
+                                  overflow: "hidden",
+                                 textOverflow: "ellipsis",
+                                 whiteSpace: "nowrap",
+                               }}
+                               title={row.tenant}
+                             >
+                               {row.tenant}
+                             </Typography>
+                             <Typography sx={{ fontSize: 12, fontWeight: 500, fontVariantNumeric: "tabular-nums" }}>{money(row.monthlyRent)}</Typography>
+                          <Chip
+                            size="small"
+                            label={row.statusText}
+                            sx={{
+                              backgroundColor: row.statusStyle.bg,
+                              color: row.statusStyle.color,
+                              borderRadius: "999px",
+                              fontSize: 10,
+                              fontWeight: 600,
+                              px: 0,
+                              height: "auto",
+                              "& .MuiChip-label": {
+                                px: "8px",
+                                py: "2px",
+                              },
+                              }}
+                            />
+                            <Typography
                               sx={{
-                                display: "flex",
-                                alignItems: "center",
-                                justifyContent: "space-between",
-                                py: 1,
-                                borderBottom: "1px solid rgba(229, 233, 240, 0.7)",
-                                gap: 1,
+                                fontSize: 12,
+                                color: "text.disabled",
+                                fontStyle: row.hasNoPayments || !row.lastDateText ? "italic" : "normal",
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
+                                whiteSpace: "nowrap",
+                              }}
+                              title={row.lastDateText}
+                            >
+                              {row.lastDateText || "No payments"}
+                            </Typography>
+                             <Typography
+                               align="right"
+                               sx={{
+                                 fontSize: 12,
+                                 fontWeight: row.outstandingAmount > 0 ? 500 : 400,
+                                 fontVariantNumeric: "tabular-nums",
+                                 color: "text.primary",
                               }}
                             >
-                              <Box sx={{ display: "flex", alignItems: "center", gap: 0.8 }}>
-                                <Box sx={{ width: 8, height: 8, borderRadius: "999px", backgroundColor: row.color }} />
-                                <Typography sx={{ color: qbPalette.textPrimary, fontSize: 12 }}>{row.label}</Typography>
-                              </Box>
-                              <Typography sx={{ color: qbPalette.textPrimary, fontFamily: "monospace", fontWeight: 600 }}>
-                                {money(row.value)}
-                              </Typography>
-                            </Box>
-                          ))}
-                        </Box>
+                              {row.outstandingAmount > 0 ? money(row.outstandingAmount) : "—"}
+                            </Typography>
+                          </Box>
+                        ))}
                       </>
                     )}
-                  </Paper>
-                  <Paper sx={{ border: "1px solid", borderColor: qbPalette.cardBorder, p: 1.5, borderRadius: "12px", bgcolor: qbPalette.cardBg }}>
-                    <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", mb: 1 }}>
-                      <Typography sx={{ fontWeight: 700, color: qbPalette.textPrimary }}>Account Balances</Typography>
-                      <Link
-                        component="button"
-                        onClick={() => setTab(2)}
-                        sx={{ color: qbPalette.accentPurple, fontWeight: 600, fontSize: 13, textDecoration: "none" }}
+                    <Box
+                      sx={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                          mt: 1.2,
+                          pt: 1.2,
+                          borderTop: "1px solid",
+                          borderColor: "divider",
+                        }}
                       >
-                        View All →
-                      </Link>
+                        <Typography sx={{ color: "text.secondary", fontSize: 12 }}>
+                          {dashboardRentCollectionPaidCount} of {dashboardRentCollectionCount} units collected
+                        </Typography>
+                        <Typography sx={{ color: "text.secondary", fontSize: 12 }}>
+                          Total Outstanding: <Typography component="span" sx={{ color: "text.primary", fontWeight: 600 }}>{money(dashboardRentCollectionOutstanding)}</Typography>
+                        </Typography>
+                      </Box>
+                    </Paper>
+
+                    <Paper
+                      sx={{
+                        border: "1px solid",
+                        borderColor: "divider",
+                        p: "16px 20px",
+                        borderRadius: "16px",
+                        bgcolor: "background.paper",
+                        overflow: "hidden",
+                      }}
+                    >
+                     <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", mb: 1 }}>
+                       <Typography sx={{ fontWeight: 600, color: "text.primary", fontSize: 14 }}>Recent Activity</Typography>
+                       <Button
+                         size="small"
+                         variant="text"
+                         onClick={() => setTab(1)}
+                         sx={{
+                           textTransform: "none",
+                           color: "#7C5CFC",
+                           fontSize: 12,
+                           fontWeight: 500,
+                           p: 0,
+                           minWidth: "auto",
+                           textDecoration: "none",
+                         }}
+                       >
+                         View All →
+                       </Button>
+                     </Box>
+                    <Box
+                      sx={{
+                        display: "grid",
+                        borderRadius: 0,
+                        overflow: "hidden",
+                        backgroundColor: "background.paper",
+                        gridTemplateColumns: "0.7fr 2.5fr 1fr 0.6fr",
+                      }}
+                    >
+                      {["Date", "Description", "Amount", "Status"].map((column) => (
+                        <Typography
+                          key={column}
+                          sx={{
+                            fontSize: 10,
+                            fontWeight: 600,
+                            textTransform: "uppercase",
+                            letterSpacing: "0.05em",
+                            color: "text.disabled",
+                            px: 2.5,
+                            py: 0.75,
+                            bgcolor: "action.hover",
+                            display: "flex",
+                            alignItems: "center",
+                          }}
+                        >
+                          {column}
+                        </Typography>
+                      ))}
                     </Box>
-                    {topAccountBalances.length === 0 ? (
-                      <Typography sx={{ color: qbPalette.textMuted }}>No account activity yet</Typography>
+                    {recentDashboardTransactions.slice(0, 5).map((entry) => {
+                      const status = String(entry.status || "draft").toLowerCase();
+                      const activityStatusStyle =
+                        status === "posted"
+                          ? { bg: "rgba(39,202,64,0.15)", color: "#27ca40" }
+                          : status === "voided"
+                          ? { bg: "rgba(239,68,68,0.15)", color: "#ef4444" }
+                          : { bg: "rgba(156,163,175,0.15)", color: "#9ca3af" };
+                      return (
+                        <Box
+                          key={entry.id}
+                          sx={{
+                            display: "grid",
+                            gridTemplateColumns: "0.7fr 2.5fr 1fr 0.6fr",
+                            alignItems: "center",
+                            gap: 1,
+                            px: 2.5,
+                            py: 1,
+                            borderBottom: "1px solid",
+                            borderColor: "divider",
+                            "&:hover": { bgcolor: "action.hover" },
+                          }}
+                        >
+                           <Typography sx={{ color: "text.secondary", fontSize: 12, width: 72 }}>{entry.date}</Typography>
+                          <Typography
+                            sx={{
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                              color: "text.primary",
+                               fontSize: 12,
+                            }}
+                            title={entry.memo || entry.description}
+                          >
+                            {entry.memo || entry.description || "-"}
+                          </Typography>
+                          <Typography
+                            align="right"
+                           sx={{
+                             fontSize: 12,
+                             fontWeight: 500,
+                             fontVariantNumeric: "tabular-nums",
+                             whiteSpace: "nowrap",
+                             color: "text.primary",
+                          }}
+                          >
+                            {money(entry.amount)}
+                          </Typography>
+                          <Chip
+                            size="small"
+                            label={status}
+                            sx={{
+                              backgroundColor: activityStatusStyle.bg,
+                              color: activityStatusStyle.color,
+                              borderRadius: "999px",
+                              fontSize: 10,
+                              fontWeight: 600,
+                              px: 0,
+                              height: "auto",
+                              "& .MuiChip-label": {
+                                px: "8px",
+                                py: "2px",
+                              },
+                            }}
+                          />
+                        </Box>
+                      );
+                    })}
+                  </Paper>
+                </Box>
+
+                 <Box sx={{ display: "grid", gap: "12px", alignSelf: "start" }}>
+                  <Paper
+                    sx={{
+                      border: "1px solid",
+                      borderColor: "divider",
+                      p: "16px 20px",
+                      borderRadius: "16px",
+                      bgcolor: "background.paper",
+                      overflow: "hidden",
+                    }}
+                  >
+                    <Typography sx={{ color: "text.primary", fontWeight: 600, fontSize: 13, mb: 1 }}>Bank Accounts</Typography>
+                    {/* TODO: Wire bank account rows from dashboard payload when available. */}
+                    {!dashboardHasBankAccounts ? (
+                      <>
+                        <Typography sx={{ color: "text.secondary", fontSize: 12, mb: 1.5, textAlign: "center" }}>
+                          Connect a bank account to import transactions and reconcile your books.
+                        </Typography>
+                        <Button
+                          variant="contained"
+                          size="small"
+                          onClick={() => navigate("/banking")}
+                          sx={{
+                            display: "block",
+                            mx: "auto",
+                            textTransform: "none",
+                            bgcolor: "#7C5CFC",
+                            color: "#fff",
+                            borderRadius: "8px",
+                            fontSize: 12,
+                            fontWeight: 600,
+                            p: "8px 20px",
+                            "&:hover": { bgcolor: "#6d47f0" },
+                          }}
+                        >
+                          Connect Bank Account
+                        </Button>
+                      </>
                     ) : (
-                      <Box sx={{ display: "grid" }}>
-                        {topAccountBalances.map((row) => {
-                          const typeStyle = accountTypeBadgeStyle(row.type);
-                          return (
-                            <Box
-                              key={row.id}
-                              sx={{
-                                display: "grid",
-                                gridTemplateColumns: "1fr auto auto",
-                                alignItems: "center",
-                                gap: 1,
-                                py: 1,
-                                borderBottom: "1px solid rgba(229, 233, 240, 0.7)",
-                              }}
-                            >
-                              <Box>
-                                {row.accountCode ? (
-                                  <Typography sx={{ color: qbPalette.textFaint, fontSize: 11 }}>{row.accountCode}</Typography>
-                                ) : null}
-                                <Typography sx={{ color: qbPalette.textPrimary, fontWeight: 600 }}>{row.name}</Typography>
-                              </Box>
-                              <Chip
-                                size="small"
-                                label={String(row.type || "").toUpperCase()}
-                                sx={{ textTransform: "uppercase", borderRadius: "999px", ...typeStyle, fontSize: 11 }}
-                              />
-                              <Typography
-                                align="right"
-                                sx={{
-                                  fontFamily: "monospace",
-                                  fontVariantNumeric: "tabular-nums",
-                                  fontWeight: 600,
-                                  color: row.balance < 0 ? qbPalette.red : qbPalette.textPrimary,
-                                  whiteSpace: "nowrap",
-                                }}
-                              >
-                                {money(row.balance)}
+                      <>
+                        {dashboardBankAccounts.map((account) => (
+                          <Box
+                            key={account.id || account.name || account.account_id}
+                            sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 1 }}
+                          >
+                            <Box>
+                              <Typography sx={{ fontSize: 13, fontWeight: 500 }}>{account.name}</Typography>
+                              <Typography sx={{ fontSize: 12, color: "text.secondary" }}>
+                                ••••{account.mask ? account.mask.slice(-4) : ""}
+                              </Typography>
+                              <Typography sx={{ fontSize: 12, color: "text.disabled" }}>
+                                Last synced {account.lastSync || account.last_synced || "—"}
                               </Typography>
                             </Box>
-                          );
-                        })}
+                            <Chip
+                              size="small"
+                              label={`${account.reviewCount || 0} to review`}
+                              sx={{
+                                backgroundColor: "rgba(124, 92, 252, 0.15)",
+                                color: "#7C5CFC",
+                                borderRadius: "999px",
+                                fontSize: 10,
+                                fontWeight: 600,
+                                px: 0,
+                                "& .MuiChip-label": { px: "8px", py: "2px" },
+                              }}
+                            />
+                          </Box>
+                        ))}
+                        <Box sx={{ mt: 2 }}>
+                          <Button
+                            size="small"
+                            onClick={() => navigate("/banking")}
+                            sx={{
+                              textTransform: "none",
+                              color: "#7C5CFC",
+                              fontSize: 12,
+                              fontWeight: 500,
+                              p: 0,
+                              minWidth: "auto",
+                              textDecoration: "none",
+                            }}
+                          >
+                            Go to Banking →
+                          </Button>
                       </Box>
-                    )}
+                        </>
+                      )}
                   </Paper>
                 </Box>
               </Box>
@@ -4079,63 +4417,59 @@ const nonHeaderCategoryAccounts = useMemo(
               display: "flex",
               justifyContent: "space-between",
               alignItems: "center",
-              mb: 2,
+              mb: 1.5,
               flexWrap: "wrap",
-              gap: 2,
+              gap: 1.5,
             }}
           >
-            <Box sx={{ display: "flex", gap: 1.5, flexWrap: "wrap" }}>
-                <Button
-                  variant="contained"
-                  size="small"
-                  startIcon={<Add />}
-                  sx={{ backgroundColor: "#7C5CFC", textTransform: "none", borderRadius: "8px", "&:hover": { backgroundColor: "#6B4FD8" } }}
-                  onClick={openIncomeDialog}
-                >
-                  Record Income
-                </Button>
-                <Button
-                  variant="contained"
-                  size="small"
-                  startIcon={<Remove />}
-                  sx={{ backgroundColor: "#7C5CFC", textTransform: "none", borderRadius: "8px", "&:hover": { backgroundColor: "#6B4FD8" } }}
-                  onClick={openExpenseDialog}
-                >
-                  Record Expense
-                </Button>
-                <Button
-                  variant="contained"
-                  size="small"
-                  startIcon={<Add />}
-                  sx={{ backgroundColor: "#7C5CFC", textTransform: "none", borderRadius: "8px", "&:hover": { backgroundColor: "#6B4FD8" } }}
-                  onClick={openDistributionDialog}
-                >
-                  Record Distribution
-                </Button>
+            <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
               <Button
-                variant="outlined"
+                variant="contained"
                 size="small"
-                startIcon={<Upload />}
-                sx={{ textTransform: "none", borderRadius: "8px", borderColor: "divider", color: "text.secondary" }}
-                onClick={startImportDialog}
+                startIcon={<Add />}
+                onClick={openIncomeDialog}
+                sx={{
+                  backgroundColor: "#7C5CFC",
+                  textTransform: "none",
+                  borderRadius: "8px",
+                  fontSize: 12,
+                  fontWeight: 600,
+                  "&:hover": { backgroundColor: "#6B4FD8" },
+                }}
               >
-                Import
+                Record Income
               </Button>
               <Button
                 variant="outlined"
                 size="small"
-                startIcon={<Rule />}
-                sx={{ textTransform: "none", borderRadius: "8px", borderColor: "divider", color: "text.secondary" }}
-                onClick={handleManageRules}
+                startIcon={<Remove />}
+                onClick={openExpenseDialog}
+                sx={{
+                  textTransform: "none",
+                  borderRadius: "8px",
+                  borderColor: "divider",
+                  color: "text.secondary",
+                  fontSize: 12,
+                  fontWeight: 500,
+                  "&:hover": { borderColor: "text.secondary" },
+                }}
               >
-                Rules
+                Record Expense
               </Button>
               <Button
                 variant="outlined"
                 size="small"
                 onClick={openTransferDialog}
                 startIcon={<SwapHoriz />}
-                sx={{ textTransform: "none", borderRadius: "8px", borderColor: "divider", color: "text.secondary" }}
+                sx={{
+                  textTransform: "none",
+                  borderRadius: "8px",
+                  borderColor: "divider",
+                  color: "text.secondary",
+                  fontSize: 12,
+                  fontWeight: 500,
+                  "&:hover": { borderColor: "text.secondary" },
+                }}
               >
                 Transfer
               </Button>
@@ -4144,20 +4478,38 @@ const nonHeaderCategoryAccounts = useMemo(
               <Button
                 variant="outlined"
                 size="small"
-                startIcon={<PostAdd />}
-                sx={{ textTransform: "none", borderRadius: "8px", borderColor: "divider", color: "text.secondary" }}
-                onClick={openJournalDialog}
+                startIcon={<Upload />}
+                onClick={startImportDialog}
+                sx={{
+                  textTransform: "none",
+                  borderRadius: "8px",
+                  borderColor: "divider",
+                  color: "text.secondary",
+                  fontSize: 12,
+                  fontWeight: 500,
+                  "&:hover": { borderColor: "text.secondary" },
+                }}
               >
-                Journal Entry
+                <Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>
+                  Import
+                </Box>
               </Button>
               <Button
                 variant="outlined"
                 size="small"
-                startIcon={<Refresh />}
-                sx={{ textTransform: "none", borderRadius: "8px", borderColor: "divider", color: "text.secondary", fontSize: "0.8rem" }}
-                onClick={handleRefreshTransactions}
+                startIcon={<PostAdd />}
+                sx={{
+                  textTransform: "none",
+                  borderRadius: "8px",
+                  borderColor: "divider",
+                  color: "text.secondary",
+                  fontSize: 12,
+                  fontWeight: 500,
+                  "&:hover": { borderColor: "text.secondary" },
+                }}
+                onClick={openJournalDialog}
               >
-                Refresh
+                Journal Entry
               </Button>
               <IconButton size="small" onClick={handleMoreMenu} sx={{ color: "text.secondary" }}>
                 <MoreVert />
@@ -4169,15 +4521,8 @@ const nonHeaderCategoryAccounts = useMemo(
             <MenuItem onClick={handleRecurring}>Recurring Transactions</MenuItem>
             <MenuItem onClick={handleReconcile}>Reconcile</MenuItem>
           </Menu>
-          <Box
-            sx={{
-              display: "grid",
-              gap: 1,
-              gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)", md: "repeat(4, 1fr)" },
-              mb: 1.5,
-            }}
-          >
-            <FormControl size="small" sx={{ minWidth: 170 }}>
+          <Box sx={{ display: "grid", gap: 1, gridTemplateColumns: "repeat(5, 1fr)", mb: 1.5 }}>
+            <FormControl size="small" sx={{ minWidth: 140 }}>
               <InputLabel>Source</InputLabel>
               <Select
                 value={txFilters.source_type}
@@ -4195,7 +4540,7 @@ const nonHeaderCategoryAccounts = useMemo(
                 <MenuItem value="deposit">deposit</MenuItem>
               </Select>
             </FormControl>
-            <FormControl size="small" sx={{ minWidth: 200 }}>
+            <FormControl size="small" sx={{ minWidth: 140 }}>
               <InputLabel>Property</InputLabel>
               <Select
                 value={txFilters.property_id}
@@ -4241,120 +4586,9 @@ const nonHeaderCategoryAccounts = useMemo(
               </Select>
             </FormControl>
           </Box>
-          <Box sx={{ mb: 1.2 }}>
-            <Box
-              sx={{
-                mb: 1,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                flexWrap: "wrap",
-                gap: 1,
-              }}
-            >
-              <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-                <IconButton
-                  size="small"
-                  onClick={() => setShowRecurringSection((prev) => !prev)}
-                  sx={{ color: "text.secondary" }}
-                >
-                  {showRecurringSection ? <ExpandLess /> : <ExpandMore />}
-                </IconButton>
-                <Typography sx={{ fontWeight: 700 }}>Recurring Transactions</Typography>
-              </Box>
-              <Button
-                size="small"
-                variant="contained"
-                sx={{ backgroundColor: "#7C5CFC", textTransform: "none", borderRadius: "8px", "&:hover": { backgroundColor: "#6B4FD8" } }}
-                onClick={openRecurringCreateForm}
-                startIcon={<Add />}
-              >
-                + New Recurring
-              </Button>
-            </Box>
-            <Collapse in={showRecurringSection} timeout="auto">
-              <Paper variant="outlined" sx={{ overflowX: "auto" }}>
-                <TableContainer>
-                  <Table size="small">
-                    <TableHead>
-                      <TableRow>
-                        <TableCell sx={headerCellStyle}>Name</TableCell>
-                        <TableCell sx={headerCellStyle}>Amount</TableCell>
-                        <TableCell sx={headerCellStyle}>Frequency</TableCell>
-                        <TableCell sx={headerCellStyle}>Account</TableCell>
-                        <TableCell sx={headerCellStyle}>Next Run Date</TableCell>
-                        <TableCell sx={headerCellStyle}>Last Run</TableCell>
-                        <TableCell sx={headerCellStyle}>Status</TableCell>
-                        <TableCell sx={headerCellStyle} align="right">
-                          Actions
-                        </TableCell>
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {parseList(recurringTemplates).length === 0 ? (
-                        <TableRow>
-                          <TableCell colSpan={8} sx={{ textAlign: "center", color: "text.secondary" }}>
-                            No recurring transactions configured.
-                          </TableCell>
-                        </TableRow>
-                      ) : null}
-                      {parseList(recurringTemplates).map((template) => {
-                        const isDue = recurringIsDue(template.next_run_date, recurringToday);
-                        return (
-                          <TableRow key={template.id} hover>
-                            <TableCell>{template.name || template.description || "-"}</TableCell>
-                            <TableCell align="right">{money(template.amount)}</TableCell>
-                            <TableCell>{recurringFrequencyLabels[template.frequency] || template.frequency || "-"}</TableCell>
-                            <TableCell>
-                              {recurringAccountLabel(template.debit_account)} / {recurringAccountLabel(template.credit_account)}
-                            </TableCell>
-                            <TableCell sx={{ color: template.next_run_date ? "text.primary" : "text.secondary" }}>
-                              {template.next_run_date ? formatDisplayDate(template.next_run_date) : "-"}
-                            </TableCell>
-                            <TableCell sx={{ color: template.last_run_date ? "text.primary" : "text.secondary" }}>
-                              {template.last_run_date ? formatDisplayDate(template.last_run_date) : "-"}
-                            </TableCell>
-                            <TableCell>
-                              <Chip
-                                size="small"
-                                label={template.is_active ? "Active" : "Inactive"}
-                                color={template.is_active ? "success" : "default"}
-                              />
-                            </TableCell>
-                            <TableCell align="right">
-                                <Button
-                                  size="small"
-                                  onClick={() => runRecurringNow(template)}
-                                  disabled={recurringLoading}
-                                >
-                                  Run Now
-                                </Button>
-                              <Button size="small" onClick={() => runRecurringPreview(template)} disabled={recurringLoading}>
-                                Preview
-                              </Button>
-                              <Button size="small" onClick={() => openRecurringEditForm(template)} disabled={recurringLoading}>
-                                Edit
-                              </Button>
-                              <Button
-                                size="small"
-                                color="error"
-                                onClick={() => openRecurringDeleteConfirm(template)}
-                                disabled={recurringLoading}
-                              >
-                                Delete
-                              </Button>
-                            </TableCell>
-                          </TableRow>
-                        );
-                      })}
-                    </TableBody>
-                  </Table>
-                </TableContainer>
-              </Paper>
-            </Collapse>
-          </Box>
 
-          <Paper>
+          <Box sx={{ display: "flex", flexDirection: "column" }}>
+            <Paper sx={{ mb: 2, overflowX: "auto" }}>
             <TableContainer sx={{ overflowX: "auto" }}>
               <Table size="small">
                 <TableHead>
@@ -4514,7 +4748,162 @@ const nonHeaderCategoryAccounts = useMemo(
               </Table>
             </TableContainer>
           </Paper>
+          <Box>
+            <Box
+              onClick={() => setShowRecurringSection((prev) => !prev)}
+              sx={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                p: "8px 16px",
+                cursor: "pointer",
+                borderRadius: "8px",
+                bgcolor: (theme) => (theme.palette.mode === "dark" ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.02)"),
+                border: "1px solid",
+                borderColor: "divider",
+                "&:hover": {
+                  bgcolor: (theme) => (theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)"),
+                },
+              }}
+            >
+              <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                {showRecurringSection ? <ExpandMore /> : <ChevronRight />}
+                <Typography sx={{ fontWeight: 700 }}>Recurring Transactions</Typography>
+                <Chip size="small" label={parseList(recurringTemplates).length} sx={{ height: 20, fontSize: 11 }} />
+              </Box>
+              <Box sx={{ display: "flex", gap: 1 }} onClick={(event) => event.stopPropagation()}>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={<Add />}
+                  onClick={openRecurringCreateForm}
+                  sx={{
+                    textTransform: "none",
+                    borderRadius: "8px",
+                    borderColor: "divider",
+                    color: "text.secondary",
+                    fontSize: 12,
+                    fontWeight: 500,
+                    "&:hover": { borderColor: "text.secondary" },
+                  }}
+                >
+                  + New Recurring
+                </Button>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  onClick={runAllDueRecurring}
+                  disabled={recurringLoading}
+                  sx={{
+                    textTransform: "none",
+                    borderRadius: "8px",
+                    borderColor: "divider",
+                    color: "text.secondary",
+                    fontSize: 12,
+                    fontWeight: 500,
+                    "&:hover": { borderColor: "text.secondary" },
+                  }}
+                >
+                  Run All Due
+                </Button>
+              </Box>
+            </Box>
+            <Collapse in={showRecurringSection} timeout="auto">
+              <Paper variant="outlined" sx={{ overflowX: "auto", mt: 1 }}>
+                <TableContainer>
+                  <Table size="small">
+                    <TableHead>
+                      <TableRow>
+                        <TableCell sx={headerCellStyle}>Name</TableCell>
+                        <TableCell sx={headerCellStyle}>Amount</TableCell>
+                        <TableCell sx={headerCellStyle}>Frequency</TableCell>
+                        <TableCell sx={headerCellStyle}>Account</TableCell>
+                        <TableCell sx={headerCellStyle}>Next Run Date</TableCell>
+                        <TableCell sx={headerCellStyle}>Last Run</TableCell>
+                        <TableCell sx={headerCellStyle}>Status</TableCell>
+                        <TableCell sx={headerCellStyle} align="right">
+                          Actions
+                        </TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {parseList(recurringTemplates).length === 0 ? (
+                        <TableRow>
+                          <TableCell colSpan={8} sx={{ textAlign: "center", color: "text.secondary" }}>
+                            No recurring transactions configured.
+                          </TableCell>
+                        </TableRow>
+                      ) : null}
+                      {parseList(recurringTemplates).map((template) => {
+                        const debitLabel = recurringAccountLabel(template.debit_account?.id || template.debit_account);
+                        const creditLabel = recurringAccountLabel(template.credit_account?.id || template.credit_account);
+                        return (
+                          <TableRow key={template.id} hover>
+                            <TableCell>{template.name || template.description || "-"}</TableCell>
+                            <TableCell align="right">{money(template.amount)}</TableCell>
+                            <TableCell>{recurringFrequencyLabels[template.frequency] || template.frequency || "-"}</TableCell>
+                            <TableCell>
+                              {debitLabel === "-" ? (creditLabel === "-" ? "-" : creditLabel) : `${debitLabel} / ${creditLabel}`}
+                            </TableCell>
+                            <TableCell sx={{ color: template.next_run_date ? "text.primary" : "text.secondary" }}>
+                              {template.next_run_date ? formatDisplayDate(template.next_run_date) : "-"}
+                            </TableCell>
+                            <TableCell sx={{ color: template.last_run_date ? "text.primary" : "text.secondary" }}>
+                              {template.last_run_date ? formatDisplayDate(template.last_run_date) : "-"}
+                            </TableCell>
+                            <TableCell>
+                              <Chip
+                                size="small"
+                                label={template.is_active ? "Active" : "Inactive"}
+                                color={template.is_active ? "success" : "default"}
+                              />
+                            </TableCell>
+                            <TableCell align="right">
+                              <Button
+                                size="small"
+                                onClick={() => runRecurringNow(template)}
+                                disabled={recurringLoading}
+                                sx={{ fontSize: 11, textTransform: "none" }}
+                              >
+                                Run Now
+                              </Button>
+                              <Button
+                                size="small"
+                                onClick={() => runRecurringPreview(template)}
+                                disabled={recurringLoading}
+                                sx={{ fontSize: 11, textTransform: "none" }}
+                              >
+                                Preview
+                              </Button>
+                              <Button
+                                size="small"
+                                onClick={() => openRecurringEditForm(template)}
+                                disabled={recurringLoading}
+                                sx={{ fontSize: 11, textTransform: "none" }}
+                              >
+                                Edit
+                              </Button>
+                              <Button
+                                size="small"
+                                color="error"
+                                onClick={() => openRecurringDeleteConfirm(template)}
+                                disabled={recurringLoading}
+                                sx={{ fontSize: 11, textTransform: "none" }}
+                              >
+                                Delete
+                              </Button>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            </Paper>
+          </Collapse>
+         </Box>
         </Box>
+      </Box>
       ) : null}
 
       {!loading && tab === 2 ? (
@@ -7439,6 +7828,7 @@ const nonHeaderCategoryAccounts = useMemo(
           <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", alignItems: "flex-end" }}>
             <TextField
               size="small"
+              sx={{ minWidth: 140 }}
               type="date"
               label="From"
               value={budgetReportRange.date_from}
@@ -7447,6 +7837,7 @@ const nonHeaderCategoryAccounts = useMemo(
             />
             <TextField
               size="small"
+              sx={{ minWidth: 140 }}
               type="date"
               label="To"
               value={budgetReportRange.date_to}
@@ -8211,5 +8602,6 @@ const nonHeaderCategoryAccounts = useMemo(
 }
 
 export default Accounting;
+
 
 

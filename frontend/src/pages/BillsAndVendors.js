@@ -35,6 +35,7 @@ import {
   TextField,
   Typography,
   Checkbox,
+  useTheme,
 } from "@mui/material";
 import Add from "@mui/icons-material/Add";
 import Edit from "@mui/icons-material/Edit";
@@ -214,11 +215,11 @@ const dueMeta = (bill) => {
   const status = billStatusFromData(bill);
   const due = daysUntil(bill.due_date || bill.dueDate || bill.due_on);
   if (["paid", "cancelled", "draft"].includes(status) || due === null) {
-    return { text: "", color: "rgba(255,255,255,0.5)" };
+    return { text: "", color: null };
   }
   if (due < 0) return { text: `${Math.abs(due)} days overdue`, color: "#f44336" };
   if (due <= 7) return { text: `Due in ${due} days`, color: "#ff9800" };
-  return { text: "", color: "rgba(255,255,255,0.5)" };
+  return { text: "", color: null };
 };
 
 const BILL_SUMMARY_FALLBACK = {
@@ -453,6 +454,21 @@ function BillsAndVendors() {
   const [submitting, setSubmitting] = useState(false);
   const [billActionLoading, setBillActionLoading] = useState({});
   const [snackbar, setSnackbar] = useState({ open: false, message: "", severity: "success" });
+
+  const theme = useTheme();
+  const isDarkMode = theme.palette.mode === "dark";
+  const mutedText = "text.secondary";
+  const mutedTextStrong = isDarkMode ? "rgba(255,255,255,0.72)" : "text.secondary";
+  const primaryText = isDarkMode ? "#fff" : "text.primary";
+  const surfaceBg = (themeParam) => (themeParam.palette.mode === "dark" ? "rgba(255,255,255,0.03)" : themeParam.palette.background.paper);
+  const surfaceBgSubtle = (themeParam) =>
+    (themeParam.palette.mode === "dark" ? "rgba(255,255,255,0.02)" : themeParam.palette.background.paper);
+  const surfaceBorder = (themeParam) =>
+    (themeParam.palette.mode === "dark" ? "1px solid rgba(255,255,255,0.06)" : `1px solid ${themeParam.palette.divider}`);
+  const surfaceDivider = (themeParam) =>
+    (themeParam.palette.mode === "dark" ? "rgba(255,255,255,0.08)" : themeParam.palette.divider);
+  const tabLabelColor = (themeParam) =>
+    (themeParam.palette.mode === "dark" ? "rgba(255,255,255,0.7)" : "text.secondary");
 
   const showMessage = useCallback((message, severity = "success") => {
     setSnackbar({ open: true, message, severity });
@@ -1140,11 +1156,11 @@ function BillsAndVendors() {
       note: `${Number(billSummary.overdueCount || 0).toLocaleString("en-US")} bills`,
     },
     { title: "Paid This Month", value: formatMoney(billSummary.paidThisMonth), valueColor: "#22c55e" },
-    { title: "Total Bills", value: (Number(billSummary.totalBills || 0)).toLocaleString("en-US"), valueColor: "#fff" },
+    { title: "Total Bills", value: (Number(billSummary.totalBills || 0)).toLocaleString("en-US"), valueColor: primaryText },
   ];
 
   const vendorStatCards = [
-    { title: "Total Vendors", value: vendorSummaryFromLoaded.totalVendors, valueColor: "#fff" },
+    { title: "Total Vendors", value: vendorSummaryFromLoaded.totalVendors, valueColor: primaryText },
     { title: "Active", value: vendorSummaryFromLoaded.activeVendors, valueColor: "#22c55e" },
     { title: "Total Outstanding", value: vendorSummaryFromLoaded.outstanding, valueColor: "#ef4444" },
     { title: "1099 Vendors", value: vendorSummaryFromLoaded.vendors1099, valueColor: "#a78bfa" },
@@ -1216,8 +1232,8 @@ function BillsAndVendors() {
       />
 
       <Tabs value={activeTab} onChange={(event, value) => setActiveTab(value)} sx={{ mb: 2 }} textColor="primary" indicatorColor="primary">
-        <Tab label="Bills" sx={{ color: "rgba(255,255,255,0.7)" }} />
-        <Tab label="Vendors" sx={{ color: "rgba(255,255,255,0.7)" }} />
+        <Tab label="Bills" sx={{ color: tabLabelColor }} />
+        <Tab label="Vendors" sx={{ color: tabLabelColor }} />
       </Tabs>
 
       <Box sx={{ display: activeTab === 0 ? "block" : "none" }}>
@@ -1229,8 +1245,8 @@ function BillsAndVendors() {
                 flex: 1,
                 p: 2,
                 borderRadius: "16px",
-                border: "1px solid rgba(255,255,255,0.06)",
-                backgroundColor: "rgba(255,255,255,0.03)",
+                border: surfaceBorder,
+                backgroundColor: surfaceBg,
                 position: "relative",
                 overflow: "hidden",
                 "&::before": {
@@ -1244,14 +1260,14 @@ function BillsAndVendors() {
                 },
               }}
             >
-              <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.58)" }}>
+              <Typography variant="caption" sx={{ color: mutedText }}>
                 {card.title}
               </Typography>
               <Typography variant="h5" sx={{ color: card.valueColor, fontWeight: 700 }}>
                 {card.value}
               </Typography>
               {card.note ? (
-                <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.62)" }}>
+                <Typography variant="caption" sx={{ color: mutedText }}>
                   {card.note}
                 </Typography>
               ) : null}
@@ -1264,8 +1280,8 @@ function BillsAndVendors() {
             mb: 2,
             p: 2,
             borderRadius: "14px",
-            backgroundColor: "rgba(255,255,255,0.03)",
-            border: "1px solid rgba(255,255,255,0.06)",
+            backgroundColor: surfaceBg,
+            border: surfaceBorder,
           }}
         >
           <Stack direction={{ xs: "column", md: "row" }} spacing={1.5} sx={{ mb: 2 }}>
@@ -1328,7 +1344,7 @@ function BillsAndVendors() {
                 onClick={() => setBillFilters((prev) => ({ ...prev, status }))}
                 sx={{
                   backgroundColor: billFilters.status === status ? "rgba(124,92,252,0.18)" : "rgba(148,163,184,0.15)",
-                  color: billFilters.status === status ? "#fff" : "rgba(255,255,255,0.75)",
+                  color: billFilters.status === status ? primaryText : mutedText,
                 }}
               />
             ))}
@@ -1385,36 +1401,36 @@ function BillsAndVendors() {
                   const payLoading = getBillActionLoading(row.id, "pay");
                   return (
                     <TableRow key={row.id || row.bill_number} hover>
-                      <TableCell>
-                        <Typography sx={{ fontWeight: 700, color: "#fff" }}>{row.__vendor_name}</Typography>
-                        <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.55)", display: "block" }}>
+                    <TableCell>
+                        <Typography sx={{ fontWeight: 700, color: primaryText }}>{row.__vendor_name}</Typography>
+                        <Typography variant="caption" sx={{ color: mutedText, display: "block" }}>
                           {row.__vendor_category || "Vendor"}
                         </Typography>
                       </TableCell>
                       <TableCell>
-                        <Typography sx={{ fontWeight: 600, color: "#fff", maxWidth: 240 }} noWrap>
+                        <Typography sx={{ fontWeight: 600, color: primaryText, maxWidth: 240 }} noWrap>
                           {row.bill_number ? `#${row.bill_number}` : "Bill"}
                           {row.description ? ` � ${row.description}` : ""}
                         </Typography>
                       </TableCell>
                       <TableCell>
-                        <Typography sx={{ color: "rgba(255,255,255,0.85)" }}>{row.__property_name || "-"}</Typography>
+                        <Typography sx={{ color: mutedTextStrong }}>{row.__property_name || "-"}</Typography>
                         {row.__unit_name ? (
-                          <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.55)", display: "block" }}>
+                          <Typography variant="caption" sx={{ color: mutedText, display: "block" }}>
                             Unit {row.__unit_name}
                           </Typography>
                         ) : null}
                       </TableCell>
                       <TableCell>
-                        <Typography sx={{ fontWeight: 700, color: "#fff" }}>{formatMoney(row.__total)}</Typography>
+                        <Typography sx={{ fontWeight: 700, color: primaryText }}>{formatMoney(row.__total)}</Typography>
                         {row.__paid > 0 ? (
-                          <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.55)", display: "block" }}>
+                          <Typography variant="caption" sx={{ color: mutedText, display: "block" }}>
                             {formatMoney(row.__paid)} paid / {formatMoney(row.__total)}
                           </Typography>
                         ) : null}
                       </TableCell>
                       <TableCell>
-                        <Typography sx={{ color: dueInfo.color || "rgba(255,255,255,0.72)" }}>
+                        <Typography sx={{ color: dueInfo.color || mutedTextStrong }}>
                           {formatDate(row.due_date || row.dueDate || row.due_on)}
                         </Typography>
                         {dueInfo.text ? (
@@ -1484,11 +1500,11 @@ function BillsAndVendors() {
                 flex: 1,
                 p: 2,
                 borderRadius: "16px",
-                border: "1px solid rgba(255,255,255,0.06)",
-                backgroundColor: "rgba(255,255,255,0.03)",
+                border: surfaceBorder,
+                backgroundColor: surfaceBg,
               }}
             >
-              <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.58)" }}>
+              <Typography variant="caption" sx={{ color: mutedText }}>
                 {card.title}
               </Typography>
               <Typography variant="h5" sx={{ color: card.valueColor, fontWeight: 700 }}>
@@ -1603,25 +1619,25 @@ function BillsAndVendors() {
             <Box sx={{ mb: 2 }}>
               <Stack direction="row" justifyContent="space-between" alignItems="start" sx={{ mb: 2 }}>
                 <Box>
-                  <Typography variant="h6" sx={{ fontWeight: 700, color: "#fff" }}>
+                  <Typography variant="h6" sx={{ fontWeight: 700, color: primaryText }}>
                     {selectedBill.__vendor_name}
                   </Typography>
-                  <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.6)" }}>
+                  <Typography variant="caption" sx={{ color: mutedText }}>
                     {selectedBill.bill_number ? `#${selectedBill.bill_number}` : "Bill"}
                   </Typography>
                 </Box>
                 {billStatusChip(selectedBill.__status, "small")}
               </Stack>
-              <Typography variant="body2" sx={{ color: selectedBill.__dueMeta.color || "rgba(255,255,255,0.65)" }}>
+              <Typography variant="body2" sx={{ color: selectedBill.__dueMeta.color || mutedText }}>
                 Due {formatDate(selectedBill.due_date || selectedBill.dueDate || selectedBill.due_on)}
               </Typography>
             </Box>
 
-            <Paper sx={{ p: 2, borderRadius: "12px", mb: 2, backgroundColor: "rgba(124,92,252,0.08)" }}>
+            <Paper sx={{ p: 2, borderRadius: "12px", mb: 2, backgroundColor: (theme) => (theme.palette.mode === "dark" ? "rgba(124,92,252,0.08)" : theme.palette.action.hover) }}>
               <Typography variant="h5" sx={{ fontWeight: 700 }}>
                 {formatMoney(selectedBill.__total)}
               </Typography>
-              <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.7)", display: "block" }}>
+              <Typography variant="caption" sx={{ color: mutedTextStrong, display: "block" }}>
                 Paid: {formatMoney(selectedBill.__paid)}
               </Typography>
               <Typography variant="body2" sx={{ fontWeight: 700, color: selectedBill.__balance > 0 ? "#ef4444" : "#22c55e", mt: 0.5 }}>
@@ -1629,32 +1645,32 @@ function BillsAndVendors() {
               </Typography>
             </Paper>
 
-            <Divider sx={{ borderColor: "rgba(255,255,255,0.08)", mb: 1.5 }} />
+            <Divider sx={{ borderColor: surfaceDivider, mb: 1.5 }} />
             <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1 }}>
               Details
             </Typography>
             <Stack spacing={0.8} sx={{ mb: 2 }}>
-              <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.8)" }}>
+              <Typography variant="body2" sx={{ color: mutedTextStrong }}>
                 Vendor: {selectedBill.__vendor_name}
               </Typography>
-              <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.8)" }}>
+              <Typography variant="body2" sx={{ color: mutedTextStrong }}>
                 Property: {selectedBill.__property_name || "-"} {selectedBill.__unit_name ? `(Unit ${selectedBill.__unit_name})` : ""}
               </Typography>
-              <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.8)" }}>
+              <Typography variant="body2" sx={{ color: mutedTextStrong }}>
                 Category: {selectedBill.__category_name || "-"}
               </Typography>
-              <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.8)" }}>
+              <Typography variant="body2" sx={{ color: mutedTextStrong }}>
                 Bill Date: {formatDate(selectedBill.bill_date)}
               </Typography>
-              <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.8)" }}>
+              <Typography variant="body2" sx={{ color: mutedTextStrong }}>
                 Description: {selectedBill.description || "-"}
               </Typography>
-              <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.8)" }}>
+              <Typography variant="body2" sx={{ color: mutedTextStrong }}>
                 Notes: {selectedBill.notes || "-"}
               </Typography>
             </Stack>
 
-            <Divider sx={{ borderColor: "rgba(255,255,255,0.08)", mb: 1.5 }} />
+            <Divider sx={{ borderColor: surfaceDivider, mb: 1.5 }} />
             <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1 }}>
               Payment history
             </Typography>
@@ -1662,18 +1678,21 @@ function BillsAndVendors() {
               {billDetailPayments.length ? (
                 <Stack spacing={1}>
                   {billDetailPayments.map((payment) => (
-                    <Paper key={payment.id || `${payment.reference}-${payment.payment_date}`} sx={{ p: 1.5, borderRadius: "10px", backgroundColor: "rgba(255,255,255,0.03)" }}>
-                      <Typography variant="body2" sx={{ color: "#fff", fontWeight: 600 }}>
+                    <Paper
+                      key={payment.id || `${payment.reference}-${payment.payment_date}`}
+                      sx={{ p: 1.5, borderRadius: "10px", backgroundColor: surfaceBg }}
+                    >
+                      <Typography variant="body2" sx={{ color: primaryText, fontWeight: 600 }}>
                         {formatMoney(payment.amount)} � {payment.method || payment.payment_method || "Payment"}
                       </Typography>
-                      <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.65)" }}>
+                      <Typography variant="caption" sx={{ color: mutedText }}>
                         {formatDate(payment.payment_date || payment.created_at)} � Ref: {payment.reference || "-"} � {payment.method || payment.payment_method || "-"}
                       </Typography>
                     </Paper>
                   ))}
                 </Stack>
               ) : (
-                <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.6)" }}>
+                <Typography variant="body2" sx={{ color: mutedText }}>
                   No payments yet.
                 </Typography>
               )}
@@ -1744,10 +1763,10 @@ function BillsAndVendors() {
           <Box sx={{ p: 3, height: "100%", display: "flex", flexDirection: "column" }}>
             <Stack direction="row" justifyContent="space-between" alignItems="start" sx={{ mb: 1 }}>
               <Box>
-                <Typography variant="h6" sx={{ fontWeight: 700, color: "#fff" }}>
+                <Typography variant="h6" sx={{ fontWeight: 700, color: primaryText }}>
                   {selectedVendor.name}
                 </Typography>
-                <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.65)" }}>
+                <Typography variant="caption" sx={{ color: mutedText }}>
                   {selectedVendor.__category || "Vendor"}
                 </Typography>
               </Box>
@@ -1761,23 +1780,23 @@ function BillsAndVendors() {
               />
             </Stack>
 
-            <Paper sx={{ p: 2, mb: 2, borderRadius: "12px", backgroundColor: "rgba(255,255,255,0.03)" }}>
-              <Typography variant="subtitle2" sx={{ color: "#fff", fontWeight: 700, mb: 1 }}>
+            <Paper sx={{ p: 2, mb: 2, borderRadius: "12px", backgroundColor: surfaceBg }}>
+              <Typography variant="subtitle2" sx={{ color: primaryText, fontWeight: 700, mb: 1 }}>
                 Contact info
               </Typography>
-              <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.75)" }}>
+              <Typography variant="body2" sx={{ color: mutedText }}>
                 Contact: {selectedVendor.contact_name || "-"} � {selectedVendor.email || "-"} � {selectedVendor.phone || "-"}
               </Typography>
-              <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.75)", mt: 0.5 }}>
+              <Typography variant="body2" sx={{ color: mutedText, mt: 0.5 }}>
                 Address: {selectedVendor.address || "-"}
               </Typography>
             </Paper>
 
-            <Paper sx={{ p: 2, mb: 2, borderRadius: "12px", backgroundColor: "rgba(255,255,255,0.03)" }}>
-              <Typography variant="subtitle2" sx={{ color: "#fff", fontWeight: 700, mb: 1 }}>
+            <Paper sx={{ p: 2, mb: 2, borderRadius: "12px", backgroundColor: surfaceBg }}>
+              <Typography variant="subtitle2" sx={{ color: primaryText, fontWeight: 700, mb: 1 }}>
                 Tax info
               </Typography>
-              <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.8)" }}>
+              <Typography variant="body2" sx={{ color: mutedTextStrong }}>
                 Tax ID: {maskedTaxId(selectedVendor.tax_id)}
               </Typography>
               {selectedVendor.is_1099_eligible ? (
@@ -1803,12 +1822,12 @@ function BillsAndVendors() {
                     {vendorGridBills.map((bill) => (
                       <Paper
                         key={bill.id}
-                        sx={{ p: 1.5, borderRadius: "12px", backgroundColor: "rgba(255,255,255,0.03)" }}
+                        sx={{ p: 1.5, borderRadius: "12px", backgroundColor: surfaceBg }}
                       >
-                        <Typography sx={{ color: "#fff", fontWeight: 700 }}>
+                        <Typography sx={{ color: primaryText, fontWeight: 700 }}>
                           {bill.bill_number || `Bill #${bill.id}`} � {bill.__vendor_name}
                         </Typography>
-                        <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.75)" }}>
+                        <Typography variant="body2" sx={{ color: mutedText }}>
                           {bill.__property_name || "-"} � Due {formatDate(bill.due_date || bill.dueDate || bill.due_on)}
                         </Typography>
                         <Stack direction="row" justifyContent="space-between" alignItems="center">
@@ -1819,7 +1838,7 @@ function BillsAndVendors() {
                     ))}
                   </Stack>
                 ) : (
-                  <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.62)" }}>
+                  <Typography variant="body2" sx={{ color: mutedText }}>
                     No bills on file for this vendor.
                   </Typography>
                 )
@@ -1828,32 +1847,32 @@ function BillsAndVendors() {
                   {vendorGridPayments.map((payment) => (
                     <Paper
                       key={payment.id || `${payment.reference}-${payment.payment_date}`}
-                      sx={{ p: 1.5, borderRadius: "12px", backgroundColor: "rgba(255,255,255,0.03)" }}
+                      sx={{ p: 1.5, borderRadius: "12px", backgroundColor: surfaceBg }}
                     >
-                      <Typography sx={{ color: "#fff", fontWeight: 700 }}>
+                      <Typography sx={{ color: primaryText, fontWeight: 700 }}>
                         {formatMoney(payment.amount)} � {payment.method || payment.payment_method || "Payment"}
                       </Typography>
-                      <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.65)" }}>
+                      <Typography variant="caption" sx={{ color: mutedText }}>
                         {formatDate(payment.payment_date || payment.created_at)} � Ref: {payment.reference || "-"}
                       </Typography>
                     </Paper>
                   ))}
                 </Stack>
               ) : (
-                <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.62)" }}>
+                <Typography variant="body2" sx={{ color: mutedText }}>
                   No payments found for this vendor.
                 </Typography>
               )}
             </Box>
 
-            <Paper sx={{ p: 2, mt: 2, borderRadius: "12px", backgroundColor: "rgba(255,255,255,0.02)" }}>
-              <Typography variant="subtitle2" sx={{ color: "rgba(255,255,255,0.75)", fontWeight: 700 }}>
+            <Paper sx={{ p: 2, mt: 2, borderRadius: "12px", backgroundColor: surfaceBgSubtle }}>
+              <Typography variant="subtitle2" sx={{ color: mutedText, fontWeight: 700 }}>
                 Summary
               </Typography>
-              <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.75)" }}>
+              <Typography variant="body2" sx={{ color: mutedText }}>
                 Total paid all-time: {formatMoney(selectedVendorSummary.totalPaid)}
               </Typography>
-              <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.75)" }}>
+              <Typography variant="body2" sx={{ color: mutedText }}>
                 Total paid YTD: {formatMoney(selectedVendorSummary.totalPaidYtd)}
               </Typography>
               <Typography variant="body2" sx={{ color: selectedVendorSummary.outstanding > 0 ? "#ef4444" : "#22c55e", fontWeight: 700 }}>
@@ -2000,7 +2019,7 @@ function BillsAndVendors() {
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
             <FormControl fullWidth size="small">
-              <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.75)", mb: 0.5 }}>
+              <Typography variant="caption" sx={{ color: mutedText, mb: 0.5 }}>
                 Vendor
               </Typography>
               <Select
@@ -2019,7 +2038,7 @@ function BillsAndVendors() {
 
             <Stack direction="row" spacing={2}>
               <FormControl fullWidth size="small">
-                <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.75)", mb: 0.5 }}>
+                <Typography variant="caption" sx={{ color: mutedText, mb: 0.5 }}>
                   Property
                 </Typography>
                 <Select
@@ -2037,7 +2056,7 @@ function BillsAndVendors() {
                 </Select>
               </FormControl>
               <FormControl fullWidth size="small">
-                <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.75)", mb: 0.5 }}>
+                <Typography variant="caption" sx={{ color: mutedText, mb: 0.5 }}>
                   Unit
                 </Typography>
                 <Select
@@ -2070,9 +2089,9 @@ function BillsAndVendors() {
               onChange={(event) => setBillForm((prev) => ({ ...prev, description: event.target.value }))}
             />
             <FormControl fullWidth size="small">
-              <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.75)", mb: 0.5 }}>
-                Expense Account
-              </Typography>
+                <Typography variant="caption" sx={{ color: mutedText, mb: 0.5 }}>
+                  Expense Account
+                </Typography>
               <Select
                 value={billForm.category_id}
                 onChange={(event) => setBillForm((prev) => ({ ...prev, category_id: event.target.value }))}
@@ -2136,7 +2155,7 @@ function BillsAndVendors() {
 
             {billForm.is_recurring ? (
               <FormControl fullWidth size="small">
-                <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.75)", mb: 0.5 }}>
+                <Typography variant="caption" sx={{ color: mutedText, mb: 0.5 }}>
                   Recurring Frequency
                 </Typography>
                 <Select
@@ -2213,7 +2232,7 @@ function BillsAndVendors() {
               onChange={(event) => setVendorForm((prev) => ({ ...prev, address: event.target.value }))}
             />
             <FormControl fullWidth size="small">
-              <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.75)", mb: 0.5 }}>
+              <Typography variant="caption" sx={{ color: mutedText, mb: 0.5 }}>
                 Category
               </Typography>
               <Select
