@@ -16,7 +16,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .agent_executors import execute_task
+from .agent_skills import execute_task
 from .agent_scanner import AgentScanner, channel_to_skill
 from .agent_skills import execute_skill, get_tool_definitions
 from .agent_utils import ensure_agent_skills

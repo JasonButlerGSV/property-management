@@ -5,7 +5,7 @@ import logging
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 
-from properties.agent_executors import generate_preview
+from properties.agent_skills import generate_preview
 from properties.models import (
     AgentSkill,
     AgentTask,

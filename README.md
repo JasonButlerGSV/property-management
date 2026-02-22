@@ -313,6 +313,14 @@ graph TD
 - `/onboarding` -> `Onboarding` ?? **Known broken: loop on completion + skip**
 - `/leads` -> `Leads`
 - `/agent-manager` -> `AgentManager`
+
+- `frontend/src/pages/AgentManager.js`
+  - Agent Manager dashboard with tabs: Chat, Tasks, Skills Library, Activity Log
+  - Chat tab: tool-calling LLM chat with skill execution
+  - Tasks tab: scan results with approve/dismiss/execute actions
+  - Skills Library tab: three-tier skill catalog (primitive, ERP, industry cloud)
+- `frontend/src/components/SkillBuilder.js`
+  - Custom skill creation UI for user-defined automations
 - `/vendor-portal/*` -> `VendorPortal`
 - `/properties`, `/properties/new`, `/properties/:id`, `/properties/:id/edit` -> Property CRUD
 - `/properties/:id/units/new`, `/properties/:id/units/:unitId/edit` -> Unit CRUD
@@ -444,12 +452,120 @@ Management commands (callable manually or via scheduler):
 - `send_rent_reminders.py` - 3-day, due-day, and overdue rent emails
 - `run_agents.py` - scans database records, evaluates conditions, renders templates, and executes custom skills
 - `run_agents.py` (stock skills package) — lease renewal scanner, late payment detector, maintenance prioritizer, vacancy alert, document expiry check, rent roll reconciliation
+- `backend/properties/management/commands/run_agents.py` - runs all active agent scanners for every organization, creates AgentTask records for detected conditions, and optional `--with-ai` flag to enhance tasks with AI-generated content
 - `cleanup_accounts.py` - duplicate COA category cleanup
 - `seed_data.py` - PM demo dataset
 - `seed_fs_data.py` - SP demo data (with `--only` scoping)
 - `seed_agent_tasks.py` - command center tasks (supports `--vertical=fs`)
 - `seed_vendors.py`, `seed_leads.py`, `seed_work_orders.py` - fixture data
 - `create_admin.py` - default admin + org
+
+## Agent Architecture
+
+The AI agent system provides chat-based interaction, automated task scanning, and a unified skill execution layer.
+
+### File structure
+
+| File | Purpose |
+|---|---|
+| `backend/properties/agent_views.py` | API endpoints for chat, task CRUD, skill execution, activity log |
+| `backend/properties/agent_skills.py` | Unified skill registry, all execution handlers, tool definitions for LLM |
+| `backend/properties/agent_scanner.py` | Scan engine that detects actionable conditions across the portfolio |
+| `backend/properties/agent_utils.py` | Utility helpers for agent skill seeding |
+| `backend/properties/management/commands/run_agents.py` | Management command that runs all scanners across organizations |
+
+### Skill registry (`agent_skills.py`)
+
+All agent capabilities are registered in a single `SKILL_REGISTRY` dict. Each entry defines:
+- `description`: human-readable summary (also used as the LLM tool description)
+- `parameters`: typed parameter schema with required/optional flags
+- `handler`: name of the Python function that executes the skill
+
+Current skills (25):
+
+**Read-only / reporting:**
+- `get_vacancy_rate` — current vacancy rate and unit status
+- `get_overdue_tenants` — list tenants with overdue rent
+- `get_revenue_summary` — revenue summary for a given month
+- `get_property_summary` — property portfolio summary with units, occupancy, revenue
+
+**Tenant communication:**
+- `send_message` — send in-app message to a tenant
+- `send_notice` — send templated notice (late rent, lease violation, maintenance entry, rent increase, notice to vacate, welcome letter)
+- `email_tenants` — bulk email tenants by filter (all active, overdue, expiring soon)
+- `send_rent_reminder_bulk` — send payment reminders to all tenants with outstanding balances
+- `create_notification` — create an in-app notification for tenant, landlord, or both
+
+**Leasing:**
+- `approve_application` — approve a rental application
+- `send_renewal_offer` — send lease renewal offer with optional new rent/term
+- `create_listing` — create a public listing for a vacant unit
+- `create_listings_bulk` — bulk-create listings for all vacant unlisted units
+- `send_screening_consent` — send screening consent email for a specific screening request
+- `send_screening_consent_bulk` — send screening consent to all approved applicants
+- `send_lease_document` — generate lease document and send for signing
+
+**Finance:**
+- `record_payment` — record a manual rent payment
+- `apply_late_fee` — apply a late fee to a lease
+- `generate_rent_charges` — generate monthly rent charges for all active leases
+- `create_journal_entry` — create a balanced double-entry journal entry
+
+**Operations:**
+- `assign_vendor` — assign a vendor to a maintenance request
+- `update_maintenance_priority` — update maintenance request priority
+- `update_maintenance_status` — update maintenance request status
+- `create_work_order` — create a work order from a maintenance request
+- `flag_for_review` — flag an item for manual landlord review
+
+### Three-tier skill taxonomy (Skills Library)
+
+The frontend Skills Library (`SkillsLibraryView` in `views.py`) organizes capabilities into three tiers:
+
+1. **Primitive skills** — enabled by having a live LLM API connection (for example, summarize, classify, extract, translate). These require no application integration.
+2. **ERP skills** — industry-horizontal capabilities that are threaded into the application (for example, create journal entry, create notification, create work order). These are registered in `SKILL_REGISTRY`.
+3. **Industry cloud skills** — capabilities specific to property management business logic (for example, send screening consent, generate rent charges, send lease document, apply late fee). These are also registered in `SKILL_REGISTRY`.
+
+Custom skills (user-defined via the SkillBuilder UI) are stored in the `CustomSkill` model and executed through `_execute_custom_skill()` in `agent_skills.py`.
+
+### Execution paths
+
+All execution flows converge on `agent_skills.py`:
+```text
+Chat (LLM tool call) -> execute_skill(skill_name, params, org, user)
+Skill Runner UI -> execute_skill(skill_name, params, org, user)
+Scanner task execute -> execute_task(task) -> adapts to execute_skill signature
+Custom skills -> execute_skill() -> _execute_custom_skill()
+```
+
+### How to add a new skill
+
+1. Write the handler function in `agent_skills.py` with signature: `def execute_my_skill(organization, user, **params):`
+2. Add an entry to `SKILL_REGISTRY` with description, parameters, and handler name
+3. If the skill should also be executable from scanned tasks, add the action_type mapping in the `execute_task()` dispatch
+4. The skill automatically becomes available to the LLM as a tool (via `get_tool_definitions()`) and appears in the skill runner UI
+
+### How to remove a skill
+
+1. Remove the `SKILL_REGISTRY` entry
+2. Remove the handler function
+3. Remove any `execute_task()` dispatch mapping
+4. The skill immediately stops being available to chat and the skill runner
+
+### Scanner system
+
+The scanner (`agent_scanner.py` + `run_agents.py`) detects actionable conditions:
+
+| Scanner | Detects |
+|---|---|
+| `collections` | Overdue rent (no payment by day 5 of month) |
+| `compliance` | Leases expiring within 60 days |
+| `maintenance` | Open maintenance requests with no work order |
+| `leasing` | Stale leads (no activity for 3+ days) |
+| `bookkeeping` | Bills due within 7 days or overdue |
+| `rent_optimizer` | Placeholder (not yet implemented) |
+
+Scanners create `AgentTask` records with proposed actions. Users can approve, dismiss, or execute tasks from the Agent Manager UI. Executing a task routes through `execute_task()` in `agent_skills.py`.
 
 ## Environment and run notes
 

@@ -126,7 +126,6 @@ from .fs_views import (
     PricebookItemViewSet,
 )
 from .lead_views import LeadViewSet
-from .ai_views import AiChatView
 from .agent_views import (
     AgentChatHistoryView,
     AgentChatView,
@@ -640,7 +639,6 @@ urlpatterns = [
         name="syndication-analytics",
     ),
     path("ai-usage/summary/", AIUsageSummaryView.as_view(), name="ai-usage-summary"),
-    path("api/ai/chat/", AiChatView.as_view(), name="ai-chat"),
     path("api/agent/chat/", AgentChatView.as_view(), name="agent-chat"),
     path("api/agent/chat/history/", AgentChatHistoryView.as_view(), name="agent-chat-history"),
     path("api/agent-tasks/scan/", AgentTaskScanView.as_view(), name="agent-task-scan-api-prefixed"),
@@ -707,7 +705,6 @@ urlpatterns = [
         EstimatePublicView.as_view(),
         name="estimate-public",
     ),
-    path("ai/chat/", AiChatView.as_view(), name="ai-chat-nested"),
 ]
 router.register("applications", RentalApplicationViewSet, basename="rental-application")
 urlpatterns += router.urls

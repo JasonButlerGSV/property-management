@@ -2695,6 +2695,8 @@ class LeadActivity(models.Model):
 
 
 class AgentSkill(models.Model):
+    STATUS_ACTIVE = "active"
+
     SKILL_TYPES = [
         ("collections", "Collections"),
         ("leasing", "Leasing"),
@@ -2722,21 +2724,35 @@ class AgentSkill(models.Model):
 
 
 class AgentTask(models.Model):
+    STATUS_PENDING = "pending"
+    STATUS_AWAITING_INPUT = "awaiting_input"
+    STATUS_APPROVED = "approved"
+    STATUS_EXECUTING = "executing"
+    STATUS_COMPLETED = "completed"
+    STATUS_DISMISSED = "dismissed"
+    STATUS_FAILED = "failed"
+    STATUS_AUTO_RESOLVED = "auto_resolved"
+
+    PRIORITY_LOW = "low"
+    PRIORITY_MEDIUM = "medium"
+    PRIORITY_HIGH = "high"
+    PRIORITY_URGENT = "urgent"
+
     STATUS_CHOICES = [
-        ("pending", "Pending"),
-        ("awaiting_input", "Awaiting Input"),
-        ("approved", "Approved"),
-        ("executing", "Executing"),
-        ("completed", "Completed"),
-        ("dismissed", "Dismissed"),
-        ("failed", "Failed"),
+        (STATUS_PENDING, "Pending"),
+        (STATUS_AWAITING_INPUT, "Awaiting Input"),
+        (STATUS_APPROVED, "Approved"),
+        (STATUS_EXECUTING, "Executing"),
+        (STATUS_COMPLETED, "Completed"),
+        (STATUS_DISMISSED, "Dismissed"),
+        (STATUS_FAILED, "Failed"),
     ]
 
     PRIORITY_CHOICES = [
-        ("low", "Low"),
-        ("medium", "Medium"),
-        ("high", "High"),
-        ("urgent", "Urgent"),
+        (PRIORITY_LOW, "Low"),
+        (PRIORITY_MEDIUM, "Medium"),
+        (PRIORITY_HIGH, "High"),
+        (PRIORITY_URGENT, "Urgent"),
     ]
 
     SOURCE_CHOICES = [
