@@ -23,6 +23,22 @@ from properties.models import (
 
 logger = logging.getLogger(__name__)
 
+SCANNER_DISMISS_ACTION = {"label": "Dismiss", "type": "dismiss"}
+
+
+def _append_dismiss_action(suggested_actions=None):
+    actions = list(suggested_actions or [])
+    if not any(
+        isinstance(action, dict)
+        and (
+            action.get("type") == "dismiss"
+            or str(action.get("label", "")).strip().lower() == "dismiss"
+        )
+        for action in actions
+    ):
+        actions.append(SCANNER_DISMISS_ACTION.copy())
+    return actions
+
 
 RESOLVED_STATUS_VALUES = [
     AgentTask.STATUS_APPROVED,
@@ -86,6 +102,7 @@ def scan_collections(org, with_ai=False):
                 "consider applying late fee."
             ),
             confidence=0.95,
+            suggested_actions=_append_dismiss_action(),
             related_tenant=tenant,
             related_lease=lease,
             related_property=lease.unit.property if lease.unit else None,
@@ -192,6 +209,7 @@ def scan_compliance(org, with_ai=False):
                 "rates before offering renewal terms."
             ),
             confidence=1.0,
+            suggested_actions=_append_dismiss_action(),
             related_tenant=tenant,
             related_lease=lease,
             related_unit=lease.unit,
@@ -293,6 +311,7 @@ def scan_maintenance(org, with_ai=False):
                 "estimated response time."
             ),
             confidence=0.85,
+            suggested_actions=_append_dismiss_action(),
             related_maintenance=req,
         )
         try:
@@ -387,6 +406,7 @@ def scan_leasing(org, with_ai=False):
                 f"{property_name}."
             ),
             confidence=0.8,
+            suggested_actions=_append_dismiss_action(),
             related_lead=lead,
             related_property=lead.property,
             related_unit=lead.unit,
@@ -494,6 +514,7 @@ def scan_bookkeeping(org, with_ai=False):
                 f"Review and schedule payment for ${bill.balance_due} to {bill.vendor.name}."
             ),
             confidence=0.95,
+            suggested_actions=_append_dismiss_action(),
             related_bill=bill,
             related_property=bill.property,
         )

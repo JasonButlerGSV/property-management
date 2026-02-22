@@ -35,6 +35,7 @@ import { useNavigate } from "react-router-dom";
 import {
   createAgentProfile,
   deleteAgentProfile,
+  dismissAgentTask,
   executeTaskAction,
   getAgentProfiles,
   getSkillsLibrary,
@@ -2736,13 +2737,31 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     void executeSuggestedAction(entry, actionIndex);
   }, [executeChatFeedAction, executeSuggestedAction, getPrimaryTaskActionIndex, getTaskActions]);
 
+  const dismissTaskAction = useCallback(
+    async (entry) => {
+      if (!entry || !entry.id) {
+        return;
+      }
+      try {
+        await dismissAgentTask(entry.id);
+        loadTasks();
+      } catch (err) {
+        console.error("Failed to dismiss task", err);
+      }
+    },
+    [loadTasks]
+  );
+
   const triggerDismissTaskAction = useCallback((entry) => {
     if (!entry) {
       return;
     }
     const actions = getTaskActions(entry);
     const actionIndex = getDismissTaskActionIndex(actions);
-    if (actionIndex < 0) return;
+    if (actionIndex < 0) {
+      void dismissTaskAction(entry);
+      return;
+    }
     if (entry.isChat) {
       const action = actions[actionIndex];
       if (action) {
@@ -2751,7 +2770,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
       return;
     }
     void executeSuggestedAction(entry, actionIndex);
-  }, [executeChatFeedAction, executeSuggestedAction, getDismissTaskActionIndex, getTaskActions]);
+  }, [dismissTaskAction, executeChatFeedAction, executeSuggestedAction, getDismissTaskActionIndex, getTaskActions]);
 
   useEffect(() => {
     if (!commandCenterTabs.some((tab) => tab.key === taskFilter)) {
@@ -3338,10 +3357,37 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                                      executeSuggestedAction(entry, actionIndex);
                                    }}
                                  >
-                                   {secondaryBusy ? "Running..." : getActionLabel(action)}
-                                 </Button>
-                               );
-                             })}
+                                  {secondaryBusy ? "Running..." : getActionLabel(action)}
+                                </Button>
+                              );
+                            })}
+                            {dismissActionIndex < 0 ? (
+                              <Button
+                                className="task-action-secondary"
+                                disabled={taskBusy}
+                                onClick={async (event) => {
+                                  event.stopPropagation();
+                                  try {
+                                    await dismissAgentTask(entry.id);
+                                    loadTasks();
+                                  } catch (err) {
+                                    console.error("Failed to dismiss task", err);
+                                  }
+                                }}
+                                sx={{
+                                  color: "#ef4444",
+                                  border: "1px solid rgba(239,68,68,0.3)",
+                                  textTransform: "none",
+                                  fontSize: "0.75rem",
+                                  minWidth: 0,
+                                  px: 1.5,
+                                  py: 0.4,
+                                  "&:hover": { borderColor: "#ef4444", backgroundColor: "rgba(239,68,68,0.08)" },
+                                }}
+                              >
+                                Dismiss
+                              </Button>
+                            ) : null}
                             {dismissActionIndex >= 0 ? (
                               <Button
                                 className="task-action-dismiss"

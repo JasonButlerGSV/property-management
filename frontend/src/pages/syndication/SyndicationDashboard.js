@@ -1684,7 +1684,31 @@ function SyndicationDashboard() {
         </Paper>
       </Collapse>
 
-      {tab === 0 && renderMatrixTab()}
+      {tab === 0 && (
+        <>
+          <Box
+            sx={{
+              display: "flex",
+              alignItems: "center",
+              gap: 1,
+              px: 2,
+              py: 1,
+              mb: 2,
+              borderRadius: "8px",
+              bgcolor: "rgba(124, 92, 252, 0.04)",
+              border: "1px solid rgba(124, 92, 252, 0.12)",
+            }}
+          >
+            <Typography sx={{ fontSize: "0.72rem", color: "text.secondary" }}>
+              <strong style={{ color: "#7C5CFC" }}>Beta:</strong>{" "}
+              Syndication tracking is active. Direct publishing to listing platforms
+              (Zillow, Realtor.com, etc.) will be available in a future update.
+              Currently, use the <strong>Feed URL</strong> to share your listings.
+            </Typography>
+          </Box>
+          {renderMatrixTab()}
+        </>
+      )}
       {tab === 1 && renderAnalyticsTab()}
 
       <Snackbar

@@ -329,14 +329,15 @@ class Command(BaseCommand):
                 )
                 _, created = AgentProfile.objects.get_or_create(
                     organization=organization,
-                    channel=agent_data["channel"],
-                    is_default=True,
+                    name=agent_data["name"],
                     defaults={
-                        "name": agent_data["name"],
+                        "channel": agent_data["channel"],
                         "description": agent_data["description"],
                         "icon_color": agent_data["icon_color"],
                         "skills": DEFAULT_AGENT_SKILLS.get(skill_channel, []),
                         "scan_interval": "1hour",
+                        "is_active": True,
+                        "is_default": True,
                         "ai_enhanced": bool(agent_data.get("ai_enhanced", False)),
                     },
                 )

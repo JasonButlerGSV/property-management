@@ -73,6 +73,22 @@ Portfolio: {property_count} properties, {unit_count} units, {tenant_count} tenan
 
 
 ACTIVE_TASK_STATUSES = ["pending", "awaiting_input", "approved", "executing"]
+TASK_DISMISS_ACTION = {"label": "Dismiss", "type": "dismiss"}
+
+
+def _ensure_dismiss_action(actions):
+    normalized = list(actions or [])
+    has_dismiss_action = any(
+        isinstance(action, dict)
+        and (
+            action.get("type") == "dismiss"
+            or str(action.get("label", "")).strip().lower() == "dismiss"
+        )
+        for action in normalized
+    )
+    if not has_dismiss_action:
+        normalized.append(TASK_DISMISS_ACTION.copy())
+    return normalized
 SCAN_INTERVAL_SECONDS = {
     "5min": 300,
     "15min": 900,
@@ -398,7 +414,9 @@ def _persist_scanned_tasks(organization, user, task_data_list, source="scan"):
         priority = (task_data.get("priority") or "medium").strip().lower()
         if priority not in {"low", "medium", "high", "urgent"}:
             priority = "medium"
-        suggested_actions = task_data.get("suggested_actions") if isinstance(task_data.get("suggested_actions"), list) else []
+        suggested_actions = _ensure_dismiss_action(
+            task_data.get("suggested_actions") if isinstance(task_data.get("suggested_actions"), list) else []
+        )
         metadata = task_data.get("metadata") if isinstance(task_data.get("metadata"), dict) else {}
         result = task_data.get("result") if isinstance(task_data.get("result"), dict) else {}
 

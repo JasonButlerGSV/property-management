@@ -770,6 +770,12 @@
   max-width: 100%;
 }
 
+.log-entry-task .task-summary,
+.log-entry-task .task-details-text,
+.log-entry-task .task-context {
+  text-transform: none !important;
+}
+
 .task-title {
   color: var(--dashboard-text-base);
   font-weight: 500;
@@ -812,25 +818,27 @@
   opacity: 0.85;
 }
 
-.task-status-badge,
 .task-action {
   justify-self: end;
-  min-width: auto;
   text-align: center;
   font-size: 0.56rem;
   font-weight: 600;
-  font-family: "JetBrains Mono", monospace;
-  line-height: 1.5;
   padding: 3px 10px;
   border-radius: 12px;
-  text-transform: uppercase;
-  border: 1px solid currentColor;
-  width: fit-content;
-  margin-left: auto;
+  letter-spacing: 0.07em;
+  font-family: 'JetBrains Mono', monospace;
+  border: 1px solid rgba(150, 150, 150, 0.2);
+  color: var(--dashboard-text-dim);
+  font-style: italic;
+  opacity: 0.55;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .task-status-badge {
+  justify-self: end;
+  min-width: auto;
+  text-align: center;
   font-size: 0.56rem;
   font-weight: 600;
   padding: 3px 10px;
@@ -838,7 +846,6 @@
   letter-spacing: 0.07em;
   font-family: 'JetBrains Mono', monospace;
   flex-shrink: 0;
-  text-align: center;
   width: fit-content;
   margin-left: auto;
   white-space: nowrap;
@@ -865,10 +872,8 @@
   background: rgba(239, 68, 68, 0.12);
 }
 
-.task-action {
-  color: var(--dashboard-text-dim);
-  font-style: italic;
-  opacity: 0.9;
+.log-entry-task.done {
+  opacity: 0.65;
 }
 
 .log-entry-task.done .task-summary {
@@ -1169,8 +1174,7 @@
 
 .task-time,
 .task-summary,
-.task-status-badge,
-.task-action {
+.task-status-badge {
   overflow: hidden;
 }
 
@@ -1781,9 +1785,14 @@ body:has(.dashboard-page-light) .agent-builder-dialog-actions .MuiButton-root:no
   color: #1a1a1a !important;
 }
 
-.dashboard-page-light .log-entry-task.done .task-summary {
-  color: #1a1a1a !important;
-  opacity: 0.85 !important;
+.dashboard-page-light .log-entry-task .task-summary,
+.dashboard-page-light .log-entry-task .task-details-text,
+.dashboard-page-light .log-entry-task .task-context {
+  text-transform: none !important;
+}
+
+.dashboard-page-light .log-entry-task.done {
+  opacity: 0.65;
 }
 
 .dashboard-page-light .task-agent-name,
@@ -1940,6 +1949,36 @@ body:has(.dashboard-page-light) .agent-builder-dialog-actions .MuiButton-root:no
   }
 }
 
+@keyframes taskDismiss {
+  0% {
+    opacity: 1;
+    transform: translateX(0);
+    max-height: 120px;
+    background: var(--dashboard-accent-bg-subtle);
+  }
+  20% {
+    background: color-mix(in srgb, #ef4444 18%, transparent);
+  }
+  50% {
+    opacity: 0.6;
+    transform: translateX(-40px);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-80px);
+    max-height: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    margin-top: 0;
+    margin-bottom: 0;
+  }
+}
+
+.task-row-dismissing {
+  animation: taskDismiss 0.55s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  overflow: hidden;
+}
+
 @media (max-width: 860px) {
   .dashboard-command-header {
     gap: 6px;
@@ -2036,11 +2075,26 @@ body:has(.dashboard-page-light) .agent-builder-dialog-actions .MuiButton-root:no
     line-height: 1.4;
   }
 
-  .task-status-badge,
-  .task-action {
+  .task-status-badge {
     grid-column: 3;
     justify-self: end;
-    min-width: 0;
+  }
+
+  .task-action {
+    justify-self: end;
+    text-align: center;
+    font-size: 0.56rem;
+    font-weight: 600;
+    padding: 3px 10px;
+    border-radius: 12px;
+    letter-spacing: 0.07em;
+    font-family: 'JetBrains Mono', monospace;
+    border: 1px solid rgba(150, 150, 150, 0.2);
+    color: var(--dashboard-text-dim);
+    font-style: italic;
+    opacity: 0.55;
+    white-space: nowrap;
+    flex-shrink: 0;
   }
 }
 
@@ -2783,8 +2837,38 @@ body:has(.dashboard-page-light) .agent-builder-dialog-actions .MuiButton-root:no
   100% { opacity: 0; transform: translateX(80px); max-height: 0; padding: 0; margin: 0; }
 }
 
+@keyframes taskDismiss {
+  0% {
+    opacity: 1;
+    transform: translateX(0);
+    max-height: 120px;
+    background: var(--dashboard-accent-bg-subtle);
+  }
+  20% {
+    background: color-mix(in srgb, #ef4444 18%, transparent);
+  }
+  50% {
+    opacity: 0.6;
+    transform: translateX(-40px);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-80px);
+    max-height: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    margin-top: 0;
+    margin-bottom: 0;
+  }
+}
+
 .task-row-resolving {
   animation: resolveSlide 0.5s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  overflow: hidden;
+}
+
+.task-row-dismissing {
+  animation: taskDismiss 0.55s cubic-bezier(0.4, 0, 0.2, 1) forwards;
   overflow: hidden;
 }
 
