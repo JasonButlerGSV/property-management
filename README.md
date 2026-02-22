@@ -11,6 +11,7 @@ Primary references for onboarding and planning:
 
 - `README.md` (architecture + API + data flow + infrastructure state)
 - `ROADMAP.md` (current completed work, known issues, and planned phases)
+- `SKILLS_AUDIT.md` (agent skills QA tracker — status of every skill across all tiers)
 
 ## High-level architecture
 
