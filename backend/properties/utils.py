@@ -327,8 +327,9 @@ def _build_lease_context(lease):
         "start_date": lease_start_date,
         "end_date": lease_end_date,
         "monthly_rent": _format_currency(getattr(lease, "monthly_rent", 0)),
+        "current_rent": _format_currency(getattr(lease, "monthly_rent", 0)),
         "security_deposit": _format_currency(getattr(lease, "security_deposit", 0)),
-        "lease_id": _safe_text(getattr(lease, "id", ""), "N/A"),
+        "lease_id": str(getattr(lease, "id", "")),
         "date": _safe_text(timezone.localdate().strftime("%B %d, %Y"), ""),
         "today_date": _safe_text(timezone.localdate().strftime("%B %d, %Y"), ""),
         "lease_start_date": lease_start_date,
@@ -362,6 +363,8 @@ def _normalize_html_document_content(html_content):
       .header {{ text-align: center; margin-bottom: 40px; border-bottom: 2px solid #1f2937; padding-bottom: 16px; }}
       .header h1 {{ margin: 0; font-size: 32px; letter-spacing: 1.5px; text-transform: uppercase; }}
       .header p {{ margin: 0; color: #4b5563; }}
+      h2 {{ font-size: 18px; border-bottom: 1px solid #cbd5e1; padding-bottom: 6px; }}
+      p {{ font-size: 14px; margin: 14px 0; }}
       .party-box {{
         display: flex;
         gap: 24px;
@@ -406,34 +409,16 @@ def _find_lease_template(organization):
         return None
 
     try:
-        templates = DocumentTemplate.objects.filter(
+        template = DocumentTemplate.objects.filter(
             organization=organization,
+            template_type__in=["lease_agreement", "lease"],
             content__isnull=False,
-        ).exclude(content="")
+        ).exclude(content="").order_by("-is_default", "-updated_at", "-id").first()
+
+        if template and template.content and len(template.content.strip()) > 100:
+            return template
     except Exception:
         return None
-
-    template = templates.filter(template_type__iexact="lease").order_by("-is_default", "-updated_at", "-id").first()
-    if template and template.content:
-        return template
-
-    template = (
-        templates.filter(
-            template_type=DocumentTemplate.TYPE_CUSTOM,
-            name__icontains="lease",
-        )
-        .exclude(
-            name__icontains="notice",
-        )
-        .order_by(
-            "-is_default",
-            "-updated_at",
-            "-id",
-        )
-        .first()
-    )
-    if template and template.content:
-        return template
 
     return None
 
@@ -568,6 +553,7 @@ def _get_lease_context(lease):
         ("start_date", "Not set"),
         ("end_date", "Not set"),
         ("monthly_rent", "$0.00"),
+        ("current_rent", "$0.00"),
         ("security_deposit", "$0.00"),
         ("lease_id", ""),
         ("today_date", timezone.now().strftime("%B %d, %Y")),
@@ -1141,6 +1127,84 @@ def generate_lease_document(lease):
 _PLACEHOLDER_PATTERN = re.compile(r"{{\s*([a-zA-Z0-9_]+)\s*}}")
 
 DEFAULT_DOCUMENT_TEMPLATES = [
+    {
+        "name": "Residential Lease Agreement",
+        "template_type": "lease_agreement",
+        "content": """
+<div class="header">
+    <h1>Residential Lease Agreement</h1>
+    <p>State of Tennessee</p>
+</div>
+
+<p>This Residential Lease Agreement ("Agreement") is entered into as of <strong>{{today_date}}</strong>, by and between:</p>
+
+<div class="party-box">
+    <div class="party-card">
+        <strong>LANDLORD</strong>
+        <p>{{landlord_name}}</p>
+        <p>{{landlord_address}}</p>
+    </div>
+    <div class="party-card">
+        <strong>TENANT</strong>
+        <p>{{tenant_name}}</p>
+        <p>{{tenant_email}}</p>
+    </div>
+</div>
+
+<h2>1. Premises</h2>
+<p>Landlord hereby leases to Tenant the property located at <strong>{{property_address}}, Unit {{unit_number}}</strong> ("{{property_name}}"), hereinafter referred to as the "Premises," for use as a private residential dwelling only.</p>
+
+<h2>2. Term</h2>
+<p>The lease term shall commence on <strong>{{lease_start_date}}</strong> and shall terminate on <strong>{{lease_end_date}}</strong>, unless renewed or terminated earlier in accordance with the terms of this Agreement or applicable law.</p>
+
+<h2>3. Rent</h2>
+<p>Tenant agrees to pay Landlord a monthly rent of <strong>{{current_rent}}</strong>, due on the first (1st) day of each calendar month. Rent shall be payable via the methods designated by Landlord, including online payment through the tenant portal. If rent is not received by the fifth (5th) day of the month, a late fee of five percent (5%) of the monthly rent amount shall be assessed.</p>
+
+<h2>4. Security Deposit</h2>
+<p>Upon execution of this Agreement, Tenant shall pay a security deposit of <strong>{{security_deposit}}</strong>. The security deposit shall be held by Landlord and returned to Tenant within thirty (30) days of the termination of this Agreement and Tenant's vacating of the Premises, less any deductions for unpaid rent, damages beyond normal wear and tear, or other charges as permitted by Tennessee law (Tenn. Code Ann. § 66-28-301).</p>
+
+<h2>5. Utilities</h2>
+<p>Tenant shall be responsible for the payment of all utilities and services to the Premises, including but not limited to electricity, gas, water, sewer, trash collection, internet, and cable, unless otherwise agreed in writing.</p>
+
+<h2>6. Use of Premises</h2>
+<p>The Premises shall be used exclusively as a private residence for Tenant and authorized occupants. Tenant shall not use the Premises for any unlawful purpose and shall comply with all applicable laws, ordinances, and homeowners' association rules. Tenant shall not disturb the peace and quiet enjoyment of other residents.</p>
+
+<h2>7. Maintenance and Repairs</h2>
+<p>Tenant shall maintain the Premises in a clean and habitable condition and shall promptly notify Landlord of any maintenance issues or needed repairs. Tenant shall be responsible for repairs necessitated by the negligence or misuse by Tenant or Tenant's guests. Landlord shall be responsible for maintaining the structural components, plumbing, electrical, heating, and cooling systems in good working order, in accordance with Tennessee law.</p>
+
+<h2>8. Entry by Landlord</h2>
+<p>Landlord or Landlord's agents may enter the Premises for inspection, maintenance, repairs, or to show the Premises to prospective tenants or purchasers, provided Landlord gives Tenant at least twenty-four (24) hours' written or electronic notice, except in cases of emergency.</p>
+
+<h2>9. Alterations</h2>
+<p>Tenant shall not make any alterations, additions, or improvements to the Premises without the prior written consent of Landlord. Any approved alterations shall become the property of Landlord upon termination of this Agreement, unless otherwise agreed in writing.</p>
+
+<h2>10. Insurance</h2>
+<p>Landlord's insurance does not cover Tenant's personal property. Tenant is strongly encouraged to obtain renter's insurance to protect personal belongings against loss, theft, fire, or other covered events.</p>
+
+<h2>11. Termination and Renewal</h2>
+<p>Either party may terminate this Agreement at the end of the lease term by providing at least thirty (30) days' written notice prior to the expiration date. If neither party provides notice, this Agreement shall automatically convert to a month-to-month tenancy under the same terms and conditions, terminable by either party with thirty (30) days' written notice.</p>
+
+<h2>12. Default and Remedies</h2>
+<p>If Tenant fails to pay rent or otherwise breaches any term of this Agreement, Landlord may pursue all remedies available under Tennessee law, including but not limited to serving a fourteen (14) day notice to pay or vacate (Tenn. Code Ann. § 66-28-505). Landlord's acceptance of partial payment shall not waive Landlord's right to pursue the full amount owed or to proceed with eviction.</p>
+
+<h2>13. Governing Law</h2>
+<p>This Agreement shall be governed by and construed in accordance with the laws of the State of Tennessee. The Tennessee Uniform Residential Landlord and Tenant Act (Tenn. Code Ann. § 66-28-101 et seq.) shall apply to this Agreement.</p>
+
+<h2>14. Entire Agreement</h2>
+<p>This Agreement constitutes the entire agreement between the parties and supersedes all prior negotiations, representations, or agreements relating to the subject matter hereof. This Agreement may be amended only by a written instrument signed by both parties.</p>
+
+<h2>Signatures</h2>
+<p><strong>Landlord:</strong> ___________________</p>
+<p>Name: {{landlord_name}}</p>
+<p>Date: ___________________</p>
+<br>
+<p><strong>Tenant:</strong> ___________________</p>
+<p>Name: {{tenant_name}}</p>
+<p>Date: ___________________</p>
+
+<p style="text-align:center; font-size:11px; color:#9ca3af; margin-top:40px;">Lease ID: {{lease_id}} · Generated on {{today_date}}</p>
+""".strip(),
+    },
     {
         "name": "Move-In/Move-Out Checklist",
         "template_type": "move_in_checklist",

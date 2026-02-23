@@ -58,6 +58,7 @@ import PageHeader from "../components/PageHeader";
 const ACCENT = "#7C5CFC";
 
 const TEMPLATE_TYPE_OPTIONS = [
+  { value: "lease_agreement", label: "Lease Agreement" },
   { value: "move_in_checklist", label: "Move-In/Move-Out Checklist" },
   { value: "notice_to_vacate", label: "Notice to Vacate" },
   { value: "rent_increase_notice", label: "Rent Increase Notice" },
@@ -87,6 +88,8 @@ const PLACEHOLDER_LIBRARY = [
   "lease_start_date",
   "lease_end_date",
   "current_rent",
+  "today_date",
+  "lease_id",
   "new_rent",
   "change_amount",
   "change_percent",
@@ -99,6 +102,7 @@ const PLACEHOLDER_LIBRARY = [
 const AUTO_FILLED_PLACEHOLDERS = new Set(PLACEHOLDER_LIBRARY);
 
 const typeIcon = {
+  lease_agreement: DescriptionIcon,
   move_in_checklist: FactCheckIcon,
   notice_to_vacate: NotificationImportantIcon,
   rent_increase_notice: WarningAmberIcon,
@@ -114,6 +118,10 @@ const typeIcon = {
 const TEMPLATE_CATEGORY_ORDER = ["Notices", "Agreements", "Checklists", "Letters"];
 
 const TEMPLATE_METADATA = {
+  lease_agreement: {
+    category: "Agreements",
+    description: "Full residential lease agreement with Tennessee-specific legal clauses. Customize terms, add sections, or replace entirely.",
+  },
   late_rent_notice: {
     category: "Notices",
     description: "Reminder for overdue rent with due-date and payment expectations.",
@@ -303,6 +311,8 @@ function Templates() {
       lease_start_date: lease?.start_date || "",
       lease_end_date: lease?.end_date || "",
       current_rent: lease?.monthly_rent ? `$${Number(lease.monthly_rent).toFixed(2)}` : "",
+      today_date: todayIso(),
+      lease_id: lease?.id ? String(lease.id) : "",
       new_rent: "",
       change_amount: "",
       change_percent: "",
