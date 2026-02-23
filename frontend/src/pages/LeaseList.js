@@ -763,16 +763,30 @@ function LeaseList() {
 
   const paymentSummary = useMemo(() => {
     if (!selectedLease) {
-      return { paidCount: 0, paidTotal: 0, expectedAnnual: 0, outstanding: 0, onTimeRate: 0, totalCount: 0 };
+      return { paidCount: 0, paidTotal: 0, expectedToDate: 0, outstanding: 0, onTimeRate: 0, totalCount: 0 };
     }
     const paidItems = selectedLeasePayments.filter((payment) => `${payment.status}`.toLowerCase() === "completed");
     const paidTotal = paidItems.reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
-    const expectedAnnual = Number(selectedLease.monthly_rent || 0) * 12;
+    // Calculate months elapsed since lease start
+    const monthlyRent = Number(selectedLease.monthly_rent || 0);
+    const startDate = selectedLease.start_date ? new Date(`${selectedLease.start_date}T00:00:00`) : null;
+    const now = new Date();
+    let monthsElapsed = 0;
+
+    if (startDate && !isNaN(startDate.getTime())) {
+      monthsElapsed = (now.getFullYear() - startDate.getFullYear()) * 12 + (now.getMonth() - startDate.getMonth());
+      if (now.getDate() < startDate.getDate()) {
+        monthsElapsed = monthsElapsed - 1;
+      }
+      monthsElapsed = Math.max(0, monthsElapsed + 1);
+    }
+
+    const expectedToDate = monthlyRent * monthsElapsed;
     return {
       paidCount: paidItems.length,
       paidTotal,
-      expectedAnnual,
-      outstanding: Math.max(expectedAnnual - paidTotal, 0),
+      expectedToDate,
+      outstanding: Math.max(expectedToDate - paidTotal, 0),
       onTimeRate: paidItems.length && selectedLeasePayments.length ? Math.round((paidItems.length / selectedLeasePayments.length) * 100) : 0,
       totalCount: selectedLeasePayments.length,
     };
@@ -1896,7 +1910,7 @@ function LeaseList() {
                       }}
                     >
                       <Typography variant="caption" sx={{ color: MUTED }}>
-                        Outstanding
+                        Outstanding to date
                       </Typography>
                       <Typography variant="h6" sx={{ color: "text.primary", mt: 1 }}>
                         {formatCurrency(paymentSummary.outstanding)}
@@ -2031,13 +2045,60 @@ function LeaseList() {
               }}
             >
               {(selectedLease?.tenant_signature && selectedLease?.landlord_signature) ? (
-                <Alert severity="success" sx={{ fontSize: 13 }}>
-                  <strong>Lease fully executed</strong>
-                  <br />
-                  Tenant: {selectedLease.tenant_signature} - {selectedLease.tenant_signed_date ? new Date(selectedLease.tenant_signed_date).toLocaleDateString() : ""}
-                  <br />
-                  Landlord: {selectedLease.landlord_signature} - {selectedLease.landlord_signed_date ? new Date(selectedLease.landlord_signed_date).toLocaleDateString() : ""}
-                </Alert>
+                <Box
+                  sx={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 1.5,
+                    width: "100%",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <Box sx={{ flex: 1, minWidth: 0 }}>
+                    <Box
+                      sx={{
+                        width: "100%",
+                        p: 1.5,
+                        borderRadius: 1.5,
+                        backgroundColor: "rgba(39, 202, 64, 0.06)",
+                        border: "1px solid rgba(39, 202, 64, 0.2)",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 1.5,
+                      }}
+                    >
+                      <CheckCircleIcon sx={{ color: "#27ca40", fontSize: 20 }} />
+                      <Box sx={{ flex: 1, minWidth: 0 }}>
+                        <Typography sx={{ fontSize: 13, fontWeight: 600, color: "text.primary" }}>
+                          Lease fully executed
+                        </Typography>
+                        <Typography sx={{ fontSize: 11, color: "text.secondary", mt: 0.25 }}>
+                          Tenant: {selectedLease.tenant_signature} · {selectedLease.tenant_signed_date ? new Date(selectedLease.tenant_signed_date).toLocaleDateString() : ""}
+                          {' — '}
+                          Landlord: {selectedLease.landlord_signature} · {selectedLease.landlord_signed_date ? new Date(selectedLease.landlord_signed_date).toLocaleDateString() : ""}
+                        </Typography>
+                      </Box>
+                    </Box>
+                  </Box>
+                  {selectedLease._status === "active" ? (
+                    <Button
+                      size="small"
+                      variant="text"
+                      color="error"
+                      onClick={() => actionTerminate(selectedLease)}
+                      sx={{
+                        textTransform: "none",
+                        fontSize: 12,
+                        fontWeight: 500,
+                        minHeight: "auto",
+                        py: 0.5,
+                        px: 1.5,
+                      }}
+                    >
+                      Terminate
+                    </Button>
+                  ) : null}
+                </Box>
               ) : null}
 
               {(selectedLease?.tenant_signature && !selectedLease?.landlord_signature) ? (
@@ -2105,7 +2166,8 @@ function LeaseList() {
                     </Button>
                   ) : null}
 
-                  {selectedLease._status === "active" ? (
+                  {selectedLease._status === "active" &&
+                  !(selectedLease.tenant_signature && selectedLease.landlord_signature) ? (
                     <Button size="small" variant="outlined" color="error" onClick={() => actionTerminate(selectedLease)}>
                       Terminate
                     </Button>
