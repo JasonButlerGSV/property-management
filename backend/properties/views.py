@@ -164,8 +164,10 @@ from .signals import recalculate_lease_balances
 from .utils import (
     extract_template_placeholders,
     generate_lease_document,
+    _build_lease_context,
     render_document_template_content,
     render_template_html_to_pdf,
+    _normalize_html_document_content,
     seed_default_templates,
     seed_chart_of_accounts,
     apply_classification_rules,
@@ -2309,6 +2311,24 @@ class OrganizationMembersView(APIView):
         return Response(payload)
 
 
+class SeedDefaultTemplatesView(APIView):
+    permission_classes = [IsAuthenticated, IsOrgAdmin]
+
+    def post(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response({"detail": "No organization found."}, status=status.HTTP_400_BAD_REQUEST)
+
+        created_ids = seed_default_templates(organization)
+        return Response(
+            {
+                "detail": f"Seeded {len(created_ids)} new default templates.",
+                "created_count": len(created_ids),
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
 class OrganizationUsersView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -3538,7 +3558,19 @@ class LeaseViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
     @action(detail=True, methods=["post"], url_path="generate-document")
     def generate_document(self, request, pk=None):
         lease = self._resolve_lease()
-        raw_content = generate_lease_document(lease)
+        template_id = request.data.get("template_id")
+        if template_id:
+            try:
+                template = DocumentTemplate.objects.get(id=template_id, organization=lease.organization)
+            except DocumentTemplate.DoesNotExist:
+                return Response({"detail": "Template not found."}, status=status.HTTP_404_NOT_FOUND)
+            raw_content = render_document_template_content(
+                template.content,
+                _build_lease_context(lease),
+            )
+            raw_content = _normalize_html_document_content(raw_content)
+        else:
+            raw_content = generate_lease_document(lease)
         # Normalize to str — template may return bytes in various encodings
         content = LeaseViewSet._document_content_to_text(raw_content)
         if not isinstance(content, str):
@@ -3585,6 +3617,34 @@ class LeaseViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
             },
             status=status.HTTP_200_OK,
         )
+
+    @action(detail=True, methods=["get"], url_path="preview-document")
+    def preview_document(self, request, pk=None):
+        lease = self._resolve_lease()
+        doc = lease.lease_document
+
+        if not doc:
+            return Response({"detail": "No document generated yet."}, status=status.HTTP_404_NOT_FOUND)
+
+        content = getattr(doc, "content", "") or ""
+        if not content and doc.file:
+            try:
+                doc.file.seek(0)
+                content = self._document_content_to_text(doc.file.read())
+            except Exception:
+                content = ""
+            finally:
+                try:
+                    doc.file.close()
+                except Exception:
+                    pass
+
+        if not content:
+            return Response({"detail": "Document content is empty."}, status=status.HTTP_404_NOT_FOUND)
+
+        response = HttpResponse(content, content_type="text/html; charset=UTF-8")
+        response["Content-Disposition"] = f'inline; filename="lease_{lease.id}_preview.html"'
+        return response
 
     @action(detail=True, methods=["post"], url_path="send-for-signing")
     def send_for_signing(self, request, pk=None):
@@ -3634,20 +3694,21 @@ class LeaseViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
     @action(detail=True, methods=["post"], url_path="landlord-sign")
     def landlord_sign(self, request, pk=None):
         lease = self._resolve_lease()
-        previous_signature_status = lease.signature_status
         signature = (request.data.get("signature") or "").strip()
         if not signature:
             return Response(
-                {"signature": "Signature is required."},
+                {"detail": "Signature is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if lease.signature_status != Lease.SIGNATURE_TENANT_SIGNED:
+            return Response(
+                {"detail": "Tenant must sign first."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
         lease.landlord_signature = signature
         lease.landlord_signed_date = timezone.now()
-        if lease.tenant_signature and lease.signature_status != Lease.SIGNATURE_DECLINED:
-            lease.signature_status = Lease.SIGNATURE_SIGNED
-        else:
-            lease.signature_status = Lease.SIGNATURE_SENT
+        lease.signature_status = Lease.SIGNATURE_SIGNED
         lease.save(
             update_fields=[
                 "landlord_signature",
@@ -3673,16 +3734,15 @@ class LeaseViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
         except Exception:
             logger.exception("Failed to send fully executed lease emails for lease=%s", lease.id)
         try:
-            if (
-                previous_signature_status != Lease.SIGNATURE_SIGNED
-                and lease.signature_status == Lease.SIGNATURE_SIGNED
-            ):
-                send_lease_welcome_email(tenant=lease.tenant, lease=lease)
+            send_lease_welcome_email(tenant=lease.tenant, lease=lease)
         except Exception:
             logger.exception("Failed to send lease welcome email for lease=%s", lease.id)
         return Response(
             {
                 "detail": "Landlord signature saved.",
+                "signature_status": lease.signature_status,
+                "landlord_signature": lease.landlord_signature,
+                "landlord_signed_date": lease.landlord_signed_date.isoformat(),
                 "lease": LeaseSerializer(lease).data,
             },
             status=status.HTTP_200_OK,

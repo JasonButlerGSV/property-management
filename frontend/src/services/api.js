@@ -646,10 +646,11 @@ export const getBillAging = () => api.get("bills/aging/");
 
 export const getBillPayments = (params) => api.get("bill-payments/", { params });
 
-export const generateLeaseDocument = (id) => api.post(`leases/${id}/generate-document/`);
+export const generateLeaseDocument = (id, payload = {}) => api.post(`leases/${id}/generate-document/`, payload);
 export const sendLeaseForSigning = (id) => api.post(`leases/${id}/send-for-signing/`);
 export const landlordSignLease = (id, payload) =>
   api.post(`leases/${id}/landlord-sign/`, payload);
+export const seedDefaultTemplates = () => api.post("templates/seed-defaults/");
 export const createLeaseFromApplication = (id) =>
   api.post(`applications/${id}/create-lease/`);
 export const getLeaseSigningDetails = (token) => api.get(`lease/sign/${token}/`);

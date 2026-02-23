@@ -51,8 +51,10 @@ import {
   getProperties,
   getTenants,
   getUnits,
+  seedDefaultTemplates,
   updateDocumentTemplate,
 } from "../services/api";
+import { useUser } from "../services/userContext";
 import PageHeader from "../components/PageHeader";
 
 const ACCENT = "#7C5CFC";
@@ -186,6 +188,7 @@ const todayIso = () => new Date().toISOString().slice(0, 10);
 
 function Templates() {
   const navigate = useNavigate();
+  const { isOrgAdmin } = useUser();
   const [templates, setTemplates] = useState([]);
   const [leases, setLeases] = useState([]);
   const [tenants, setTenants] = useState([]);
@@ -239,6 +242,16 @@ function Templates() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  const handleSeedDefaults = async () => {
+    try {
+      await seedDefaultTemplates();
+      await loadData();
+      setSnackbar({ open: true, severity: "success", message: "Default templates have been seeded." });
+    } catch {
+      setSnackbar({ open: true, severity: "error", message: "Unable to seed default templates." });
+    }
+  };
 
   const unitById = useMemo(() => {
     const map = {};
@@ -513,9 +526,20 @@ function Templates() {
         title="Templates"
         subtitle="Generate standardized notices, checklists, and addendums."
         actions={(
-          <Button variant="contained" startIcon={<SaveIcon />} onClick={openCreateEditor} sx={{ backgroundColor: ACCENT, textTransform: "none" }}>
-            Create Custom Template
-          </Button>
+          <>
+            <Button variant="contained" startIcon={<SaveIcon />} onClick={openCreateEditor} sx={{ backgroundColor: ACCENT, textTransform: "none" }}>
+              Create Custom Template
+            </Button>
+            {isOrgAdmin ? (
+              <Button
+                variant="outlined"
+                onClick={handleSeedDefaults}
+                sx={{ borderColor: ACCENT, color: ACCENT, textTransform: "none" }}
+              >
+                Seed Default Templates
+              </Button>
+            ) : null}
+          </>
         )}
       />
 

@@ -25,6 +25,9 @@ import {
   Menu,
   MenuItem,
   Paper,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   Select,
   Snackbar,
   Stack,
@@ -54,7 +57,6 @@ import {
   deleteLease,
   downloadDocument,
   extractList,
-  generateFromTemplate,
   getDocumentTemplates,
   generateLeaseDocument,
   getLeases,
@@ -62,11 +64,11 @@ import {
   getProperties,
   getTenants,
   getUnits,
-  landlordSignLease,
   offerLeaseRenewal,
   sendLeaseForSigning,
   updateLease,
 } from "../services/api";
+import api from "../services/api";
 import BulkActionBar from "../components/BulkActionBar";
 import KPIDashboard from "../components/KPIDashboard";
 import PageHeader from "../components/PageHeader";
@@ -252,12 +254,12 @@ function resolveLeaseStatus(lease) {
   const landlordSigned = Boolean(lease.landlord_signature);
   const isExpired = endDate ? endDate < new Date(new Date().toDateString()) : false;
 
+  if (signatureStatus === "signed" && tenantSigned && landlordSigned && !isExpired) return "active";
+
   if (!active) {
     if (isExpired) return "expired";
     return "terminated";
   }
-
-  if (signatureStatus === "signed" && tenantSigned && landlordSigned) return "active";
   if (signatureStatus === "sent" || signatureStatus === "viewed") return "pending_signature";
   if (signatureStatus === "draft" && !hasDocument) return "draft";
   if (tenantSigned && !landlordSigned) return "pending_signature";
@@ -269,7 +271,7 @@ function expirationMeta(lease) {
   const status = resolveLeaseStatus(lease);
   const endDate = parseDate(lease.end_date);
   if (!endDate || !["active", "pending_signature", "draft"].includes(status)) {
-    return { label: status === "active" ? "–" : "–", color: MUTED };
+    return { label: status === "active" ? "-" : "-", color: MUTED };
   }
 
   const days = parseDaysUntil(lease.end_date);
@@ -301,17 +303,25 @@ function workflowMeta(lease) {
   const status = `${lease.signature_status || ""}`.toLowerCase();
   const tenantSigned = Boolean(lease.tenant_signature);
   const landlordSigned = Boolean(lease.landlord_signature);
-  const sent = ["sent", "viewed", "signed"].includes(status);
+  const sent = ["sent", "viewed", "tenant_signed", "signed"].includes(status);
+  const tenantSignedStep = status === "tenant_signed" ? false : tenantSigned;
+  const landlordSignedStep = status === "signed" ? true : landlordSigned;
   const steps = [
     true,
     hasDocument,
     sent,
-    tenantSigned,
-    landlordSigned,
-    tenantSigned && landlordSigned,
+    tenantSignedStep,
+    landlordSignedStep,
+    tenantSignedStep && landlordSignedStep,
   ];
   const activeStep = steps.findIndex((value) => !value);
-  const current = activeStep === -1 ? steps.length - 1 : activeStep;
+  let current = activeStep === -1 ? steps.length - 1 : activeStep;
+  if (status === "tenant_signed") {
+    current = 3;
+  }
+  if (status === "signed") {
+    current = steps.length - 1;
+  }
   return { steps, activeStep: current };
 }
 
@@ -356,6 +366,11 @@ function LeaseList() {
   const [menuAnchor, setMenuAnchor] = useState(null);
   const [menuLease, setMenuLease] = useState(null);
   const [actionLoading, setActionLoading] = useState("");
+  const [generateDialogOpen, setGenerateDialogOpen] = useState(false);
+  const [generateLease, setGenerateLease] = useState(null);
+  const [selectedTemplateId, setSelectedTemplateId] = useState("");
+  const [landlordSignature, setLandlordSignature] = useState("");
+  const [countersigning, setCountersigning] = useState(false);
 
   const [offerOpen, setOfferOpen] = useState(false);
   const [offerLeaseId, setOfferLeaseId] = useState(null);
@@ -613,6 +628,86 @@ function LeaseList() {
     return enriched.find((lease) => lease.id === selectedId) || null;
   }, [enriched, selectedId]);
 
+  const resolveApiBaseUrl = () => `${(api.defaults?.baseURL || process.env.REACT_APP_API_URL || "http://localhost:8000/api/").replace(/\/?$/, "/")}`;
+
+  const leaseAgreementTemplates = useMemo(
+    () => templateOptions.filter((template) => template.template_type === "lease_agreement"),
+    [templateOptions]
+  );
+
+  const canPreviewDocument = (lease) => {
+    if (!lease) return false;
+    const signatureStatus = `${lease.signature_status || ""}`.toLowerCase();
+    return Boolean(lease.lease_document) || !["", "draft"].includes(signatureStatus);
+  };
+
+  const openGenerateDialog = (lease) => {
+    setGenerateLease(lease || null);
+    setSelectedTemplateId("");
+    setGenerateDialogOpen(true);
+  };
+
+  const closeGenerateDialog = () => {
+    setGenerateDialogOpen(false);
+    setGenerateLease(null);
+    setSelectedTemplateId("");
+  };
+
+  const executeGenerateLeaseDocument = async () => {
+    if (!generateLease) return;
+    try {
+      setActionLoading(`generate-${generateLease.id}`);
+      const payload = {};
+      if (selectedTemplateId) {
+        payload.template_id = Number(selectedTemplateId);
+      }
+      await generateLeaseDocument(generateLease.id, payload);
+      await loadData();
+      showSnackbar("Document generated successfully");
+      closeGenerateDialog();
+    } catch (err) {
+      showSnackbar(
+        err?.response?.data?.detail || "Document generation failed",
+        "error"
+      );
+    } finally {
+      setActionLoading("");
+    }
+  };
+
+  const previewLeaseDocument = async (lease) => {
+    if (!canPreviewDocument(lease)) {
+      showSnackbar("No lease document available to preview", "error");
+      return;
+    }
+
+    try {
+      const response = await api.get(`leases/${lease.id}/preview-document/`, {
+        responseType: "text",
+        headers: { Accept: "text/html" },
+      });
+      const blob = new Blob([response.data || ""], { type: "text/html;charset=utf-8" });
+      const objectUrl = window.URL.createObjectURL(blob);
+      window.open(objectUrl, "_blank", "noopener,noreferrer");
+      setTimeout(() => {
+        window.URL.revokeObjectURL(objectUrl);
+      }, 30000);
+      return;
+    } catch (error) {
+      if (lease?.signing_token) {
+        const baseUrl = resolveApiBaseUrl();
+        window.open(
+          `${baseUrl}lease/sign/${lease.signing_token}/document/`,
+          "_blank",
+          "noopener,noreferrer"
+        );
+        return;
+      }
+      console.error("Preview failed:", error);
+      showSnackbar("Unable to preview document.", "error");
+    }
+  };
+
   const showSnackbar = useCallback((message, severity = "success") => {
     setSnackbar({ open: true, message, severity });
   }, []);
@@ -694,12 +789,16 @@ function LeaseList() {
     setDrawerOpen(false);
     setSelectedId(null);
     setDrawerTab(0);
+    setLandlordSignature("");
+    setCountersigning(false);
   };
 
   const openDrawer = (lease) => {
     setSelectedId(lease.id);
     setDrawerTab(0);
     setDrawerOpen(true);
+    setLandlordSignature("");
+    setCountersigning(false);
   };
 
   const closeMenu = () => {
@@ -722,7 +821,7 @@ function LeaseList() {
     }
     if (lease.tenant_signature) return "Awaiting landlord signature.";
     if (lease.signature_status === "sent" || lease.signature_status === "viewed") {
-      return `Awaiting tenant signature – sent ${formatDate(lease.updated_at)}`;
+      return `Awaiting tenant signature - sent ${formatDate(lease.updated_at)}`;
     }
     if (lease.lease_document) return "Lease document generated; awaiting tenant signing.";
     return "Draft lease not yet generated.";
@@ -771,36 +870,7 @@ function LeaseList() {
   };
 
   const actionGenerate = async (lease) => {
-    try {
-      setActionLoading(`generate-${lease.id}`);
-      await generateLeaseDocument(lease.id);
-      await loadData();
-      showSnackbar("Document generated successfully");
-    } catch {
-      showSnackbar("Document generation failed", "error");
-    } finally {
-      setActionLoading("");
-    }
-  };
-
-  const actionGenerateFromTemplate = async (lease, templateId) => {
-    try {
-      setActionLoading(`template-${lease.id}`);
-      const response = await generateFromTemplate({
-        template_id: templateId,
-        lease_id: lease.id,
-        output_format: "pdf",
-      });
-      const downloadUrl = response?.data?.download_url;
-      if (downloadUrl) {
-        window.open(downloadUrl, "_blank", "noopener,noreferrer");
-      }
-      showSnackbar("Template document generated");
-    } catch {
-      showSnackbar("Unable to generate template document", "error");
-    } finally {
-      setActionLoading("");
-    }
+    openGenerateDialog(lease);
   };
 
   const actionSendSigning = async (lease) => {
@@ -816,18 +886,33 @@ function LeaseList() {
     }
   };
 
-  const actionLandlordSign = async (lease) => {
-    const signature = window.prompt("Enter landlord signature");
-    if (!signature) return;
+  const handleCountersign = async () => {
+    if (!selectedLease) return;
+    const signature = landlordSignature.trim();
+    if (!signature) {
+      showSnackbar("Please enter landlord signature before countersigning", "error");
+      return;
+    }
+
     try {
-      setActionLoading(`sign-${lease.id}`);
-      await landlordSignLease(lease.id, { signature });
+      setCountersigning(true);
+      await api.post(`leases/${selectedLease.id}/landlord-sign/`, { signature });
+      showSnackbar("Lease countersigned and activated!");
+
       await loadData();
-      showSnackbar("Lease signed by landlord – now active");
-    } catch {
-      showSnackbar("Unable to sign lease as landlord", "error");
+      const response = await api.get(`leases/${selectedLease.id}/`);
+      const refreshed = response?.data?.lease || response?.data;
+      if (refreshed?.id) {
+        setLeases((previous) =>
+          previous.map((lease) => (lease.id === refreshed.id ? { ...lease, ...refreshed } : lease))
+        );
+      }
+      setLandlordSignature("");
+    } catch (error) {
+      const detail = error?.response?.data?.detail || "Unable to countersign lease.";
+      showSnackbar(detail, "error");
     } finally {
-      setActionLoading("");
+      setCountersigning(false);
     }
   };
 
@@ -911,21 +996,12 @@ function LeaseList() {
     if (["sent", "viewed", "signed"].includes(`${lease.signature_status || ""}`.toLowerCase()) && !lease.tenant_signature) {
       menu.push({ action: "resend", label: "Send Reminder" });
     }
-    if (lease.tenant_signature && !lease.landlord_signature) {
-      menu.push({ action: "landlord_sign", label: "Landlord Sign" });
-    }
     if (`${lease.renewal_status || ""}`.toLowerCase() === "requested") {
       menu.push({ action: "send_offer", label: "Send Offer" });
     }
     if (lease._status === "active") {
       menu.push({ action: "terminate", label: "Terminate Lease" });
     }
-    templateOptions.forEach((template) => {
-      menu.push({
-        action: `template_generate_${template.id}`,
-        label: `Generate: ${template.name}`,
-      });
-    });
     menu.push({ action: "delete", label: "Delete" });
     return menu;
   };
@@ -933,13 +1009,6 @@ function LeaseList() {
   const runMenuAction = async (action, lease) => {
     closeMenu();
     if (!lease) return;
-    if (action.startsWith("template_generate_")) {
-      const templateId = Number(action.replace("template_generate_", ""));
-      if (!Number.isNaN(templateId)) {
-        await actionGenerateFromTemplate(lease, templateId);
-      }
-      return;
-    }
     if (action === "view_tenant") {
       navigate(tenantLink(lease));
       return;
@@ -958,10 +1027,6 @@ function LeaseList() {
     }
     if (action === "resend") {
       await actionSendSigning(lease);
-      return;
-    }
-    if (action === "landlord_sign") {
-      await actionLandlordSign(lease);
       return;
     }
     if (action === "send_offer") {
@@ -1012,15 +1077,6 @@ function LeaseList() {
       buttons.push(
         <Button key="resend" size="small" variant="outlined" onClick={() => actionSendSigning(lease)}>
           Resend Signing Link
-        </Button>,
-        <Button
-          key="sign"
-          size="small"
-          variant="contained"
-          onClick={() => actionLandlordSign(lease)}
-          sx={{ backgroundColor: ACCENT }}
-        >
-          Landlord Sign
         </Button>,
       );
     }
@@ -1076,9 +1132,9 @@ function LeaseList() {
         ? { text: "Sent for tenant signing", date: selectedLease.updated_at }
         : null,
       selectedLease.tenant_signature ? { text: "Tenant signed", date: selectedLease.tenant_signed_date } : null,
-      selectedLease.landlord_signature ? { text: "Landlord signed – lease active", date: selectedLease.landlord_signed_date } : null,
+      selectedLease.landlord_signature ? { text: "Landlord signed - lease active", date: selectedLease.landlord_signed_date } : null,
       ...selectedLeasePayments.slice(0, 2).map((payment) => ({
-        text: `Payment received – ${formatCurrency(payment.amount)}`,
+        text: `Payment received - ${formatCurrency(payment.amount)}`,
         date: payment.payment_date,
       })),
       selectedLease._status === "active" && isExpiringSoon(selectedLease, 30)
@@ -1305,7 +1361,7 @@ function LeaseList() {
                         sx={{ color: "text.secondary" }}
                       />
                    </TableCell>
-                   <TableCell sx={tableHeaderSx}>Property · Unit</TableCell>
+                   <TableCell sx={tableHeaderSx}>Property - Unit</TableCell>
                    <TableCell sx={tableHeaderSx}>Tenant</TableCell>
                    <TableCell sx={{ ...tableHeaderSx, display: { xs: "none", md: "table-cell" } }}>Term</TableCell>
                    <TableCell sx={tableHeaderSx}>Rent</TableCell>
@@ -1385,10 +1441,10 @@ function LeaseList() {
                       </TableCell>
                       <TableCell sx={{ display: { xs: "none", md: "table-cell" } }}>
                           <Typography variant="body2" sx={{ color: "text.primary", fontWeight: 600 }}>
-                            {formatMonthYear(lease.start_date)} – {formatMonthYear(lease.end_date)}
+                            {formatMonthYear(lease.start_date)} - {formatMonthYear(lease.end_date)}
                           </Typography>
                           <Typography variant="caption" sx={{ color: MUTED }}>
-                            {term || "–"}
+                            {term || "-"}
                           </Typography>
                         </TableCell>
                       <TableCell>
@@ -1625,7 +1681,7 @@ function LeaseList() {
                     { label: "End Date", value: formatDate(selectedLease.end_date) },
                     {
                       label: "Lease Term",
-                      value: monthDiff(selectedLease.start_date, selectedLease.end_date) || "–",
+                      value: monthDiff(selectedLease.start_date, selectedLease.end_date) || "-",
                     },
                     { label: "Created", value: formatDate(selectedLease.created_at) },
                     { label: "Status", value: selectedLease._statusMeta.label },
@@ -1647,40 +1703,50 @@ function LeaseList() {
                 </Box>
               </TabPanel>
 
-              <TabPanel value={drawerTab} index={1}>
-                <Box sx={{ mt: 2, display: "flex", flexDirection: "column", gap: 2 }}>
-                  <Box
-                    sx={{
+                <TabPanel value={drawerTab} index={1}>
+                  <Box sx={{ mt: 2, display: "flex", flexDirection: "column", gap: 2 }}>
+                    <Box
+                      sx={{
                       borderRadius: 2,
                       border: "1px solid",
                       borderColor: "divider",
                       p: 2,
                       backgroundColor: "background.paper",
                     }}
-                  >
-                    <Typography variant="subtitle2" sx={{ color: "text.primary", fontWeight: 700 }}>
-                      Lease Document
-                    </Typography>
-                    {selectedLease.lease_document ? (
-                      <>
-                        <Typography variant="caption" sx={{ color: MUTED, display: "block", mt: 0.5 }}>
-                          Generated on {formatDate(selectedLease.updated_at)}
-                        </Typography>
-                        <Button
-                          size="small"
-                          variant="outlined"
-                          sx={{ mt: 1.5, borderColor: ACCENT, color: ACCENT }}
-                          onClick={() => actionDownload(selectedLease)}
-                        >
-                          <DownloadRoundedIcon fontSize="small" />
-                          &nbsp;Download
-                        </Button>
-                      </>
-                    ) : (
-                      <>
-                        <Typography variant="body2" sx={{ color: MUTED, mt: 1 }}>
-                          No document generated.
-                        </Typography>
+                    >
+                      <Typography variant="subtitle2" sx={{ color: "text.primary", fontWeight: 700 }}>
+                        Lease Document
+                      </Typography>
+                      {selectedLease.lease_document ? (
+                        <>
+                          <Typography variant="caption" sx={{ color: MUTED, display: "block", mt: 0.5 }}>
+                            Generated on {formatDate(selectedLease.updated_at)}
+                          </Typography>
+                          <Stack direction="row" spacing={1} mt={1.5} flexWrap="wrap">
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              sx={{ borderColor: ACCENT, color: ACCENT }}
+                              onClick={() => actionDownload(selectedLease)}
+                            >
+                              <DownloadRoundedIcon fontSize="small" />
+                              &nbsp;Download
+                            </Button>
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              sx={{ borderColor: ACCENT, color: ACCENT }}
+                              onClick={() => previewLeaseDocument(selectedLease)}
+                            >
+                              Preview Document
+                            </Button>
+                          </Stack>
+                        </>
+                      ) : (
+                        <>
+                          <Typography variant="body2" sx={{ color: MUTED, mt: 1 }}>
+                            No document generated.
+                          </Typography>
                         <Button
                           size="small"
                           variant="contained"
@@ -1690,14 +1756,14 @@ function LeaseList() {
                           <DescriptionRoundedIcon fontSize="small" />
                           &nbsp;Generate Document
                         </Button>
-                      </>
-                    )}
-                  </Box>
+                        </>
+                      )}
+                    </Box>
 
-                  <Box
-                    sx={{
-                      borderRadius: 2,
-                      border: "1px solid",
+                    <Box
+                      sx={{
+                        borderRadius: 2,
+                        border: "1px solid",
                       borderColor: "divider",
                       p: 2,
                       backgroundColor: "background.paper",
@@ -1939,59 +2005,156 @@ function LeaseList() {
                 gap: 1,
               }}
             >
-              {selectedLease._status === "draft" ? (
+              {selectedLease?.signature_status === "tenant_signed" ? (
                 <>
-                  <Button size="small" variant="contained" sx={{ backgroundColor: ACCENT }} onClick={() => actionGenerate(selectedLease)}>
-                    Generate Document
-                  </Button>
-                  <Button size="small" variant="outlined" onClick={() => navigate(`/leases/${selectedLease.id}/edit`)}>
-                    Edit
-                  </Button>
-                  <Button
+                  <Alert severity="info" sx={{ mb: 1.5, fontSize: 13 }}>
+                    Tenant signed on {selectedLease.tenant_signed_date ? new Date(selectedLease.tenant_signed_date).toLocaleDateString() : "N/A"}.
+                    Review and countersign to activate.
+                  </Alert>
+                  <TextField
+                    fullWidth
                     size="small"
-                    variant="outlined"
-                    color="error"
-                    startIcon={<DeleteOutlineIcon />}
-                    onClick={() => actionDelete(selectedLease)}
-                  >
-                    Delete
-                  </Button>
+                    label="Landlord Signature"
+                    placeholder="Type your full legal name"
+                    value={landlordSignature}
+                    onChange={(e) => setLandlordSignature(e.target.value)}
+                    sx={{ mb: 1 }}
+                  />
+                  <Box sx={{ display: "flex", gap: 1 }}>
+                    <Button
+                      variant="contained"
+                      disabled={!landlordSignature.trim() || countersigning}
+                      onClick={handleCountersign}
+                      sx={{ textTransform: "none" }}
+                    >
+                      {countersigning ? "Countersigning..." : "Countersign Lease"}
+                    </Button>
+                    <Button variant="outlined" onClick={() => previewLeaseDocument(selectedLease)} sx={{ textTransform: "none" }}>
+                      Preview Document
+                    </Button>
+                  </Box>
                 </>
-              ) : null}
-
-              {selectedLease.lease_document && !selectedLease.tenant_signature &&
-              ["draft", "pending_signature", "terminated"].includes(selectedLease._status) ? (
-                <Button size="small" variant="contained" sx={{ backgroundColor: ACCENT }} onClick={() => actionSendSigning(selectedLease)}>
-                  Send for Signing
-                </Button>
-              ) : null}
-
-              {selectedLease.tenant_signature && !selectedLease.landlord_signature ? (
-                <Button size="small" variant="outlined" onClick={() => actionLandlordSign(selectedLease)}>
-                  Landlord Sign
-                </Button>
-              ) : null}
-
-              {`${selectedLease.renewal_status || ""}`.toLowerCase() === "requested" ? (
-                <Button size="small" variant="contained" sx={{ backgroundColor: ACCENT }} onClick={() => openOfferDialog(selectedLease)}>
-                  Send Offer
-                </Button>
-              ) : null}
-
-              {selectedLease._status === "active" ? (
+              ) : (
                 <>
-                  <Button size="small" variant="outlined" onClick={() => navigate(tenantLink(selectedLease))}>
-                    View Tenant
-                  </Button>
-                  <Button size="small" variant="outlined" color="error" onClick={() => actionTerminate(selectedLease)}>
-                    Terminate
-                  </Button>
+                  {selectedLease._status === "draft" ? (
+                    <>
+                      <Button size="small" variant="contained" sx={{ backgroundColor: ACCENT }} onClick={() => actionGenerate(selectedLease)}>
+                        Generate Document
+                      </Button>
+                      <Button size="small" variant="outlined" onClick={() => navigate(`/leases/${selectedLease.id}/edit`)}>
+                        Edit
+                      </Button>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        color="error"
+                        startIcon={<DeleteOutlineIcon />}
+                        onClick={() => actionDelete(selectedLease)}
+                      >
+                        Delete
+                      </Button>
+                    </>
+                  ) : null}
+
+                  {selectedLease.lease_document && !selectedLease.tenant_signature &&
+                  ["draft", "pending_signature", "terminated"].includes(selectedLease._status) ? (
+                    <Button size="small" variant="contained" sx={{ backgroundColor: ACCENT }} onClick={() => actionSendSigning(selectedLease)}>
+                      Send for Signing
+                    </Button>
+                  ) : null}
+
+                  {canPreviewDocument(selectedLease) ? (
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      sx={{ borderColor: ACCENT, color: ACCENT }}
+                      onClick={() => previewLeaseDocument(selectedLease)}
+                    >
+                      Preview Document
+                    </Button>
+                  ) : null}
+
+                  {`${selectedLease.renewal_status || ""}`.toLowerCase() === "requested" ? (
+                    <Button size="small" variant="contained" sx={{ backgroundColor: ACCENT }} onClick={() => openOfferDialog(selectedLease)}>
+                      Send Offer
+                    </Button>
+                  ) : null}
+
+                  {selectedLease._status === "active" ? (
+                    <>
+                      <Button size="small" variant="outlined" onClick={() => navigate(tenantLink(selectedLease))}>
+                        View Tenant
+                      </Button>
+                      <Button size="small" variant="outlined" color="error" onClick={() => actionTerminate(selectedLease)}>
+                        Terminate
+                      </Button>
+                    </>
+                  ) : null}
                 </>
+              )}
+
+              {selectedLease?.signature_status === "signed" ? (
+                <Alert severity="success" sx={{ fontSize: 13 }}>
+                  <strong>Lease fully executed</strong>
+                  <br />
+                  Tenant: {selectedLease.tenant_signature} - {selectedLease.tenant_signed_date ? new Date(selectedLease.tenant_signed_date).toLocaleDateString() : ""}
+                  <br />
+                  Landlord: {selectedLease.landlord_signature} - {selectedLease.landlord_signed_date ? new Date(selectedLease.landlord_signed_date).toLocaleDateString() : ""}
+                </Alert>
               ) : null}
             </Box>
           </>
         ) : null}
       </Drawer>
+
+      <Dialog
+        open={generateDialogOpen}
+        onClose={closeGenerateDialog}
+        fullWidth
+        maxWidth="sm"
+        PaperProps={{ sx: { backgroundColor: "background.paper", color: "text.primary", border: "1px solid", borderColor: "divider" } }}
+      >
+        <DialogTitle sx={{ color: "text.primary" }}>
+          Generate Lease Document
+        </DialogTitle>
+        <DialogContent sx={{ display: "flex", flexDirection: "column", gap: 1.5 }}>
+          <Typography variant="body2" sx={{ color: MUTED }}>
+            Choose a lease agreement template to use. Leaving this blank will use the default template.
+          </Typography>
+          <Select
+            value={selectedTemplateId}
+            onChange={(event) => setSelectedTemplateId(event.target.value)}
+            fullWidth
+            size="small"
+            displayEmpty
+          >
+            <MenuItem value="">{`Default lease template`}</MenuItem>
+            {leaseAgreementTemplates.map((template) => (
+              <MenuItem key={template.id} value={String(template.id)}>
+                {template.name || `Template ${template.id}`}
+              </MenuItem>
+            ))}
+          </Select>
+          {leaseAgreementTemplates.length === 0 ? (
+            <Typography variant="caption" sx={{ color: MUTED }}>
+              Using default lease template.
+            </Typography>
+          ) : null}
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button onClick={closeGenerateDialog} sx={{ color: MUTED }}>
+            Cancel
+          </Button>
+          <Button
+            variant="contained"
+            sx={{ backgroundColor: ACCENT }}
+            onClick={executeGenerateLeaseDocument}
+            disabled={actionLoading === `generate-${generateLease?.id || "pending"}`}
+          >
+            Generate
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       <Dialog
         fullScreen={isDialogMobile}
@@ -2065,6 +2228,9 @@ function LeaseList() {
 }
 
 export default LeaseList;
+
+
+
 
 
 

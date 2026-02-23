@@ -1,4 +1,4 @@
-from datetime import date
+﻿from datetime import date
 import io
 import re
 from html import unescape as html_unescape
@@ -344,66 +344,90 @@ def _normalize_html_document_content(html_content):
     if "<html" in html_content.lower():
         return html_content
 
-    return f"""\
-<!DOCTYPE html>
+    return _wrap_lease_html(html_content)
+
+
+def _wrap_lease_html(body_html):
+    """Wrap lease body HTML in a complete HTML document with professional styling."""
+    body_html = body_html or ""
+    return f"""<!DOCTYPE html>
 <html lang="en">
-  <head>
+<head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Lease Agreement</title>
     <style>
-      body {{
-        font-family: Georgia, "Times New Roman", serif;
-        margin: 0;
-        padding: 40px;
-        color: #1a1a1a;
-        line-height: 1.7;
-      }}
-      .container {{ max-width: 900px; margin: 0 auto; }}
-      .header {{ text-align: center; margin-bottom: 40px; border-bottom: 2px solid #1f2937; padding-bottom: 16px; }}
-      .header h1 {{ margin: 0; font-size: 32px; letter-spacing: 1.5px; text-transform: uppercase; }}
-      .header p {{ margin: 0; color: #4b5563; }}
-      h2 {{ font-size: 18px; border-bottom: 1px solid #cbd5e1; padding-bottom: 6px; }}
-      p {{ font-size: 14px; margin: 14px 0; }}
-      .party-box {{
-        display: flex;
-        gap: 24px;
-        margin-bottom: 28px;
-      }}
-      .party-card {{
-        flex: 1;
-        background: #f8fafc;
-        border-left: 3px solid #111827;
-        padding: 14px;
-      }}
-      .section {{ margin-top: 28px; }}
-      .section h2 {{ font-size: 18px; border-bottom: 1px solid #cbd5e1; padding-bottom: 6px; }}
-      .section p {{ font-size: 14px; margin: 14px 0; }}
-      .signatures {{
-        margin-top: 48px;
-        padding-top: 24px;
-        border-top: 2px solid #111827;
-      }}
-      .signature-grid {{
-        display: flex;
-        gap: 44px;
-      }}
-      .signature-box {{ flex: 1; }}
-      .line {{ border-bottom: 1px solid #94a3b8; min-height: 30px; margin-bottom: 6px; padding-bottom: 6px; }}
-      .line p {{ margin: 0; color: #4b5563; }}
-      .section p.footnote {{ color: #6b7280; font-size: 12px; }}
-      .title-note {{ margin-top: 18px; font-size: 13px; color: #374151; }}
+        body {{
+            font-family: Georgia, "Times New Roman", serif;
+            margin: 0;
+            padding: 40px;
+            color: #1a1a1a;
+            line-height: 1.7;
+        }}
+        .container {{ max-width: 900px; margin: 0 auto; }}
+        .header {{
+            text-align: center;
+            margin-bottom: 40px;
+            border-bottom: 2px solid #1f2937;
+            padding-bottom: 16px;
+        }}
+        .header h1 {{
+            margin: 0;
+            font-size: 28px;
+            letter-spacing: 1.5px;
+            text-transform: uppercase;
+        }}
+        .header p {{ margin: 5px 0 0 0; color: #4b5563; font-size: 14px; }}
+        .party-box {{
+            display: flex;
+            gap: 24px;
+            margin-bottom: 28px;
+        }}
+        .party-card {{
+            flex: 1;
+            background: #f8fafc;
+            border-left: 3px solid #111827;
+            padding: 14px;
+        }}
+        .party-card p {{ margin: 4px 0; font-size: 14px; }}
+        .party-card strong {{ display: block; margin-bottom: 4px; }}
+        h2 {{
+            font-size: 17px;
+            border-bottom: 1px solid #cbd5e1;
+            padding-bottom: 6px;
+            margin-top: 28px;
+            margin-bottom: 10px;
+        }}
+        p {{ font-size: 14px; margin: 10px 0; }}
+        .signatures {{
+            margin-top: 48px;
+            padding-top: 24px;
+            border-top: 2px solid #111827;
+        }}
+        .signatures h2 {{ font-size: 17px; margin-bottom: 20px; }}
+        .signature-grid {{ display: flex; gap: 44px; }}
+        .signature-box {{ flex: 1; }}
+        .line {{
+            border-bottom: 1px solid #94a3b8;
+            min-height: 30px;
+            margin-bottom: 6px;
+            padding-bottom: 6px;
+        }}
+        .line p {{ margin: 0; color: #4b5563; font-size: 13px; }}
+        .footnote {{
+            text-align: center;
+            font-size: 11px;
+            color: #9ca3af;
+            margin-top: 40px;
+        }}
     </style>
-  </head>
-  <body>
-    <div class="container">"""
-    + html_content + """
+</head>
+<body>
+    <div class="container">
+{body_html}
     </div>
-  </body>
-</html>
-"""
-
-
+</body>
+</html>"""
 def _find_lease_template(organization):
     if not organization:
         return None
@@ -1105,25 +1129,18 @@ def _build_lease_pdf(lease):
 
 
 def generate_lease_document(lease):
-    def _has_meaningful_rendered_content(content):
-        if not content:
-            return False
-        stripped = re.sub(r"<[^>]+>", "", content or "")
-        stripped = html_unescape(stripped)
-        stripped = re.sub(r"\s+", " ", stripped or "").strip()
-        return len(stripped) >= 50
-
     template = _find_lease_template(getattr(lease, "organization", None))
     context = _build_lease_context(lease)
 
     if template and template.content:
         rendered = render_document_template_content(template.content, context)
-        if _has_meaningful_rendered_content(rendered):
-            return _normalize_html_document_content(rendered)
+        stripped = re.sub(r"<[^>]+>", "", rendered or "")
+        stripped = html_unescape(stripped)
+        stripped = re.sub(r"\s+", " ", stripped or "").strip()
+        if len(stripped) >= 50:
+            return _wrap_lease_html(rendered)
 
     return _generate_default_lease_html(lease)
-
-
 _PLACEHOLDER_PATTERN = re.compile(r"{{\s*([a-zA-Z0-9_]+)\s*}}")
 
 DEFAULT_DOCUMENT_TEMPLATES = [
@@ -1161,7 +1178,7 @@ DEFAULT_DOCUMENT_TEMPLATES = [
 <p>Tenant agrees to pay Landlord a monthly rent of <strong>{{current_rent}}</strong>, due on the first (1st) day of each calendar month. Rent shall be payable via the methods designated by Landlord, including online payment through the tenant portal. If rent is not received by the fifth (5th) day of the month, a late fee of five percent (5%) of the monthly rent amount shall be assessed.</p>
 
 <h2>4. Security Deposit</h2>
-<p>Upon execution of this Agreement, Tenant shall pay a security deposit of <strong>{{security_deposit}}</strong>. The security deposit shall be held by Landlord and returned to Tenant within thirty (30) days of the termination of this Agreement and Tenant's vacating of the Premises, less any deductions for unpaid rent, damages beyond normal wear and tear, or other charges as permitted by Tennessee law (Tenn. Code Ann. § 66-28-301).</p>
+<p>Upon execution of this Agreement, Tenant shall pay a security deposit of <strong>{{security_deposit}}</strong>. The security deposit shall be held by Landlord and returned to Tenant within thirty (30) days of the termination of this Agreement and Tenant's vacating of the Premises, less any deductions for unpaid rent, damages beyond normal wear and tear, or other charges as permitted by Tennessee law (Tenn. Code Ann. Â§ 66-28-301).</p>
 
 <h2>5. Utilities</h2>
 <p>Tenant shall be responsible for the payment of all utilities and services to the Premises, including but not limited to electricity, gas, water, sewer, trash collection, internet, and cable, unless otherwise agreed in writing.</p>
@@ -1185,10 +1202,10 @@ DEFAULT_DOCUMENT_TEMPLATES = [
 <p>Either party may terminate this Agreement at the end of the lease term by providing at least thirty (30) days' written notice prior to the expiration date. If neither party provides notice, this Agreement shall automatically convert to a month-to-month tenancy under the same terms and conditions, terminable by either party with thirty (30) days' written notice.</p>
 
 <h2>12. Default and Remedies</h2>
-<p>If Tenant fails to pay rent or otherwise breaches any term of this Agreement, Landlord may pursue all remedies available under Tennessee law, including but not limited to serving a fourteen (14) day notice to pay or vacate (Tenn. Code Ann. § 66-28-505). Landlord's acceptance of partial payment shall not waive Landlord's right to pursue the full amount owed or to proceed with eviction.</p>
+<p>If Tenant fails to pay rent or otherwise breaches any term of this Agreement, Landlord may pursue all remedies available under Tennessee law, including but not limited to serving a fourteen (14) day notice to pay or vacate (Tenn. Code Ann. Â§ 66-28-505). Landlord's acceptance of partial payment shall not waive Landlord's right to pursue the full amount owed or to proceed with eviction.</p>
 
 <h2>13. Governing Law</h2>
-<p>This Agreement shall be governed by and construed in accordance with the laws of the State of Tennessee. The Tennessee Uniform Residential Landlord and Tenant Act (Tenn. Code Ann. § 66-28-101 et seq.) shall apply to this Agreement.</p>
+<p>This Agreement shall be governed by and construed in accordance with the laws of the State of Tennessee. The Tennessee Uniform Residential Landlord and Tenant Act (Tenn. Code Ann. Â§ 66-28-101 et seq.) shall apply to this Agreement.</p>
 
 <h2>14. Entire Agreement</h2>
 <p>This Agreement constitutes the entire agreement between the parties and supersedes all prior negotiations, representations, or agreements relating to the subject matter hereof. This Agreement may be amended only by a written instrument signed by both parties.</p>
@@ -1202,7 +1219,7 @@ DEFAULT_DOCUMENT_TEMPLATES = [
 <p>Name: {{tenant_name}}</p>
 <p>Date: ___________________</p>
 
-<p style="text-align:center; font-size:11px; color:#9ca3af; margin-top:40px;">Lease ID: {{lease_id}} · Generated on {{today_date}}</p>
+<p style="text-align:center; font-size:11px; color:#9ca3af; margin-top:40px;">Lease ID: {{lease_id}} Â· Generated on {{today_date}}</p>
 """.strip(),
     },
     {
