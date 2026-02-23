@@ -3512,6 +3512,12 @@ class LeaseViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
     def generate_document(self, request, pk=None):
         lease = self._resolve_lease()
         content = generate_lease_document(lease)
+        # Normalize to str — template may return bytes in various encodings
+        if isinstance(content, bytes):
+            try:
+                content = content.decode("utf-8")
+            except UnicodeDecodeError:
+                content = content.decode("cp1252", errors="replace")
 
         if lease.lease_document_id:
             document = lease.lease_document

@@ -719,6 +719,14 @@ function Applications() {
   }, [activeTab, enrichApplicationWithScreening, getLinkedScreening, loadedScreeningTabId, selectedApp, selectedScreeningLoading, upsertScreening]);
 
   const hasLinkedScreening = (application) => Boolean(toNumericId(getLinkedScreening(application)?.id));
+  const isScreeningCompleteForApplication = (application) => {
+    const screening = getLinkedScreening(application);
+    return Boolean(screening?.credit_score && screening?.background_check);
+  };
+  const isConsentReceivedForApplication = (application) => {
+    const screening = getLinkedScreening(application);
+    return screening?.consent_status === "consented";
+  };
   const canRunScreeningFromApplication = (application) => {
     const screening = getLinkedScreening(application);
     const status = normalizeValue(screening?.status);
@@ -1053,12 +1061,22 @@ function Applications() {
     runActionById({
       id: screening.id,
       loadingKey: "screening-approve",
-      action: (id) =>
-        updateScreening(id, {
+      action: async (id) => {
+        await updateScreening(id, {
           recommendation: "approved",
           status: screening.status || "completed",
-        }),
-      successMessage: "Recommendation saved as Approved",
+        });
+
+        try {
+          await updateApplication(toNumericId(application.id), {
+            status: "approved",
+          });
+        } catch (err) {
+          console.error("Failed to update application status:", err);
+        }
+      },
+      successMessage: "Applicant approved",
+      closeOnSuccess: true,
     });
   };
 
@@ -1071,12 +1089,22 @@ function Applications() {
     runActionById({
       id: screening.id,
       loadingKey: "screening-deny",
-      action: (id) =>
-        updateScreening(id, {
+      action: async (id) => {
+        await updateScreening(id, {
           recommendation: "denied",
           status: screening.status || "completed",
-        }),
-      successMessage: "Recommendation saved as Denied",
+        });
+
+        try {
+          await updateApplication(toNumericId(application.id), {
+            status: "denied",
+          });
+        } catch (err) {
+          console.error("Failed to update application status:", err);
+        }
+      },
+      successMessage: "Applicant denied",
+      closeOnSuccess: true,
     });
   };
 
@@ -1171,7 +1199,6 @@ function Applications() {
         description: [application.reference_relationship, application.reference_phone].filter(Boolean).join(" · "),
       });
     }
-
     return list;
   };
 
@@ -1731,7 +1758,7 @@ function Applications() {
                     sx={{ cursor: "pointer" }}
                   >
                     {!screeningStatus.hasScreeningData ? (
-                      <Typography sx={{ color: "text.disabled", fontSize: 12 }}>—</Typography>
+                     <Typography sx={{ color: "text.disabled", fontSize: 12 }}>—</Typography>
                     ) : screeningStatus.isComplete ? (
                       <Chip
                         size="small"
@@ -2132,6 +2159,120 @@ function Applications() {
               })()}
             </DialogTitle>
 
+            {(() => {
+              const screening = getLinkedScreening(selectedApp);
+              const status = selectedApp.status;
+
+              if (!screening || !screening.id) {
+                if (status === "submitted" || status === "pending" || status === "under_review") {
+                  return (
+                    <Box
+                      sx={{
+                        mx: 3,
+                        mb: 1,
+                        p: 1.5,
+                        borderRadius: 2,
+                        bgcolor: "rgba(158,158,158,0.08)",
+                        border: "1px solid rgba(158,158,158,0.2)",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 1,
+                      }}
+                    >
+                      <Typography sx={{ fontSize: 13, color: "text.secondary" }}>⚠️ No screening has been run for this applicant.</Typography>
+                    </Box>
+                  );
+                }
+                return null;
+              }
+
+              const isComplete = screening.credit_score && screening.background_check;
+              const hasConsent = screening.consent_status === "consented";
+
+              if (isComplete) {
+                const recColor = {
+                  approved: "#4caf50",
+                  conditional: "#ff9800",
+                  denied: "#f44336",
+                }[normalizeValue(screening.recommendation)] || "#757575";
+
+                return (
+                  <Box
+                    sx={{
+                      mx: 3,
+                      mb: 1,
+                      p: 1.5,
+                      borderRadius: 2,
+                      bgcolor: "rgba(76,175,80,0.06)",
+                      border: "1px solid rgba(76,175,80,0.2)",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                    }}
+                  >
+                    <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
+                      <Typography sx={{ fontSize: 13, fontWeight: 600 }}>Screening Complete</Typography>
+                      <Chip
+                        size="small"
+                        label={`Score: ${screening.credit_score}`}
+                        sx={{ height: 20, fontSize: "0.7rem", fontWeight: 600, bgcolor: "rgba(124,92,252,0.1)", color: "#7C5CFC" }}
+                      />
+                      <Chip
+                        size="small"
+                        label={`Background: ${screening.background_check}`}
+                        sx={{ height: 20, fontSize: "0.7rem", fontWeight: 600, bgcolor: "rgba(76,175,80,0.1)", color: "#4caf50" }}
+                      />
+                      <Chip
+                        size="small"
+                        label={screening.recommendation || "Pending"}
+                        sx={{ height: 20, fontSize: "0.7rem", fontWeight: 600, bgcolor: `${recColor}18`, color: recColor }}
+                      />
+                    </Box>
+                  </Box>
+                );
+              }
+
+              if (hasConsent) {
+                return (
+                  <Box
+                    sx={{
+                      mx: 3,
+                      mb: 1,
+                      p: 1.5,
+                      borderRadius: 2,
+                      bgcolor: "rgba(124,92,252,0.06)",
+                      border: "1px solid rgba(124,92,252,0.2)",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 1,
+                    }}
+                  >
+                    <Typography sx={{ fontSize: 13, color: "#7C5CFC", fontWeight: 600 }}>
+                      ✅ Tenant consent received — ready to run screening.
+                    </Typography>
+                  </Box>
+                );
+              }
+
+              return (
+                <Box
+                  sx={{
+                    mx: 3,
+                    mb: 1,
+                    p: 1.5,
+                    borderRadius: 2,
+                    bgcolor: "rgba(255,152,0,0.06)",
+                    border: "1px solid rgba(255,152,0,0.2)",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 1,
+                  }}
+                >
+                   <Typography sx={{ fontSize: 13, color: "#ff9800", fontWeight: 600 }}>⏳ Awaiting tenant consent for screening.</Typography>
+                 </Box>
+              );
+            })()}
+
             <Box sx={{ borderBottom: "1px solid", borderColor: "divider" }}>
               <Tabs
                 value={activeTab}
@@ -2189,15 +2330,26 @@ function Applications() {
                 backgroundColor: "background.paper",
               }}
             >
-              {/* Application-level approve/deny â€” only show if NO screening recommendation is pending */}
-              {canTakeAction(selectedApp.status) && !canApproveOrDenyScreening(selectedApp) ? (
+              {/* === FOOTER BUTTONS — ordered by workflow stage === */}
+
+              {/* Stage: New — no screening yet */}
+              {(selectedApp.status === "submitted" || selectedApp.status === "pending") && !hasLinkedScreening(selectedApp) && (
                 <>
                   <Button
                     size="small"
                     variant="contained"
+                    onClick={() => handleScreening(selectedApp)}
+                    disabled={actionLoading === `screening-${selectedApp.id}`}
+                    sx={{ backgroundColor: "#7C5CFC", textTransform: "none", "&:hover": { backgroundColor: "#6a4ee0" } }}
+                  >
+                    Run Screening
+                  </Button>
+                  <Button
+                    size="small"
+                    variant="outlined"
                     onClick={() => handleApprove(selectedApp)}
                     disabled={actionLoading === `approve-${selectedApp.id}`}
-                    sx={{ backgroundColor: "#27ca40", textTransform: "none", "&:hover": { backgroundColor: "#22a13a" } }}
+                    sx={{ color: "#4caf50", borderColor: "rgba(76,175,80,0.4)", textTransform: "none" }}
                   >
                     Approve
                   </Button>
@@ -2206,15 +2358,47 @@ function Applications() {
                     variant="outlined"
                     onClick={() => handleDeny(selectedApp)}
                     disabled={actionLoading === `deny-${selectedApp.id}`}
-                    sx={{ color: "#ef4444", borderColor: "rgba(239,68,68,0.4)", textTransform: "none", "&:hover": { borderColor: "rgba(239,68,68,0.7)" } }}
+                    sx={{ color: "#ef4444", borderColor: "rgba(239,68,68,0.4)", textTransform: "none" }}
                   >
                     Deny
                   </Button>
                 </>
-              ) : null}
+              )}
 
-              {/* Screening-level approve/deny â€” show when screening is complete but no final recommendation */}
-              {canApproveOrDenyScreening(selectedApp) ? (
+              {/* Stage: Screening initiated, awaiting consent */}
+              {selectedApp.status === "under_review" &&
+                hasLinkedScreening(selectedApp) &&
+                !isScreeningCompleteForApplication(selectedApp) &&
+                !isConsentReceivedForApplication(selectedApp) && (
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    onClick={() => handleResendConsent(selectedApp)}
+                    disabled={actionLoading === `screening-resend-${selectedApp.id}`}
+                    sx={{ borderColor: "divider", color: "text.secondary", textTransform: "none" }}
+                  >
+                    Resend Consent
+                  </Button>
+                )}
+
+              {/* Stage: Consent received, ready to run */}
+              {selectedApp.status === "under_review" &&
+                hasLinkedScreening(selectedApp) &&
+                !isScreeningCompleteForApplication(selectedApp) &&
+                isConsentReceivedForApplication(selectedApp) && (
+                  <Button
+                    size="small"
+                    variant="contained"
+                    onClick={() => handleRunScreeningFromScreening(selectedApp)}
+                    disabled={actionLoading === `screening-run-${selectedApp.id}`}
+                    sx={{ backgroundColor: "#7C5CFC", textTransform: "none" }}
+                  >
+                    Run Screening
+                  </Button>
+                )}
+
+              {/* Stage: Screening complete — approve or deny */}
+              {canApproveOrDenyScreening(selectedApp) && (
                 <>
                   <Button
                     size="small"
@@ -2235,49 +2419,10 @@ function Applications() {
                     Deny Applicant
                   </Button>
                 </>
-              ) : null}
+              )}
 
-              {/* Run Screening â€” no linked screening yet */}
-              {canRunScreening(selectedApp.status) && !hasLinkedScreening(selectedApp) ? (
-                <Button
-                  size="small"
-                  variant="outlined"
-                  onClick={() => handleScreening(selectedApp)}
-                  disabled={actionLoading === `screening-${selectedApp.id}`}
-                  sx={{ borderColor: "#7C5CFC", color: "#7C5CFC", textTransform: "none" }}
-                >
-                  Run Screening
-                </Button>
-              ) : null}
-
-              {/* Run Screening â€” consent received, ready to execute */}
-              {canRunScreeningFromApplication(selectedApp) ? (
-                <Button
-                  size="small"
-                  variant="contained"
-                  onClick={() => handleRunScreeningFromScreening(selectedApp)}
-                  disabled={actionLoading === `screening-run-${selectedApp.id}`}
-                  sx={{ backgroundColor: "#7C5CFC", textTransform: "none" }}
-                >
-                  Run Screening
-                </Button>
-              ) : null}
-
-              {/* Resend Consent */}
-              {canResendConsent(selectedApp) ? (
-                <Button
-                  size="small"
-                  variant="outlined"
-                  onClick={() => handleResendConsent(selectedApp)}
-                  disabled={actionLoading === `screening-resend-${selectedApp.id}`}
-                  sx={{ borderColor: "divider", color: "text.secondary", textTransform: "none" }}
-                >
-                  Resend Consent
-                </Button>
-              ) : null}
-
-              {/* Create Lease */}
-              {canCreateLease(selectedApp.status) ? (
+               {/* Stage: Approved — create lease */}
+              {selectedApp.status === "approved" && !selectedApp.lease_id && (
                 <Button
                   size="small"
                   variant="contained"
@@ -2287,8 +2432,10 @@ function Applications() {
                 >
                   Create Lease
                 </Button>
-              ) : null}
-              {selectedApp.lease_id ? (
+              )}
+
+              {/* Stage: Lease created — view lease */}
+              {selectedApp.status === "approved" && selectedApp.lease_id && (
                 <Button
                   size="small"
                   variant="outlined"
@@ -2298,9 +2445,9 @@ function Applications() {
                   }}
                   sx={{ borderColor: "#7C5CFC", color: "#7C5CFC", textTransform: "none" }}
                 >
-                  View Lease →
+                   View Lease →
                 </Button>
-              ) : null}
+              )}
             </Box>
           </Box>
         ) : null}
@@ -2321,10 +2468,3 @@ function Applications() {
 }
 
 export default Applications;
-
-
-
-
-
-
-
