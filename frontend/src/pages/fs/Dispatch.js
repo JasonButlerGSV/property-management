@@ -1392,7 +1392,7 @@ function FSDispatch() {
                 </Stack>
 
                 <Typography color="#94a3b8">
-                  Scheduled: {formatDateTime(detailJob.scheduled_date)} Â· Window: {timeWindow(detailJob)}
+                  Scheduled: {formatDateTime(detailJob.scheduled_date)} · Window: {timeWindow(detailJob)}
                 </Typography>
               </Stack>
 

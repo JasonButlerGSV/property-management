@@ -3061,6 +3061,9 @@ class RentalApplicationViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet)
 
         existing = ScreeningRequest.objects.filter(application=application).first()
         if existing:
+            if application.status == "submitted":
+                application.status = "under_review"
+                application.save(update_fields=["status"])
             return Response(
                 {
                     "detail": "Screening already exists for this application.",
@@ -3081,6 +3084,9 @@ class RentalApplicationViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet)
             consent_status=ScreeningRequest.CONSENT_PENDING,
             tenant_email=application.email,
         )
+        if application.status == "submitted":
+            application.status = "under_review"
+            application.save(update_fields=["status"])
         return Response(
             {
                 "detail": "Screening created.",
@@ -3178,6 +3184,13 @@ class RentalApplicationViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet)
             is_active=True,
             signature_status=Lease.SIGNATURE_DRAFT,
         )
+
+        application.status = "lease_created"
+        updated_fields = ["status"]
+        if hasattr(application, "lease_id"):
+            application.lease_id = lease.id
+            updated_fields.append("lease_id")
+        application.save(update_fields=updated_fields)
 
         return Response(
             {"detail": "Lease created.", "lease": LeaseSerializer(lease).data},

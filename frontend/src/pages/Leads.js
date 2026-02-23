@@ -384,7 +384,7 @@ function LeadCard({ lead, onClick }) {
               whiteSpace: "nowrap",
             }}
           >
-            {propertyLabel}{unitLabel ? ` Ã‚Â· ${unitLabel}` : ""}
+            {propertyLabel}{unitLabel ? ` · ${unitLabel}` : ""}
           </Typography>
         </Box>
         <Box
@@ -1420,7 +1420,7 @@ function Leads() {
                         <TableCell>
                           <Typography variant="body2" sx={{ color: "text.primary" }}>
                             {propertyLabel}
-                            {unitLabel ? ` ÃƒÂ¯Ã‚Â¿Ã‚Â½ ${unitLabel}` : ""}
+                            {unitLabel ? ` · ${unitLabel}` : ""}
                           </Typography>
                         </TableCell>
                         <TableCell>
@@ -1455,7 +1455,7 @@ function Leads() {
                         </TableCell>
                         <TableCell>
                           <Typography variant="body2" sx={{ color: "text.primary" }}>
-                            {lead.tour_date ? formatDateTime(lead.tour_date) : "ÃƒÂ¯Ã‚Â¿Ã‚Â½"}
+                            {lead.tour_date ? formatDateTime(lead.tour_date) : "-"}
                           </Typography>
                         </TableCell>
                         <TableCell>
@@ -1466,7 +1466,7 @@ function Leads() {
                               fontWeight: isFollowUpOverdue ? 600 : 400,
                             }}
                           >
-                            {lead.next_follow_up ? formatDateTime(lead.next_follow_up) : "ÃƒÂ¯Ã‚Â¿Ã‚Â½"}
+                            {lead.next_follow_up ? formatDateTime(lead.next_follow_up) : "-"}
                           </Typography>
                         </TableCell>
                         <TableCell>
@@ -1679,7 +1679,7 @@ function Leads() {
                     </Typography>
                     <Typography variant="body2" sx={{ color: "text.primary", mt: 0.5 }}>
                       {getLeadPropertyName(selectedLead) || "General"}
-                      {getLeadUnitName(selectedLead) ? ` ÃƒÂ¯Ã‚Â¿Ã‚Â½ ${getLeadUnitName(selectedLead)}` : ""}
+                      {getLeadUnitName(selectedLead) ? ` · ${getLeadUnitName(selectedLead)}` : ""}
                     </Typography>
                   </Paper>
                   <Paper sx={{ flex: 1, backgroundColor: "background.paper", border: "1px solid", borderColor: "divider", p: 1.2 }}>
@@ -1689,7 +1689,7 @@ function Leads() {
                     <Typography variant="body2" sx={{ color: "text.primary", mt: 0.5 }}>
                       {selectedLead?.budget_min || selectedLead?.budget_max
                         ? `${currency(selectedLead?.budget_min || 0)} - ${currency(selectedLead?.budget_max || 0)}`
-                        : "ÃƒÂ¯Ã‚Â¿Ã‚Â½"}
+                        : "-"}
                     </Typography>
                   </Paper>
                   <Paper sx={{ flex: 1, backgroundColor: "background.paper", border: "1px solid", borderColor: "divider", p: 1.2 }}>
@@ -2268,10 +2268,10 @@ function Leads() {
                         </Typography>
                         <Typography variant="body2" sx={{ color: "text.secondary" }}>
                           Property: {getLeadPropertyName(selectedLead) || "General"}{" "}
-                          {getLeadUnitName(selectedLead) ? `ÃƒÂ¯Ã‚Â¿Ã‚Â½ ${getLeadUnitName(selectedLead)}` : ""}
+                          {getLeadUnitName(selectedLead) ? ` · ${getLeadUnitName(selectedLead)}` : ""}
                         </Typography>
                         <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                          Bedrooms needed: {selectedLead?.bedrooms_needed || "ÃƒÂ¯Ã‚Â¿Ã‚Â½"}
+                          Bedrooms needed: {selectedLead?.bedrooms_needed || "-"}
                         </Typography>
                         <Typography variant="body2" sx={{ color: "text.secondary" }}>
                           Budget: {selectedLead?.budget_min || selectedLead?.budget_max
@@ -2285,7 +2285,7 @@ function Leads() {
                           Stage: {toTitle(normalizeStage(selectedLead?.stage || "new"))}
                         </Typography>
                         <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                          Notes: {selectedLead?.notes || "ÃƒÂ¯Ã‚Â¿Ã‚Â½"}
+                          Notes: {selectedLead?.notes || "-"}
                         </Typography>
                         {selectedLead?.lost_reason ? (
                           <Typography variant="body2" sx={{ color: "text.secondary" }}>

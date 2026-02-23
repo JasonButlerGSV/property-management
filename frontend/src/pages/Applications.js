@@ -5,6 +5,7 @@ import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import CloseIcon from "@mui/icons-material/Close";
 import TimelineIcon from "@mui/icons-material/Timeline";
 import DescriptionIcon from "@mui/icons-material/Description";
+import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
 import PendingActionsIcon from "@mui/icons-material/PendingActions";
 import SearchIcon from "@mui/icons-material/Search";
@@ -53,10 +54,10 @@ import {
   getScreenings,
   runApplicationScreening,
   runScreening,
+  updateApplication,
   sendScreeningConsent,
   updateScreening,
 } from "../services/api";
-import KPIDashboard from "../components/KPIDashboard";
 import PageHeader from "../components/PageHeader";
 import EmptyState from "../components/EmptyState";
 
@@ -233,24 +234,74 @@ function unitLabel(application) {
   return "-";
 }
 
-function statusChipStyle(status) {
+function getStatusDisplay(application) {
+  const status = application?.status;
+
+  if ((status === "approved" && application?.lease_id) || status === "lease_created") {
+    return {
+      label: "Lease Sent",
+      sx: {
+        backgroundColor: "rgba(124,92,252,0.16)",
+        color: "#7C5CFC",
+        fontWeight: 600,
+        fontSize: "0.7rem",
+        height: 22,
+        textTransform: "capitalize",
+      },
+    };
+  }
+
   const map = {
-    submitted: { backgroundColor: "rgba(255,152,0,0.16)", color: "#ff9800" },
-    pending: { backgroundColor: "rgba(255,152,0,0.16)", color: "#ff9800" },
-    under_review: { backgroundColor: "rgba(255,152,0,0.16)", color: "#ff9800" },
-    approved: { backgroundColor: "rgba(76,175,80,0.16)", color: "#4caf50" },
-    denied: { backgroundColor: "rgba(244,67,54,0.16)", color: "#f44336" },
-    lease_created: { backgroundColor: "rgba(76,175,80,0.16)", color: "#4caf50" },
-    withdrawn: { backgroundColor: "rgba(158,158,158,0.16)", color: "#9e9e9e" },
+    submitted: { label: "New", sx: { backgroundColor: "rgba(158,158,158,0.16)", color: "#757575" } },
+    pending: { label: "New", sx: { backgroundColor: "rgba(158,158,158,0.16)", color: "#757575" } },
+    under_review: { label: "Screening", sx: { backgroundColor: "rgba(255,152,0,0.16)", color: "#ff9800" } },
+    approved: { label: "Approved", sx: { backgroundColor: "rgba(76,175,80,0.16)", color: "#4caf50" } },
+    denied: { label: "Denied", sx: { backgroundColor: "rgba(244,67,54,0.16)", color: "#f44336" } },
+    lease_created: { label: "Lease Sent", sx: { backgroundColor: "rgba(124,92,252,0.16)", color: "#7C5CFC" } },
+    withdrawn: { label: "Withdrawn", sx: { backgroundColor: "rgba(158,158,158,0.16)", color: "#9e9e9e" } },
   };
-  const base = map[status] || map.submitted;
+
+  const entry = map[status] || map.submitted;
   return {
-    ...base,
-    fontWeight: 600,
-    fontSize: "0.7rem",
-    height: 22,
-    textTransform: "capitalize",
+    label: entry.label,
+    sx: {
+      ...entry.sx,
+      fontWeight: 600,
+      fontSize: "0.7rem",
+      height: 22,
+      textTransform: "capitalize",
+    },
   };
+}
+
+function statusChipStyle(status) {
+  return getStatusDisplay({ status }).sx;
+}
+
+const BOARD_COLUMNS = [
+  { key: "new", label: "New", color: "#9e9e9e" },
+  { key: "screening", label: "Screening", color: "#ff9800" },
+  { key: "approved", label: "Approved", color: "#4caf50" },
+  { key: "lease_sent", label: "Lease Sent", color: "#7C5CFC" },
+  { key: "denied", label: "Denied", color: "#f44336" },
+];
+
+const BOARD_STATUS_BY_COLUMN = {
+  new: "submitted",
+  screening: "under_review",
+  approved: "approved",
+  denied: "denied",
+};
+
+function getColumnKey(application) {
+  const status = application?.status;
+  if (status === "submitted" || status === "pending") return "new";
+  if (status === "under_review") return "screening";
+  if (status === "lease_created") return "lease_sent";
+  if (status === "approved") return application?.lease_id ? "lease_sent" : "approved";
+  if (status === "denied") return "denied";
+  if (status === "withdrawn") return "denied";
+  return "new";
 }
 
 function ratioMeta(monthlyIncome, rentAmount) {
@@ -371,15 +422,21 @@ function SubtleCardList({ items, title }) {
   );
 }
 
-function KanbanCard({ application, onView }) {
+function KanbanCard({ application, onView, columnColor = "#cbd5e1", columnKey, onDragStart }) {
   const { propertyName, unitNumber, rentAmount } = getUnitMeta(application);
   const ratio = ratioMeta(application.monthly_income, rentAmount);
-  const hasScreening = Boolean(application.screening_id || application.screening);
-  const screeningDotColor = hasScreening ? "#27ca40" : "#cbd5e1";
 
   return (
     <Box
       onClick={() => onView?.(application)}
+      draggable
+      onDragStart={(event) => {
+        event.currentTarget.style.opacity = "0.5";
+        if (onDragStart) onDragStart(event, application, columnKey);
+      }}
+      onDragEnd={(event) => {
+        event.currentTarget.style.opacity = "1";
+      }}
       sx={{
         p: "9px 11px 8px",
         borderRadius: 2,
@@ -424,14 +481,14 @@ function KanbanCard({ application, onView }) {
         </Box>
         <Box
           sx={{
-            width: 7,
-            height: 7,
-            borderRadius: "50%",
-            backgroundColor: screeningDotColor,
-            flexShrink: 0,
-            mt: 0.4,
-            ml: 0.75,
-          }}
+          width: 7,
+          height: 7,
+          borderRadius: "50%",
+          backgroundColor: columnColor,
+          flexShrink: 0,
+          mt: 0.4,
+          ml: 0.75,
+        }}
         />
       </Box>
 
@@ -451,21 +508,6 @@ function KanbanCard({ application, onView }) {
             }}
           >
             {ratio.text.replace(" ?", "")}
-          </Typography>
-        ) : null}
-        {hasScreening ? (
-          <Typography
-            sx={{
-              fontSize: "0.56rem",
-              fontWeight: 650,
-              px: 0.6,
-              py: "1px",
-              borderRadius: 0.5,
-              backgroundColor: "rgba(124,92,252,0.08)",
-              color: "#7C5CFC",
-            }}
-          >
-            Screened
           </Typography>
         ) : null}
         <Typography
@@ -497,11 +539,11 @@ function Applications() {
   const [screeningError, setScreeningError] = useState("");
   const [screeningCache, setScreeningCache] = useState({});
   const [loadedScreeningTabId, setLoadedScreeningTabId] = useState(null);
-  const [statusFilter, setStatusFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("");
   const [kpiFilter, setKpiFilter] = useState("all");
   const [sortOrder, setSortOrder] = useState("desc");
   const [search, setSearch] = useState("");
-  const [viewMode, setViewMode] = useState("table");
+  const [viewMode, setViewMode] = useState("kanban");
   const [selectedApp, setSelectedApp] = useState(null);
   const [selectedScreeningLoading, setSelectedScreeningLoading] = useState(false);
   const [activeTab, setActiveTab] = useState(0);
@@ -704,8 +746,12 @@ function Applications() {
     const normalized = search.trim().toLowerCase();
     const nowDate = new Date();
     const filteredRows = applicationsWithScreening.filter((application) => {
-      if (statusFilter !== "all") {
-        if (statusFilter === "screening") {
+      if (statusFilter && statusFilter !== "all") {
+        if (statusFilter === "approved") {
+          if (!["approved", "lease_created"].includes(application.status)) return false;
+        } else if (statusFilter === "submitted") {
+          if (!["submitted", "pending"].includes(application.status)) return false;
+        } else if (statusFilter === "screening") {
           if (!["under_review", "pending"].includes(application.status)) return false;
         } else if (statusFilter === "screened") {
           if (application.status !== "screened") return false;
@@ -760,85 +806,70 @@ function Applications() {
   const filteredRows = filtered;
 
   const kanbanColumns = useMemo(
-    () => [
-      {
-        key: "submitted",
-        label: "Submitted",
-        color: "#ff9800",
-        items: filteredRows.filter((application) => application.status === "submitted"),
-      },
-      {
-        key: "screening",
-        label: "Screening",
-        color: "#7C5CFC",
-        items: filteredRows.filter((application) => ["under_review", "pending"].includes(application.status)),
-      },
-      {
-        key: "screened",
-        label: "Reviewed",
-        color: "#3b82f6",
-        items: filteredRows.filter((application) => application.status === "screened"),
-      },
-      {
-        key: "approved",
-        label: "Approved",
-        color: "#27ca40",
-        items: filteredRows.filter((application) => application.status === "approved"),
-      },
-      {
-        key: "denied",
-        label: "Denied",
-        color: "#ef4444",
-        items: filteredRows.filter((application) => application.status === "denied"),
-      },
-    ],
+    () =>
+      BOARD_COLUMNS.map((column) => ({
+        ...column,
+        items: filteredRows.filter((application) => getColumnKey(application) === column.key),
+      })),
     [filteredRows]
   );
 
-  const now = new Date();
-  const thisMonthCount = applicationsWithScreening.filter((application) => {
-    if (!application.created_at) return false;
-    const created = new Date(application.created_at);
-    return created.getMonth() === now.getMonth() && created.getFullYear() === now.getFullYear();
-  }).length;
+  const isStatusFilterActive = (filterValue) => {
+    if (!filterValue || filterValue === "all") {
+      return !statusFilter;
+    }
+    return statusFilter === filterValue;
+  };
+
   const summaryStats = [
     {
       label: "Total Applications",
       value: applicationsWithScreening.length,
-      icon: <DescriptionIcon sx={{ fontSize: 18, color: "text.secondary" }} />,
+      icon: <DescriptionIcon sx={{ fontSize: 18, color: isStatusFilterActive("all") ? ACCENT : "text.secondary" }} />,
+      color: isStatusFilterActive("all") ? ACCENT : "text.secondary",
       filter: "all",
+      isActive: isStatusFilterActive("all"),
     },
     {
-      label: "Pending Review",
-      value: applicationsWithScreening.filter((application) => ["submitted", "pending", "under_review"].includes(application.status)).length,
-      icon: <PendingActionsIcon sx={{ fontSize: 18, color: "text.secondary" }} />,
-      color: "#ff9800",
-      filter: "pending_review",
+      label: "New",
+      value: applicationsWithScreening.filter((application) =>
+        ["submitted", "pending"].includes(application.status)
+      ).length,
+      icon: <DescriptionIcon sx={{ fontSize: 18, color: isStatusFilterActive("submitted") ? "#9e9e9e" : "text.secondary" }} />,
+      color: isStatusFilterActive("submitted") ? "#9e9e9e" : "text.secondary",
+      filter: "submitted",
+      isActive: isStatusFilterActive("submitted"),
+    },
+    {
+      label: "Screening",
+      value: applicationsWithScreening.filter((application) => application.status === "under_review").length,
+      icon: <SearchIcon sx={{ fontSize: 18, color: isStatusFilterActive("under_review") ? "#ff9800" : "text.secondary" }} />,
+      color: isStatusFilterActive("under_review") ? "#ff9800" : "text.secondary",
+      filter: "under_review",
+      isActive: isStatusFilterActive("under_review"),
     },
     {
       label: "Approved",
-      value: applicationsWithScreening.filter((application) => application.status === "approved").length,
-      icon: <CheckCircleIcon sx={{ fontSize: 18, color: "text.secondary" }} />,
-      color: "#4caf50",
+      value: applicationsWithScreening.filter((application) =>
+        ["approved", "lease_created"].includes(application.status)
+      ).length,
+      icon: <CheckCircleIcon sx={{ fontSize: 18, color: isStatusFilterActive("approved") ? "#4caf50" : "text.secondary" }} />,
+      color: isStatusFilterActive("approved") ? "#4caf50" : "text.secondary",
       filter: "approved",
+      isActive: isStatusFilterActive("approved"),
     },
     {
       label: "Denied",
       value: applicationsWithScreening.filter((application) => application.status === "denied").length,
-      icon: <CancelIcon sx={{ fontSize: 18, color: "text.secondary" }} />,
-      color: "#f44336",
+      icon: <CancelIcon sx={{ fontSize: 18, color: isStatusFilterActive("denied") ? "#f44336" : "text.secondary" }} />,
+      color: isStatusFilterActive("denied") ? "#f44336" : "text.secondary",
       filter: "denied",
-    },
-    {
-      label: "This Month",
-      value: thisMonthCount,
-      icon: <CalendarTodayIcon sx={{ fontSize: 18, color: "text.secondary" }} />,
-      filter: "this_month",
+      isActive: isStatusFilterActive("denied"),
     },
   ];
 
   const handleKPIClick = (filterValue) => {
-    if (filterValue === "approved" || filterValue === "denied") {
+    if (filterValue === "approved" || filterValue === "denied" || filterValue === "submitted" || filterValue === "under_review") {
       setStatusFilter(filterValue);
       setKpiFilter("all");
       return;
@@ -849,22 +880,55 @@ function Applications() {
       return;
     }
     if (filterValue === "this_month") {
-      setStatusFilter("all");
+      setStatusFilter("");
       setKpiFilter("this_month");
       return;
     }
     if (filterValue === KPI_FILTER_AWAITING_CONSENT) {
-      setStatusFilter("all");
+      setStatusFilter("");
       setKpiFilter(KPI_FILTER_AWAITING_CONSENT);
       return;
     }
     if (filterValue === KPI_FILTER_SCREENING_COMPLETE) {
-      setStatusFilter("all");
+      setStatusFilter("");
       setKpiFilter(KPI_FILTER_SCREENING_COMPLETE);
       return;
     }
-    setStatusFilter("all");
+    if (filterValue === "all") {
+      setStatusFilter("");
+      setKpiFilter("all");
+      return;
+    }
+    setStatusFilter("");
     setKpiFilter("all");
+  };
+
+  const handleCardDragStart = (event, application, fromColumn) => {
+    if (!event?.dataTransfer || !application?.id) return;
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("applicationId", String(application.id));
+    if (fromColumn) event.dataTransfer.setData("fromColumn", String(fromColumn));
+  };
+
+  const handleColumnDrop = async (applicationId, targetColumn) => {
+    const newStatus = BOARD_STATUS_BY_COLUMN[targetColumn];
+    const normalizedApplicationId = toNumericId(applicationId);
+    if (!newStatus || !normalizedApplicationId) return;
+
+    setApplications((previousApplications) =>
+      previousApplications.map((application) =>
+        String(application?.id) === String(applicationId)
+          ? { ...application, status: newStatus }
+          : application
+      )
+    );
+
+    try {
+      await updateApplication(normalizedApplicationId, { status: newStatus });
+    } catch {
+      await loadApplications();
+      showSnackbar("Failed to move application", "error");
+    }
   };
 
   const canTakeAction = (status) => ["submitted", "pending", "under_review"].includes(String(status));
@@ -1019,7 +1083,8 @@ function Applications() {
   const handleCreateLease = (application) =>
     runAction(application, () => createLeaseFromApplication(application.id), {
       loadingKey: "lease",
-      successMessage: "Lease created",
+      successMessage:
+        "Lease created! Go to Leases to generate the document and send for signing.",
       closeOnSuccess: true,
     });
 
@@ -1390,7 +1455,88 @@ function Applications() {
         title="Applications"
         subtitle="Review rental applications, track status, and start approvals."
       />
-      <KPIDashboard items={summaryStats.map((stat) => ({ ...stat, onClick: () => handleKPIClick(stat.filter) }))} />
+      <Box
+        sx={{
+          mb: 1.5,
+          display: "grid",
+          gap: 1,
+          gridTemplateColumns: {
+            xs: "1fr",
+            sm: "repeat(2, minmax(0, 1fr))",
+            lg: `repeat(${summaryStats.length}, minmax(0, 1fr))`,
+          },
+        }}
+      >
+        {summaryStats.map((stat) => (
+          <Card
+            key={stat.label}
+            onClick={() => handleKPIClick(stat.filter)}
+            sx={{
+              minHeight: 48,
+              height: 48,
+              borderRadius: 1,
+              px: 1.5,
+              py: 1,
+              bgcolor: "background.paper",
+              border: "1px solid",
+              borderWidth: stat.isActive ? 2 : 1,
+              borderColor: stat.isActive ? "text.primary" : "divider",
+              borderLeft: "3px solid",
+              borderLeftColor: stat.color || "text.secondary",
+              display: "flex",
+              alignItems: "center",
+              gap: 0.9,
+              overflow: "hidden",
+              cursor: "pointer",
+              backgroundColor: stat.isActive ? "action.hover" : "background.paper",
+              transition: "border-color 0.15s ease, transform 0.15s ease",
+              "&:hover": {
+                borderColor: stat.color || "primary.main",
+                transform: "translateY(-1px)",
+              },
+            }}
+          >
+            <Box
+              sx={{
+                color: "text.secondary",
+                width: 18,
+                height: 18,
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                flexShrink: 0,
+              }}
+            >
+              {stat.icon}
+            </Box>
+            <Typography
+              sx={{
+                fontWeight: 700,
+                color: stat.color || "text.primary",
+                fontSize: "1.1rem",
+                lineHeight: 1,
+                whiteSpace: "nowrap",
+                flexShrink: 0,
+              }}
+            >
+              {stat.value}
+            </Typography>
+            <Typography
+              sx={{
+                color: "text.secondary",
+                fontSize: "0.75rem",
+                lineHeight: 1.2,
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+                minWidth: 0,
+              }}
+            >
+              {stat.label}
+            </Typography>
+          </Card>
+        ))}
+      </Box>
 
       <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 1, mb: 1.5 }}>
         <TextField
@@ -1409,22 +1555,32 @@ function Applications() {
           sx={{ minWidth: 260 }}
         />
 
-        <FormControl size="small" sx={{ minWidth: 180 }}>
-          <Select
-            value={statusFilter}
-            onChange={(event) => {
-              setStatusFilter(event.target.value);
-              setKpiFilter("all");
-            }}
-          >
-            <MenuItem value="all">All Statuses</MenuItem>
-            <MenuItem value="submitted">Submitted</MenuItem>
-            <MenuItem value="screening">Screening</MenuItem>
-            <MenuItem value="screened">Reviewed</MenuItem>
+      <FormControl size="small" sx={{ minWidth: 180 }}>
+        <Select
+          value={statusFilter}
+          displayEmpty
+          renderValue={(value) => {
+            if (!value) return "All Statuses";
+            const labels = {
+              submitted: "New",
+              under_review: "Screening",
+              approved: "Approved",
+              lease_created: "Lease Sent",
+              denied: "Denied",
+            };
+            return labels[value] || value;
+          }}
+          onChange={(event) => {
+            setStatusFilter(event.target.value);
+            setKpiFilter("all");
+          }}
+        >
+            <MenuItem value="">All Statuses</MenuItem>
+            <MenuItem value="submitted">New</MenuItem>
+            <MenuItem value="under_review">Screening</MenuItem>
             <MenuItem value="approved">Approved</MenuItem>
+            <MenuItem value="lease_created">Lease Sent</MenuItem>
             <MenuItem value="denied">Denied</MenuItem>
-            <MenuItem value="lease_created">Lease Created</MenuItem>
-            <MenuItem value="withdrawn">Withdrawn</MenuItem>
           </Select>
         </FormControl>
 
@@ -1518,12 +1674,12 @@ function Applications() {
             ) : null}
 
               {!loading &&
-               filteredRows.map((application) => {
-                const ratio = ratioMeta(application.monthly_income, getUnitMeta(application).rentAmount);
-                const screening = getLinkedScreening(application);
-                const screeningStatus = getScreeningStatus(application, screening);
-                const recommendationMeta = getRecommendationMeta(screening?.recommendation);
-                return (
+                filteredRows.map((application) => {
+                 const ratio = ratioMeta(application.monthly_income, getUnitMeta(application).rentAmount);
+                 const screening = getLinkedScreening(application);
+                 const screeningStatus = getScreeningStatus(application, screening);
+                  const recommendationMeta = getRecommendationMeta(screening?.recommendation);
+                  return (
                   <TableRow
                     key={application.id}
                     onClick={() => openApplicationDialog(application)}
@@ -1560,46 +1716,13 @@ function Applications() {
                         <Typography variant="caption" sx={{ color: ratio.color }}>{ratio.text}</Typography>
                       ) : null}
                     </TableCell>
-                    <TableCell>
-                      <Chip size="small" label={titleCase(application.status)} sx={statusChipStyle(application.status)} />
-                      {application.status === "approved" && application.lease_id ? (
-                        <Chip
-                          size="small"
-                          label="Lease →"
-                          variant="outlined"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            navigate(`/leases/${application.lease_id}/edit`);
-                          }}
-                          sx={{
-                            ml: 0.5,
-                            fontSize: "0.65rem",
-                            height: 20,
-                            cursor: "pointer",
-                            borderColor: "#7C5CFC",
-                            color: "#7C5CFC",
-                          }}
-                        />
-                      ) : null}
-                    <Chip
-                      size="small"
-                      label="Screening"
-                      variant="outlined"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        openApplicationDialog(application, SCREENING_TAB);
-                      }}
-                      sx={{
-                        ml: 0.5,
-                        fontSize: "0.65rem",
-                        height: 20,
-                        cursor: "pointer",
-                        borderColor: "divider",
-                        color: "text.secondary",
-                        opacity: screeningStatus.hasScreeningData ? 1 : 0.7,
-                      }}
-                    />
-                  </TableCell>
+                     <TableCell>
+                      {(() => {
+                        const statusDisplay = getStatusDisplay(application);
+                        return <Chip size="small" label={statusDisplay.label} sx={statusDisplay.sx} />;
+                      })()}
+                    </TableCell>
+
                   <TableCell
                     onClick={(event) => {
                       event.stopPropagation();
@@ -1608,105 +1731,120 @@ function Applications() {
                     sx={{ cursor: "pointer" }}
                   >
                     {!screeningStatus.hasScreeningData ? (
-                        <Typography sx={{ color: "text.disabled", fontSize: 12, fontStyle: "italic" }}>-</Typography>
-                      ) : screeningStatus.isComplete ? (
-                        <Box sx={{ display: "flex", flexDirection: "column", gap: 0.35 }}>
-                          <Chip
-                            size="small"
-                            label="Complete"
-                            sx={{
-                              height: 20,
-                              fontSize: "0.65rem",
-                              bgcolor: "rgba(39,202,64,0.12)",
-                              color: "#27ca40",
-                              alignSelf: "flex-start",
-                            }}
-                          />
-                          <Chip
-                            size="small"
-                            label={recommendationMeta.label}
-                            sx={{
-                              height: 20,
-                              fontSize: "0.65rem",
-                              bgcolor: recommendationMeta.bg,
-                              color: recommendationMeta.color,
-                              alignSelf: "flex-start",
-                            }}
-                          />
-                        </Box>
-                      ) : (
-                        <Box sx={{ display: "flex", flexDirection: "column", gap: 0.3 }}>
-                          <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-                            <Box
-                              sx={{
-                                width: 6,
-                                height: 6,
-                                borderRadius: "50%",
-                                bgcolor: screeningStatus.creditDone ? "#27ca40" : "#ff9800",
-                              }}
-                            />
-                            <Typography sx={{ fontSize: 11, color: "text.secondary" }}>Credit</Typography>
-                          </Box>
-                          <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-                            <Box
-                              sx={{
-                                width: 6,
-                                height: 6,
-                                borderRadius: "50%",
-                                bgcolor: screeningStatus.backgroundDone ? "#27ca40" : "#ff9800",
-                              }}
-                            />
-                            <Typography sx={{ fontSize: 11, color: "text.secondary" }}>Background</Typography>
-                          </Box>
-                          <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-                            <Box
-                              sx={{
-                                width: 6,
-                                height: 6,
-                                borderRadius: "50%",
-                                bgcolor: screeningStatus.consentDone ? "#27ca40" : "#ff9800",
-                              }}
-                            />
-                            <Typography sx={{ fontSize: 11, color: "text.secondary" }}>Consent</Typography>
-                          </Box>
-                        </Box>
-                      )}
+                      <Typography sx={{ color: "text.disabled", fontSize: 12 }}>—</Typography>
+                    ) : screeningStatus.isComplete ? (
+                      <Chip
+                        size="small"
+                        label="Complete"
+                        sx={{
+                          height: 22,
+                          fontSize: "0.7rem",
+                          fontWeight: 600,
+                          bgcolor: "rgba(76,175,80,0.12)",
+                          color: "#4caf50",
+                        }}
+                      />
+                    ) : screeningStatus.consentDone ? (
+                      <Chip
+                        size="small"
+                        label="Ready"
+                        sx={{
+                          height: 22,
+                          fontSize: "0.7rem",
+                          fontWeight: 600,
+                          bgcolor: "rgba(124,92,252,0.12)",
+                          color: "#7C5CFC",
+                        }}
+                      />
+                    ) : (
+                      <Chip
+                        size="small"
+                        label="Awaiting Consent"
+                        sx={{
+                          height: 22,
+                          fontSize: "0.7rem",
+                          fontWeight: 600,
+                          bgcolor: "rgba(255,152,0,0.12)",
+                          color: "#ff9800",
+                        }}
+                      />
+                    )}
                     </TableCell>
                     <TableCell align="right" onClick={(event) => event.stopPropagation()}>
                       <Box sx={{ display: "inline-flex", alignItems: "center", gap: 0.4 }}>
-                        <Tooltip title="Review">
-                          <IconButton
-                            size="small"
-                            onClick={() => openApplicationDialog(application)}
-                            sx={{ color: "text.secondary" }}
-                          >
-                            <VisibilityIcon sx={{ fontSize: 16 }} />
-                          </IconButton>
-                        </Tooltip>
-                        {canTakeAction(application.status) ? (
-                          <>
-                            <Tooltip title="Approve">
-                              <IconButton
-                                size="small"
-                                onClick={() => handleApprove(application)}
-                                disabled={actionLoading === `approve-${application.id}`}
-                                sx={{ color: "#27ca40" }}
-                              >
-                                <CheckCircleIcon sx={{ fontSize: 16 }} />
-                              </IconButton>
-                            </Tooltip>
-                            <Tooltip title="Deny">
-                              <IconButton
-                                size="small"
-                                onClick={() => handleDeny(application)}
-                                disabled={actionLoading === `deny-${application.id}`}
-                                sx={{ color: "#ef4444" }}
-                              >
-                                <CancelIcon sx={{ fontSize: 16 }} />
-                              </IconButton>
-                            </Tooltip>
-                          </>
-                        ) : null}
+                        {(() => {
+                          const isSubmitted = application.status === "submitted";
+                          const isApproved = application.status === "approved";
+                          const hasLease = isApproved && Boolean(application.lease_id);
+                          const hasLeaseSent = application.status === "lease_created";
+
+                          return (
+                            <>
+                              <Tooltip title="Review">
+                                <IconButton
+                                  size="small"
+                                  onClick={() => openApplicationDialog(application)}
+                                  sx={{ color: "text.secondary" }}
+                                >
+                                  <VisibilityIcon sx={{ fontSize: 16 }} />
+                                </IconButton>
+                              </Tooltip>
+                              {isSubmitted ? (
+                                <>
+                                  <Tooltip title="Approve">
+                                    <IconButton
+                                      size="small"
+                                      onClick={() => handleApprove(application)}
+                                      disabled={actionLoading === `approve-${application.id}`}
+                                      sx={{ color: "#27ca40" }}
+                                    >
+                                      <CheckCircleIcon sx={{ fontSize: 16 }} />
+                                    </IconButton>
+                                  </Tooltip>
+                                  <Tooltip title="Deny">
+                                    <IconButton
+                                      size="small"
+                                      onClick={() => handleDeny(application)}
+                                      disabled={actionLoading === `deny-${application.id}`}
+                                      sx={{ color: "#ef4444" }}
+                                    >
+                                      <CancelIcon sx={{ fontSize: 16 }} />
+                                    </IconButton>
+                                  </Tooltip>
+                                </>
+                              ) : null}
+                              {isApproved && !hasLease && (
+                                <Tooltip title="Create Lease">
+                                  <IconButton
+                                    size="small"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleCreateLease(application);
+                                    }}
+                                    disabled={actionLoading === `lease-${application.id}`}
+                                    sx={{ color: "#7C5CFC" }}
+                                  >
+                                    <DescriptionOutlinedIcon fontSize="small" />
+                                  </IconButton>
+                                </Tooltip>
+                              )}
+                              {(hasLease || hasLeaseSent) ? (
+                                <Tooltip title="View Lease">
+                                  <IconButton
+                                    size="small"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      navigate("/leases");
+                                    }}
+                                    sx={{ color: "#7C5CFC" }}
+                                  >
+                                    <DescriptionOutlinedIcon fontSize="small" />
+                                  </IconButton>
+                                </Tooltip>
+                              ) : null}
+                            </>
+                          );
+                        })()}
                         <Tooltip title="More">
                           <IconButton
                             size="small"
@@ -1754,6 +1892,23 @@ function Applications() {
               return (
                 <Box
                   key={column.key}
+                  onDragOver={(event) => {
+                    if (column.key === "lease_sent") return;
+                    event.preventDefault();
+                    event.currentTarget.style.backgroundColor = "rgba(124,92,252,0.04)";
+                  }}
+                  onDragLeave={(event) => {
+                    event.currentTarget.style.backgroundColor = "";
+                  }}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    event.currentTarget.style.backgroundColor = "";
+                    const applicationId = event.dataTransfer.getData("applicationId");
+                    const fromColumn = event.dataTransfer.getData("fromColumn");
+                    if (!applicationId || fromColumn === column.key) return;
+                    if (!BOARD_STATUS_BY_COLUMN[column.key]) return;
+                    handleColumnDrop(applicationId, column.key);
+                  }}
                   sx={{
                     backgroundColor: "background.paper",
                     border: "1px solid",
@@ -1821,7 +1976,14 @@ function Applications() {
                     }}
                   >
                     {column.items.map((application) => (
-                      <KanbanCard key={application.id} application={application} onView={openApplicationDialog} />
+                      <KanbanCard
+                        key={application.id}
+                        application={application}
+                        onView={openApplicationDialog}
+                        columnColor={column.color}
+                        columnKey={column.key}
+                        onDragStart={handleCardDragStart}
+                      />
                     ))}
                     {column.items.length === 0 && (
                       <Box sx={{ py: 2, textAlign: "center", color: "text.secondary", fontSize: 11 }}>
@@ -1924,12 +2086,11 @@ function Applications() {
                 <Box>
                   <Typography variant="h5" sx={{ fontWeight: 700 }}>{getApplicantName(selectedApp)}</Typography>
                   <Typography sx={{ mt: 0.5, color: MUTED }}>Applied for: {unitLabel(selectedApp)}</Typography>
-                  <Typography sx={{ mt: 0.5, color: "text.secondary" }}>Submitted {formatDate(selectedApp.created_at)}</Typography>
-                  <Chip
-                    size="small"
-                    label={titleCase(selectedApp.status)}
-                    sx={{ mt: 1.2, ...statusChipStyle(selectedApp.status) }}
-                  />
+                  <Typography sx={{ mt: 0.5, color: "text.secondary" }}>Applied {formatDate(selectedApp.created_at)}</Typography>
+                  {(() => {
+                    const statusDisplay = getStatusDisplay(selectedApp);
+                    return <Chip size="small" label={statusDisplay.label} sx={statusDisplay.sx} />;
+                  })()}
                 </Box>
                 <IconButton onClick={closeApplicationDialog} sx={{ color: "text.secondary" }}>
                   <CloseIcon />
@@ -2028,7 +2189,7 @@ function Applications() {
                 backgroundColor: "background.paper",
               }}
             >
-              {/* Application-level approve/deny — only show if NO screening recommendation is pending */}
+              {/* Application-level approve/deny â€” only show if NO screening recommendation is pending */}
               {canTakeAction(selectedApp.status) && !canApproveOrDenyScreening(selectedApp) ? (
                 <>
                   <Button
@@ -2052,7 +2213,7 @@ function Applications() {
                 </>
               ) : null}
 
-              {/* Screening-level approve/deny — show when screening is complete but no final recommendation */}
+              {/* Screening-level approve/deny â€” show when screening is complete but no final recommendation */}
               {canApproveOrDenyScreening(selectedApp) ? (
                 <>
                   <Button
@@ -2076,7 +2237,7 @@ function Applications() {
                 </>
               ) : null}
 
-              {/* Run Screening — no linked screening yet */}
+              {/* Run Screening â€” no linked screening yet */}
               {canRunScreening(selectedApp.status) && !hasLinkedScreening(selectedApp) ? (
                 <Button
                   size="small"
@@ -2089,7 +2250,7 @@ function Applications() {
                 </Button>
               ) : null}
 
-              {/* Run Screening — consent received, ready to execute */}
+              {/* Run Screening â€” consent received, ready to execute */}
               {canRunScreeningFromApplication(selectedApp) ? (
                 <Button
                   size="small"
@@ -2125,6 +2286,19 @@ function Applications() {
                   sx={{ backgroundColor: "#7C5CFC", textTransform: "none" }}
                 >
                   Create Lease
+                </Button>
+              ) : null}
+              {selectedApp.lease_id ? (
+                <Button
+                  size="small"
+                  variant="outlined"
+                  onClick={() => {
+                    setSelectedApp(null);
+                    navigate("/leases");
+                  }}
+                  sx={{ borderColor: "#7C5CFC", color: "#7C5CFC", textTransform: "none" }}
+                >
+                  View Lease →
                 </Button>
               ) : null}
             </Box>

@@ -782,6 +782,7 @@ class RentalApplicationSerializer(serializers.ModelSerializer):
     reviewed_by_name = serializers.SerializerMethodField()
     screening = serializers.SerializerMethodField()
     screening_id = serializers.SerializerMethodField()
+    lease_id = serializers.SerializerMethodField()
 
     class Meta:
         model = RentalApplication
@@ -802,6 +803,10 @@ class RentalApplicationSerializer(serializers.ModelSerializer):
     def get_screening_id(self, obj):
         latest = obj.screening_requests.order_by("-created_at").first()
         return latest.id if latest else None
+
+    def get_lease_id(self, obj):
+        lease = obj.leases.first()
+        return lease.id if lease else None
 
 
 class RentalApplicationPublicSerializer(serializers.ModelSerializer):
