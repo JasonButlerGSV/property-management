@@ -82,6 +82,7 @@ import {
   updateCustomSkill,
   scanAgentTasks,
   updateAgentProfile,
+  getAgentTasks,
 } from "../services/api";
 import SkillBuilder from "../components/SkillBuilder";
 import SkillsTab, { ERP_CHANNELS, ERP_CHANNEL_COLORS } from "../components/SkillsTab";
@@ -372,6 +373,7 @@ function AgentManager() {
   const [activityLoading, setActivityLoading] = useState(false);
   const [activityFilter, setActivityFilter] = useState("all");
   const [justActivatedId, setJustActivatedId] = useState(null);
+  const [agentPendingTaskCounts, setAgentPendingTaskCounts] = useState({});
   const isAgentsTab = activeTab === 0;
   const isSkillsTab = activeTab === 1;
   const tabHeader = isAgentsTab
@@ -432,6 +434,49 @@ function AgentManager() {
     return 0;
   };
 
+  const getProfileSkillCount = (profile) => {
+    return normalizeProfileSkills(profile?.skills).length;
+  };
+
+  const getProfilesForTaskCountLoad = (profiles = []) => {
+    return Array.isArray(profiles) ? profiles : [];
+  };
+
+  const loadAgentTaskCounts = async (profiles = []) => {
+    const sourceProfiles = getProfilesForTaskCountLoad(profiles);
+    const channels = [...new Set(
+      sourceProfiles
+        .map((agent) => normalizeAgentChannelValue(agent?.channel))
+        .filter((value) => value)
+    )];
+    if (channels.length === 0) {
+      setAgentPendingTaskCounts({});
+      return;
+    }
+
+    const nextCounts = {};
+    await Promise.all(
+      channels.map(async (channel) => {
+        try {
+          const response = await getAgentTasks({
+            status: "pending",
+            channel,
+            page_size: 1,
+          });
+          const payload = response?.data ?? response;
+          const rawCount = payload?.count;
+          const parsed = Number(rawCount);
+          nextCounts[channel] = Number.isFinite(parsed) ? Math.max(0, parsed) : 0;
+        } catch (error) {
+          console.error("Failed to load pending task count for agent channel", { channel, error });
+          nextCounts[channel] = 0;
+        }
+      })
+    );
+
+    setAgentPendingTaskCounts(nextCounts);
+  };
+
   const filteredSkillsLibrary = useMemo(() => {
     if (!Array.isArray(allSkills) || allSkills.length === 0) return [];
     const channel = normalizeAgentChannelValue(agentForm.channel);
@@ -485,10 +530,13 @@ function AgentManager() {
     setProfilesLoading(true);
     try {
       const response = await getAgentProfiles();
-      setAgentProfiles(extractList(response));
+      const profiles = extractList(response);
+      setAgentProfiles(profiles);
+      await loadAgentTaskCounts(profiles);
     } catch (error) {
       console.error("Failed to load agent profiles", error);
       setAgentProfiles([]);
+      setAgentPendingTaskCounts({});
       setSnackbar({ open: true, message: "Failed to load agent profiles.", severity: "error" });
     } finally {
       setProfilesLoading(false);
@@ -998,50 +1046,60 @@ function AgentManager() {
             </Box>
            ) : (
             <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(3, 1fr)" }, gap: 1.8 }}>
-              {activeAgentProfiles.map((agent) => {
-                const isBusy = Boolean(busyByAgentId[Number(agent.id)]);
-                const isActive = Boolean(agent.is_active);
-                const pendingTasks = Number(agent?.pending_tasks || 0);
-                const channel = normalizeAgentChannelValue(agent.channel);
-                const lastScan = agent?.last_scan || agent?.last_scanned_at || agent?.lastScanAt;
-                const skillCount = Array.isArray(agent?.skills) ? agent.skills.length : 0;
-                const scanFreq = agent?.scan_frequency || "";
-                const scanLabel = SCAN_FREQUENCY_OPTIONS.find(o => o.value === scanFreq)?.label || "";
+                {activeAgentProfiles.map((agent) => {
+                  const isBusy = Boolean(busyByAgentId[Number(agent.id)]);
+                  const isActive = Boolean(agent.is_active);
+                  const channel = normalizeAgentChannelValue(agent.channel);
+                  const lastScan = agent?.last_scan || agent?.last_scanned_at || agent?.lastScanAt;
+                  const profileTaskCount = getProfileTaskCount(agent);
+                  const channelTaskCount = agentPendingTaskCounts[channel];
+                  const pendingTasks = Number.isFinite(Number(channelTaskCount))
+                    ? Math.max(0, Number(channelTaskCount))
+                    : profileTaskCount;
+                  const skillCount = getProfileSkillCount(agent);
+                  const hasPendingTasks = pendingTasks > 0;
+                  const hasSkills = skillCount > 0;
+                  const hasLastScan = Boolean(lastScan);
+                  const lastScanLabel = hasLastScan ? formatTimeAgo(lastScan) : "No scan yet";
 
-                return (
-                    <Box
-                      key={agent.id}
+                  return (
+                      <Box
+                        key={agent.id}
                       onClick={() => handleOpenEdit(agent)}
-                      sx={{
+                    sx={{
                       p: 2,
-                        borderRadius: "10px",
-                        border: 1,
-                        borderColor: "divider",
-                        bgcolor: "background.paper",
-                        cursor: "pointer",
-                        transition: "all 0.15s",
-                        animation: justActivatedId === `${agent.id}` ? "bootPulse 0.3s ease-out" : "none",
-                        opacity: agent.is_active ? 1 : 0.55,
-                        "@keyframes bootPulse": {
-                          "0%": { transform: "scale(1)" },
-                          "40%": { transform: "scale(1.015)" },
-                          "100%": { transform: "scale(1)" },
-                        },
-                        "&:hover": { borderColor: "rgba(124,92,252,0.25)", boxShadow: "0 0 0 1px rgba(124,92,252,0.08)" },
-                      }}
+                      borderRadius: "10px",
+                      border: 1,
+                      borderColor: "divider",
+                      bgcolor: "background.paper",
+                      cursor: "pointer",
+                      transition: "all 0.15s",
+                      animation: justActivatedId === `${agent.id}` ? "agentCardActivateVibrate 0.35s linear" : "none",
+                      opacity: agent.is_active ? 1 : 0.55,
+                      "@keyframes agentCardActivateVibrate": {
+                        "0%": { transform: "translateX(0)" },
+                        "12%": { transform: "translateX(-2px)" },
+                        "24%": { transform: "translateX(2px)" },
+                        "36%": { transform: "translateX(-1.5px)" },
+                        "48%": { transform: "translateX(1.5px)" },
+                        "60%": { transform: "translateX(-1px)" },
+                        "72%": { transform: "translateX(1px)" },
+                        "100%": { transform: "translateX(0)" },
+                      },
+                      "&:hover": { borderColor: "rgba(124,92,252,0.25)", boxShadow: "0 0 0 1px rgba(124,92,252,0.08)" },
+                    }}
                     >
                     <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", mb: 1 }}>
-                      <Box sx={{ display: "flex", alignItems: "center", gap: 1.2 }}>
-                        <ChannelIconBox channel={channel} />
-                        <Box>
-                          <Box sx={{ display: "flex", alignItems: "center", gap: 0.6 }}>
-                            <Typography sx={{ fontSize: "0.85rem", fontWeight: 700, color: "text.primary" }}>
-                              {agent.name}
-                            </Typography>
-                            <Box sx={{ width: 7, height: 7, borderRadius: "50%", bgcolor: isActive ? "#22c55e" : "text.disabled" }} />
+                          <Box sx={{ display: "flex", alignItems: "center", gap: 1.2 }}>
+                            <ChannelIconBox channel={channel} />
+                            <Box>
+                              <Box sx={{ display: "flex", alignItems: "center", gap: 0.6 }}>
+                                <Typography sx={{ fontSize: "0.85rem", fontWeight: 700, color: "text.primary" }}>
+                                  {agent.name}
+                                </Typography>
+                              </Box>
+                            </Box>
                           </Box>
-                        </Box>
-                      </Box>
                       <Switch
                         size="small"
                         checked={isActive}
@@ -1076,20 +1134,20 @@ function AgentManager() {
 
                     <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                       <Box sx={{ display: "flex", gap: 1.5 }}>
-                        <Typography sx={{ fontSize: "0.7rem", color: "text.disabled" }}>
-                          <Box component="span" sx={{ fontWeight: 700, color: pendingTasks > 0 ? "#7C5CFC" : "text.disabled" }}>
+                        <Typography sx={{ fontSize: "0.7rem", color: hasPendingTasks ? "text.primary" : "text.secondary" }}>
+                          <Box component="span" sx={{ fontWeight: 700, color: hasPendingTasks ? "#7C5CFC" : "text.secondary" }}>
                             {pendingTasks}
                           </Box> tasks
                         </Typography>
-                        <Typography sx={{ fontSize: "0.7rem", color: "text.disabled" }}>
-                          <Box component="span" sx={{ fontWeight: 600 }}>{skillCount}</Box> skill
+                        <Typography sx={{ fontSize: "0.7rem", color: hasSkills ? "text.primary" : "text.disabled" }}>
+                          <Box component="span" sx={{ fontWeight: 600, color: hasSkills ? "text.primary" : "text.disabled" }}>{skillCount}</Box> skill
                           {skillCount !== 1 ? "s" : ""}
                         </Typography>
                       </Box>
                       <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
                         <Box sx={{ width: 5, height: 5, borderRadius: "50%", bgcolor: isActive ? "#22c55e" : "text.disabled" }} />
-                        <Typography sx={{ fontSize: "0.65rem", color: "text.disabled" }}>
-                          {lastScan ? formatTimeAgo(lastScan) : "Never"}
+                        <Typography sx={{ fontSize: "0.65rem", color: hasLastScan ? "text.secondary" : "text.disabled" }}>
+                          {lastScanLabel}
                         </Typography>
                       </Box>
                     </Box>

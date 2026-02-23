@@ -20,7 +20,6 @@ import {
   InputLabel,
   MenuItem,
   Select,
-  Paper,
   Skeleton,
   Snackbar,
   Switch,
@@ -29,7 +28,6 @@ import {
 } from "@mui/material";
 import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
 import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
-import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 import SmartToyIcon from "@mui/icons-material/SmartToy";
 import CampaignRoundedIcon from "@mui/icons-material/CampaignRounded";
 import DescriptionRoundedIcon from "@mui/icons-material/DescriptionRounded";
@@ -206,37 +204,6 @@ const CHAT_FEED_TIMESTAMP_STYLE = {
   justifyContent: "flex-end",
   textAlign: "right",
 };
-const AGENT_ACTIVATE_MS = 300;
-const AGENT_CARD_ANIMATION_STYLE_PM = `
-@keyframes agentActivate {
-  0% { transform: translateX(0); border-color: rgba(255, 255, 255, 0.16); }
-  15% { transform: translateX(-2px); border-color: rgba(124, 58, 237, 0.3); }
-  30% { transform: translateX(2px); border-color: rgba(124, 58, 237, 0.3); }
-  45% { transform: translateX(-1.5px); border-color: rgba(124, 58, 237, 0.3); }
-  60% { transform: translateX(1.5px); border-color: rgba(124, 58, 237, 0.3); }
-  75% { transform: translateX(-0.5px); border-color: rgba(124, 58, 237, 0.3); }
-  100% { transform: translateX(0); border-color: rgba(255, 255, 255, 0.16); }
-}
-
-.agent-activate-flash {
-  animation: agentActivate ${AGENT_ACTIVATE_MS}ms linear;
-}
-`;
-const AGENT_CARD_ANIMATION_STYLE_FS = `
-@keyframes agentActivate {
-  0% { transform: translateX(0); border-color: rgba(255, 255, 255, 0.16); }
-  15% { transform: translateX(-2px); border-color: rgba(20, 184, 166, 0.3); }
-  30% { transform: translateX(2px); border-color: rgba(20, 184, 166, 0.3); }
-  45% { transform: translateX(-1.5px); border-color: rgba(20, 184, 166, 0.3); }
-  60% { transform: translateX(1.5px); border-color: rgba(20, 184, 166, 0.3); }
-  75% { transform: translateX(-0.5px); border-color: rgba(20, 184, 166, 0.3); }
-  100% { transform: translateX(0); border-color: rgba(255, 255, 255, 0.16); }
-}
-
-.agent-activate-flash {
-  animation: agentActivate ${AGENT_ACTIVATE_MS}ms linear;
-}
-`;
 
 const IconFrame = ({ children, size = 18, color = "currentColor", style = {} }) => (
   <svg
@@ -1764,7 +1731,6 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
         : AGENT_COLOR_PRESETS,
     [isFS, fsAccent]
   );
-  const agentCardAnimationStyle = isFS ? AGENT_CARD_ANIMATION_STYLE_FS : AGENT_CARD_ANIMATION_STYLE_PM;
   const agentLibrary = useMemo(() => getAgentLibraryForVertical(isFS), [isFS]);
   const dashboardConfig = useMemo(() => {
     const normalized = normalizeAgentConfig(agentFeedConfig);
@@ -1827,7 +1793,6 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   const [agentProfiles, setAgentProfiles] = useState([]);
   const [profilesLoading, setProfilesLoading] = useState(true);
   const [channelScan, setChannelScan] = useState({});
-  const [justActivatedChannel, setJustActivatedChannel] = useState(null);
   const [channelBusy, setChannelBusy] = useState({});
   const [chatInput, setChatInput] = useState("");
   const [chatThinking, setChatThinking] = useState(false);
@@ -1866,26 +1831,8 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
       return Boolean(skillKey) && selectedChannelSkillMap.has(skillKey);
     });
   }, [skillsLibrary, selectedChannelSkillMap]);
-  const formatRelativeTime = (ts, now) => {
-    if (!ts) return "--";
-    const parsed = new Date(ts).getTime();
-    if (Number.isNaN(parsed)) return "--";
-    const diff = Math.max(0, Math.floor((now - parsed) / 1000));
-    if (diff < 60) return "just now";
-    if (diff < 3600) {
-      const minutes = Math.floor(diff / 60);
-      return `${minutes} min${minutes === 1 ? "" : "s"} ago`;
-    }
-    if (diff < 86400) {
-      const hours = Math.floor(diff / 3600);
-      return `${hours} hour${hours === 1 ? "" : "s"} ago`;
-    }
-    const days = Math.floor(diff / 86400);
-    return `${days} day${days === 1 ? "" : "s"} ago`;
-  };
   const CHAT_ERROR_MESSAGE = "Sorry, I couldn't process that command. Please try again.";
   const [relativeNow, setRelativeNow] = useState(Date.now());
-  const activateTimerRef = useRef(null);
   const hasLoadedDashboardRef = useRef(false);
   const dashboardLoadInFlightRef = useRef(false);
   const taskLoadInFlightRef = useRef(false);
@@ -2017,14 +1964,6 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     link.href =
       "https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap";
     document.head.appendChild(link);
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (activateTimerRef.current) {
-        clearTimeout(activateTimerRef.current);
-      }
-    };
   }, []);
 
   useEffect(() => {
@@ -2768,76 +2707,8 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     }
   };
 
-  const onAgentChannelToggle = async (agentCard, checked) => {
-    if (!agentCard?.id) {
-      return;
-    }
-    setChannelBusy((prev) => ({ ...prev, [agentCard.id]: true }));
-    try {
-      await updateAgentProfile(agentCard.id, { is_active: checked });
-      setAgentProfiles((previous) =>
-        previous.map((profile) =>
-          profile?.id !== agentCard.id
-            ? profile
-            : {
-                ...profile,
-                is_active: checked,
-              }
-        )
-      );
-      if (!checked) {
-        setJustActivatedChannel((current) => (current === agentCard.id ? null : current));
-        return;
-      }
-      if (activateTimerRef.current) {
-        clearTimeout(activateTimerRef.current);
-      }
-      setJustActivatedChannel(agentCard.id);
-      activateTimerRef.current = setTimeout(() => {
-        setJustActivatedChannel((current) => (current === agentCard.id ? null : current));
-        activateTimerRef.current = null;
-      }, AGENT_ACTIVATE_MS);
-    } catch (error) {
-      console.error("Failed to toggle agent profile", error);
-      setToastMessage("Failed to update agent status.");
-    } finally {
-      setChannelBusy((prev) => ({ ...prev, [agentCard.id]: false }));
-    }
-  };
-
-  const handleToggleAgent = (agent) => {
-    return onAgentChannelToggle(agent, !agent?.is_active);
-  };
-
-  const getChannelTaskCount = useCallback(
-    (agentCard) => {
-      const channelValue = normalizeAgentChannelValue(agentCard?.channelValue);
-      const matchers = CHANNEL_MATCHERS[channelValue] || [channelValue];
-      const code = agentCard?.code;
-      return (Array.isArray(tasks) ? tasks : []).reduce((count, task) => {
-        if (!task || task.isChat) {
-          return count;
-        }
-        const taskChannel = `${task.channel || task.skill_type || ""}`.toLowerCase();
-        const matchesCode = Boolean(code) && task.agentType === code;
-        const matchesChannel = matchers.some((matcher) => taskChannel.includes(matcher));
-        return matchesCode || matchesChannel ? count + 1 : count;
-      }, 0);
-    },
-    [tasks]
-  );
-
   const pendingCount =
     Number(summary.pending || 0) + Number(summary.awaiting_input || 0);
-
-  const onlineAgentChannels = useMemo(
-    () =>
-      activeAgentChannels.reduce(
-        (count, channel) => count + (channel.is_active ? 1 : 0),
-        0
-      ),
-    [activeAgentChannels]
-  );
 
   const logRows = useMemo(() => {
     const rows = normalizeTasksToLogEntries(tasks, messages, taskFilter, activeAgentChannels);
@@ -3135,7 +3006,6 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
       className={`dashboard-page${isFS ? " dashboard-page-fs" : ""}${isLight ? " dashboard-page-light" : ""}`}
       data-quick-action-count={quickActions.length}
     >
-       <style>{agentCardAnimationStyle}</style>
       <Box className="dashboard-command-center">
         <Box className="dashboard-command-header">
           <Box className="dashboard-command-header-top">
@@ -3749,123 +3619,6 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
           </Box>
         </Box>
       </Box>
-
-      <Paper className="dashboard-agent-channels" elevation={0}>
-        <Box className="dashboard-agent-channels-header">
-          <Typography className="dashboard-agent-channels-title">Agent Channels</Typography>
-          <Typography className="dashboard-agent-channels-count">
-            {onlineAgentChannels} of {activeAgentChannels.length} online
-          </Typography>
-        </Box>
-
-        {profilesLoading ? (
-          <Typography className="dashboard-agent-loading">Loading agent channels...</Typography>
-        ) : (
-          <>
-              <Box className="dashboard-agent-grid">
-                {activeAgentChannels.map((agent) => {
-                  const pendingTasks = getChannelTaskCount(agent);
-                  const lastScan = agent?.lastScanAt;
-                  const cardKey = agent?.id || `${agent?.label || "agent"}-${agent?.channelValue}`;
-                const isActive = Boolean(agent?.is_active);
-                const isScanning = Boolean(agent?.id && channelBusy[agent.id]);
-                const isSelected = justActivatedChannel === agent?.id;
-                const cardClass = [
-                  "dashboard-agent-card",
-                  !isActive ? "offline" : "",
-                  isScanning ? "scanning" : "",
-                  isSelected ? "selected" : "",
-                ]
-                .filter(Boolean)
-                .join(" ");
-
-                const channelKey = resolveDashboardChannelValue(agent?.channelValue, agent?.code);
-                const channelIcon = resolveDashboardChannelIcon(agent?.channelValue, agent?.code, agent?.icon);
-                const iconColor = AGENT_CHANNEL_COLORS[channelKey] || agent?.color || AGENT_CHANNEL_ICON_DEFAULT;
-
-                return (
-                  <Box key={cardKey} className={cardClass} role="button">
-                    <Box className="dashboard-agent-card-top">
-                      <DashboardChannelIcon icon={channelIcon} color={iconColor} size={34} />
-                      <Typography
-                        sx={{
-                          fontSize: "0.85rem",
-                          fontWeight: 700,
-                          color: "text.primary",
-                          lineHeight: 1.2,
-                        }}
-                      >
-                        {agent?.label || "Agent"}
-                      </Typography>
-                      {agent?.ai_enhanced ? <span className="task-ai-badge">AI</span> : null}
-                    <span className="agent-pending-badge">{pendingTasks}</span>
-                    <button
-                        type="button"
-                        className={`dashboard-agent-toggle${isActive ? " on" : ""}`}
-                        onClick={() => handleToggleAgent(agent?.profile || agent)}
-                        onKeyDown={(event) => {
-                          if (event.key === "Enter" || event.key === " ") {
-                            event.preventDefault();
-                            handleToggleAgent(agent?.profile || agent);
-                          }
-                        }}
-                        disabled={Boolean(isScanning)}
-                        aria-pressed={isActive}
-                        aria-label={`Toggle ${agent?.label || "agent"} channel`}
-                      >
-                        <span className="dashboard-agent-toggle-knob" />
-                      </button>
-                    </Box>
-
-                    <Typography
-                      className="agent-card-summary"
-                      sx={{
-                        fontSize: "0.75rem",
-                        lineHeight: 1.5,
-                        color: "text.secondary",
-                      }}
-                    >
-                      {agent?.summary || "No description."}
-                    </Typography>
-                    <Box className="agent-card-status">
-                      <span
-                        className={`agent-status-dot ${isActive ? "pulse" : ""}`}
-                        aria-hidden="true"
-                      />
-                      <Typography
-                        sx={{
-                          fontSize: "0.65rem",
-                          color: "text.disabled",
-                        }}
-                      >
-                        Last scan: {lastScan ? formatRelativeTime(lastScan, Date.now()) : "Never"}
-                      </Typography>
-                    </Box>
-                  </Box>
-                );
-              })}
-            </Box>
-            <Box sx={{ display: "flex", justifyContent: "flex-end", mt: 1.5 }}>
-              <Typography
-                onClick={() => navigate("/agents")}
-                sx={{
-                  fontSize: "0.75rem",
-                  fontWeight: 600,
-                  color: "#7C5CFC",
-                  cursor: "pointer",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 0.5,
-                  "&:hover": { textDecoration: "underline" },
-                }}
-              >
-                Manage Agents
-                <ArrowForwardIcon sx={{ fontSize: 14 }} />
-              </Typography>
-            </Box>
-          </>
-        )}
-      </Paper>
 
       <Dialog
         open={agentDialogOpen}
