@@ -31,6 +31,12 @@ import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
 import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
 import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 import SmartToyIcon from "@mui/icons-material/SmartToy";
+import CampaignRoundedIcon from "@mui/icons-material/CampaignRounded";
+import DescriptionRoundedIcon from "@mui/icons-material/DescriptionRounded";
+import BuildRoundedIcon from "@mui/icons-material/BuildRounded";
+import AccountBalanceWalletOutlinedIcon from "@mui/icons-material/AccountBalanceWalletOutlined";
+import HowToRegIcon from "@mui/icons-material/HowToReg";
+import HandymanIcon from "@mui/icons-material/Handyman";
 import { useNavigate } from "react-router-dom";
 import {
   createAgentProfile,
@@ -76,6 +82,119 @@ const AGENT_CHANNEL_COLORS = {
   bookkeeping: "#8b5cf6",
   compliance: "#06b6d4",
   marketing: "#ec4899",
+  sales: "#3b82f6",
+  operations: "#10b981",
+  finance: "#8b5cf6",
+  hr: "#f43f5e",
+  itsm: "#f59e0b",
+};
+const AGENT_CHANNEL_ICON_DEFAULT = "#9ca3af";
+const DASHBOARD_CHANNEL_ICON_MAP = {
+  collections: AccountBalanceWalletOutlinedIcon,
+  leasing: DescriptionRoundedIcon,
+  maintenance: BuildRoundedIcon,
+  bookkeeping: AccountBalanceWalletOutlinedIcon,
+  compliance: HowToRegIcon,
+  marketing: CampaignRoundedIcon,
+  sales: DescriptionRoundedIcon,
+  operations: BuildRoundedIcon,
+  finance: AccountBalanceWalletOutlinedIcon,
+  hr: HowToRegIcon,
+  itsm: HandymanIcon,
+  custom: SmartToyIcon,
+};
+
+const CHANNEL_ICON_NAME_MAP = {
+  campaignicon: CampaignRoundedIcon,
+  campaignroundedicon: CampaignRoundedIcon,
+  campaign: CampaignRoundedIcon,
+  campaignrounded: CampaignRoundedIcon,
+  handshakeicon: DescriptionRoundedIcon,
+  handshake: DescriptionRoundedIcon,
+  handshakerounded: DescriptionRoundedIcon,
+  handshakeroundedicon: DescriptionRoundedIcon,
+  descriptionicon: DescriptionRoundedIcon,
+  description: DescriptionRoundedIcon,
+  descriptionrounded: DescriptionRoundedIcon,
+  descriptionroundedicon: DescriptionRoundedIcon,
+  buildicon: BuildRoundedIcon,
+  build: BuildRoundedIcon,
+  buildrounded: BuildRoundedIcon,
+  buildroundedicon: BuildRoundedIcon,
+  accountbalanceicon: AccountBalanceWalletOutlinedIcon,
+  accountbalance: AccountBalanceWalletOutlinedIcon,
+  accountbalancewallet: AccountBalanceWalletOutlinedIcon,
+  accountbalancewalletoutlined: AccountBalanceWalletOutlinedIcon,
+  accountbalancewalletoutlinedicon: AccountBalanceWalletOutlinedIcon,
+  howtoregicon: HowToRegIcon,
+  howtoreg: HowToRegIcon,
+  handymanicon: HandymanIcon,
+  handyman: HandymanIcon,
+};
+
+const resolveChannelIconFromHint = (iconHint) => {
+  if (typeof iconHint !== "string") {
+    return null;
+  }
+
+  const normalized = `${iconHint}`.trim().replace(/[^a-z0-9]/gi, "").toLowerCase();
+  if (!normalized) {
+    return null;
+  }
+
+  const iconName = normalized.replace(/icon$/, "");
+  return CHANNEL_ICON_NAME_MAP[iconName] || null;
+};
+
+const resolveDashboardChannelIcon = (value, code, iconHint = null) => {
+  const fromName = resolveChannelIconFromHint(iconHint);
+  if (fromName) {
+    return fromName;
+  }
+
+  const channelKey = resolveDashboardChannelValue(value, code);
+  return DASHBOARD_CHANNEL_ICON_MAP[channelKey] || DASHBOARD_CHANNEL_ICON_MAP.custom;
+};
+
+const CHANNEL_CODE_TO_VALUE = {
+  COL: "collections",
+  LEA: "leasing",
+  MNT: "maintenance",
+  ACC: "bookkeeping",
+  CMP: "compliance",
+  MKT: "marketing",
+  SAL: "sales",
+  OPS: "operations",
+  FIN: "finance",
+  HR: "hr",
+  IT: "itsm",
+};
+
+const DashboardChannelIcon = ({ icon, color = AGENT_CHANNEL_ICON_DEFAULT, size = 18 }) => {
+  const safeColor = color || AGENT_CHANNEL_ICON_DEFAULT;
+  const IconComponent = typeof icon === "function" ? icon : SmartToyIcon;
+  const iconSize = Math.max(10, Math.floor(size / 2));
+
+  return (
+    <Box
+      sx={{
+        width: size,
+        height: size,
+        borderRadius: 1.5,
+        flexShrink: 0,
+        bgcolor: `${safeColor}14`,
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+      aria-hidden="true"
+    >
+      <IconComponent
+        size={iconSize}
+        style={{ width: iconSize, height: iconSize, color: safeColor }}
+      />
+    </Box>
+  );
 };
 const FS_PRIMARY = "#14b8a6";
 const TASK_FEED_PAGE_SIZE = 15;
@@ -438,44 +557,79 @@ const AGENT_LIBRARY = {
   COL: {
     code: "COL",
     label: "Collections",
-    icon: IconCollections,
+    icon: DASHBOARD_CHANNEL_ICON_MAP.collections,
     color: AGENT_CHANNEL_COLORS.collections,
     summary: "Review late payment follow ups and collection flow.",
   },
   LEA: {
     code: "LEA",
     label: "Leasing",
-    icon: IconLeasing,
+    icon: DASHBOARD_CHANNEL_ICON_MAP.leasing,
     color: AGENT_CHANNEL_COLORS.leasing,
     summary: "Review lease changes and tenant onboarding tasks.",
   },
   MNT: {
     code: "MNT",
     label: "Maintenance",
-    icon: IconMaintenance,
+    icon: DASHBOARD_CHANNEL_ICON_MAP.maintenance,
     color: C.green,
     summary: "Prioritize maintenance requests and repairs.",
   },
   ACC: {
     code: "ACC",
     label: "Bookkeeping",
-    icon: IconBookkeeping,
+    icon: DASHBOARD_CHANNEL_ICON_MAP.bookkeeping,
     color: AGENT_CHANNEL_COLORS.bookkeeping,
     summary: "Review bookkeeping and ledger completion tasks.",
   },
   CMP: {
     code: "CMP",
     label: "Compliance",
-    icon: IconCompliance,
+    icon: DASHBOARD_CHANNEL_ICON_MAP.compliance,
     color: AGENT_CHANNEL_COLORS.compliance,
     summary: "Monitor compliance checks and required updates.",
   },
   MKT: {
     code: "MKT",
     label: "Marketing",
-    icon: IconMarketing,
+    icon: DASHBOARD_CHANNEL_ICON_MAP.marketing,
     color: AGENT_CHANNEL_COLORS.marketing,
     summary: "Track outreach, campaign and promotion tasks.",
+  },
+  SAL: {
+    code: "SAL",
+    label: "Sales",
+    icon: DASHBOARD_CHANNEL_ICON_MAP.sales,
+    color: AGENT_CHANNEL_COLORS.sales,
+    summary: "Manage sales leads, pipeline, and conversions.",
+  },
+  OPS: {
+    code: "OPS",
+    label: "Operations",
+    icon: DASHBOARD_CHANNEL_ICON_MAP.operations,
+    color: AGENT_CHANNEL_COLORS.operations,
+    summary: "Coordinate operations, maintenance, and work assignments.",
+  },
+  FIN: {
+    code: "FIN",
+    label: "Finance",
+    icon: DASHBOARD_CHANNEL_ICON_MAP.finance,
+    color: AGENT_CHANNEL_COLORS.finance,
+    summary: "Review bookkeeping, billing, and financial operations.",
+  },
+  HR: {
+    code: "HR",
+    label: "HR",
+    icon: DASHBOARD_CHANNEL_ICON_MAP.hr,
+    color: AGENT_CHANNEL_COLORS.hr,
+    summary: "Track onboarding, compliance checks, and HR workflows.",
+  },
+  IT: {
+    code: "IT",
+    label: "ITSM",
+    icon: DASHBOARD_CHANNEL_ICON_MAP.itsm,
+    color: AGENT_CHANNEL_COLORS.itsm,
+    summary: "Monitor IT tickets, SLAs, and service requests.",
   },
 };
 
@@ -504,6 +658,11 @@ const SKILL_TO_CODE = {
   bookkeeping: "ACC",
   compliance: "CMP",
   marketing: "MKT",
+  sales: "SAL",
+  operations: "OPS",
+  finance: "FIN",
+  hr: "HR",
+  itsm: "IT",
 };
 
 const AGENT_CHANNEL_OPTIONS = [
@@ -513,6 +672,11 @@ const AGENT_CHANNEL_OPTIONS = [
   { value: "bookkeeping", label: "Bookkeeping", code: "ACC" },
   { value: "compliance", label: "Compliance", code: "CMP" },
   { value: "marketing", label: "Marketing", code: "MKT" },
+  { value: "sales", label: "Sales", code: "SAL" },
+  { value: "operations", label: "Operations", code: "OPS" },
+  { value: "finance", label: "Finance", code: "FIN" },
+  { value: "hr", label: "HR", code: "HR" },
+  { value: "itsm", label: "ITSM", code: "IT" },
   { value: "custom", label: "Custom", code: null },
 ];
 const AGENT_SCAN_INTERVAL_OPTIONS = [
@@ -541,6 +705,17 @@ const CHANNEL_VALUE_ALIASES = {
   lease: "leasing",
   lea: "leasing",
   LEA: "leasing",
+  sales: "sales",
+  sale: "sales",
+  sal: "sales",
+  SAL: "sales",
+  salesChannel: "sales",
+  operations: "operations",
+  operation: "operations",
+  ops: "operations",
+  OPS: "operations",
+  opsChannel: "operations",
+  operationChannel: "operations",
   maintenance: "maintenance",
   mnt: "maintenance",
   MNT: "maintenance",
@@ -549,12 +724,25 @@ const CHANNEL_VALUE_ALIASES = {
   account: "bookkeeping",
   acc: "bookkeeping",
   ACC: "bookkeeping",
+  financial: "finance",
+  FIN: "finance",
+  finance: "finance",
+  financeChannel: "finance",
+  hr: "hr",
   compliance: "compliance",
   cmp: "compliance",
   CMP: "compliance",
+  complianceChannel: "compliance",
+  human_resources: "hr",
+  HR: "hr",
+  humanresources: "hr",
   marketing: "marketing",
   mkt: "marketing",
   MKT: "marketing",
+  itsm: "itsm",
+  ITSM: "itsm",
+  IT: "itsm",
+  ITSMChannel: "itsm",
   custom: "custom",
 };
 
@@ -565,17 +753,27 @@ const CHANNEL_MATCHERS = {
   bookkeeping: ["bookkeeping", "accounting", "ledger", "expense", "invoice"],
   compliance: ["compliance", "license", "certificate", "permit"],
   marketing: ["marketing", "campaign", "promotion", "lead"],
+  sales: ["sales", "deal", "pipeline", "lead", "follow-up", "follow up"],
+  operations: ["operations", "maintenance", "dispatch", "work order", "workorder", "routing"],
+  finance: ["finance", "accounting", "billing", "invoice", "payment", "journal", "transaction"],
+  hr: ["hr", "human resources", "onboarding", "employee", "compliance", "policy"],
+  itsm: ["itsm", "it", "ticket", "sla", "incident", "service", "support"],
   custom: ["custom"],
 };
 
 const CHANNEL_ICON_MAP = {
-  collections: IconCollections,
-  leasing: IconLeasing,
-  maintenance: IconMaintenance,
-  bookkeeping: IconBookkeeping,
-  compliance: IconCompliance,
-  marketing: IconMarketing,
-  custom: IconSparkle,
+  collections: DASHBOARD_CHANNEL_ICON_MAP.collections,
+  leasing: DASHBOARD_CHANNEL_ICON_MAP.leasing,
+  maintenance: DASHBOARD_CHANNEL_ICON_MAP.maintenance,
+  bookkeeping: DASHBOARD_CHANNEL_ICON_MAP.bookkeeping,
+  compliance: DASHBOARD_CHANNEL_ICON_MAP.compliance,
+  marketing: DASHBOARD_CHANNEL_ICON_MAP.marketing,
+  sales: DASHBOARD_CHANNEL_ICON_MAP.sales,
+  operations: DASHBOARD_CHANNEL_ICON_MAP.operations,
+  finance: DASHBOARD_CHANNEL_ICON_MAP.finance,
+  hr: DASHBOARD_CHANNEL_ICON_MAP.hr,
+  itsm: DASHBOARD_CHANNEL_ICON_MAP.itsm,
+  custom: DASHBOARD_CHANNEL_ICON_MAP.custom,
 };
 
 const CHANNEL_SKILL_MAP = {
@@ -622,6 +820,20 @@ const normalizeAgentChannelValue = (value) => {
     return CHANNEL_VALUE_ALIASES[normalized];
   }
   return normalized;
+};
+
+const resolveDashboardChannelValue = (value, code) => {
+  const normalizedValue = normalizeAgentChannelValue(value);
+  if (CHANNEL_ICON_MAP[normalizedValue]) {
+    return normalizedValue;
+  }
+
+  const normalizedCode = `${code || ""}`.toUpperCase();
+  if (CHANNEL_CODE_TO_VALUE[normalizedCode]) {
+    return CHANNEL_CODE_TO_VALUE[normalizedCode];
+  }
+
+  return normalizedValue;
 };
 
 const getAgentChannelLabel = (value) => {
@@ -712,7 +924,7 @@ export const buildAgentDisplayConfig = (agentFeedConfig = PM_AGENT_FEED_CONFIG, 
     const base = library[agentType.code] || {
       code: agentType.code,
       label: agentType.tabLabel || agentType.badgeLabel || "Agent",
-      icon: IconBookkeeping,
+      icon: DASHBOARD_CHANNEL_ICON_MAP.bookkeeping,
       color: C.blue,
       summary: "Operational agent channel.",
     };
@@ -1718,15 +1930,16 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
         const code =
           CHANNEL_VALUE_TO_CODE[channelValue] ||
           resolveAgentType(profile?.name, channelValue, displayConfig);
+        const channelValueCanonical = resolveDashboardChannelValue(profile?.channel, code);
         const base = agentLibrary[code] || agentLibrary.ACC;
-        const icon = CHANNEL_ICON_MAP[channelValue] || base.icon || IconSparkle;
+        const icon = resolveDashboardChannelIcon(channelValueCanonical, code, profile?.icon);
         return {
           id: profile?.id,
           code,
-          channelValue,
+          channelValue: channelValueCanonical,
           label: profile?.name || getAgentChannelLabel(channelValue),
           icon,
-          color: AGENT_CHANNEL_COLORS[channelValue] || profile?.icon_color || base.color || fsAccent,
+          color: AGENT_CHANNEL_COLORS[channelValueCanonical] || profile?.icon_color || base.color || AGENT_CHANNEL_ICON_DEFAULT,
           summary: profile?.description || base.summary || "Operational agent channel.",
           is_active: Boolean(profile?.is_active),
           ai_enhanced: Boolean(profile?.ai_enhanced),
@@ -3100,6 +3313,10 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                 const canToggle = isChatEntry || isPending;
                 const isTaskSelected = taskRow === selectedTaskIndex;
                 const matchingChannel = getTaskAgentChannel(entry);
+                const taskChannelKey = resolveDashboardChannelValue(
+                  matchingChannel?.channelValue || matchingChannel?.value || entry?.channel || entry?.agentType,
+                  matchingChannel?.code || entry?.agentType,
+                );
                 const fallbackChannelConfig = agentLibrary?.[`${entry?.agentType}`] || null;
                 const channelLabel = isChatEntry
                   ? "Chat"
@@ -3108,10 +3325,20 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                     .trim() || entry.agentType || "General";
                 const channelColor = isChatEntry
                   ? dashboardTextColor
-                  : matchingChannel?.color || fallbackChannelConfig?.color || dashboardTextColor;
+                  : matchingChannel?.color
+                    || AGENT_CHANNEL_COLORS[taskChannelKey]
+                    || fallbackChannelConfig?.color
+                    || dashboardTextColor;
+                const taskChannelIcon = resolveDashboardChannelIcon(
+                  matchingChannel?.channelValue || matchingChannel?.value || entry?.channel || entry?.agentType,
+                  matchingChannel?.code || entry?.agentType,
+                  matchingChannel?.icon || entry?.icon
+                );
                 const channelIcon = isChatEntry
                   ? IconSparkle
-                  : matchingChannel?.icon || entry.icon || fallbackChannelConfig?.icon || IconBookkeeping;
+                  : taskChannelIcon
+                    || DASHBOARD_CHANNEL_ICON_MAP[taskChannelKey]
+                    || DASHBOARD_CHANNEL_ICON_MAP.bookkeeping;
                 const isAiEnhanced = Boolean(matchingChannel?.ai_enhanced);
                 const priorityMeta = getPriorityMeta(entry.priority);
                 const suggestedActions = getTaskActions(entry);
@@ -3145,7 +3372,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                 const priorityClass = priorityMeta?.key || "medium";
                 const isResolving = resolvingTaskId === entry.id;
                 const isDismissing = dismissingTaskId === entry.id;
-                const ChannelIcon = typeof channelIcon === "function" ? channelIcon : IconBookkeeping;
+                const ChannelIcon = typeof channelIcon === "function" ? channelIcon : DASHBOARD_CHANNEL_ICON_MAP.bookkeeping;
                 const priorityStyle = {
                   backgroundColor: isLight ? priorityMeta.backgroundLight : priorityMeta.backgroundDark,
                   color: priorityMeta.color,
@@ -3187,8 +3414,8 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                         }}
                           />
                         <Box className="task-agent-chip-wrap">
-                          <span className="task-agent-icon">
-                            <ChannelIcon size={11} />
+                          <span className="task-agent-icon" style={{ color: channelColor }}>
+                            <ChannelIcon size={11} style={{ color: channelColor }} />
                           </span>
                           <span
                             className="task-agent-chip"
@@ -3535,12 +3762,11 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
           <Typography className="dashboard-agent-loading">Loading agent channels...</Typography>
         ) : (
           <>
-            <Box className="dashboard-agent-grid">
-              {activeAgentChannels.map((agent) => {
-                const pendingTasks = getChannelTaskCount(agent);
-                const IconComponent = agent?.icon || SmartToyIcon;
-                const lastScan = agent?.lastScanAt;
-                const cardKey = agent?.id || `${agent?.label || "agent"}-${agent?.channelValue}`;
+              <Box className="dashboard-agent-grid">
+                {activeAgentChannels.map((agent) => {
+                  const pendingTasks = getChannelTaskCount(agent);
+                  const lastScan = agent?.lastScanAt;
+                  const cardKey = agent?.id || `${agent?.label || "agent"}-${agent?.channelValue}`;
                 const isActive = Boolean(agent?.is_active);
                 const isScanning = Boolean(agent?.id && channelBusy[agent.id]);
                 const isSelected = justActivatedChannel === agent?.id;
@@ -3550,28 +3776,30 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                   isScanning ? "scanning" : "",
                   isSelected ? "selected" : "",
                 ]
-                  .filter(Boolean)
-                  .join(" ");
+                .filter(Boolean)
+                .join(" ");
 
-                const iconColor = agent?.color || "currentColor";
+                const channelKey = resolveDashboardChannelValue(agent?.channelValue, agent?.code);
+                const channelIcon = resolveDashboardChannelIcon(agent?.channelValue, agent?.code, agent?.icon);
+                const iconColor = AGENT_CHANNEL_COLORS[channelKey] || agent?.color || AGENT_CHANNEL_ICON_DEFAULT;
 
                 return (
                   <Box key={cardKey} className={cardClass} role="button">
                     <Box className="dashboard-agent-card-top">
-                      <span
-                        className="dashboard-agent-card-icon"
-                        style={{ color: iconColor }}
-                        aria-hidden="true"
+                      <DashboardChannelIcon icon={channelIcon} color={iconColor} size={34} />
+                      <Typography
+                        sx={{
+                          fontSize: "0.85rem",
+                          fontWeight: 700,
+                          color: "text.primary",
+                          lineHeight: 1.2,
+                        }}
                       >
-                        <IconComponent
-                          size={13}
-                          style={{ width: 13, height: 13, color: iconColor }}
-                        />
-                      </span>
-                      <span>{agent?.label || "Agent"}</span>
+                        {agent?.label || "Agent"}
+                      </Typography>
                       {agent?.ai_enhanced ? <span className="task-ai-badge">AI</span> : null}
-                      <span className="agent-pending-badge">{pendingTasks}</span>
-                      <button
+                    <span className="agent-pending-badge">{pendingTasks}</span>
+                    <button
                         type="button"
                         className={`dashboard-agent-toggle${isActive ? " on" : ""}`}
                         onClick={() => handleToggleAgent(agent?.profile || agent)}
@@ -3589,17 +3817,29 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                       </button>
                     </Box>
 
-                    <p className="agent-card-summary">
+                    <Typography
+                      className="agent-card-summary"
+                      sx={{
+                        fontSize: "0.75rem",
+                        lineHeight: 1.5,
+                        color: "text.secondary",
+                      }}
+                    >
                       {agent?.summary || "No description."}
-                    </p>
+                    </Typography>
                     <Box className="agent-card-status">
                       <span
                         className={`agent-status-dot ${isActive ? "pulse" : ""}`}
                         aria-hidden="true"
                       />
-                      <span>
+                      <Typography
+                        sx={{
+                          fontSize: "0.65rem",
+                          color: "text.disabled",
+                        }}
+                      >
                         Last scan: {lastScan ? formatRelativeTime(lastScan, Date.now()) : "Never"}
-                      </span>
+                      </Typography>
                     </Box>
                   </Box>
                 );

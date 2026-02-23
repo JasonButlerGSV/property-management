@@ -146,7 +146,6 @@ const LEASING_GROUP = {
   headerIcon: <DescriptionRoundedIcon />,
   items: [
     { label: "Applications", path: "/applications", icon: <AssignmentIndOutlinedIcon /> },
-    { label: "Screening", path: "/screening", icon: <VerifiedUserOutlinedIcon /> },
     { label: "Leases", path: "/leases", icon: <AssignmentIcon /> },
   ],
 };
@@ -252,7 +251,7 @@ const getSectionTitle = (pathname, isFS = false) => {
   if (pathname.startsWith("/owner/documents")) return "Owner Documents";
   if (pathname.startsWith("/fs")) return "Operations";
   const marketing = ["/listings", "/syndication", "/leads"];
-  const leasing = ["/applications", "/screening", "/leases"];
+  const leasing = ["/applications", "/leases"];
   const operations = ["/tenants", "/maintenance", "/documents", "/templates", "/messages", "/vendors", "/my-maintenance"];
   const finance = ["/payments", "/bills", "/accounting", "/banking"];
   const aiAgents = ["/agents"];

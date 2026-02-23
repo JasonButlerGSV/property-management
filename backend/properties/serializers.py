@@ -187,7 +187,43 @@ class OrganizationInvitationSerializer(serializers.ModelSerializer):
 class PropertySerializer(serializers.ModelSerializer):
     class Meta:
         model = Property
-        fields = "__all__"
+        fields = [
+            "id",
+            "name",
+            "address_line1",
+            "address_line2",
+            "city",
+            "state",
+            "zip_code",
+            "property_type",
+            "organization",
+            "description",
+            "year_built",
+            "lot_size_sqft",
+            "total_building_sqft",
+            "stories",
+            "parking_spaces",
+            "amenities",
+            "owner_name",
+            "owner_entity_type",
+            "owner_email",
+            "owner_phone",
+            "management_fee_pct",
+            "management_start_date",
+            "management_end_date",
+            "insurance_provider",
+            "insurance_policy_number",
+            "insurance_expiration",
+            "insurance_coverage_amount",
+            "insurance_annual_premium",
+            "tax_parcel_number",
+            "tax_assessed_value",
+            "tax_annual_amount",
+            "utilities_config",
+            "internal_notes",
+            "created_at",
+            "updated_at",
+        ]
         read_only_fields = ["organization"]
 
 

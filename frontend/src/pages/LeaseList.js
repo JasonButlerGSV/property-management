@@ -1396,7 +1396,7 @@ function LeaseList() {
                           {formatCurrency(lease.monthly_rent)}
                         </Typography>
                         <Typography variant="caption" sx={{ color: MUTED, display: { xs: "none", md: "block" } }}>
-                          (~{formatCurrency(Number(lease.monthly_rent || 0) * 12)}/yr)
+                          ~{formatCurrency(Number(lease.monthly_rent || 0) * 12)} /yr
                         </Typography>
                       </TableCell>
                        <TableCell sx={{ display: { xs: "none", md: "table-cell" } }}>
@@ -2065,6 +2065,8 @@ function LeaseList() {
 }
 
 export default LeaseList;
+
+
 
 
 

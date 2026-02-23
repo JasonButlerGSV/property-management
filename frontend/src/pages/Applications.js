@@ -1,7 +1,9 @@
 import CalendarTodayIcon from "@mui/icons-material/CalendarToday";
 import CancelIcon from "@mui/icons-material/Cancel";
+import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import CloseIcon from "@mui/icons-material/Close";
+import TimelineIcon from "@mui/icons-material/Timeline";
 import DescriptionIcon from "@mui/icons-material/Description";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
 import PendingActionsIcon from "@mui/icons-material/PendingActions";
@@ -13,6 +15,7 @@ import {
   Alert,
   Box,
   Button,
+  Avatar,
   Card,
   CardContent,
   Chip,
@@ -44,8 +47,13 @@ import {
   createLeaseFromApplication,
   denyApplication,
   extractList,
+  getScreening,
   getApplications,
+  getScreenings,
   runApplicationScreening,
+  runScreening,
+  sendScreeningConsent,
+  updateScreening,
 } from "../services/api";
 import KPIDashboard from "../components/KPIDashboard";
 import PageHeader from "../components/PageHeader";
@@ -53,6 +61,105 @@ import EmptyState from "../components/EmptyState";
 
 const ACCENT = "#7C5CFC";
 const MUTED = "text.secondary";
+const SCREENING_TAB = 4;
+const KPI_FILTER_AWAITING_CONSENT = "awaiting_consent";
+const KPI_FILTER_SCREENING_COMPLETE = "screening_complete";
+
+const normalizeValue = (value) => `${value || ""}`.toLowerCase();
+const toNumericId = (value) => {
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? numeric : null;
+};
+
+const hasScreeningCoreData = (screening) => {
+  if (!screening || typeof screening !== "object") return false;
+  return (
+    screening.credit_score !== undefined ||
+    screening.background_check !== undefined ||
+    screening.status !== undefined ||
+    screening.recommendation !== undefined ||
+    screening.consent_status !== undefined ||
+    screening.consent_token !== undefined ||
+    screening.report_data !== undefined ||
+    screening.eviction_history !== undefined ||
+    screening.created_at !== undefined ||
+    screening.updated_at !== undefined
+  );
+};
+
+const getScreeningApplicationId = (screening) => {
+  const direct = screening?.application || screening?.application_detail || screening?.rental_application;
+  if (direct && typeof direct === "object") {
+    return toNumericId(direct.id || direct.application_id || direct.application_detail_id);
+  }
+  return toNumericId(
+    direct ||
+      screening?.application_id ||
+      screening?.rental_application_id ||
+      screening?.rental_application?.id ||
+      screening?.application?.id
+  );
+};
+
+const scoreStyle = (score) => {
+  if (score >= 750) {
+    return { color: "#27ca40", label: "Excellent", bg: "rgba(39,202,64,0.15)" };
+  }
+  if (score >= 650) {
+    return { color: "#f59e0b", label: "Good", bg: "rgba(245,158,11,0.15)" };
+  }
+  return { color: "#ef4444", label: "Fair", bg: "rgba(239,68,68,0.15)" };
+};
+
+const getConsentStatusMeta = (value) => {
+  const normalized = normalizeValue(value);
+  if (normalized === "pending" || normalized === "awaiting") {
+    return { label: "Awaiting", bg: "rgba(245,158,11,0.15)", color: "#f59e0b" };
+  }
+  if (normalized === "consented") {
+    return { label: "Consented", bg: "rgba(39,202,64,0.15)", color: "#27ca40" };
+  }
+  if (normalized === "declined" || normalized === "expired") {
+    return { label: "Expired", bg: "rgba(239,68,68,0.15)", color: "#ef4444" };
+  }
+  return { label: "Unknown", bg: "rgba(156,163,175,0.15)", color: "#9ca3af" };
+};
+
+const getBackgroundMeta = (value) => {
+  const normalized = normalizeValue(value);
+  if (normalized === "clear") return { label: "Clear", color: "#27ca40", status: "clear" };
+  if (normalized === "review_needed") return { label: "Review Needed", color: "#f59e0b", status: "review" };
+  if (normalized === "flagged") return { label: "Flagged", color: "#ef4444", status: "flagged" };
+  return { label: "-", color: "text.secondary", status: "pending" };
+};
+
+const getRecommendationMeta = (recommendation) => {
+  const normalized = normalizeValue(recommendation);
+  if (normalized === "approved") {
+    return { label: "Approved", bg: "rgba(39,202,64,0.15)", color: "#27ca40" };
+  }
+  if (normalized === "conditional") {
+    return { label: "Conditional", bg: "rgba(251,191,36,0.15)", color: "#fbbf24" };
+  }
+  if (normalized === "denied") {
+    return { label: "Denied", bg: "rgba(239,68,68,0.15)", color: "#ef4444" };
+  }
+  return { label: "Pending", bg: "rgba(156,163,175,0.15)", color: "#9ca3af" };
+};
+
+const isScreeningConsentPending = (screening) => {
+  const value = normalizeValue(screening?.consent_status);
+  return value === "pending" || value === "awaiting";
+};
+
+const isScreeningComplete = (screening) => normalizeValue(screening?.status) === "completed";
+
+const isScreeningConsented = (screening) => normalizeValue(screening?.consent_status) === "consented";
+
+const isScreeningRecommendationFinal = (screening) => {
+  const recommendation = normalizeValue(screening?.recommendation);
+  return recommendation === "approved" || recommendation === "denied";
+};
 
 function formatDate(value) {
   return value
@@ -166,8 +273,7 @@ function ratioMeta(monthlyIncome, rentAmount) {
   return { value: ratio, color: "#ef4444", text: `${ratio.toFixed(1)}x rent ?` };
 }
 
-function getScreeningStatus(application) {
-  const screening = application?.screening || {};
+function getScreeningStatus(application, screening = application?.screening || {}) {
   const statusValue = application?.screening_status || screening?.status;
   const hasScreeningData = Boolean(
     application?.screening_id ||
@@ -176,6 +282,7 @@ function getScreeningStatus(application) {
       application?.credit_check_status ||
       application?.background_check_status ||
       application?.consent_status ||
+      screening?.id ||
       screening?.credit_score ||
       screening?.background_check ||
       screening?.consent_status
@@ -394,42 +501,235 @@ function TabPanel({ value, index, children }) {
 function Applications() {
   const navigate = useNavigate();
   const [applications, setApplications] = useState([]);
+  const [screenings, setScreenings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [screeningError, setScreeningError] = useState("");
+  const [screeningCache, setScreeningCache] = useState({});
+  const [loadedScreeningTabId, setLoadedScreeningTabId] = useState(null);
   const [statusFilter, setStatusFilter] = useState("all");
   const [kpiFilter, setKpiFilter] = useState("all");
   const [sortOrder, setSortOrder] = useState("desc");
   const [search, setSearch] = useState("");
   const [viewMode, setViewMode] = useState("table");
   const [selectedApp, setSelectedApp] = useState(null);
+  const [selectedScreeningLoading, setSelectedScreeningLoading] = useState(false);
   const [activeTab, setActiveTab] = useState(0);
   const [menuAnchor, setMenuAnchor] = useState(null);
   const [menuRow, setMenuRow] = useState(null);
   const [actionLoading, setActionLoading] = useState("");
   const [snackbar, setSnackbar] = useState({ open: false, message: "", severity: "success" });
 
+  const resolveLinkedScreening = useCallback(
+    (application) => {
+      if (!application) return null;
+
+      const direct = application.screening;
+      const directId =
+        toNumericId(typeof direct === "object" ? direct?.id : direct) || toNumericId(application.screening_id);
+
+      const cachedDirect = directId ? screeningCache[directId] : null;
+      if (cachedDirect && hasScreeningCoreData(cachedDirect)) {
+        return cachedDirect;
+      }
+
+      if (typeof direct === "object" && direct) {
+        if (hasScreeningCoreData(direct)) {
+          return direct;
+        }
+      }
+
+      if (directId) {
+        const listMatch = screenings.find((screening) => toNumericId(screening?.id) === directId);
+        if (listMatch) return listMatch;
+        return { id: directId };
+      }
+
+      const appId = toNumericId(application.id);
+      if (!appId) return null;
+
+      const fallback = screenings.find((screening) => getScreeningApplicationId(screening) === appId);
+      if (fallback) {
+        return screeningCache[toNumericId(fallback.id)] || fallback;
+      }
+
+      const inlineScreening = {
+        id: directId || toNumericId(application.screening_request_id),
+        status: application.screening_status || direct?.status,
+        credit_score: direct?.credit_score || application.credit_score,
+        background_check: application.background_check_status || application.background_check,
+        consent_status: application.consent_status,
+        consent_token: application.consent_token || direct?.consent_token,
+        recommendation: application.recommendation || direct?.recommendation,
+        eviction_history: application.eviction_history,
+        report_data: application.report_data || direct?.report_data,
+        created_at: application.screening_requested_at || direct?.created_at || application.screening_created || application.created_at,
+        updated_at: application.screening_updated_at || direct?.updated_at || application.screening_updated,
+      };
+      if (hasScreeningCoreData(inlineScreening)) {
+        return inlineScreening;
+      }
+
+      return null;
+    },
+    [screeningCache, screenings]
+  );
+
+  const enrichApplicationWithScreening = useCallback(
+    (application) => {
+      if (!application) return application;
+      const screening = resolveLinkedScreening(application);
+      return screening ? { ...application, screening } : application;
+    },
+    [resolveLinkedScreening]
+  );
+
+  const getLinkedScreening = useCallback(
+    (application) => {
+      return enrichApplicationWithScreening(application)?.screening || null;
+    },
+    [enrichApplicationWithScreening]
+  );
+
+  const applicationsWithScreening = useMemo(
+    () => applications.map((application) => enrichApplicationWithScreening(application)),
+    [applications, enrichApplicationWithScreening]
+  );
+
+  const updateScreeningCache = useCallback((screeningRows) => {
+    setScreeningCache((current) => {
+      const next = { ...current };
+      screeningRows.forEach((screening) => {
+        const screeningId = toNumericId(screening?.id);
+        if (screeningId) {
+          next[screeningId] = screening;
+        }
+      });
+      return next;
+    });
+  }, []);
+
+  const upsertScreening = useCallback((screening) => {
+    if (!screening || !screening.id) return;
+    const screeningId = toNumericId(screening.id);
+    if (!screeningId) return;
+
+    setScreenings((current) => {
+      const next = [...current];
+      const index = next.findIndex((item) => toNumericId(item?.id) === screeningId);
+      if (index === -1) {
+        next.push(screening);
+      } else {
+        next[index] = screening;
+      }
+      return next;
+    });
+
+    setScreeningCache((current) => ({ ...current, [screeningId]: screening }));
+  }, []);
+
   const loadApplications = useCallback(async () => {
     try {
       setLoading(true);
-      const response = await getApplications();
-      setApplications(extractList(response.data));
+      setScreeningError("");
+      const [applicationsResponse, screeningsResponse] = await Promise.all([
+        getApplications(),
+        getScreenings(),
+      ]);
+      const screeningRows = extractList(screeningsResponse?.data);
+      const applicationRows = extractList(applicationsResponse?.data);
+      setScreenings(screeningRows);
+      updateScreeningCache(screeningRows);
+
+      setApplications(applicationRows);
+      setSelectedApp((current) => {
+        if (!current?.id) return current;
+        const refreshed = applicationRows.find(
+          (application) => toNumericId(application.id) === toNumericId(current.id)
+        );
+        return refreshed || current;
+      });
       setError("");
     } catch {
       setApplications([]);
+      setScreenings([]);
       setError("Unable to load rental applications.");
+      setScreeningError("Unable to load screening requests.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [updateScreeningCache]);
 
   useEffect(() => {
     loadApplications();
   }, [loadApplications]);
 
+  useEffect(() => {
+    if (!selectedApp || activeTab !== SCREENING_TAB) return;
+    const selectedScreening = getLinkedScreening(selectedApp);
+    const screeningId = toNumericId(selectedScreening?.id);
+    if (!screeningId) return;
+    if (selectedScreeningLoading) return;
+    if (loadedScreeningTabId === screeningId) return;
+    if (hasScreeningCoreData(selectedScreening) && selectedScreening?.report_data !== undefined) return;
+
+    const loadScreeningDetail = async () => {
+      try {
+        setSelectedScreeningLoading(true);
+        const response = await getScreening(screeningId);
+        const fullScreening = response?.data || response;
+        upsertScreening(fullScreening);
+        setApplications((current) =>
+          current.map((application) =>
+            toNumericId(application.id) === toNumericId(selectedApp.id)
+              ? enrichApplicationWithScreening({ ...application, screening: fullScreening })
+              : application
+          )
+        );
+        setSelectedApp((current) =>
+          current && toNumericId(current.id) === toNumericId(selectedApp.id)
+            ? enrichApplicationWithScreening({ ...current, screening: fullScreening })
+            : current
+        );
+      } catch {
+        setScreeningError("Unable to load screening details.");
+      } finally {
+        setSelectedScreeningLoading(false);
+        setLoadedScreeningTabId(screeningId);
+      }
+    };
+
+    loadScreeningDetail();
+  }, [activeTab, enrichApplicationWithScreening, getLinkedScreening, loadedScreeningTabId, selectedApp, selectedScreeningLoading, upsertScreening]);
+
+  const hasLinkedScreening = (application) => Boolean(toNumericId(getLinkedScreening(application)?.id));
+  const canRunScreeningFromApplication = (application) => {
+    const screening = getLinkedScreening(application);
+    const status = normalizeValue(screening?.status);
+    return (
+      Boolean(screening?.id) &&
+      isScreeningConsented(screening) &&
+      status !== "completed" &&
+      status !== "processing"
+    );
+  };
+  const canResendConsent = (application) => {
+    const screening = getLinkedScreening(application);
+    return Boolean(screening?.id) && isScreeningConsentPending(screening);
+  };
+  const canApproveOrDenyScreening = (application) => {
+    const screening = getLinkedScreening(application);
+    return (
+      Boolean(screening?.id) &&
+      isScreeningComplete(screening) &&
+      !isScreeningRecommendationFinal(screening)
+    );
+  };
+
   const filtered = useMemo(() => {
     const normalized = search.trim().toLowerCase();
     const nowDate = new Date();
-    const filteredRows = applications.filter((application) => {
+    const filteredRows = applicationsWithScreening.filter((application) => {
       if (statusFilter !== "all") {
         if (statusFilter === "screening") {
           if (!["under_review", "pending"].includes(application.status)) return false;
@@ -441,6 +741,12 @@ function Applications() {
       }
       if (kpiFilter === "pending_review") {
         if (!["submitted", "pending", "under_review"].includes(application.status)) return false;
+      }
+      if (kpiFilter === KPI_FILTER_AWAITING_CONSENT) {
+        if (!isScreeningConsentPending(application.screening)) return false;
+      }
+      if (kpiFilter === KPI_FILTER_SCREENING_COMPLETE) {
+        if (!isScreeningComplete(application.screening)) return false;
       }
       if (kpiFilter === "this_month") {
         if (!application.created_at) return false;
@@ -475,7 +781,9 @@ function Applications() {
     });
 
     return filteredRows;
-  }, [applications, statusFilter, kpiFilter, sortOrder, search]);
+  }, [applicationsWithScreening, statusFilter, kpiFilter, sortOrder, search]);
+
+  const filteredRows = filtered;
 
   const kanbanColumns = useMemo(
     () => [
@@ -483,67 +791,66 @@ function Applications() {
         key: "submitted",
         label: "Submitted",
         color: "#ff9800",
-        items: filtered.filter((application) => application.status === "submitted"),
+        items: filteredRows.filter((application) => application.status === "submitted"),
       },
       {
         key: "screening",
         label: "Screening",
         color: "#7C5CFC",
-        items: filtered.filter((application) => ["under_review", "pending"].includes(application.status)),
+        items: filteredRows.filter((application) => ["under_review", "pending"].includes(application.status)),
       },
       {
         key: "screened",
         label: "Reviewed",
         color: "#3b82f6",
-        items: filtered.filter((application) => application.status === "screened"),
+        items: filteredRows.filter((application) => application.status === "screened"),
       },
       {
         key: "approved",
         label: "Approved",
         color: "#27ca40",
-        items: filtered.filter((application) => application.status === "approved"),
+        items: filteredRows.filter((application) => application.status === "approved"),
       },
       {
         key: "denied",
         label: "Denied",
         color: "#ef4444",
-        items: filtered.filter((application) => application.status === "denied"),
+        items: filteredRows.filter((application) => application.status === "denied"),
       },
     ],
-    [filtered]
+    [filteredRows]
   );
 
   const now = new Date();
-  const thisMonthCount = applications.filter((application) => {
+  const thisMonthCount = applicationsWithScreening.filter((application) => {
     if (!application.created_at) return false;
     const created = new Date(application.created_at);
     return created.getMonth() === now.getMonth() && created.getFullYear() === now.getFullYear();
   }).length;
-
   const summaryStats = [
     {
       label: "Total Applications",
-      value: applications.length,
+      value: applicationsWithScreening.length,
       icon: <DescriptionIcon sx={{ fontSize: 18, color: "text.secondary" }} />,
       filter: "all",
     },
     {
       label: "Pending Review",
-      value: applications.filter((application) => ["submitted", "pending", "under_review"].includes(application.status)).length,
+      value: applicationsWithScreening.filter((application) => ["submitted", "pending", "under_review"].includes(application.status)).length,
       icon: <PendingActionsIcon sx={{ fontSize: 18, color: "text.secondary" }} />,
       color: "#ff9800",
       filter: "pending_review",
     },
     {
       label: "Approved",
-      value: applications.filter((application) => application.status === "approved").length,
+      value: applicationsWithScreening.filter((application) => application.status === "approved").length,
       icon: <CheckCircleIcon sx={{ fontSize: 18, color: "text.secondary" }} />,
       color: "#4caf50",
       filter: "approved",
     },
     {
       label: "Denied",
-      value: applications.filter((application) => application.status === "denied").length,
+      value: applicationsWithScreening.filter((application) => application.status === "denied").length,
       icon: <CancelIcon sx={{ fontSize: 18, color: "text.secondary" }} />,
       color: "#f44336",
       filter: "denied",
@@ -572,6 +879,16 @@ function Applications() {
       setKpiFilter("this_month");
       return;
     }
+    if (filterValue === KPI_FILTER_AWAITING_CONSENT) {
+      setStatusFilter("all");
+      setKpiFilter(KPI_FILTER_AWAITING_CONSENT);
+      return;
+    }
+    if (filterValue === KPI_FILTER_SCREENING_COMPLETE) {
+      setStatusFilter("all");
+      setKpiFilter(KPI_FILTER_SCREENING_COMPLETE);
+      return;
+    }
     setStatusFilter("all");
     setKpiFilter("all");
   };
@@ -588,13 +905,37 @@ function Applications() {
     setSnackbar((prev) => ({ ...prev, open: false }));
   };
 
-  const openDrawer = (application) => {
-    setSelectedApp(application);
-    setActiveTab(0);
+  const openDrawer = (application, tab = 0) => {
+    setSelectedApp(application ? enrichApplicationWithScreening(application) : null);
+    setActiveTab(tab);
+    setLoadedScreeningTabId(null);
   };
 
   const closeDrawer = () => {
     setSelectedApp(null);
+    setLoadedScreeningTabId(null);
+  };
+
+  const runActionById = async ({
+    id,
+    loadingKey,
+    action,
+    successMessage,
+    closeOnSuccess = false,
+  }) => {
+    try {
+      setActionLoading(`${loadingKey}-${id}`);
+      await action(id);
+      await loadApplications();
+      showSnackbar(successMessage);
+      if (closeOnSuccess) {
+        setSelectedApp(null);
+      }
+    } catch {
+      showSnackbar("Unable to complete action.", "error");
+    } finally {
+      setActionLoading("");
+    }
   };
 
   const runAction = async (application, action, options) => {
@@ -635,6 +976,70 @@ function Applications() {
       loadingKey: "screening",
       successMessage: "Screening initiated",
     });
+
+  const handleRunScreeningFromScreening = (application) => {
+    const screening = getLinkedScreening(application);
+    if (!screening?.id) {
+      showSnackbar("No linked screening found.", "error");
+      return;
+    }
+    runActionById({
+      id: screening.id,
+      loadingKey: "screening-run",
+      action: runScreening,
+      successMessage: "Screening initiated",
+    });
+  };
+
+  const handleResendConsent = (application) => {
+    const screening = getLinkedScreening(application);
+    if (!screening?.id) {
+      showSnackbar("No linked screening found.", "error");
+      return;
+    }
+    runActionById({
+      id: screening.id,
+      loadingKey: "screening-resend",
+      action: sendScreeningConsent,
+      successMessage: "Consent link resent",
+    });
+  };
+
+  const handleApproveScreeningApplicant = (application) => {
+    const screening = getLinkedScreening(application);
+    if (!screening?.id) {
+      showSnackbar("No linked screening found.", "error");
+      return;
+    }
+    runActionById({
+      id: screening.id,
+      loadingKey: "screening-approve",
+      action: (id) =>
+        updateScreening(id, {
+          recommendation: "approved",
+          status: screening.status || "completed",
+        }),
+      successMessage: "Recommendation saved as Approved",
+    });
+  };
+
+  const handleDenyScreeningApplicant = (application) => {
+    const screening = getLinkedScreening(application);
+    if (!screening?.id) {
+      showSnackbar("No linked screening found.", "error");
+      return;
+    }
+    runActionById({
+      id: screening.id,
+      loadingKey: "screening-deny",
+      action: (id) =>
+        updateScreening(id, {
+          recommendation: "denied",
+          status: screening.status || "completed",
+        }),
+      successMessage: "Recommendation saved as Denied",
+    });
+  };
 
   const handleCreateLease = (application) =>
     runAction(application, () => createLeaseFromApplication(application.id), {
@@ -757,20 +1162,32 @@ function Applications() {
     { label: "Employer Phone", value: application.employer_phone },
   ];
 
+  const copyConsentLink = async (screening) => {
+    if (!screening?.consent_token) return;
+    const link = `${window.location.origin}/screening/consent/${screening.consent_token}`;
+    try {
+      await navigator.clipboard.writeText(link);
+      showSnackbar("Consent link copied");
+    } catch {
+      showSnackbar("Unable to copy consent link.", "error");
+    }
+  };
+
   return (
-    <Box sx={{ color: "text.primary", p: 1 }}>
+    <Box sx={{ maxWidth: 1320, mx: "auto", px: { xs: 2, md: 3 }, pt: 3, pb: 3, color: "text.primary" }}>
       <PageHeader
         title="Applications"
         subtitle="Review rental applications, track status, and start approvals."
       />
       <KPIDashboard items={summaryStats.map((stat) => ({ ...stat, onClick: () => handleKPIClick(stat.filter) }))} />
 
-      <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 1, mb: 1.3 }}>
+      <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 1, mb: 1.5 }}>
         <TextField
           size="small"
           placeholder="Search by name or unit..."
           value={search}
           onChange={(event) => setSearch(event.target.value)}
+          inputProps={{ style: { fontSize: "0.8125rem" } }}
           InputProps={{
             startAdornment: (
               <InputAdornment position="start">
@@ -874,7 +1291,7 @@ function Applications() {
                   </Box>
                 </TableCell>
               </TableRow>
-            ) : filtered.length === 0 ? (
+              ) : filteredRows.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={7} sx={{ borderBottom: "none", py: 8 }}>
                   <EmptyState
@@ -889,10 +1306,12 @@ function Applications() {
               </TableRow>
             ) : null}
 
-            {!loading &&
-              filtered.map((application) => {
+              {!loading &&
+               filteredRows.map((application) => {
                 const ratio = ratioMeta(application.monthly_income, getUnitMeta(application).rentAmount);
-                const screeningStatus = getScreeningStatus(application);
+                const screening = getLinkedScreening(application);
+                const screeningStatus = getScreeningStatus(application, screening);
+                const recommendationMeta = getRecommendationMeta(screening?.recommendation);
                 return (
                   <TableRow
                     key={application.id}
@@ -951,14 +1370,14 @@ function Applications() {
                           }}
                         />
                       ) : null}
-                      {application.screening_id ? (
-                        <Chip
-                          size="small"
-                          label="Screening"
-                          variant="outlined"
-                          onClick={(event) => {
+                    {screeningStatus.hasScreeningData ? (
+                      <Chip
+                        size="small"
+                        label="Screening"
+                        variant="outlined"
+                        onClick={(event) => {
                             event.stopPropagation();
-                            navigate(`/screenings/${application.screening_id}`);
+                            openDrawer(application, SCREENING_TAB);
                           }}
                           sx={{
                             ml: 0.5,
@@ -969,36 +1388,77 @@ function Applications() {
                             color: "text.secondary",
                           }}
                         />
-                      ) : null}
-                    </TableCell>
-                    <TableCell>
-                      {!screeningStatus.hasScreeningData ? (
-                        <Typography sx={{ color: "text.disabled", fontSize: 12, fontStyle: "italic" }}>
-                          —
-                        </Typography>
+                    ) : null}
+                  </TableCell>
+                  <TableCell
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      if (screeningStatus.hasScreeningData) {
+                        openDrawer(application, SCREENING_TAB);
+                      }
+                    }}
+                    sx={{ cursor: screeningStatus.hasScreeningData ? "pointer" : "default" }}
+                  >
+                    {!screeningStatus.hasScreeningData ? (
+                        <Typography sx={{ color: "text.disabled", fontSize: 12, fontStyle: "italic" }}>-</Typography>
                       ) : screeningStatus.isComplete ? (
-                        <Chip
-                          size="small"
-                          label="Complete"
-                          sx={{
-                            height: 20,
-                            fontSize: "0.65rem",
-                            bgcolor: "rgba(39,202,64,0.12)",
-                            color: "#27ca40",
-                          }}
-                        />
+                        <Box sx={{ display: "flex", flexDirection: "column", gap: 0.35 }}>
+                          <Chip
+                            size="small"
+                            label="Complete"
+                            sx={{
+                              height: 20,
+                              fontSize: "0.65rem",
+                              bgcolor: "rgba(39,202,64,0.12)",
+                              color: "#27ca40",
+                              alignSelf: "flex-start",
+                            }}
+                          />
+                          <Chip
+                            size="small"
+                            label={recommendationMeta.label}
+                            sx={{
+                              height: 20,
+                              fontSize: "0.65rem",
+                              bgcolor: recommendationMeta.bg,
+                              color: recommendationMeta.color,
+                              alignSelf: "flex-start",
+                            }}
+                          />
+                        </Box>
                       ) : (
                         <Box sx={{ display: "flex", flexDirection: "column", gap: 0.3 }}>
                           <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-                            <Box sx={{ width: 6, height: 6, borderRadius: "50%", bgcolor: screeningStatus.creditDone ? "#27ca40" : "#ff9800" }} />
+                            <Box
+                              sx={{
+                                width: 6,
+                                height: 6,
+                                borderRadius: "50%",
+                                bgcolor: screeningStatus.creditDone ? "#27ca40" : "#ff9800",
+                              }}
+                            />
                             <Typography sx={{ fontSize: 11, color: "text.secondary" }}>Credit</Typography>
                           </Box>
                           <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-                            <Box sx={{ width: 6, height: 6, borderRadius: "50%", bgcolor: screeningStatus.backgroundDone ? "#27ca40" : "#ff9800" }} />
+                            <Box
+                              sx={{
+                                width: 6,
+                                height: 6,
+                                borderRadius: "50%",
+                                bgcolor: screeningStatus.backgroundDone ? "#27ca40" : "#ff9800",
+                              }}
+                            />
                             <Typography sx={{ fontSize: 11, color: "text.secondary" }}>Background</Typography>
                           </Box>
                           <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-                            <Box sx={{ width: 6, height: 6, borderRadius: "50%", bgcolor: screeningStatus.consentDone ? "#27ca40" : "#ff9800" }} />
+                            <Box
+                              sx={{
+                                width: 6,
+                                height: 6,
+                                borderRadius: "50%",
+                                bgcolor: screeningStatus.consentDone ? "#27ca40" : "#ff9800",
+                              }}
+                            />
                             <Typography sx={{ fontSize: 11, color: "text.secondary" }}>Consent</Typography>
                           </Box>
                         </Box>
@@ -1192,6 +1652,24 @@ function Applications() {
         </MenuItem>
         <MenuItem
           onClick={() => {
+            if (menuRow) handleResendConsent(menuRow);
+            closeMenu();
+          }}
+          disabled={!menuRow || !canResendConsent(menuRow)}
+        >
+          Resend Consent
+        </MenuItem>
+        <MenuItem
+          onClick={() => {
+            if (menuRow) openDrawer(menuRow, SCREENING_TAB);
+            closeMenu();
+          }}
+          disabled={!menuRow || !getScreeningStatus(menuRow, getLinkedScreening(menuRow)).hasScreeningData}
+        >
+          View Screening Report
+        </MenuItem>
+        <MenuItem
+          onClick={() => {
             if (menuRow) openDrawer(menuRow);
             closeMenu();
           }}
@@ -1295,6 +1773,7 @@ function Applications() {
                 <Tab label="Residence History" />
                 <Tab label="Employment" />
                 <Tab label="References" />
+                <Tab label="Screening" />
               </Tabs>
             </Box>
 
@@ -1318,6 +1797,253 @@ function Applications() {
                 ) : (
                   <Typography sx={{ color: MUTED }}>No references provided.</Typography>
                 )}
+              </TabPanel>
+                <TabPanel value={activeTab} index={4}>
+                  {(() => {
+                    const screening = getLinkedScreening(selectedApp);
+                    if (!screening || !hasScreeningCoreData(screening)) {
+                      return (
+                        <Box>
+                          <Typography sx={{ color: MUTED }}>No screening is linked to this application yet.</Typography>
+                        </Box>
+                      );
+                  }
+
+                  const scoreValue = Number(screening.credit_score || 0);
+                  const scoreMeta = scoreValue
+                    ? scoreStyle(scoreValue)
+                    : { color: "text.secondary", label: "Pending", bg: "action.hover" };
+                  const backgroundMeta = getBackgroundMeta(screening.background_check);
+                  const recommendationMeta = getRecommendationMeta(screening.recommendation);
+                  const canRunScreeningAction = canRunScreeningFromApplication(selectedApp);
+                  const canResendConsentAction = canResendConsent(selectedApp);
+                  const timeline = [
+                    { label: "Screening requested", value: screening.created_at },
+                    { label: "Consent link sent", value: screening.updated_at },
+                    {
+                      label: "Consent received",
+                      value: screening.consent_status === "consented" ? screening.consent_date || screening.updated_at : null,
+                    },
+                    {
+                      label: "Screening initiated",
+                      value: ["processing", "completed"].includes(normalizeValue(screening.status))
+                        ? screening.run_started_at || screening.updated_at
+                        : null,
+                    },
+                    {
+                      label: "Results received",
+                      value: normalizeValue(screening.status) === "completed" ? screening.updated_at : null,
+                    },
+                  ];
+
+                  return (
+                    <Box sx={{ display: "grid", gap: 1.4 }}>
+                      {selectedScreeningLoading ? (
+                        <Box sx={{ display: "grid", placeItems: "center", py: 2 }}>
+                          <CircularProgress size={22} />
+                        </Box>
+                      ) : (
+                        <>
+                          <Box sx={{ display: "grid", gap: 1, gridTemplateColumns: "repeat(3, 1fr)" }}>
+                            <Card
+                              variant="outlined"
+                              sx={{
+                                p: 1.5,
+                                border: "1px solid",
+                                borderColor: "divider",
+                                backgroundColor: "background.paper",
+                              }}
+                            >
+                              <Typography sx={{ color: MUTED, fontSize: 11, mb: 0.6 }}>Credit Score</Typography>
+                              <Typography sx={{ color: scoreMeta.color, fontWeight: 700, fontSize: 23 }}>{screening.credit_score || "-"}</Typography>
+                              <Typography sx={{ color: scoreMeta.color, fontSize: 11, mt: 0.3 }}>{scoreMeta.label}</Typography>
+                            </Card>
+                            <Card
+                              variant="outlined"
+                              sx={{
+                                p: 1.5,
+                                border: "1px solid",
+                                borderColor: "divider",
+                                backgroundColor: "background.paper",
+                              }}
+                            >
+                              <Typography sx={{ color: MUTED, fontSize: 11, mb: 0.6 }}>Background</Typography>
+                              <Typography sx={{ color: backgroundMeta.color, fontWeight: 700, fontSize: 19 }}>
+                                {backgroundMeta.label}
+                              </Typography>
+                            </Card>
+                            <Card
+                              variant="outlined"
+                              sx={{
+                                p: 1.5,
+                                border: "1px solid",
+                                borderColor: "divider",
+                                backgroundColor: "background.paper",
+                              }}
+                            >
+                              <Typography sx={{ color: MUTED, fontSize: 11, mb: 0.6 }}>Recommendation</Typography>
+                              <Chip
+                                size="small"
+                                label={recommendationMeta.label}
+                                sx={{
+                                  bgcolor: recommendationMeta.bg,
+                                  color: recommendationMeta.color,
+                                  fontWeight: 600,
+                                }}
+                              />
+                            </Card>
+                          </Box>
+
+                          <Paper
+                            sx={{
+                              p: 2,
+                              borderRadius: 2,
+                              border: "1px solid",
+                              borderColor: "divider",
+                              backgroundColor: "background.paper",
+                            }}
+                          >
+                            <Typography sx={{ color: MUTED, mb: 1 }}>Credit Report</Typography>
+                            <Box
+                              sx={{
+                                display: "grid",
+                                placeItems: "center",
+                                height: 130,
+                                borderRadius: 2,
+                                border: "1px solid",
+                                borderColor: "divider",
+                                background: (theme) =>
+                                  screening?.credit_score
+                                    ? `conic-gradient(from 0deg, ${scoreStyle(screening.credit_score).color} 0deg, ${scoreStyle(screening.credit_score).color} ${(Number(screening.credit_score || 0) / 850) * 100}%, ${theme.palette.divider} ${(Number(screening.credit_score || 0) / 850) * 100}%, ${theme.palette.divider} 360deg)`
+                                    : theme.palette.mode === "dark"
+                                      ? "rgba(255,255,255,0.02)"
+                                      : "rgba(0,0,0,0.02)",
+                              }}
+                            >
+                              <Typography sx={{ fontWeight: 700, fontSize: 28, color: "text.primary" }}>
+                                {screening.credit_score || "-"}
+                              </Typography>
+                            </Box>
+                            <Typography sx={{ mt: 1.2, color: MUTED }}>Poor | Fair | Good | Excellent</Typography>
+                            <Box sx={{ display: "flex", gap: 1.5, mt: 0.6, flexWrap: "wrap" }}>
+                              {[
+                                { key: "Payment History" },
+                                { key: "Credit Utilization" },
+                                { key: "Account Age" },
+                              ].map((factor, i) => {
+                                const detail = Array.isArray(screening?.report_data?.key_factors)
+                                  ? screening.report_data.key_factors[i]
+                                  : null;
+                                return (
+                                  <Box key={factor.key} sx={{ flex: 1, minWidth: 120 }}>
+                                    <Typography sx={{ color: "text.secondary", fontSize: 11 }}>{factor.key}</Typography>
+                                    <Typography sx={{ color: "text.primary", fontWeight: 600 }}>{detail || "No details"}</Typography>
+                                  </Box>
+                                );
+                              })}
+                            </Box>
+                          </Paper>
+
+                          <Paper
+                            sx={{
+                              p: 2,
+                              borderRadius: 2,
+                              border: "1px solid",
+                              borderColor: "divider",
+                              backgroundColor: "background.paper",
+                            }}
+                          >
+                            <Typography sx={{ color: MUTED, mb: 1 }}>Background Check</Typography>
+                            <Typography sx={{ mt: 0.7 }}>
+                              Criminal records: <Typography component="span" sx={{ color: screening?.report_data?.criminal_records?.length ? "#ef4444" : "#27ca40" }}>
+                                {screening?.report_data?.criminal_records?.length ? "Review findings" : "No records found"}
+                              </Typography>
+                            </Typography>
+                            <Typography sx={{ mt: 0.8 }}>
+                              Eviction history: <Typography component="span" sx={{ color: screening?.eviction_history === "records_found" ? "#ef4444" : "#27ca40" }}>
+                                {screening?.eviction_history === "records_found" ? "Records found" : "No evictions found"}
+                              </Typography>
+                            </Typography>
+                            <Typography sx={{ mt: 0.8 }}>
+                              Sex offender registry: <Typography component="span" sx={{ color: screening?.report_data?.sex_offender_clear === false ? "#ef4444" : "#27ca40" }}>
+                                {screening?.report_data?.sex_offender_clear === false ? "Flagged" : "Clear"}
+                              </Typography>
+                            </Typography>
+                          </Paper>
+
+                          <Paper
+                            sx={{
+                              p: 2,
+                              borderRadius: 2,
+                              border: "1px solid",
+                              borderColor: "divider",
+                              backgroundColor: "background.paper",
+                            }}
+                          >
+                            <Typography sx={{ color: MUTED, mb: 1 }}>Consent & Timeline</Typography>
+                            {timeline.map((event, index, arr) => {
+                              const isLast = index === arr.length - 1;
+                              return (
+                                <Box key={event.label} sx={{ display: "flex", alignItems: "flex-start", gap: 1.2, mb: isLast ? 0 : 1.2 }}>
+                                  <Box sx={{ position: "relative", display: "flex", justifyContent: "center", width: 12, mt: 0.4 }}>
+                                    <Avatar sx={{ width: 22, height: 22, bgcolor: "action.hover", color: "text.secondary" }}>
+                                      <TimelineIcon sx={{ fontSize: 14 }} />
+                                    </Avatar>
+                                    {!isLast ? <Box sx={{ width: 1.2, backgroundColor: "divider", mt: 0.4, flex: 1 }} /> : null}
+                                  </Box>
+                                  <Box>
+                                    <Typography sx={{ color: "text.primary", fontWeight: 600 }}>{event.label}</Typography>
+                                    <Typography sx={{ color: MUTED, fontSize: "0.75rem" }}>{event.value ? formatDate(event.value) : "Awaiting"}</Typography>
+                                  </Box>
+                                </Box>
+                              );
+                            })}
+
+                            {screening?.consent_token ? (
+                              <Box sx={{ mt: 1.5, display: "flex", alignItems: "center", gap: 0.8 }}>
+                                <Typography sx={{ color: MUTED, mb: 0.6, fontSize: 12 }}>Consent link</Typography>
+                                <Button
+                                  size="small"
+                                  variant="outlined"
+                                  endIcon={<ContentCopyIcon />}
+                                  onClick={() => copyConsentLink(screening)}
+                                  sx={{ borderColor: "divider", color: "text.secondary", textTransform: "none" }}
+                                >
+                                  Copy
+                                </Button>
+                              </Box>
+                            ) : null}
+                          </Paper>
+
+                          <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
+                            {canResendConsentAction ? (
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                onClick={() => handleResendConsent(selectedApp)}
+                                disabled={actionLoading === `screening-resend-${selectedApp?.id}`}
+                                sx={{ borderColor: "divider", color: "text.secondary", textTransform: "none" }}
+                              >
+                                Resend Consent
+                              </Button>
+                            ) : null}
+                            {canRunScreeningAction ? (
+                              <Button
+                                size="small"
+                                variant="contained"
+                                onClick={() => handleRunScreeningFromScreening(selectedApp)}
+                                disabled={actionLoading === `screening-run-${selectedApp?.id}`}
+                                sx={{ backgroundColor: ACCENT, textTransform: "none" }}
+                              >
+                                Run Screening
+                              </Button>
+                            ) : null}
+                          </Box>
+                        </>
+                      )}
+                    </Box>
+                  );
+                })()}
               </TabPanel>
             </Box>
 
@@ -1362,7 +2088,7 @@ function Applications() {
                 </>
               ) : null}
 
-              {canRunScreening(selectedApp.status) ? (
+              {canRunScreening(selectedApp.status) && !hasLinkedScreening(selectedApp) ? (
                 <Button
                   size="small"
                   variant="outlined"
@@ -1372,6 +2098,53 @@ function Applications() {
                 >
                   Run Screening
                 </Button>
+              ) : null}
+
+              {canRunScreeningFromApplication(selectedApp) ? (
+                <Button
+                  size="small"
+                  variant="contained"
+                  onClick={() => handleRunScreeningFromScreening(selectedApp)}
+                  disabled={actionLoading === `screening-run-${selectedApp.id}`}
+                  sx={{ backgroundColor: ACCENT, textTransform: "none" }}
+                >
+                  Run Screening
+                </Button>
+              ) : null}
+
+              {canResendConsent(selectedApp) ? (
+                <Button
+                  size="small"
+                  variant="outlined"
+                  onClick={() => handleResendConsent(selectedApp)}
+                  disabled={actionLoading === `screening-resend-${selectedApp.id}`}
+                  sx={{ borderColor: "divider", color: "text.secondary", textTransform: "none" }}
+                >
+                  Resend Consent
+                </Button>
+              ) : null}
+
+              {canApproveOrDenyScreening(selectedApp) ? (
+                <>
+                  <Button
+                    size="small"
+                    variant="contained"
+                    onClick={() => handleApproveScreeningApplicant(selectedApp)}
+                    disabled={actionLoading === `screening-approve-${selectedApp.id}`}
+                    sx={{ backgroundColor: "#27ca40", textTransform: "none", "&:hover": { backgroundColor: "#22a13a" } }}
+                  >
+                    Approve Applicant
+                  </Button>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    onClick={() => handleDenyScreeningApplicant(selectedApp)}
+                    disabled={actionLoading === `screening-deny-${selectedApp.id}`}
+                    sx={{ color: "#ef4444", borderColor: "rgba(239,68,68,0.45)", textTransform: "none" }}
+                  >
+                    Deny Applicant
+                  </Button>
+                </>
               ) : null}
 
               {canCreateLease(selectedApp.status) ? (
@@ -1405,6 +2178,8 @@ function Applications() {
 }
 
 export default Applications;
+
+
 
 
 

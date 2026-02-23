@@ -146,9 +146,35 @@ class Organization(models.Model):
 class Property(models.Model):
     PROPERTY_TYPE_RESIDENTIAL = "residential"
     PROPERTY_TYPE_COMMERCIAL = "commercial"
+    PROPERTY_TYPE_SINGLE_FAMILY = "single_family"
+    PROPERTY_TYPE_MULTIFAMILY = "multifamily"
+    PROPERTY_TYPE_MIXED_USE = "mixed_use"
+    PROPERTY_TYPE_INDUSTRIAL = "industrial"
+    PROPERTY_TYPE_SELF_STORAGE = "self_storage"
+    PROPERTY_TYPE_SHORT_TERM_RENTAL = "short_term_rental"
+    PROPERTY_TYPE_HOA_CONDO = "hoa_condo"
     PROPERTY_TYPE_CHOICES = [
-        (PROPERTY_TYPE_RESIDENTIAL, "Residential"),
+        (PROPERTY_TYPE_SINGLE_FAMILY, "Single Family"),
+        (PROPERTY_TYPE_MULTIFAMILY, "Multifamily"),
         (PROPERTY_TYPE_COMMERCIAL, "Commercial"),
+        (PROPERTY_TYPE_MIXED_USE, "Mixed Use"),
+        (PROPERTY_TYPE_INDUSTRIAL, "Industrial"),
+        (PROPERTY_TYPE_SELF_STORAGE, "Self Storage"),
+        (PROPERTY_TYPE_SHORT_TERM_RENTAL, "Short-Term Rental"),
+        (PROPERTY_TYPE_HOA_CONDO, "HOA/Condo"),
+    ]
+
+    OWNER_ENTITY_TYPE_INDIVIDUAL = "individual"
+    OWNER_ENTITY_TYPE_LLC = "llc"
+    OWNER_ENTITY_TYPE_TRUST = "trust"
+    OWNER_ENTITY_TYPE_CORPORATION = "corporation"
+    OWNER_ENTITY_TYPE_PARTNERSHIP = "partnership"
+    OWNER_ENTITY_TYPE_CHOICES = [
+        (OWNER_ENTITY_TYPE_INDIVIDUAL, "Individual"),
+        (OWNER_ENTITY_TYPE_LLC, "LLC"),
+        (OWNER_ENTITY_TYPE_TRUST, "Trust"),
+        (OWNER_ENTITY_TYPE_CORPORATION, "Corporation"),
+        (OWNER_ENTITY_TYPE_PARTNERSHIP, "Partnership"),
     ]
 
     name = models.CharField(max_length=255)
@@ -166,6 +192,68 @@ class Property(models.Model):
         blank=True,
     )
     description = models.TextField(blank=True)
+    year_built = models.PositiveIntegerField(null=True, blank=True)
+    lot_size_sqft = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text="Lot size in square feet",
+    )
+    total_building_sqft = models.PositiveIntegerField(null=True, blank=True)
+    stories = models.PositiveIntegerField(null=True, blank=True)
+    parking_spaces = models.PositiveIntegerField(null=True, blank=True)
+    amenities = models.JSONField(default=list, blank=True, help_text="List of amenity strings")
+    owner_name = models.CharField(max_length=255, blank=True, default="")
+    owner_entity_type = models.CharField(
+        max_length=50,
+        blank=True,
+        default="",
+        choices=OWNER_ENTITY_TYPE_CHOICES,
+    )
+    owner_email = models.EmailField(blank=True, default="")
+    owner_phone = models.CharField(max_length=30, blank=True, default="")
+    management_fee_pct = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text="Management fee as a percentage of collected rent",
+    )
+    management_start_date = models.DateField(null=True, blank=True)
+    management_end_date = models.DateField(null=True, blank=True)
+    insurance_provider = models.CharField(max_length=255, blank=True, default="")
+    insurance_policy_number = models.CharField(max_length=100, blank=True, default="")
+    insurance_expiration = models.DateField(null=True, blank=True)
+    insurance_coverage_amount = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
+    )
+    insurance_annual_premium = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+    )
+    tax_parcel_number = models.CharField(max_length=100, blank=True, default="")
+    tax_assessed_value = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
+    )
+    tax_annual_amount = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+    )
+    utilities_config = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text='e.g. {"water": "landlord", "electric": "tenant", "gas": "tenant", "trash": "landlord", "internet": "tenant"}',
+    )
+    internal_notes = models.TextField(blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

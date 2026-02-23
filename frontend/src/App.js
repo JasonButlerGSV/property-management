@@ -36,14 +36,9 @@ import PayRent from "./pages/PayRent";
 import MyMaintenance from "./pages/MyMaintenance";
 import ApplicationDetail from "./pages/ApplicationDetail";
 import Applications from "./pages/Applications";
-import PropertyDetail from "./pages/PropertyDetail";
-import PropertyForm from "./pages/PropertyForm";
 import PropertyList from "./pages/PropertyList";
 import Register from "./pages/Register";
 import RentLedger from "./pages/RentLedger";
-import ScreeningDetail from "./pages/ScreeningDetail";
-import ScreeningList from "./pages/ScreeningList";
-import ScreeningRequest from "./pages/ScreeningRequest";
 import ScreeningConsent from "./pages/ScreeningConsent";
 import TenantForm from "./pages/TenantForm";
 import TenantList from "./pages/TenantList";
@@ -453,9 +448,10 @@ function AppContent() {
                 <Route path="/welcome" element={<Welcome />} />
                 <Route path="/leads" element={<Leads />} />
                 <Route path="/properties" element={<PropertyList />} />
-                <Route path="/properties/new" element={<PropertyForm />} />
-                <Route path="/properties/:id" element={<PropertyDetail />} />
-                <Route path="/properties/:id/edit" element={<PropertyForm />} />
+                <Route path="/properties/add" element={<Navigate to="/properties" replace />} />
+                <Route path="/properties/new" element={<Navigate to="/properties" replace />} />
+                <Route path="/properties/:id/edit" element={<Navigate to="/properties" replace />} />
+                <Route path="/properties/:id" element={<Navigate to="/properties" replace />} />
                 <Route path="/properties/:id/units/new" element={<UnitForm />} />
                 <Route path="/properties/:id/units/:unitId/edit" element={<UnitForm />} />
                 <Route path="/tenants" element={<TenantList />} />
@@ -466,10 +462,8 @@ function AppContent() {
                 <Route path="/agents" element={<AgentManager />} />
                 <Route path="/agent-manager" element={<AgentManager />} />
                 <Route path="/vendors" element={<Vendors />} />
-                <Route path="/screening" element={<Navigate to="/screenings" replace />} />
-                <Route path="/screenings" element={<ScreeningList />} />
-                <Route path="/screenings/new" element={<ScreeningRequest />} />
-                <Route path="/screenings/:id" element={<ScreeningDetail />} />
+                <Route path="/screening" element={<Navigate to="/applications" replace />} />
+                <Route path="/screenings/*" element={<Navigate to="/applications" replace />} />
                 <Route
                   path="/applications"
                   element={

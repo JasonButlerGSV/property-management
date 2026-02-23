@@ -43,7 +43,7 @@ function KPIDashboard({ items = [] }) {
   return (
     <Box
       sx={{
-        mb: 2,
+        mb: 1.5,
         display: "grid",
         gap: 1,
         gridTemplateColumns: {
@@ -54,21 +54,24 @@ function KPIDashboard({ items = [] }) {
       }}
     >
       {items.map((item) => (
-        <Box key={item.label}>
+        <Box key={item.label} sx={{ minWidth: 0 }}>
           <Card
             onClick={item.onClick}
             sx={{
-              height: "100%",
-              minHeight: 72,
-              borderRadius: 2,
-              p: 1.5,
+              minHeight: 48,
+              height: 48,
+              borderRadius: 1,
+              px: 1.5,
+              py: 1,
               bgcolor: "background.paper",
               border: "1px solid",
               borderColor: "divider",
+              borderLeft: "3px solid",
+              borderLeftColor: item.color || "primary.main",
               display: "flex",
-              flexDirection: "column",
-              justifyContent: "space-between",
-              gap: 1,
+              alignItems: "center",
+              gap: 0.9,
+              overflow: "hidden",
               cursor: item.onClick ? "pointer" : "default",
               transition: "border-color 0.15s ease, transform 0.15s ease",
               "&:hover": item.onClick
@@ -78,14 +81,45 @@ function KPIDashboard({ items = [] }) {
                   }
                 : {},
             }}
+          >
+            <Box
+              sx={{
+                color: "text.secondary",
+                width: 18,
+                height: 18,
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                flexShrink: 0,
+              }}
             >
-              <Box>{renderIcon(item.icon)}</Box>
-              <Typography sx={{ fontWeight: 700, color: item.color || "text.primary", lineHeight: 1.1, fontSize: "1.15rem" }}>
-                {toKpiDisplayValue(item.value)}
-              </Typography>
-              <Typography variant="body2" color="text.secondary">
-                {item.label}
-              </Typography>
+              {renderIcon(item.icon)}
+            </Box>
+            <Typography
+              sx={{
+                fontWeight: 700,
+                color: item.color || "text.primary",
+                fontSize: "1.1rem",
+                lineHeight: 1,
+                whiteSpace: "nowrap",
+                flexShrink: 0,
+              }}
+            >
+              {toKpiDisplayValue(item.value)}
+            </Typography>
+            <Typography
+              sx={{
+                color: "text.secondary",
+                fontSize: "0.75rem",
+                lineHeight: 1.2,
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+                minWidth: 0,
+              }}
+            >
+              {item.label}
+            </Typography>
           </Card>
         </Box>
       ))}

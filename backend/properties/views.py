@@ -34,7 +34,7 @@ from django.db.models import (
     When,
 )
 from django.db.models.functions import Coalesce, TruncDate, TruncMonth
-from django.http import FileResponse, HttpResponse
+from django.http import FileResponse, HttpResponse, QueryDict
 from xml.sax.saxutils import escape
 from django.utils.text import slugify
 from django.utils import timezone
@@ -616,10 +616,32 @@ def _resolve_tenant_by_email(organization, email):
 
 def _normalize_property_type(value):
     normalized = str(value or "").strip().lower().replace("-", "_").replace(" ", "_")
-    if normalized in {Property.PROPERTY_TYPE_RESIDENTIAL, "res", "residential_property"}:
-        return Property.PROPERTY_TYPE_RESIDENTIAL
-    if normalized in {Property.PROPERTY_TYPE_COMMERCIAL, "comm", "commercial_property"}:
+    if normalized in {"residential", "res", "residential_property", "house", "single_family", "single-family", "singlefamily"}:
+        return Property.PROPERTY_TYPE_SINGLE_FAMILY
+    if normalized in {
+        "commercial",
+        "comm",
+        "commercial_property",
+        "office",
+        "retail",
+        "business",
+        Property.PROPERTY_TYPE_COMMERCIAL,
+    }:
         return Property.PROPERTY_TYPE_COMMERCIAL
+    if normalized in {Property.PROPERTY_TYPE_SINGLE_FAMILY, "single", "detached", "rowhouse"}:
+        return Property.PROPERTY_TYPE_SINGLE_FAMILY
+    if normalized in {Property.PROPERTY_TYPE_MULTIFAMILY, "multi_family", "multifamily", "multi-family", "apartment"}:
+        return Property.PROPERTY_TYPE_MULTIFAMILY
+    if normalized in {Property.PROPERTY_TYPE_MIXED_USE, "mixed_use", "mixed_use_property", "mixed", "mixed-use"}:
+        return Property.PROPERTY_TYPE_MIXED_USE
+    if normalized in {Property.PROPERTY_TYPE_INDUSTRIAL, "industrial", "warehouse", "industrial_property"}:
+        return Property.PROPERTY_TYPE_INDUSTRIAL
+    if normalized in {Property.PROPERTY_TYPE_SELF_STORAGE, "self_storage", "selfstorage", "storage"}:
+        return Property.PROPERTY_TYPE_SELF_STORAGE
+    if normalized in {Property.PROPERTY_TYPE_SHORT_TERM_RENTAL, "short_term_rental", "short-term-rental", "shortterm", "airbnb"}:
+        return Property.PROPERTY_TYPE_SHORT_TERM_RENTAL
+    if normalized in {Property.PROPERTY_TYPE_HOA_CONDO, "hoa_condo", "hoa", "hoa_condominium"}:
+        return Property.PROPERTY_TYPE_HOA_CONDO
     return None
 
 
@@ -3149,10 +3171,35 @@ class PropertyViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
     queryset = Property.objects.all()
     serializer_class = PropertySerializer
 
+    def _coerce_property_payload(self, payload):
+        if isinstance(payload, QueryDict):
+            normalized = payload.dict()
+        elif isinstance(payload, dict):
+            normalized = dict(payload)
+        else:
+            normalized = dict(payload or {})
+
+        provided_type = normalized.get("property_type")
+        if provided_type is None:
+            provided_type = normalized.get("type")
+        normalized_type = _normalize_property_type(provided_type)
+        if normalized_type:
+            normalized["property_type"] = normalized_type
+            normalized.pop("type", None)
+
+        return normalized
+
     def get_permissions(self):
         if self.action in {"list", "retrieve"}:
             return [IsAuthenticated()]
         return [IsAuthenticated(), IsManagerOrAbove(), IsNotReadOnly()]
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=self._coerce_property_payload(request.data))
+        serializer.is_valid(raise_exception=True)
+        self.perform_create(serializer)
+        headers = self.get_success_headers(serializer.data)
+        return Response(serializer.data, status=status.HTTP_201_CREATED, headers=headers)
 
     def perform_create(self, serializer):
         organization = resolve_request_organization(self.request)
@@ -3166,6 +3213,22 @@ class PropertyViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
                     }
                 )
         return super().perform_create(serializer)
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop("partial", False)
+        instance = self.get_object()
+        serializer = self.get_serializer(
+            instance,
+            data=self._coerce_property_payload(request.data),
+            partial=partial,
+        )
+        serializer.is_valid(raise_exception=True)
+        self.perform_update(serializer)
+        return Response(serializer.data)
+
+    def partial_update(self, request, *args, **kwargs):
+        kwargs["partial"] = True
+        return self.update(request, *args, **kwargs)
 
 class UnitViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
     queryset = Unit.objects.all()

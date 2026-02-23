@@ -33,6 +33,7 @@
   --dashboard-text-quiet: #4b4b60;
   --dashboard-input-placeholder: #4b4b60;
   --dashboard-toggle-off: rgba(255, 255, 255, 0.1);
+  --dashboard-toggle-on: #22c55e;
   --dashboard-knob: #ffffff;
   --dashboard-context-bg: rgba(0, 0, 0, 0.2);
   --dashboard-accent-primary: #7c3aed;
@@ -72,6 +73,7 @@
   --dashboard-text-quiet: #9c9cb0;
   --dashboard-input-placeholder: #8d8da2;
   --dashboard-toggle-off: #d3d3df;
+  --dashboard-toggle-on: #22c55e;
   --dashboard-knob: #ffffff;
   --dashboard-context-bg: rgba(0, 0, 0, 0.04);
 }
@@ -1363,8 +1365,7 @@
 }
 
 .dashboard-agent-card.selected {
-  border-color: var(--dashboard-accent-border-mid);
-  background: var(--dashboard-accent-bg-subtle);
+  animation: dashboardAgentVibrate 0.35s linear 0.0s 1;
 }
 
 .dashboard-agent-card.scanning {
@@ -1488,6 +1489,7 @@
   cursor: pointer;
   background: var(--dashboard-toggle-off);
   flex-shrink: 0;
+  transition: background-color 0.2s ease;
 }
 
 .dashboard-agent-toggle:disabled {
@@ -1496,7 +1498,7 @@
 }
 
 .dashboard-agent-toggle.on {
-  background: var(--dashboard-accent-strong);
+  background: #22c55e;
 }
 
 .dashboard-agent-toggle-knob {
@@ -1878,6 +1880,27 @@ body:has(.dashboard-page-light) .agent-builder-dialog-actions .MuiButton-root:no
   }
   50% {
     opacity: 0.5;
+  }
+}
+
+@keyframes dashboardAgentVibrate {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  20% {
+    transform: translate3d(-1px, 0, 0);
+  }
+  40% {
+    transform: translate3d(1px, 0, 0);
+  }
+  60% {
+    transform: translate3d(-1px, 0, 0);
+  }
+  80% {
+    transform: translate3d(1px, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
   }
 }
 
