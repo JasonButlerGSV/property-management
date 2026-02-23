@@ -8,12 +8,11 @@ import DescriptionRoundedIcon from "@mui/icons-material/DescriptionRounded";
 import ChatBubbleOutlineOutlinedIcon from "@mui/icons-material/ChatBubbleOutlineOutlined";
 import DashboardOutlinedIcon from "@mui/icons-material/DashboardOutlined";
 import CampaignIcon from "@mui/icons-material/Campaign";
+import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import DarkModeIcon from "@mui/icons-material/DarkMode";
 import DescriptionIcon from "@mui/icons-material/Description";
 import BuildOutlinedIcon from "@mui/icons-material/BuildOutlined";
 import BuildRoundedIcon from "@mui/icons-material/BuildRounded";
-import ExpandLessIcon from "@mui/icons-material/ExpandLess";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import CalendarMonthIcon from "@mui/icons-material/CalendarMonth";
 import LocalShippingIcon from "@mui/icons-material/LocalShipping";
 import MenuBookOutlinedIcon from "@mui/icons-material/MenuBookOutlined";
@@ -99,7 +98,7 @@ const buildFinanceItemsForPlan = (items, hasEnterpriseAccounting) => {
 };
 
 const topNavItems = [
-  { label: "Dashboard", path: "/dashboard", icon: <DashboardOutlinedIcon /> },
+  { label: "Command Center", path: "/dashboard", icon: <DashboardOutlinedIcon /> },
 ];
 
 const tenantNavItems = [
@@ -221,7 +220,7 @@ const FS_FINANCE_GROUP = {
   ],
 };
 
-const FS_TOP_NAV_ITEMS = [{ label: "Dashboard", path: "/fs/dashboard", icon: <DashboardOutlinedIcon /> }];
+const FS_TOP_NAV_ITEMS = [{ label: "Command Center", path: "/fs/dashboard", icon: <DashboardOutlinedIcon /> }];
 
 const getSectionTitle = (pathname, isFS = false) => {
   if (pathname.startsWith("/vendor-portal")) return "Vendor Portal";
@@ -508,38 +507,55 @@ function Layout({ children }) {
     py: "6px",
     mx: "6px",
     gap: "10px",
-    alignItems: "center",
+  alignItems: "center",
     backgroundColor: active
-      ? useFSAccent
-        ? alpha(navAccentColor, isDark ? 0.12 : 0.06)
-        : accentColor === theme.palette.primary.main
-        ? sidebarColors.activeBackground
-        : alpha(accentColor, isDark ? 0.1 : 0.08)
+      ? isDark
+        ? useFSAccent
+          ? alpha(navAccentColor, 0.12)
+          : sidebarColors.activeBackground
+        : "#f3f4f7"
       : "transparent",
-    borderLeft: active ? "2px solid" : "2px solid transparent",
-    borderColor: active ? (useFSAccent ? navAccentColor : accentColor) : "transparent",
+    boxShadow: "none",
     "&:hover": {
-      backgroundColor: sidebarColors.hover,
-      "& .MuiListItemIcon-root": { color: sidebarColors.textPrimary },
-      "& .MuiTypography-root": { color: sidebarColors.textPrimary },
+      backgroundColor: isDark ? sidebarColors.hover : "rgba(124,58,237,0.08)",
+      "& .MuiListItemIcon-root": {
+        color: isDark ? sidebarColors.textPrimary : "#7C3AED",
+      },
+      "& .MuiTypography-root": {
+        color: isDark ? sidebarColors.textPrimary : "#7C3AED",
+      },
     },
-    transition: "color 0.15s ease, background-color 0.15s ease",
+    "&:active, &:focus-visible": {
+      backgroundColor: isDark ? sidebarColors.hover : "#f3f4f7",
+      "& .MuiListItemIcon-root": {
+        color: isDark ? sidebarColors.textPrimary : "#7C3AED",
+      },
+      "& .MuiTypography-root": {
+        color: isDark ? sidebarColors.textPrimary : "#7C3AED",
+      },
+    },
+    transition: "all 0.15s ease",
   });
 
   const groupHeaderSx = {
-    minHeight: 34,
+    minHeight: 30,
     borderRadius: "6px",
     pl: "12px",
     pr: "12px",
-    py: "6px",
+    py: "4px",
     mx: "6px",
+    mt: 1.5,
+    mb: 0.25,
     gap: "10px",
     alignItems: "center",
-    "&:hover": { backgroundColor: sidebarColors.hover },
+    "&:hover": {
+      backgroundColor: "transparent",
+      "& .MuiTypography-root": { color: isDark ? sidebarColors.sectionLabel : "#7C3AED" },
+    },
   };
 
   const navTextTypographyProps = {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: 400,
     lineHeight: 1.2,
   };
@@ -551,15 +567,18 @@ function Layout({ children }) {
   const [queuedCommand, setQueuedCommand] = useState("");
 
   const groupHeaderTextSx = {
-    fontSize: 12,
+    fontSize: 10,
     fontWeight: 600,
-    color: sidebarColors.sectionLabel,
+    color: isDark ? sidebarColors.sectionLabel : "#C4B5FD",
+    letterSpacing: "0.1em",
+    textTransform: "uppercase",
+    transition: "color 0.15s ease",
   };
 
-  const subItemTextTypographyProps = {
+    const subItemTextTypographyProps = {
     fontSize: 12,
     fontWeight: 400,
-    color: sidebarColors.textSecondary,
+    color: isDark ? sidebarColors.textSecondary : "#94A3B8",
     lineHeight: 1.2,
   };
 
@@ -576,10 +595,11 @@ function Layout({ children }) {
       <ListItem key={item.path} disablePadding sx={{ px: 0, py: 0 }}>
         <ListItemButton
           onClick={options.onClick}
+          disableRipple
           {...(!disableComingSoonNav ? { component: Link, to: item.path } : { component: "div", disableRipple: true })}
           sx={{
             ...navItemSx(active, activeColor, isFS),
-            pl: "40px",
+            pl: "12px",
             ...(disableComingSoonNav
               ? {
                   cursor: "default",
@@ -597,16 +617,21 @@ function Layout({ children }) {
           <ListItemIcon
             sx={{
               color: active
-                ? activeColor
+                ? isDark
+                  ? sidebarColors.activeText
+                  : "#7C3AED"
                 : disableComingSoonNav
                 ? mutedColor
                 : isComingSoon
                 ? chipColor
-                : sidebarColors.textSecondary,
+                : isDark
+                ? sidebarColors.textSecondary
+                : "#94A3B8",
+              opacity: active ? 1 : disableComingSoonNav ? 1 : isDark ? 1 : 0.55,
               minWidth: 24,
-              "& svg": { fontSize: 20 },
-            }}
-          >
+               "& svg": { fontSize: 18 },
+              }}
+            >
             {item.icon}
           </ListItemIcon>
           <ListItemText
@@ -614,17 +639,21 @@ function Layout({ children }) {
               <Box sx={{ display: "flex", alignItems: "center", width: "100%" }}>
                 <Typography
                   sx={{
-                    ...subItemTextTypographyProps,
-                  color: disableComingSoonNav
-                    ? mutedColor
-                    : isComingSoon
-                    ? chipColor
-                    : active
-                    ? activeColor
-                    : sidebarColors.textSecondary,
-                    fontWeight: active ? 500 : 400,
+                  ...subItemTextTypographyProps,
+                color: disableComingSoonNav
+                  ? mutedColor
+                  : isComingSoon
+                  ? chipColor
+                  : active
+                  ? isDark
+                    ? sidebarColors.activeText
+                    : "#7C3AED"
+                  : isDark
+                  ? sidebarColors.textSecondary
+                  : "#94A3B8",
+                fontWeight: active ? 600 : 400,
                   }}
-                 >
+                >
                   {item.label}
                 </Typography>
                 {hasCustomBadge ? (
@@ -681,25 +710,42 @@ function Layout({ children }) {
     return (
       <ListItem disablePadding sx={{ px: 0, py: 0 }}>
         <ListItemButton
+          disableRipple
           component={Link}
           to={item.path}
           onClick={options.onClick}
           sx={navItemSx(active, activeColor, isFS)}
         >
-          <ListItemIcon
-            sx={{
-              color: active ? activeColor : sidebarColors.textSecondary,
-              minWidth: 24,
-              "& svg": { fontSize: 20 },
-            }}
-          >
-            {item.icon}
-          </ListItemIcon>
+          {item.icon ? (
+            <ListItemIcon
+              sx={{
+                color: active
+                  ? isDark
+                    ? activeColor
+                    : "#7C3AED"
+                  : isDark
+                ? sidebarColors.textSecondary
+                : "#94A3B8",
+                opacity: active ? 1 : isDark ? 1 : 0.55,
+                minWidth: 24,
+               "& svg": { fontSize: 18 },
+                }}
+              >
+              {item.icon}
+            </ListItemIcon>
+          ) : null}
           <ListItemText
             primary={item.label}
             primaryTypographyProps={{
               ...navTextTypographyProps,
-              color: active ? activeColor : sidebarColors.textSecondary,
+              color: active
+                ? isDark
+                  ? activeColor
+                  : "#7C3AED"
+                : isDark
+                ? sidebarColors.textSecondary
+                : "#64748B",
+              fontWeight: active ? 600 : 400,
             }}
           />
         </ListItemButton>
@@ -711,7 +757,7 @@ function Layout({ children }) {
     const active = isActive(path);
     return (
       <ListItem disablePadding sx={{ px: 0, py: 0 }}>
-        <ListItemButton onClick={() => {
+        <ListItemButton disableRipple onClick={() => {
           if (onClick) {
             onClick();
           }
@@ -719,9 +765,10 @@ function Layout({ children }) {
         }} sx={navItemSx(active)}>
           <ListItemIcon
             sx={{
-              color: active ? sidebarColors.textPrimary : sidebarColors.textSecondary,
+              color: active ? (isDark ? sidebarColors.activeText : "#7C3AED") : isDark ? sidebarColors.textSecondary : "#94A3B8",
+              opacity: active ? 1 : isDark ? 1 : 0.55,
               minWidth: 24,
-              "& svg": { fontSize: 20 },
+              "& svg": { fontSize: 18 },
             }}
           >
             {Icon}
@@ -730,7 +777,8 @@ function Layout({ children }) {
             primary={label}
             primaryTypographyProps={{
               ...navTextTypographyProps,
-              color: active ? sidebarColors.textPrimary : sidebarColors.textSecondary,
+              color: active ? (isDark ? sidebarColors.activeText : "#7C3AED") : isDark ? sidebarColors.textSecondary : "#64748B",
+              fontWeight: active ? 600 : 400,
             }}
           />
         </ListItemButton>
@@ -984,8 +1032,10 @@ function Layout({ children }) {
           "& .MuiDrawer-paper": {
             width: drawerWidth,
             boxSizing: "border-box",
-            borderRight: isDark ? "none" : "1px solid #e0e0e4",
-            backgroundColor: sidebarColors.background,
+            backgroundColor: isDark ? sidebarColors.background : "transparent",
+            backgroundImage: isDark ? "none" : "linear-gradient(180deg, #FAFBFF 0%, #F3F1F9 100%)",
+            borderRight: isDark ? "none" : "1px solid rgba(124, 58, 237, 0.08)",
+            boxShadow: isDark ? "none" : "0 1px 3px rgba(0,0,0,0.04), 0 8px 24px rgba(124,58,237,0.04)",
             color: sidebarColors.textPrimary,
             transition: "background-color 0.3s ease, color 0.3s ease",
           },
@@ -1166,22 +1216,20 @@ function Layout({ children }) {
                   if (typeof group.path === "string" && group.path.trim().length > 0 && !Array.isArray(group.items)) {
                     return (
                       <Box key={group.key}>
-                        <Divider sx={{ borderColor: sidebarColors.border, mx: "6px", my: 0.4 }} />
-                        <List sx={{ py: 0, mt: 0 }}>
-                          {renderNavItem(
-                            { label: group.label, path: group.path, icon: group.headerIcon },
-                            fsNavActiveColor
-                              ? { accentColor: fsNavActiveColor, onClick: handleDrawerItemClick }
-                              : { onClick: handleDrawerItemClick }
-                          )}
-                        </List>
+                          <List sx={{ py: 0, mt: 0 }}>
+                            {renderNavItem(
+                              { label: group.label, path: group.path, icon: group.headerIcon },
+                              fsNavActiveColor
+                                ? { accentColor: fsNavActiveColor, onClick: handleDrawerItemClick }
+                                : { onClick: handleDrawerItemClick }
+                            )}
+                          </List>
                       </Box>
                     );
                   }
                 const isExpanded = expandedGroups[group.key];
                 return (
                   <Box key={group.key}>
-                    <Divider sx={{ borderColor: sidebarColors.border, mx: "6px", my: 0.4 }} />
                     <List sx={{ py: 0, mt: 0 }}>
                       <ListItem disablePadding sx={{ px: 0, py: 0 }}>
                         <ListItemButton
@@ -1189,25 +1237,19 @@ function Layout({ children }) {
                           onClick={() => toggleGroup(group.key)}
                           sx={groupHeaderSx}
                         >
-                          <ListItemIcon
-                            sx={{
-                              color: sidebarColors.sectionLabel,
-                              minWidth: 24,
-                              "& svg": { fontSize: 20 },
-                            }}
-                          >
-                            {group.headerIcon}
-                          </ListItemIcon>
                           <ListItemText
                             primary={group.label}
                             primaryTypographyProps={groupHeaderTextSx}
                             sx={{ mr: 0.7 }}
                           />
-                          {isExpanded ? (
-                            <ExpandLessIcon sx={{ fontSize: 19, color: sidebarColors.sectionLabel }} />
-                          ) : (
-                            <ExpandMoreIcon sx={{ fontSize: 19, color: sidebarColors.sectionLabel }} />
-                          )}
+                          <ChevronRightIcon
+                            sx={{
+                              fontSize: 16,
+                              color: isDark ? sidebarColors.sectionLabel : "#A5B4FC",
+                              transition: "transform 0.2s ease",
+                              transform: isExpanded ? "rotate(90deg)" : "rotate(0deg)",
+                            }}
+                          />
                         </ListItemButton>
                       </ListItem>
                       <Collapse in={isExpanded} timeout="auto" unmountOnExit>
@@ -1235,7 +1277,7 @@ function Layout({ children }) {
               px: 1.4,
               py: 1,
               mt: "auto",
-              borderTop: isDark ? "1px solid rgba(255,255,255,0.06)" : "1px solid #e0e0e4",
+              borderTop: isDark ? "1px solid rgba(255,255,255,0.06)" : "1px solid rgba(124, 58, 237, 0.06)",
               color: sidebarColors.textSecondary,
             }}
           >
@@ -1256,12 +1298,30 @@ function Layout({ children }) {
                   color: sidebarColors.textSecondary,
                 }}
               >
-                <Avatar sx={{ width: 28, height: 28, bgcolor: "divider", fontSize: "0.75rem", color: sidebarColors.textSecondary }}>
+                <Avatar
+                  sx={{
+                    width: 28,
+                    height: 28,
+                    fontSize: "0.75rem",
+                    fontWeight: isDark ? 400 : 700,
+                    bgcolor: isDark ? "divider" : "transparent",
+                    background: isDark ? undefined : "linear-gradient(135deg, #C4B5FD, #A78BFA)",
+                    color: isDark ? sidebarColors.textSecondary : "#ffffff",
+                  }}
+                >
                   {(user?.first_name || user?.email || user?.username || "U").slice(0, 1).toUpperCase()}
                 </Avatar>
               </IconButton>
               <Box sx={{ flex: 1 }}>
-                <Typography variant="body2" sx={{ fontSize: 12, fontWeight: 500, color: sidebarColors.textPrimary, lineHeight: 1.1 }}>
+                <Typography
+                  variant="body2"
+                  sx={{
+                    fontSize: 12,
+                    fontWeight: isDark ? 500 : 600,
+                    color: isDark ? sidebarColors.textPrimary : "#1E1B4B",
+                    lineHeight: 1.1,
+                  }}
+                >
                   {fullName}
                 </Typography>
               </Box>
@@ -1269,7 +1329,7 @@ function Layout({ children }) {
             <Typography
               sx={{
                 fontSize: 10,
-                color: sidebarColors.sectionLabel,
+                color: isDark ? sidebarColors.sectionLabel : "#A5B4FC",
                 mt: 0.5,
                 pl: "calc(28px + 9.6px)",
                 textAlign: "left",
@@ -1278,7 +1338,7 @@ function Layout({ children }) {
               {userRoleText}
             </Typography>
             <Box sx={{ mt: 0.9, pl: "calc(28px + 9.6px)" }}>
-              <Typography sx={{ fontSize: "10px", color: "text.secondary", lineHeight: 1.25 }}>
+               <Typography sx={{ fontSize: "9px", color: "text.secondary", lineHeight: 1.25 }}>
                 {"\u00A9 2026 Onyx Systems LLC"}
               </Typography>
               <Box sx={{ mt: 0.2, display: "flex", alignItems: "center", gap: 0.6 }}>
@@ -1286,7 +1346,7 @@ function Layout({ children }) {
                   component={Link}
                   to="/terms"
                   sx={{
-                    fontSize: "10px",
+                    fontSize: "9px",
                     color: "text.secondary",
                     textDecoration: "none",
                     "&:hover": { color: "text.primary", textDecoration: "underline" },
@@ -1294,12 +1354,12 @@ function Layout({ children }) {
                 >
                   Terms
                 </Box>
-                <Typography sx={{ fontSize: "10px", color: "text.secondary" }}>|</Typography>
+                <Typography sx={{ fontSize: "9px", color: "text.secondary" }}>|</Typography>
                 <Box
                   component={Link}
                   to="/privacy"
                   sx={{
-                    fontSize: "10px",
+                    fontSize: "9px",
                     color: "text.secondary",
                     textDecoration: "none",
                     "&:hover": { color: "text.primary", textDecoration: "underline" },
