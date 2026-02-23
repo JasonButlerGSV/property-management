@@ -139,6 +139,8 @@ const DEFAULT_PLANS = {
   },
 };
 
+const PLAN_ORDER = ["basic", "pro", "enterprise"];
+
 function normalizePlanKey(rawPlan) {
   const value = String(rawPlan || "").trim().toLowerCase();
   if (["free", "basic", "starter"].includes(value)) return "basic";
@@ -494,6 +496,10 @@ function OrgSettings() {
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
+    const hasTabBilling = params.get("tab") === "billing";
+    if (showBillingTab && hasTabBilling) {
+      setActiveTab(1);
+    }
     if (params.get("billing") !== "success") return;
 
     showToast("Plan upgraded successfully!");
@@ -505,7 +511,7 @@ function OrgSettings() {
       },
       { replace: true }
     );
-  }, [location.pathname, location.search, navigate]);
+  }, [location.pathname, location.search, navigate, showBillingTab]);
 
   useEffect(() => {
     if (!showBillingTab && activeTab === 1) {
@@ -813,180 +819,140 @@ function OrgSettings() {
 
           {showBillingTab ? <TabPanel value={activeTab} index={1}>
             <Box sx={{ display: "grid", gap: 1.5 }}>
-              <Paper
-                sx={{
-                  p: 2,
-                  border: "1px solid",
-                  borderColor: accent,
-                  borderRadius: 2,
-                  backgroundColor: alpha(accent, 0.08),
-                }}
-              >
-                <Box sx={{ display: "flex", justifyContent: "space-between", gap: 1, flexWrap: "wrap" }}>
-                  <Box>
-                    <Typography sx={{ fontSize: 16, fontWeight: 700 }}>Current plan</Typography>
-                    <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 0.6 }}>
-                      <Box
-                        sx={{
-                          width: 9,
-                          height: 9,
-                          borderRadius: "50%",
-                          backgroundColor: currentPlan?.color || accent,
-                        }}
-                      />
-                      <Chip
-                        label={`${currentPlan?.label || "Basic"} Plan`}
-                        size="small"
-                        sx={{
-                          fontWeight: 700,
-                          backgroundColor: alpha(accent, 0.18),
-                          color: "text.primary",
-                        }}
-                      />
-                    </Stack>
-                    <Typography sx={{ fontSize: 13, color: "text.secondary", mt: 0.8 }}>
-                      {billingInterval === "yearly" ? formatCurrency(currentPlan?.pricing?.yearly) : formatCurrency(currentPlan?.pricing?.monthly)}
-                      {" "}/ {billingInterval === "yearly" ? "month (billed yearly)" : "month"}
-                    </Typography>
-                  </Box>
-
-                  <ToggleButtonGroup
-                    size="small"
-                    value={billingInterval}
-                    exclusive
-                    onChange={(_event, value) => {
-                      if (value) setBillingInterval(value);
-                    }}
-                  >
-                    <ToggleButton value="monthly">Monthly</ToggleButton>
-                    <ToggleButton value="yearly">Yearly</ToggleButton>
-                  </ToggleButtonGroup>
-                </Box>
-
-                <Box component="ul" sx={{ mt: 1.3, mb: 0, pl: 2.4, display: "grid", gap: 0.5 }}>
-                  {(currentPlan?.features || []).map((feature) => (
-                    <Box component="li" key={feature} sx={{ color: "text.secondary", fontSize: 13 }}>
-                      {feature}
-                    </Box>
-                  ))}
-                </Box>
-
-                <Box sx={{ mt: 1.6, display: "grid", gap: 1 }}>
-                  <Box>
-                    <Typography sx={{ fontSize: 12, color: "text.secondary", mb: 0.4 }}>
-                      Units used: {formatCount(unitsUsed)}
-                      {unitLimit !== null && unitLimit !== undefined ? ` / ${formatCount(unitLimit)}` : " (unlimited)"}
-                    </Typography>
-                    {unitLimit !== null && unitLimit !== undefined ? (
-                      <LinearProgress
-                        variant="determinate"
-                        value={Math.min(100, (unitsUsed / Math.max(1, unitLimit)) * 100)}
-                        sx={{ height: 7, borderRadius: 999 }}
-                      />
-                    ) : null}
-                  </Box>
-
-                  <Box>
-                    <Typography sx={{ fontSize: 12, color: "text.secondary", mb: 0.4 }}>
-                      Staff users: {formatCount(staffCount)}
-                      {staffLimit !== null && staffLimit !== undefined
-                        ? ` / ${formatCount(staffLimit)}`
-                        : " (unlimited)"}
-                    </Typography>
-                    {staffLimit !== null && staffLimit !== undefined ? (
-                      <LinearProgress
-                        variant="determinate"
-                        value={Math.min(100, (staffCount / Math.max(1, staffLimit)) * 100)}
-                        sx={{ height: 7, borderRadius: 999 }}
-                      />
-                    ) : null}
-                  </Box>
-                </Box>
-              </Paper>
-
-              {currentPlanKey === "basic" ? (
-                <Box
-                  sx={{
-                    display: "grid",
-                    gap: 1.2,
-                    gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" },
+              <Box sx={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
+                <ToggleButtonGroup
+                  size="small"
+                  value={billingInterval}
+                  exclusive
+                  onChange={(_event, value) => {
+                    if (value) setBillingInterval(value);
                   }}
                 >
-                  {["pro", "enterprise"].map((planKey) => {
-                    const plan = plansMap[planKey] || DEFAULT_PLANS[planKey];
-                    return (
-                      <Paper
-                        key={planKey}
+                  <ToggleButton value="monthly">Monthly</ToggleButton>
+                  <ToggleButton value="yearly">Yearly</ToggleButton>
+                </ToggleButtonGroup>
+              </Box>
+
+              {currentPlanKey !== "basic" ? (
+                <Alert severity="info" sx={{ fontSize: 12 }}>
+                  Paid subscription changes are managed in the Stripe Billing Portal (opened from the action button below).
+                </Alert>
+              ) : null}
+
+              <Box
+                sx={{
+                  display: "grid",
+                  gap: 1.2,
+                  gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))", md: "repeat(3, minmax(0, 1fr))" },
+                  alignItems: "stretch",
+                }}
+              >
+                {PLAN_ORDER.map((planKey) => {
+                  const plan = plansMap[planKey] || DEFAULT_PLANS[planKey];
+                  if (!plan) return null;
+                  const isCurrentPlan = planKey === currentPlanKey;
+                  const isPaidAccount = currentPlanKey !== "basic";
+                  const currentPlanIndex = PLAN_ORDER.indexOf(currentPlanKey);
+                  const planIndex = PLAN_ORDER.indexOf(planKey);
+                  const isActionBusy = isPaidAccount ? portalLoading : checkoutLoadingPlan === plan.key;
+                  const isUpgrade = planIndex > currentPlanIndex;
+                  const actionLabel = isCurrentPlan
+                    ? "Manage subscription"
+                    : isPaidAccount
+                      ? isUpgrade
+                        ? `Upgrade to ${plan.label}`
+                        : `Downgrade to ${plan.label}`
+                      : `Upgrade to ${plan.label}`;
+
+                  return (
+                    <Paper
+                      key={planKey}
+                      sx={{
+                        p: 1.6,
+                        border: "1px solid",
+                        borderColor: isCurrentPlan ? plan.color : "divider",
+                        borderRadius: 2,
+                        backgroundColor: "background.paper",
+                      }}
+                    >
+                      <Box
                         sx={{
-                          p: 1.6,
-                          border: "1px solid",
-                          borderColor: "divider",
-                          borderRadius: 2,
-                          backgroundColor: "background.paper",
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: 1,
                         }}
                       >
                         <Typography sx={{ fontSize: 16, fontWeight: 700 }}>{plan.label}</Typography>
-                        <Typography sx={{ fontSize: 13, color: "text.secondary", mb: 1 }}>
-                          {billingInterval === "yearly"
-                            ? `${formatCurrency(plan.pricing.yearly)}/mo billed yearly`
-                            : `${formatCurrency(plan.pricing.monthly)}/mo`}
-                        </Typography>
+                        {isCurrentPlan ? (
+                          <Chip
+                            label="Active"
+                            size="small"
+                            sx={{
+                              color: "text.primary",
+                              borderColor: alpha(plan.color || accent, 0.45),
+                              backgroundColor: alpha(plan.color || accent, 0.12),
+                            }}
+                          />
+                        ) : null}
+                      </Box>
 
-                        <Box component="ul" sx={{ mb: 1, mt: 0, pl: 2.4, display: "grid", gap: 0.4 }}>
-                          {(plan.features || []).map((feature) => (
-                            <Box component="li" key={`${plan.key}-${feature}`} sx={{ fontSize: 12.5, color: "text.secondary" }}>
-                              {feature}
-                            </Box>
-                          ))}
-                        </Box>
+                      <Typography sx={{ fontSize: 13, color: "text.secondary", mb: 1 }}>
+                        {billingInterval === "yearly"
+                          ? `${formatCurrency(plan.pricing.yearly)}/mo billed yearly`
+                          : `${formatCurrency(plan.pricing.monthly)}/mo`}
+                      </Typography>
 
-                        <Typography sx={{ fontSize: 12, color: "text.secondary", mb: 1.1 }}>
-                          Staff limit: {plan.limits.staff === null ? "Unlimited" : formatCount(plan.limits.staff)}
-                          {" "} | AI budget: {plan.limits.aiTokens === null ? "Unlimited" : formatCount(plan.limits.aiTokens)}
-                        </Typography>
+                      <Box
+                        component="ul"
+                        sx={{ mb: 1, mt: 0, pl: 2.4, display: "grid", gap: 0.4 }}
+                      >
+                        {(plan.features || []).map((feature) => (
+                          <Box
+                            component="li"
+                            key={`${plan.key}-${feature}`}
+                            sx={{ fontSize: 12.5, color: "text.secondary" }}
+                          >
+                            {feature}
+                          </Box>
+                        ))}
+                      </Box>
 
-                        <Button
-                          variant="contained"
-                          onClick={() => handleUpgrade(plan.key)}
-                          disabled={checkoutLoadingPlan === plan.key}
-                          sx={{
-                            textTransform: "none",
-                            backgroundColor: accent,
-                            "&:hover": { backgroundColor: "#6B4FD8" },
-                          }}
-                        >
-                          {checkoutLoadingPlan === plan.key ? (
-                            <CircularProgress size={16} color="inherit" />
-                          ) : (
-                            "Upgrade"
-                          )}
-                        </Button>
-                      </Paper>
-                    );
-                  })}
-                </Box>
-              ) : (
-                <Paper sx={{ p: 1.8, border: "1px solid", borderColor: "divider", borderRadius: 2 }}>
-                  <Typography sx={{ fontSize: 13, color: "text.secondary", mb: 1 }}>
-                    Next billing date: {formatShortDate(nextBillingDate)}
-                  </Typography>
-                  <Typography sx={{ fontSize: 13, color: "text.secondary", mb: 1.2 }}>
-                    Next billing amount: {formatCurrency(nextBillingAmount || currentPlan?.pricing?.[billingInterval])}
-                  </Typography>
-                  <Button
-                    variant="contained"
-                    onClick={handleManageSubscription}
-                    disabled={portalLoading}
-                    sx={{
-                      textTransform: "none",
-                      backgroundColor: accent,
-                      "&:hover": { backgroundColor: "#6B4FD8" },
-                    }}
-                  >
-                    {portalLoading ? <CircularProgress size={16} color="inherit" /> : "Manage Subscription"}
-                  </Button>
-                </Paper>
-              )}
+                      <Typography sx={{ fontSize: 12, color: "text.secondary", mb: 1.1 }}>
+                        Units: {plan.limits.units === null ? "Unlimited" : formatCount(plan.limits.units)} | Staff:{" "}
+                        {plan.limits.staff === null ? "Unlimited" : formatCount(plan.limits.staff)} | AI budget:{" "}
+                        {plan.limits.aiTokens === null ? "Unlimited" : formatCount(plan.limits.aiTokens)}
+                      </Typography>
+
+                      <Button
+                        variant="contained"
+                        onClick={() => {
+                          if (isCurrentPlan) {
+                            if (isPaidAccount) {
+                              handleManageSubscription();
+                            }
+                            return;
+                          }
+
+                          if (isPaidAccount) {
+                            handleManageSubscription();
+                          } else {
+                            handleUpgrade(plan.key);
+                          }
+                        }}
+                        disabled={(isCurrentPlan && !isPaidAccount) || isActionBusy}
+                        sx={{
+                          textTransform: "none",
+                          backgroundColor: accent,
+                          "&:hover": { backgroundColor: "#6B4FD8" },
+                        }}
+                      >
+                        {isActionBusy ? <CircularProgress size={16} color="inherit" /> : actionLabel}
+                      </Button>
+                    </Paper>
+                  );
+                })}
+              </Box>
             </Box>
           </TabPanel> : null}
 

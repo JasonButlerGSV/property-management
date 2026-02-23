@@ -20,7 +20,8 @@ import {
   CardContent,
   Chip,
   CircularProgress,
-  Drawer,
+  Dialog,
+  DialogTitle,
   FormControl,
   IconButton,
   InputAdornment,
@@ -595,7 +596,6 @@ function Applications() {
     () => applications.map((application) => enrichApplicationWithScreening(application)),
     [applications, enrichApplicationWithScreening]
   );
-
   const updateScreeningCache = useCallback((screeningRows) => {
     setScreeningCache((current) => {
       const next = { ...current };
@@ -905,15 +905,16 @@ function Applications() {
     setSnackbar((prev) => ({ ...prev, open: false }));
   };
 
-  const openDrawer = (application, tab = 0) => {
+  const openApplicationDialog = (application, tab = 0) => {
     setSelectedApp(application ? enrichApplicationWithScreening(application) : null);
     setActiveTab(tab);
     setLoadedScreeningTabId(null);
   };
 
-  const closeDrawer = () => {
+  const closeApplicationDialog = () => {
     setSelectedApp(null);
     setLoadedScreeningTabId(null);
+    setActiveTab(0);
   };
 
   const runActionById = async ({
@@ -1173,6 +1174,288 @@ function Applications() {
     }
   };
 
+  const renderScreeningReport = (application, loading = false) => {
+    if (!application) return null;
+
+    const screening = getLinkedScreening(application);
+    if (!screening || !hasScreeningCoreData(screening)) {
+      return (
+        <Box sx={{ display: "grid", gap: 1 }}>
+          <Typography sx={{ color: MUTED }}>No screening is linked to this application yet.</Typography>
+          {canRunScreening(application.status) && !hasLinkedScreening(application) ? (
+            <Button
+              size="small"
+              variant="contained"
+              onClick={() => handleScreening(application)}
+              disabled={actionLoading === `screening-${application.id}`}
+              sx={{ alignSelf: "flex-start", backgroundColor: ACCENT, textTransform: "none" }}
+            >
+              Run Screening
+            </Button>
+          ) : null}
+        </Box>
+      );
+    }
+
+    const scoreValue = Number(screening.credit_score || 0);
+    const scoreMeta = scoreValue
+      ? scoreStyle(scoreValue)
+      : { color: "text.secondary", label: "Pending", bg: "action.hover" };
+    const backgroundMeta = getBackgroundMeta(screening.background_check);
+    const recommendationMeta = getRecommendationMeta(screening.recommendation);
+    const canRunScreeningAction = canRunScreeningFromApplication(application);
+    const canResendConsentAction = canResendConsent(application);
+    const canApproveOrDeny = canApproveOrDenyScreening(application);
+    const timeline = [
+      { label: "Screening requested", value: screening.created_at },
+      { label: "Consent link sent", value: screening.updated_at },
+      {
+        label: "Consent received",
+        value: screening.consent_status === "consented" ? screening.consent_date || screening.updated_at : null,
+      },
+      {
+        label: "Screening initiated",
+        value: ["processing", "completed"].includes(normalizeValue(screening.status))
+          ? screening.run_started_at || screening.updated_at
+          : null,
+      },
+      {
+        label: "Results received",
+        value: normalizeValue(screening.status) === "completed" ? screening.updated_at : null,
+      },
+    ];
+
+    return (
+      <Box sx={{ display: "grid", gap: 1.4 }}>
+        {loading ? (
+          <Box sx={{ display: "grid", placeItems: "center", py: 2 }}>
+            <CircularProgress size={22} />
+          </Box>
+        ) : (
+          <>
+            <Box sx={{ display: "grid", gap: 1, gridTemplateColumns: "repeat(3, 1fr)" }}>
+              <Card
+                variant="outlined"
+                sx={{
+                  p: 1.5,
+                  border: "1px solid",
+                  borderColor: "divider",
+                  backgroundColor: "background.paper",
+                }}
+              >
+                <Typography sx={{ color: MUTED, fontSize: 11, mb: 0.6 }}>Credit Score</Typography>
+                <Typography sx={{ color: scoreMeta.color, fontWeight: 700, fontSize: 23 }}>{screening.credit_score || "-"}</Typography>
+                <Typography sx={{ color: scoreMeta.color, fontSize: 11, mt: 0.3 }}>{scoreMeta.label}</Typography>
+              </Card>
+              <Card
+                variant="outlined"
+                sx={{
+                  p: 1.5,
+                  border: "1px solid",
+                  borderColor: "divider",
+                  backgroundColor: "background.paper",
+                }}
+              >
+                <Typography sx={{ color: MUTED, fontSize: 11, mb: 0.6 }}>Background</Typography>
+                <Typography sx={{ color: backgroundMeta.color, fontWeight: 700, fontSize: 19 }}>
+                  {backgroundMeta.label}
+                </Typography>
+              </Card>
+              <Card
+                variant="outlined"
+                sx={{
+                  p: 1.5,
+                  border: "1px solid",
+                  borderColor: "divider",
+                  backgroundColor: "background.paper",
+                }}
+              >
+                <Typography sx={{ color: MUTED, fontSize: 11, mb: 0.6 }}>Recommendation</Typography>
+                <Chip
+                  size="small"
+                  label={recommendationMeta.label}
+                  sx={{
+                    bgcolor: recommendationMeta.bg,
+                    color: recommendationMeta.color,
+                    fontWeight: 600,
+                  }}
+                />
+              </Card>
+            </Box>
+
+            <Paper
+              sx={{
+                p: 2,
+                borderRadius: 2,
+                border: "1px solid",
+                borderColor: "divider",
+                backgroundColor: "background.paper",
+              }}
+            >
+              <Typography sx={{ color: MUTED, mb: 1 }}>Credit Report</Typography>
+              <Box
+                sx={{
+                  display: "grid",
+                  placeItems: "center",
+                  height: 130,
+                  borderRadius: 2,
+                  border: "1px solid",
+                  borderColor: "divider",
+                  background: (theme) =>
+                    screening?.credit_score
+                      ? `conic-gradient(from 0deg, ${scoreStyle(screening.credit_score).color} 0deg, ${scoreStyle(screening.credit_score).color} ${(Number(screening.credit_score || 0) / 850) * 100}%, ${theme.palette.divider} ${(Number(screening.credit_score || 0) / 850) * 100}%, ${theme.palette.divider} 360deg)`
+                      : theme.palette.mode === "dark"
+                        ? "rgba(255,255,255,0.02)"
+                        : "rgba(0,0,0,0.02)",
+                }}
+              >
+                <Typography sx={{ fontWeight: 700, fontSize: 28, color: "text.primary" }}>
+                  {screening.credit_score || "-"}
+                </Typography>
+              </Box>
+              <Typography sx={{ mt: 1.2, color: MUTED }}>Poor | Fair | Good | Excellent</Typography>
+              <Box sx={{ display: "flex", gap: 1.5, mt: 0.6, flexWrap: "wrap" }}>
+                {[
+                  { key: "Payment History" },
+                  { key: "Credit Utilization" },
+                  { key: "Account Age" },
+                ].map((factor, i) => {
+                  const detail = Array.isArray(screening?.report_data?.key_factors)
+                    ? screening.report_data.key_factors[i]
+                    : null;
+                  return (
+                    <Box key={factor.key} sx={{ flex: 1, minWidth: 120 }}>
+                      <Typography sx={{ color: "text.secondary", fontSize: 11 }}>{factor.key}</Typography>
+                      <Typography sx={{ color: "text.primary", fontWeight: 600 }}>{detail || "No details"}</Typography>
+                    </Box>
+                  );
+                })}
+              </Box>
+            </Paper>
+
+            <Paper
+              sx={{
+                p: 2,
+                borderRadius: 2,
+                border: "1px solid",
+                borderColor: "divider",
+                backgroundColor: "background.paper",
+              }}
+            >
+              <Typography sx={{ color: MUTED, mb: 1 }}>Background Check</Typography>
+              <Typography sx={{ mt: 0.7 }}>
+                Criminal records: <Typography component="span" sx={{ color: screening?.report_data?.criminal_records?.length ? "#ef4444" : "#27ca40" }}>
+                  {screening?.report_data?.criminal_records?.length ? "Review findings" : "No records found"}
+                </Typography>
+              </Typography>
+              <Typography sx={{ mt: 0.8 }}>
+                Eviction history: <Typography component="span" sx={{ color: screening?.eviction_history === "records_found" ? "#ef4444" : "#27ca40" }}>
+                  {screening?.eviction_history === "records_found" ? "Records found" : "No evictions found"}
+                </Typography>
+              </Typography>
+              <Typography sx={{ mt: 0.8 }}>
+                Sex offender registry: <Typography component="span" sx={{ color: screening?.report_data?.sex_offender_clear === false ? "#ef4444" : "#27ca40" }}>
+                  {screening?.report_data?.sex_offender_clear === false ? "Flagged" : "Clear"}
+                </Typography>
+              </Typography>
+            </Paper>
+
+            <Paper
+              sx={{
+                p: 2,
+                borderRadius: 2,
+                border: "1px solid",
+                borderColor: "divider",
+                backgroundColor: "background.paper",
+              }}
+            >
+              <Typography sx={{ color: MUTED, mb: 1 }}>Consent & Timeline</Typography>
+              {timeline.map((event, index, arr) => {
+                const isLast = index === arr.length - 1;
+                return (
+                  <Box key={event.label} sx={{ display: "flex", alignItems: "flex-start", gap: 1.2, mb: isLast ? 0 : 1.2 }}>
+                    <Box sx={{ position: "relative", display: "flex", justifyContent: "center", width: 12, mt: 0.4 }}>
+                      <Avatar sx={{ width: 22, height: 22, bgcolor: "action.hover", color: "text.secondary" }}>
+                        <TimelineIcon sx={{ fontSize: 14 }} />
+                      </Avatar>
+                      {!isLast ? <Box sx={{ width: 1.2, backgroundColor: "divider", mt: 0.4, flex: 1 }} /> : null}
+                    </Box>
+                    <Box>
+                      <Typography sx={{ color: "text.primary", fontWeight: 600 }}>{event.label}</Typography>
+                      <Typography sx={{ color: MUTED, fontSize: "0.75rem" }}>{event.value ? formatDate(event.value) : "Awaiting"}</Typography>
+                    </Box>
+                  </Box>
+                );
+              })}
+
+              {screening?.consent_token ? (
+                <Box sx={{ mt: 1.5, display: "flex", alignItems: "center", gap: 0.8 }}>
+                  <Typography sx={{ color: MUTED, mb: 0.6, fontSize: 12 }}>Consent link</Typography>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    endIcon={<ContentCopyIcon />}
+                    onClick={() => copyConsentLink(screening)}
+                    sx={{ borderColor: "divider", color: "text.secondary", textTransform: "none" }}
+                  >
+                    Copy
+                  </Button>
+                </Box>
+              ) : null}
+            </Paper>
+
+            <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
+              {canResendConsentAction ? (
+                <Button
+                  size="small"
+                  variant="outlined"
+                  onClick={() => handleResendConsent(application)}
+                  disabled={actionLoading === `screening-resend-${application.id}`}
+                  sx={{ borderColor: "divider", color: "text.secondary", textTransform: "none" }}
+                >
+                  Resend Consent
+                </Button>
+              ) : null}
+              {canRunScreeningAction ? (
+                <Button
+                  size="small"
+                  variant="contained"
+                  onClick={() => handleRunScreeningFromScreening(application)}
+                  disabled={actionLoading === `screening-run-${application.id}`}
+                  sx={{ backgroundColor: ACCENT, textTransform: "none" }}
+                >
+                  Run Screening
+                </Button>
+              ) : null}
+              {canApproveOrDeny ? (
+                <>
+                  <Button
+                    size="small"
+                    variant="contained"
+                    onClick={() => handleApproveScreeningApplicant(application)}
+                    disabled={actionLoading === `screening-approve-${application.id}`}
+                    sx={{ backgroundColor: "#27ca40", textTransform: "none", "&:hover": { backgroundColor: "#22a13a" } }}
+                  >
+                    Approve Applicant
+                  </Button>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    onClick={() => handleDenyScreeningApplicant(application)}
+                    disabled={actionLoading === `screening-deny-${application.id}`}
+                    sx={{ color: "#ef4444", borderColor: "rgba(239,68,68,0.45)", textTransform: "none" }}
+                  >
+                    Deny Applicant
+                  </Button>
+                </>
+              ) : null}
+            </Box>
+          </>
+        )}
+      </Box>
+    );
+  };
+
   return (
     <Box sx={{ maxWidth: 1320, mx: "auto", px: { xs: 2, md: 3 }, pt: 3, pb: 3, color: "text.primary" }}>
       <PageHeader
@@ -1315,7 +1598,7 @@ function Applications() {
                 return (
                   <TableRow
                     key={application.id}
-                    onClick={() => openDrawer(application)}
+                    onClick={() => openApplicationDialog(application)}
                     sx={{
                       cursor: "pointer",
                       "& td": {
@@ -1370,34 +1653,31 @@ function Applications() {
                           }}
                         />
                       ) : null}
-                    {screeningStatus.hasScreeningData ? (
-                      <Chip
-                        size="small"
-                        label="Screening"
-                        variant="outlined"
-                        onClick={(event) => {
-                            event.stopPropagation();
-                            openDrawer(application, SCREENING_TAB);
-                          }}
-                          sx={{
-                            ml: 0.5,
-                            fontSize: "0.65rem",
-                            height: 20,
-                            cursor: "pointer",
-                            borderColor: "divider",
-                            color: "text.secondary",
-                          }}
-                        />
-                    ) : null}
+                    <Chip
+                      size="small"
+                      label="Screening"
+                      variant="outlined"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        openApplicationDialog(application, SCREENING_TAB);
+                      }}
+                      sx={{
+                        ml: 0.5,
+                        fontSize: "0.65rem",
+                        height: 20,
+                        cursor: "pointer",
+                        borderColor: "divider",
+                        color: "text.secondary",
+                        opacity: screeningStatus.hasScreeningData ? 1 : 0.7,
+                      }}
+                    />
                   </TableCell>
                   <TableCell
                     onClick={(event) => {
                       event.stopPropagation();
-                      if (screeningStatus.hasScreeningData) {
-                        openDrawer(application, SCREENING_TAB);
-                      }
+                      openApplicationDialog(application, SCREENING_TAB);
                     }}
-                    sx={{ cursor: screeningStatus.hasScreeningData ? "pointer" : "default" }}
+                    sx={{ cursor: "pointer" }}
                   >
                     {!screeningStatus.hasScreeningData ? (
                         <Typography sx={{ color: "text.disabled", fontSize: 12, fontStyle: "italic" }}>-</Typography>
@@ -1469,7 +1749,7 @@ function Applications() {
                         <Tooltip title="Review">
                           <IconButton
                             size="small"
-                            onClick={() => openDrawer(application)}
+                            onClick={() => openApplicationDialog(application)}
                             sx={{ color: "text.secondary" }}
                           >
                             <VisibilityIcon sx={{ fontSize: 16 }} />
@@ -1613,7 +1893,7 @@ function Applications() {
                     }}
                   >
                     {column.items.map((application) => (
-                      <KanbanCard key={application.id} application={application} onView={openDrawer} />
+                      <KanbanCard key={application.id} application={application} onView={openApplicationDialog} />
                     ))}
                     {column.items.length === 0 && (
                       <Box sx={{ py: 2, textAlign: "center", color: "text.secondary", fontSize: 11 }}>
@@ -1661,16 +1941,16 @@ function Applications() {
         </MenuItem>
         <MenuItem
           onClick={() => {
-            if (menuRow) openDrawer(menuRow, SCREENING_TAB);
+            if (menuRow) openApplicationDialog(menuRow, SCREENING_TAB);
             closeMenu();
           }}
-          disabled={!menuRow || !getScreeningStatus(menuRow, getLinkedScreening(menuRow)).hasScreeningData}
+          disabled={!menuRow}
         >
           View Screening Report
         </MenuItem>
         <MenuItem
           onClick={() => {
-            if (menuRow) openDrawer(menuRow);
+            if (menuRow) openApplicationDialog(menuRow);
             closeMenu();
           }}
         >
@@ -1695,21 +1975,23 @@ function Applications() {
         </MenuItem>
       </Menu>
 
-      <Drawer
-        anchor="right"
+      <Dialog
         open={Boolean(selectedApp)}
-        onClose={closeDrawer}
+        onClose={closeApplicationDialog}
+        maxWidth="md"
+        fullWidth
         PaperProps={{
           sx: {
             width: { xs: "100%", md: "600px" },
             backgroundColor: "background.paper",
             p: 0,
+            overflow: "hidden",
           },
         }}
       >
         {selectedApp ? (
-          <Box sx={{ display: "flex", flexDirection: "column", height: "100%" }}>
-            <Box sx={{ p: 3, borderBottom: "1px solid", borderColor: "divider" }}>
+          <Box sx={{ display: "flex", flexDirection: "column", maxHeight: "85vh" }}>
+            <DialogTitle sx={{ p: 3, pb: 2, borderBottom: "1px solid", borderColor: "divider" }}>
               <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 1 }}>
                 <Box>
                   <Typography variant="h5" sx={{ fontWeight: 700 }}>{getApplicantName(selectedApp)}</Typography>
@@ -1721,7 +2003,7 @@ function Applications() {
                     sx={{ mt: 1.2, ...statusChipStyle(selectedApp.status) }}
                   />
                 </Box>
-                <IconButton onClick={closeDrawer} sx={{ color: "text.secondary" }}>
+                <IconButton onClick={closeApplicationDialog} sx={{ color: "text.secondary" }}>
                   <CloseIcon />
                 </IconButton>
               </Box>
@@ -1757,7 +2039,7 @@ function Applications() {
                   </Box>
                 );
               })()}
-            </Box>
+            </DialogTitle>
 
             <Box sx={{ borderBottom: "1px solid", borderColor: "divider" }}>
               <Tabs
@@ -1798,252 +2080,8 @@ function Applications() {
                   <Typography sx={{ color: MUTED }}>No references provided.</Typography>
                 )}
               </TabPanel>
-                <TabPanel value={activeTab} index={4}>
-                  {(() => {
-                    const screening = getLinkedScreening(selectedApp);
-                    if (!screening || !hasScreeningCoreData(screening)) {
-                      return (
-                        <Box>
-                          <Typography sx={{ color: MUTED }}>No screening is linked to this application yet.</Typography>
-                        </Box>
-                      );
-                  }
-
-                  const scoreValue = Number(screening.credit_score || 0);
-                  const scoreMeta = scoreValue
-                    ? scoreStyle(scoreValue)
-                    : { color: "text.secondary", label: "Pending", bg: "action.hover" };
-                  const backgroundMeta = getBackgroundMeta(screening.background_check);
-                  const recommendationMeta = getRecommendationMeta(screening.recommendation);
-                  const canRunScreeningAction = canRunScreeningFromApplication(selectedApp);
-                  const canResendConsentAction = canResendConsent(selectedApp);
-                  const timeline = [
-                    { label: "Screening requested", value: screening.created_at },
-                    { label: "Consent link sent", value: screening.updated_at },
-                    {
-                      label: "Consent received",
-                      value: screening.consent_status === "consented" ? screening.consent_date || screening.updated_at : null,
-                    },
-                    {
-                      label: "Screening initiated",
-                      value: ["processing", "completed"].includes(normalizeValue(screening.status))
-                        ? screening.run_started_at || screening.updated_at
-                        : null,
-                    },
-                    {
-                      label: "Results received",
-                      value: normalizeValue(screening.status) === "completed" ? screening.updated_at : null,
-                    },
-                  ];
-
-                  return (
-                    <Box sx={{ display: "grid", gap: 1.4 }}>
-                      {selectedScreeningLoading ? (
-                        <Box sx={{ display: "grid", placeItems: "center", py: 2 }}>
-                          <CircularProgress size={22} />
-                        </Box>
-                      ) : (
-                        <>
-                          <Box sx={{ display: "grid", gap: 1, gridTemplateColumns: "repeat(3, 1fr)" }}>
-                            <Card
-                              variant="outlined"
-                              sx={{
-                                p: 1.5,
-                                border: "1px solid",
-                                borderColor: "divider",
-                                backgroundColor: "background.paper",
-                              }}
-                            >
-                              <Typography sx={{ color: MUTED, fontSize: 11, mb: 0.6 }}>Credit Score</Typography>
-                              <Typography sx={{ color: scoreMeta.color, fontWeight: 700, fontSize: 23 }}>{screening.credit_score || "-"}</Typography>
-                              <Typography sx={{ color: scoreMeta.color, fontSize: 11, mt: 0.3 }}>{scoreMeta.label}</Typography>
-                            </Card>
-                            <Card
-                              variant="outlined"
-                              sx={{
-                                p: 1.5,
-                                border: "1px solid",
-                                borderColor: "divider",
-                                backgroundColor: "background.paper",
-                              }}
-                            >
-                              <Typography sx={{ color: MUTED, fontSize: 11, mb: 0.6 }}>Background</Typography>
-                              <Typography sx={{ color: backgroundMeta.color, fontWeight: 700, fontSize: 19 }}>
-                                {backgroundMeta.label}
-                              </Typography>
-                            </Card>
-                            <Card
-                              variant="outlined"
-                              sx={{
-                                p: 1.5,
-                                border: "1px solid",
-                                borderColor: "divider",
-                                backgroundColor: "background.paper",
-                              }}
-                            >
-                              <Typography sx={{ color: MUTED, fontSize: 11, mb: 0.6 }}>Recommendation</Typography>
-                              <Chip
-                                size="small"
-                                label={recommendationMeta.label}
-                                sx={{
-                                  bgcolor: recommendationMeta.bg,
-                                  color: recommendationMeta.color,
-                                  fontWeight: 600,
-                                }}
-                              />
-                            </Card>
-                          </Box>
-
-                          <Paper
-                            sx={{
-                              p: 2,
-                              borderRadius: 2,
-                              border: "1px solid",
-                              borderColor: "divider",
-                              backgroundColor: "background.paper",
-                            }}
-                          >
-                            <Typography sx={{ color: MUTED, mb: 1 }}>Credit Report</Typography>
-                            <Box
-                              sx={{
-                                display: "grid",
-                                placeItems: "center",
-                                height: 130,
-                                borderRadius: 2,
-                                border: "1px solid",
-                                borderColor: "divider",
-                                background: (theme) =>
-                                  screening?.credit_score
-                                    ? `conic-gradient(from 0deg, ${scoreStyle(screening.credit_score).color} 0deg, ${scoreStyle(screening.credit_score).color} ${(Number(screening.credit_score || 0) / 850) * 100}%, ${theme.palette.divider} ${(Number(screening.credit_score || 0) / 850) * 100}%, ${theme.palette.divider} 360deg)`
-                                    : theme.palette.mode === "dark"
-                                      ? "rgba(255,255,255,0.02)"
-                                      : "rgba(0,0,0,0.02)",
-                              }}
-                            >
-                              <Typography sx={{ fontWeight: 700, fontSize: 28, color: "text.primary" }}>
-                                {screening.credit_score || "-"}
-                              </Typography>
-                            </Box>
-                            <Typography sx={{ mt: 1.2, color: MUTED }}>Poor | Fair | Good | Excellent</Typography>
-                            <Box sx={{ display: "flex", gap: 1.5, mt: 0.6, flexWrap: "wrap" }}>
-                              {[
-                                { key: "Payment History" },
-                                { key: "Credit Utilization" },
-                                { key: "Account Age" },
-                              ].map((factor, i) => {
-                                const detail = Array.isArray(screening?.report_data?.key_factors)
-                                  ? screening.report_data.key_factors[i]
-                                  : null;
-                                return (
-                                  <Box key={factor.key} sx={{ flex: 1, minWidth: 120 }}>
-                                    <Typography sx={{ color: "text.secondary", fontSize: 11 }}>{factor.key}</Typography>
-                                    <Typography sx={{ color: "text.primary", fontWeight: 600 }}>{detail || "No details"}</Typography>
-                                  </Box>
-                                );
-                              })}
-                            </Box>
-                          </Paper>
-
-                          <Paper
-                            sx={{
-                              p: 2,
-                              borderRadius: 2,
-                              border: "1px solid",
-                              borderColor: "divider",
-                              backgroundColor: "background.paper",
-                            }}
-                          >
-                            <Typography sx={{ color: MUTED, mb: 1 }}>Background Check</Typography>
-                            <Typography sx={{ mt: 0.7 }}>
-                              Criminal records: <Typography component="span" sx={{ color: screening?.report_data?.criminal_records?.length ? "#ef4444" : "#27ca40" }}>
-                                {screening?.report_data?.criminal_records?.length ? "Review findings" : "No records found"}
-                              </Typography>
-                            </Typography>
-                            <Typography sx={{ mt: 0.8 }}>
-                              Eviction history: <Typography component="span" sx={{ color: screening?.eviction_history === "records_found" ? "#ef4444" : "#27ca40" }}>
-                                {screening?.eviction_history === "records_found" ? "Records found" : "No evictions found"}
-                              </Typography>
-                            </Typography>
-                            <Typography sx={{ mt: 0.8 }}>
-                              Sex offender registry: <Typography component="span" sx={{ color: screening?.report_data?.sex_offender_clear === false ? "#ef4444" : "#27ca40" }}>
-                                {screening?.report_data?.sex_offender_clear === false ? "Flagged" : "Clear"}
-                              </Typography>
-                            </Typography>
-                          </Paper>
-
-                          <Paper
-                            sx={{
-                              p: 2,
-                              borderRadius: 2,
-                              border: "1px solid",
-                              borderColor: "divider",
-                              backgroundColor: "background.paper",
-                            }}
-                          >
-                            <Typography sx={{ color: MUTED, mb: 1 }}>Consent & Timeline</Typography>
-                            {timeline.map((event, index, arr) => {
-                              const isLast = index === arr.length - 1;
-                              return (
-                                <Box key={event.label} sx={{ display: "flex", alignItems: "flex-start", gap: 1.2, mb: isLast ? 0 : 1.2 }}>
-                                  <Box sx={{ position: "relative", display: "flex", justifyContent: "center", width: 12, mt: 0.4 }}>
-                                    <Avatar sx={{ width: 22, height: 22, bgcolor: "action.hover", color: "text.secondary" }}>
-                                      <TimelineIcon sx={{ fontSize: 14 }} />
-                                    </Avatar>
-                                    {!isLast ? <Box sx={{ width: 1.2, backgroundColor: "divider", mt: 0.4, flex: 1 }} /> : null}
-                                  </Box>
-                                  <Box>
-                                    <Typography sx={{ color: "text.primary", fontWeight: 600 }}>{event.label}</Typography>
-                                    <Typography sx={{ color: MUTED, fontSize: "0.75rem" }}>{event.value ? formatDate(event.value) : "Awaiting"}</Typography>
-                                  </Box>
-                                </Box>
-                              );
-                            })}
-
-                            {screening?.consent_token ? (
-                              <Box sx={{ mt: 1.5, display: "flex", alignItems: "center", gap: 0.8 }}>
-                                <Typography sx={{ color: MUTED, mb: 0.6, fontSize: 12 }}>Consent link</Typography>
-                                <Button
-                                  size="small"
-                                  variant="outlined"
-                                  endIcon={<ContentCopyIcon />}
-                                  onClick={() => copyConsentLink(screening)}
-                                  sx={{ borderColor: "divider", color: "text.secondary", textTransform: "none" }}
-                                >
-                                  Copy
-                                </Button>
-                              </Box>
-                            ) : null}
-                          </Paper>
-
-                          <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
-                            {canResendConsentAction ? (
-                              <Button
-                                size="small"
-                                variant="outlined"
-                                onClick={() => handleResendConsent(selectedApp)}
-                                disabled={actionLoading === `screening-resend-${selectedApp?.id}`}
-                                sx={{ borderColor: "divider", color: "text.secondary", textTransform: "none" }}
-                              >
-                                Resend Consent
-                              </Button>
-                            ) : null}
-                            {canRunScreeningAction ? (
-                              <Button
-                                size="small"
-                                variant="contained"
-                                onClick={() => handleRunScreeningFromScreening(selectedApp)}
-                                disabled={actionLoading === `screening-run-${selectedApp?.id}`}
-                                sx={{ backgroundColor: ACCENT, textTransform: "none" }}
-                              >
-                                Run Screening
-                              </Button>
-                            ) : null}
-                          </Box>
-                        </>
-                      )}
-                    </Box>
-                  );
-                })()}
+              <TabPanel value={activeTab} index={4}>
+                {renderScreeningReport(selectedApp, selectedScreeningLoading)}
               </TabPanel>
             </Box>
 
@@ -2161,7 +2199,7 @@ function Applications() {
             </Box>
           </Box>
         ) : null}
-      </Drawer>
+      </Dialog>
 
       <Snackbar
         open={snackbar.open}

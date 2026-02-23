@@ -2474,7 +2474,10 @@ class CreateCustomerPortalView(APIView):
             )
 
         stripe.api_key = settings.STRIPE_SECRET_KEY
-        return_url = f"{(settings.FRONTEND_URL or 'http://localhost:3000').rstrip('/')}/settings"
+        return_url = (
+            f"{(settings.FRONTEND_URL or 'http://localhost:3000').rstrip('/')}"
+            "/settings?tab=billing"
+        )
         try:
             session = stripe.billing_portal.Session.create(
                 customer=organization.stripe_customer_id,

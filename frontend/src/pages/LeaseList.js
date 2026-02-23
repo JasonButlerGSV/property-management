@@ -1104,7 +1104,7 @@ function LeaseList() {
 
   return (
     <Box sx={{ minHeight: "100vh", backgroundColor: "background.default", color: "text.primary" }}>
-      <Box sx={{ maxWidth: 1320, mx: "auto", px: { xs: 2, md: 3 }, pt: 6 }}>
+      <Box sx={{ maxWidth: 1320, mx: "auto", px: { xs: 2, md: 3 }, pt: 3, pb: 3 }}>
         <PageHeader
           title="Leases"
           subtitle="Manage contracts, renewals, and signature workflows."
