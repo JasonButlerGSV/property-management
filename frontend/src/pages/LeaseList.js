@@ -1126,24 +1126,42 @@ function LeaseList() {
 
   const historyRows = useMemo(() => {
     if (!selectedLease) return [];
+    const signatureStatus = `${selectedLease.signature_status || ""}`.toLowerCase();
     const events = [
-      { text: "Lease created", date: selectedLease.created_at },
-      selectedLease.lease_document ? { text: "Lease document generated", date: selectedLease.updated_at } : null,
-      ["sent", "viewed", "signed"].includes(`${selectedLease.signature_status || ""}`.toLowerCase())
-        ? { text: "Sent for tenant signing", date: selectedLease.updated_at }
+      { text: "Lease created", date: selectedLease.created_at, seq: 1 },
+      selectedLease.lease_document ? { text: "Lease document generated", date: selectedLease.updated_at, seq: 2 } : null,
+      ["sent", "viewed", "tenant_signed", "signed"].includes(signatureStatus)
+        ? { text: "Sent for tenant signing", date: selectedLease.updated_at, seq: 3 }
         : null,
-      selectedLease.tenant_signature ? { text: "Tenant signed", date: selectedLease.tenant_signed_date } : null,
-      selectedLease.landlord_signature ? { text: "Landlord signed - lease active", date: selectedLease.landlord_signed_date } : null,
-      ...selectedLeasePayments.slice(0, 2).map((payment) => ({
+      selectedLease.tenant_signature
+        ? { text: "Tenant signed", date: selectedLease.tenant_signed_date || selectedLease.updated_at, seq: 4 }
+        : null,
+      selectedLease.landlord_signature
+        ? {
+            text: "Landlord signed - lease active",
+            date: selectedLease.landlord_signed_date || selectedLease.updated_at,
+            seq: 5,
+          }
+        : null,
+      ...selectedLeasePayments.slice(0, 2).map((payment, i) => ({
         text: `Payment received - ${formatCurrency(payment.amount)}`,
         date: payment.payment_date,
+        seq: 10 + i,
       })),
       selectedLease._status === "active" && isExpiringSoon(selectedLease, 30)
-        ? { text: `Lease expiring in ${parseDaysUntil(selectedLease.end_date)} days`, date: selectedLease.end_date }
+        ? {
+            text: `Lease expiring in ${parseDaysUntil(selectedLease.end_date)} days`,
+            date: selectedLease.end_date,
+            seq: 20,
+          }
         : null,
     ].filter(Boolean);
 
-    return events.sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0));
+    return events.sort((a, b) => {
+      const dateDiff = new Date(a.date || 0) - new Date(b.date || 0);
+      if (dateDiff !== 0) return dateDiff;
+      return (a.seq || 0) - (b.seq || 0);
+    });
   }, [selectedLease, selectedLeasePayments]);
 
   if (loading) {
@@ -1678,6 +1696,10 @@ function LeaseList() {
                       sub: selectedLease._tenantEmail,
                     },
                     { label: "Monthly Rent", value: formatCurrency(selectedLease.monthly_rent) },
+                    {
+                      label: "Tenant Phone",
+                      value: selectedLease.tenant_detail?.phone || selectedLease._unit?.tenant_phone || "-",
+                    },
                     { label: "Security Deposit", value: formatCurrency(selectedLease.security_deposit || 0) },
                     { label: "Start Date", value: formatDate(selectedLease.start_date) },
                     { label: "End Date", value: formatDate(selectedLease.end_date) },
@@ -1685,8 +1707,7 @@ function LeaseList() {
                       label: "Lease Term",
                       value: monthDiff(selectedLease.start_date, selectedLease.end_date) || "-",
                     },
-                    { label: "Created", value: formatDate(selectedLease.created_at) },
-                    { label: "Status", value: selectedLease._statusMeta.label },
+                    { label: "", value: "" },
                   ].map((entry) => (
                     <Box key={entry.label}>
                       <Typography variant="caption" sx={{ color: MUTED }}>
@@ -1808,7 +1829,9 @@ function LeaseList() {
                     </Box>
                   </Box>
 
-                  {selectedLease.signing_token && selectedLease.signature_status && (
+                  {selectedLease.signing_token &&
+                  selectedLease.signature_status &&
+                  !(selectedLease.tenant_signature && selectedLease.landlord_signature) && (
                     <Box
                       sx={{
                         borderRadius: 2,
@@ -2007,6 +2030,16 @@ function LeaseList() {
                 gap: 1,
               }}
             >
+              {(selectedLease?.tenant_signature && selectedLease?.landlord_signature) ? (
+                <Alert severity="success" sx={{ fontSize: 13 }}>
+                  <strong>Lease fully executed</strong>
+                  <br />
+                  Tenant: {selectedLease.tenant_signature} - {selectedLease.tenant_signed_date ? new Date(selectedLease.tenant_signed_date).toLocaleDateString() : ""}
+                  <br />
+                  Landlord: {selectedLease.landlord_signature} - {selectedLease.landlord_signed_date ? new Date(selectedLease.landlord_signed_date).toLocaleDateString() : ""}
+                </Alert>
+              ) : null}
+
               {(selectedLease?.tenant_signature && !selectedLease?.landlord_signature) ? (
                 <>
                   <Alert severity="info" sx={{ mb: 1.5, fontSize: 13 }}>
@@ -2065,45 +2098,20 @@ function LeaseList() {
                     </Button>
                   ) : null}
 
-                  {canPreviewDocument(selectedLease) ? (
-                    <Button
-                      size="small"
-                      variant="outlined"
-                      sx={{ borderColor: ACCENT, color: ACCENT }}
-                      onClick={() => previewLeaseDocument(selectedLease)}
-                    >
-                      Preview Document
-                    </Button>
-                  ) : null}
-
-                  {`${selectedLease.renewal_status || ""}`.toLowerCase() === "requested" ? (
-                    <Button size="small" variant="contained" sx={{ backgroundColor: ACCENT }} onClick={() => openOfferDialog(selectedLease)}>
-                      Send Offer
+                  {selectedLease._status === "active" &&
+                  `${selectedLease.renewal_status || ""}`.toLowerCase() === "requested" ? (
+                    <Button size="small" variant="text" onClick={() => openOfferDialog(selectedLease)}>
+                      Offer Renewal
                     </Button>
                   ) : null}
 
                   {selectedLease._status === "active" ? (
-                    <>
-                      <Button size="small" variant="outlined" onClick={() => navigate(tenantLink(selectedLease))}>
-                        View Tenant
-                      </Button>
-                      <Button size="small" variant="outlined" color="error" onClick={() => actionTerminate(selectedLease)}>
-                        Terminate
-                      </Button>
-                    </>
+                    <Button size="small" variant="outlined" color="error" onClick={() => actionTerminate(selectedLease)}>
+                      Terminate
+                    </Button>
                   ) : null}
                 </>
               )}
-
-              {(selectedLease?.tenant_signature && selectedLease?.landlord_signature) ? (
-                <Alert severity="success" sx={{ fontSize: 13 }}>
-                  <strong>Lease fully executed</strong>
-                  <br />
-                  Tenant: {selectedLease.tenant_signature} - {selectedLease.tenant_signed_date ? new Date(selectedLease.tenant_signed_date).toLocaleDateString() : ""}
-                  <br />
-                  Landlord: {selectedLease.landlord_signature} - {selectedLease.landlord_signed_date ? new Date(selectedLease.landlord_signed_date).toLocaleDateString() : ""}
-                </Alert>
-              ) : null}
             </Box>
           </>
         ) : null}
