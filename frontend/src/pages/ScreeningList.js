@@ -450,7 +450,7 @@ function ScreeningList() {
       showSnackbar("This screening is not linked to an application.", "error");
       return;
     }
-    navigate(`/applications/${app.id}`);
+    navigate(`/applications?highlight=${app.id}`);
     closeMenu();
   };
 
@@ -1039,12 +1039,12 @@ function ScreeningList() {
                           <Typography sx={{ color: MUTED, mt: 0.6 }}>Unit: {app.unit || "-"}</Typography>
                           <Typography sx={{ color: MUTED, mt: 0.4 }}>Income: {app.income || "-"}</Typography>
                           <Typography sx={{ color: MUTED, mt: 0.4 }}>Status: {app.status || "-"}</Typography>
-                          <Button
-                            component={Link}
-                            to={`/applications/${app.id}`}
-                            size="small"
-                            variant="outlined"
-                            endIcon={<ArrowForwardIosIcon sx={{ fontSize: 12 }} />}
+                      <Button
+                        component={Link}
+                        to={`/applications?highlight=${app.id}`}
+                        size="small"
+                        variant="outlined"
+                        endIcon={<ArrowForwardIosIcon sx={{ fontSize: 12 }} />}
                             sx={{ mt: 1.6, borderColor: "rgba(124,92,252,0.4)", color: ACCENT }}
                           >
                             View Full Application

@@ -4096,10 +4096,9 @@ class LeaseSigningPublicView(APIView):
         if agreed:
             lease.tenant_signature = signature
             lease.tenant_signed_date = timezone.now()
+            lease.signature_status = Lease.SIGNATURE_TENANT_SIGNED
             if lease.landlord_signature and lease.signature_status != Lease.SIGNATURE_DECLINED:
                 lease.signature_status = Lease.SIGNATURE_SIGNED
-            else:
-                lease.signature_status = Lease.SIGNATURE_TENANT_SIGNED
         else:
             lease.signature_status = Lease.SIGNATURE_DECLINED
             lease.tenant_signature = signature

@@ -7,6 +7,7 @@ import {
   Route,
   Routes,
   useLocation,
+  useParams,
 } from "react-router-dom";
 import { Box, Button, CircularProgress, Typography } from "@mui/material";
 import { CssBaseline, ThemeProvider, createTheme } from "@mui/material";
@@ -34,7 +35,6 @@ import PaymentForm from "./pages/PaymentForm";
 import PaymentsList from "./pages/PaymentsList";
 import PayRent from "./pages/PayRent";
 import MyMaintenance from "./pages/MyMaintenance";
-import ApplicationDetail from "./pages/ApplicationDetail";
 import Applications from "./pages/Applications";
 import PropertyList from "./pages/PropertyList";
 import Register from "./pages/Register";
@@ -369,6 +369,11 @@ function RegisterRoute() {
   return isSP ? <SPRegisterPage /> : <Register />;
 }
 
+function ApplicationRedirect() {
+  const { id } = useParams();
+  return <Navigate to={`/applications?highlight=${id}`} replace />;
+}
+
 function AppContent() {
   const { mode } = useThemeMode();
   const { isFS } = useUser();
@@ -476,7 +481,7 @@ function AppContent() {
                   path="/applications/:id"
                   element={
                     <OrgAdminRoute>
-                      <ApplicationDetail />
+                      <ApplicationRedirect />
                     </OrgAdminRoute>
                   }
                 />

@@ -11,7 +11,7 @@ import PendingActionsIcon from "@mui/icons-material/PendingActions";
 import SearchIcon from "@mui/icons-material/Search";
 import VisibilityIcon from "@mui/icons-material/Visibility";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   Alert,
   Box,
@@ -58,6 +58,7 @@ import {
   sendScreeningConsent,
   updateScreening,
 } from "../services/api";
+import KPIDashboard from "../components/KPIDashboard";
 import PageHeader from "../components/PageHeader";
 import EmptyState from "../components/EmptyState";
 
@@ -532,6 +533,7 @@ function TabPanel({ value, index, children }) {
 
 function Applications() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [applications, setApplications] = useState([]);
   const [screenings, setScreenings] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -679,6 +681,21 @@ function Applications() {
   useEffect(() => {
     loadApplications();
   }, [loadApplications]);
+
+  useEffect(() => {
+    if (loading) return;
+    const highlightId = searchParams.get("highlight");
+    if (highlightId && applications.length > 0) {
+      const app = applications.find((a) => String(a.id) === String(highlightId));
+      if (app) {
+        openApplicationDialog(app);
+      }
+
+      const newParams = new URLSearchParams(searchParams);
+      newParams.delete("highlight");
+      setSearchParams(newParams, { replace: true });
+    }
+  }, [loading, applications, searchParams]);
 
   useEffect(() => {
     if (!selectedApp || activeTab !== SCREENING_TAB) return;
@@ -833,8 +850,8 @@ function Applications() {
     {
       label: "Total Applications",
       value: applicationsWithScreening.length,
-      icon: <DescriptionIcon sx={{ fontSize: 18, color: isStatusFilterActive("all") ? ACCENT : "text.secondary" }} />,
-      color: isStatusFilterActive("all") ? ACCENT : "text.secondary",
+      icon: DescriptionIcon,
+      color: isStatusFilterActive("all") ? ACCENT : undefined,
       filter: "all",
       isActive: isStatusFilterActive("all"),
     },
@@ -843,16 +860,16 @@ function Applications() {
       value: applicationsWithScreening.filter((application) =>
         ["submitted", "pending"].includes(application.status)
       ).length,
-      icon: <DescriptionIcon sx={{ fontSize: 18, color: isStatusFilterActive("submitted") ? "#9e9e9e" : "text.secondary" }} />,
-      color: isStatusFilterActive("submitted") ? "#9e9e9e" : "text.secondary",
+      icon: DescriptionIcon,
+      color: isStatusFilterActive("submitted") ? "#9e9e9e" : undefined,
       filter: "submitted",
       isActive: isStatusFilterActive("submitted"),
     },
     {
       label: "Screening",
       value: applicationsWithScreening.filter((application) => application.status === "under_review").length,
-      icon: <SearchIcon sx={{ fontSize: 18, color: isStatusFilterActive("under_review") ? "#ff9800" : "text.secondary" }} />,
-      color: isStatusFilterActive("under_review") ? "#ff9800" : "text.secondary",
+      icon: SearchIcon,
+      color: isStatusFilterActive("under_review") ? "#ff9800" : undefined,
       filter: "under_review",
       isActive: isStatusFilterActive("under_review"),
     },
@@ -861,16 +878,16 @@ function Applications() {
       value: applicationsWithScreening.filter((application) =>
         ["approved", "lease_created"].includes(application.status)
       ).length,
-      icon: <CheckCircleIcon sx={{ fontSize: 18, color: isStatusFilterActive("approved") ? "#4caf50" : "text.secondary" }} />,
-      color: isStatusFilterActive("approved") ? "#4caf50" : "text.secondary",
+      icon: CheckCircleIcon,
+      color: isStatusFilterActive("approved") ? "#4caf50" : undefined,
       filter: "approved",
       isActive: isStatusFilterActive("approved"),
     },
     {
       label: "Denied",
       value: applicationsWithScreening.filter((application) => application.status === "denied").length,
-      icon: <CancelIcon sx={{ fontSize: 18, color: isStatusFilterActive("denied") ? "#f44336" : "text.secondary" }} />,
-      color: isStatusFilterActive("denied") ? "#f44336" : "text.secondary",
+      icon: CancelIcon,
+      color: isStatusFilterActive("denied") ? "#f44336" : undefined,
       filter: "denied",
       isActive: isStatusFilterActive("denied"),
     },
@@ -1482,88 +1499,15 @@ function Applications() {
         title="Applications"
         subtitle="Review rental applications, track status, and start approvals."
       />
-      <Box
-        sx={{
-          mb: 1.5,
-          display: "grid",
-          gap: 1,
-          gridTemplateColumns: {
-            xs: "1fr",
-            sm: "repeat(2, minmax(0, 1fr))",
-            lg: `repeat(${summaryStats.length}, minmax(0, 1fr))`,
-          },
-        }}
-      >
-        {summaryStats.map((stat) => (
-          <Card
-            key={stat.label}
-            onClick={() => handleKPIClick(stat.filter)}
-            sx={{
-              minHeight: 48,
-              height: 48,
-              borderRadius: 1,
-              px: 1.5,
-              py: 1,
-              bgcolor: "background.paper",
-              border: "1px solid",
-              borderWidth: stat.isActive ? 2 : 1,
-              borderColor: stat.isActive ? "text.primary" : "divider",
-              borderLeft: "3px solid",
-              borderLeftColor: stat.color || "text.secondary",
-              display: "flex",
-              alignItems: "center",
-              gap: 0.9,
-              overflow: "hidden",
-              cursor: "pointer",
-              backgroundColor: stat.isActive ? "action.hover" : "background.paper",
-              transition: "border-color 0.15s ease, transform 0.15s ease",
-              "&:hover": {
-                borderColor: stat.color || "primary.main",
-                transform: "translateY(-1px)",
-              },
-            }}
-          >
-            <Box
-              sx={{
-                color: "text.secondary",
-                width: 18,
-                height: 18,
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                flexShrink: 0,
-              }}
-            >
-              {stat.icon}
-            </Box>
-            <Typography
-              sx={{
-                fontWeight: 700,
-                color: stat.color || "text.primary",
-                fontSize: "1.1rem",
-                lineHeight: 1,
-                whiteSpace: "nowrap",
-                flexShrink: 0,
-              }}
-            >
-              {stat.value}
-            </Typography>
-            <Typography
-              sx={{
-                color: "text.secondary",
-                fontSize: "0.75rem",
-                lineHeight: 1.2,
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
-                minWidth: 0,
-              }}
-            >
-              {stat.label}
-            </Typography>
-          </Card>
-        ))}
-      </Box>
+      <KPIDashboard
+        items={summaryStats.map((stat) => ({
+          label: stat.label,
+          value: stat.value,
+          icon: stat.icon?.type || stat.icon,
+          color: stat.color,
+          onClick: stat.filter ? () => handleKPIClick(stat.filter) : null,
+        }))}
+      />
 
       <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 1, mb: 1.5 }}>
         <TextField

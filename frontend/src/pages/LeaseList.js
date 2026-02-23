@@ -256,6 +256,8 @@ function resolveLeaseStatus(lease) {
 
   if (signatureStatus === "signed" && tenantSigned && landlordSigned && !isExpired) return "active";
 
+  if (tenantSigned && !landlordSigned && !isExpired) return "pending_signature";
+
   if (!active) {
     if (isExpired) return "expired";
     return "terminated";
@@ -304,22 +306,21 @@ function workflowMeta(lease) {
   const tenantSigned = Boolean(lease.tenant_signature);
   const landlordSigned = Boolean(lease.landlord_signature);
   const sent = ["sent", "viewed", "tenant_signed", "signed"].includes(status);
-  const tenantSignedStep = status === "tenant_signed" ? false : tenantSigned;
-  const landlordSignedStep = status === "signed" ? true : landlordSigned;
   const steps = [
     true,
     hasDocument,
     sent,
-    tenantSignedStep,
-    landlordSignedStep,
-    tenantSignedStep && landlordSignedStep,
+    tenantSigned,
+    landlordSigned,
+    tenantSigned && landlordSigned,
   ];
   const activeStep = steps.findIndex((value) => !value);
   let current = activeStep === -1 ? steps.length - 1 : activeStep;
-  if (status === "tenant_signed") {
+
+  if (tenantSigned && !landlordSigned) {
     current = 3;
   }
-  if (status === "signed") {
+  if (status === "signed" || (tenantSigned && landlordSigned)) {
     current = steps.length - 1;
   }
   return { steps, activeStep: current };
@@ -1292,6 +1293,7 @@ function LeaseList() {
       <Box sx={{ maxWidth: 1320, mx: "auto", px: { xs: 2, md: 3 }, py: 3 }}>
         <BulkActionBar
           selectedCount={selectedLeaseIds.length}
+          onClear={() => setSelectedLeaseIds([])}
           actions={[
             {
               label: "Send Renewal Notices",
@@ -1426,7 +1428,7 @@ function LeaseList() {
                             variant="outlined"
                             onClick={(event) => {
                               event.stopPropagation();
-                              navigate(`/applications/${lease._applicationId}`);
+                              navigate(`/applications?highlight=${lease._applicationId}`);
                             }}
                             sx={{
                               mt: 0.3,
@@ -2005,7 +2007,7 @@ function LeaseList() {
                 gap: 1,
               }}
             >
-              {selectedLease?.signature_status === "tenant_signed" ? (
+              {(selectedLease?.tenant_signature && !selectedLease?.landlord_signature) ? (
                 <>
                   <Alert severity="info" sx={{ mb: 1.5, fontSize: 13 }}>
                     Tenant signed on {selectedLease.tenant_signed_date ? new Date(selectedLease.tenant_signed_date).toLocaleDateString() : "N/A"}.
@@ -2093,7 +2095,7 @@ function LeaseList() {
                 </>
               )}
 
-              {selectedLease?.signature_status === "signed" ? (
+              {(selectedLease?.tenant_signature && selectedLease?.landlord_signature) ? (
                 <Alert severity="success" sx={{ fontSize: 13 }}>
                   <strong>Lease fully executed</strong>
                   <br />

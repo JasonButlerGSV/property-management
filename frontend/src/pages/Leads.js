@@ -989,19 +989,19 @@ function Leads() {
         list.push({
           key: "view-application",
           label: "View Application",
-          onClick: () => navigate(`/applications/${application.id}`),
+          onClick: () => navigate(`/applications?highlight=${application.id}`),
           variant: "outlined",
           sx: { borderColor: ACCENT, color: ACCENT, textTransform: "none" },
         });
       }
     } else if (stage === "leased") {
-      list.push({
-        key: "noop",
-        label: "View Application",
-        onClick: () => application?.id && navigate(`/applications/${application.id}`),
-        variant: "outlined",
-        sx: { borderColor: "rgba(124,92,252,0.5)", color: "#c4b5fd", textTransform: "none" },
-      });
+        list.push({
+          key: "noop",
+          label: "View Application",
+          onClick: () => application?.id && navigate(`/applications?highlight=${application.id}`),
+          variant: "outlined",
+          sx: { borderColor: "rgba(124,92,252,0.5)", color: "#c4b5fd", textTransform: "none" },
+        });
     } else if (stage === "lost") {
       list.push({
         key: "reopen",
@@ -2318,12 +2318,12 @@ function Leads() {
                       This will mark the lead as &apos;Applied&apos;. Create the full application from the Applications page.
                     </Alert>
                     {getApplicationRef(selectedLead)?.id ? (
-                      <Button
-                        variant="outlined"
-                        component={Link}
-                        to={`/applications/${getApplicationRef(selectedLead).id}`}
-                        sx={{ alignSelf: "flex-start", borderColor: ACCENT, color: ACCENT, textTransform: "none" }}
-                      >
+                    <Button
+                      variant="outlined"
+                      component={Link}
+                        to={`/applications?highlight=${getApplicationRef(selectedLead).id}`}
+                      sx={{ alignSelf: "flex-start", borderColor: ACCENT, color: ACCENT, textTransform: "none" }}
+                    >
                         View Application
                       </Button>
                     ) : null}
