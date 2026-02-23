@@ -3059,10 +3059,24 @@ class RentalApplicationViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet)
                 date_of_birth=application.date_of_birth,
             )
 
+        existing = ScreeningRequest.objects.filter(application=application).first()
+        if existing:
+            return Response(
+                {
+                    "detail": "Screening already exists for this application.",
+                    "screening_id": existing.id,
+                    "screening": ScreeningRequestSerializer(existing).data,
+                    "application": RentalApplicationSerializer(application).data,
+                },
+                status=status.HTTP_200_OK,
+            )
+
         screening = ScreeningRequest.objects.create(
             tenant=tenant,
             requested_by=request.user,
             organization=application.organization,
+            application=application,
+            consent_token=uuid.uuid4().hex,
             status=ScreeningRequest.STATUS_PENDING,
             consent_status=ScreeningRequest.CONSENT_PENDING,
             tenant_email=application.email,
@@ -3071,9 +3085,10 @@ class RentalApplicationViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet)
             {
                 "detail": "Screening created.",
                 "screening_id": screening.id,
+                "screening": ScreeningRequestSerializer(screening).data,
                 "application": RentalApplicationSerializer(application).data,
             },
-            status=status.HTTP_200_OK,
+            status=status.HTTP_201_CREATED,
         )
 
     @action(detail=True, methods=["post"], url_path="deny")

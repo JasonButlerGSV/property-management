@@ -780,6 +780,8 @@ class DocumentTemplateSerializer(serializers.ModelSerializer):
 class RentalApplicationSerializer(serializers.ModelSerializer):
     unit_detail = UnitSerializer(source="unit", read_only=True)
     reviewed_by_name = serializers.SerializerMethodField()
+    screening = serializers.SerializerMethodField()
+    screening_id = serializers.SerializerMethodField()
 
     class Meta:
         model = RentalApplication
@@ -790,6 +792,16 @@ class RentalApplicationSerializer(serializers.ModelSerializer):
         if not obj.reviewed_by:
             return None
         return f"{obj.reviewed_by.first_name} {obj.reviewed_by.last_name}".strip() or obj.reviewed_by.username
+
+    def get_screening(self, obj):
+        latest = obj.screening_requests.order_by("-created_at").first()
+        if not latest:
+            return None
+        return ScreeningRequestSerializer(latest, context=self.context).data
+
+    def get_screening_id(self, obj):
+        latest = obj.screening_requests.order_by("-created_at").first()
+        return latest.id if latest else None
 
 
 class RentalApplicationPublicSerializer(serializers.ModelSerializer):
