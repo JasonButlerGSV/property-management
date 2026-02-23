@@ -14,7 +14,14 @@ import {
 } from "@mui/material";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { getLeaseSigningDetails, submitLeaseSigning } from "../services/api";
+import api from "../services/api";
+
+const resolveApiBaseUrl = () => {
+  return `${(api.defaults?.baseURL || process.env.REACT_APP_API_URL || "http://localhost:8000/api/").replace(
+    /\/?$/,
+    "/"
+  )}`;
+};
 
 function formatCurrency(value) {
   const amount = Number.parseFloat(value || 0);
@@ -23,6 +30,50 @@ function formatCurrency(value) {
     style: "currency",
     currency: "USD",
   }).format(amount);
+}
+
+function pickLeaseContent(source) {
+  const candidates = [
+    source?.content,
+    source?.document_content,
+    source?.lease_content,
+    source?.lease_document?.content,
+    source?.document?.content,
+  ];
+  return candidates.find((value) => typeof value === "string" && value.trim()) || "";
+}
+
+function extractRenderableLeaseHtml(rawContent) {
+  if (typeof rawContent !== "string") {
+    return "";
+  }
+
+  let content = rawContent;
+  const trimmed = content.trim();
+  if (!trimmed) {
+    return "";
+  }
+
+  if (trimmed.startsWith("&lt;") && typeof window !== "undefined" && window.document) {
+    const decoder = document.createElement("textarea");
+    decoder.innerHTML = trimmed;
+    content = decoder.value || content;
+  }
+
+  const safeContent = content.trim();
+  if (
+    typeof window !== "undefined" &&
+    typeof DOMParser !== "undefined" &&
+    (safeContent.toLowerCase().startsWith("<html") || safeContent.toLowerCase().startsWith("<!doctype"))
+  ) {
+    const parsed = new DOMParser().parseFromString(safeContent, "text/html");
+    const bodyHtml = parsed?.body?.innerHTML;
+    if (typeof bodyHtml === "string" && bodyHtml.trim()) {
+      return bodyHtml;
+    }
+  }
+
+  return content;
 }
 
 function LeaseSigning() {
@@ -35,10 +86,19 @@ function LeaseSigning() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
+  const leaseContent = extractRenderableLeaseHtml(pickLeaseContent(lease));
+  const normalizeLeasePayload = (payload = {}) => {
+    const content = pickLeaseContent(payload);
+    return {
+      ...(payload || {}),
+      ...(content ? { content } : {}),
+    };
+  };
+
   useEffect(() => {
     const load = async () => {
       try {
-        const response = await getLeaseSigningDetails(token);
+        const response = await api.get(`lease/sign/${token}/`);
         const next = response?.data || null;
         setLease(next);
         if (next?.tenant_signature) {
@@ -55,6 +115,16 @@ function LeaseSigning() {
 
   const dateText = (value) => (value ? new Date(value).toLocaleDateString() : "Not signed");
 
+  const hasHtmlLeaseContent =
+    typeof leaseContent === "string" &&
+    leaseContent.trim() !== "" &&
+    leaseContent !== "No lease content available." &&
+    leaseContent.indexOf("This lease was generated as a PDF document.") === -1;
+
+  const handleDownload = () => {
+    window.open(`${resolveApiBaseUrl()}lease/sign/${token}/document/`, "_blank", "noopener,noreferrer");
+  };
+
   const onSubmit = async () => {
     if (!signature.trim()) {
       setMessage("Please type your full legal name as signature.");
@@ -68,8 +138,12 @@ function LeaseSigning() {
     try {
       setSaving(true);
       setMessage("");
-      const response = await submitLeaseSigning(token, { signature, agreed: true });
-      setLease(response?.data?.lease || response?.data || lease);
+        const response = await api.post(`lease/sign/${token}/`, { signature, agreed: true });
+        const payload = normalizeLeasePayload(response?.data?.lease || response?.data || {});
+        setLease((prev) => ({
+          ...(prev || {}),
+          ...(payload || {}),
+        }));
     } catch (err) {
       const detail = err?.response?.data;
       if (typeof detail === "object") {
@@ -84,11 +158,18 @@ function LeaseSigning() {
   };
 
   const onDecline = async () => {
-    try {
+      try {
       setSaving(true);
       setMessage("");
-      const response = await submitLeaseSigning(token, { signature: signature || "", agreed: false });
-      setLease(response?.data?.lease || response?.data || lease);
+        const response = await api.post(`lease/sign/${token}/`, {
+          signature: signature || "",
+          agreed: false,
+        });
+        const payload = normalizeLeasePayload(response?.data?.lease || response?.data || {});
+        setLease((prev) => ({
+          ...(prev || {}),
+          ...(payload || {}),
+        }));
     } catch {
       setMessage("Unable to update signature status.");
     } finally {
@@ -123,6 +204,7 @@ function LeaseSigning() {
   }
 
   const isSigned = lease?.signature_status === "signed";
+  const tenantHasSigned = lease?.signature_status === "tenant_signed" || isSigned;
 
   return (
       <Box sx={{ minHeight: "100vh", py: 4, px: 2, bgcolor: "background.default", color: "text.primary" }}>
@@ -170,25 +252,35 @@ function LeaseSigning() {
             p: 1.6,
             maxHeight: 320,
             overflow: "auto",
-            whiteSpace: "pre-wrap",
             lineHeight: 1.6,
             border: "1px solid",
             borderColor: "divider",
             backgroundColor: "background.paper",
           }}
         >
-          {lease?.content ? <div dangerouslySetInnerHTML={{ __html: lease.content }} /> : "No lease content available."}
+          {leaseContent ? <div dangerouslySetInnerHTML={{ __html: leaseContent }} /> : "No lease content available."}
         </Paper>
-        <Typography sx={{ mt: 0.8, fontSize: 12, color: "text.secondary" }}>
-          Scroll to read the full lease
-        </Typography>
+        {hasHtmlLeaseContent ? (
+          <Typography sx={{ mt: 0.8, fontSize: 12, color: "text.secondary" }}>
+            Scroll to read the full lease
+          </Typography>
+        ) : null}
 
         <Divider sx={{ my: 1.8 }} />
 
         {isSigned ? (
-          <Alert severity="success" sx={{ mb: 1.2 }}>
-            This lease has already been signed. Tenant signature: {lease?.tenant_signature || "Not provided"} on{" "}
+          <Alert severity="success" icon={<CheckCircleOutlineIcon />} sx={{ mb: 1.2 }}>
+            This lease has been fully executed. Tenant signature: {lease?.tenant_signature || "Not provided"} on{" "}
             {dateText(lease?.tenant_signed_date)}. Landlord signature: {lease?.landlord_signature || "Pending"}.
+          </Alert>
+        ) : tenantHasSigned ? (
+          <Alert severity="success" icon={<CheckCircleOutlineIcon />} sx={{ mb: 1.2 }}>
+            Your signature has been recorded successfully! The landlord will review and complete the signing process.
+            Your signature: {lease?.tenant_signature || "Not provided"} — Signed on {dateText(lease?.tenant_signed_date)}.
+          </Alert>
+        ) : lease?.signature_status === "declined" ? (
+          <Alert severity="warning" sx={{ mb: 1.2 }}>
+            This lease has been declined.
           </Alert>
         ) : (
           <Box>
@@ -222,18 +314,17 @@ function LeaseSigning() {
 
         <Divider sx={{ my: 1.8 }} />
 
-        <Typography sx={{ color: "text.secondary", fontSize: 12, mb: 0.8 }}>
-          Thank you! A copy of the signed lease will be available in your tenant portal.
-        </Typography>
+        {(lease?.signature_status === "tenant_signed" || lease?.signature_status === "signed") && (
+          <Typography sx={{ color: "text.secondary", fontSize: 12, mb: 0.8 }}>
+            Thank you! A copy of the signed lease will be available in your tenant portal.
+          </Typography>
+        )}
 
         <Box sx={{ display: "flex", gap: 1.2, flexWrap: "wrap", justifyContent: "space-between", alignItems: "center" }}>
-          <Typography sx={{ fontSize: 12, color: "text.secondary" }}>
-            Status: <strong>{lease?.signature_status || "unknown"}</strong>
-          </Typography>
           <Button
             variant="text"
             endIcon={<PrintIcon />}
-            onClick={() => window.print()}
+            onClick={handleDownload}
             sx={{ color: "text.secondary" }}
           >
             Download / Print

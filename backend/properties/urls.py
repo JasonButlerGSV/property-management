@@ -75,6 +75,7 @@ from .views import (
     ScreeningConsentPublicView,
     LeadSendEmailView,
     LeaseSigningPublicView,
+    LeaseSigningPublicDocumentView,
     VerifyEmailView,
     ResendVerificationView,
     TenantViewSet,
@@ -426,6 +427,11 @@ urlpatterns = [
         "lease/sign/<str:token>/",
         LeaseSigningPublicView.as_view(),
         name="lease-sign",
+    ),
+    path(
+        "lease/sign/<str:token>/document/",
+        LeaseSigningPublicDocumentView.as_view(),
+        name="lease-signing-document",
     ),
     path(
         "stripe/connect/create-account/",

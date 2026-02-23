@@ -265,6 +265,594 @@ def _safe_text(value, fallback="Not specified"):
     return value.strip() if value.strip() else fallback
 
 
+def _build_property_address_block(property_obj):
+    if not property_obj:
+        return "", ""
+
+    line1 = _escape(property_obj.address_line1 or "")
+    line2 = _safe_text(property_obj.address_line2 or "", "")
+    city_state = ", ".join(
+        part
+        for part in [_escape(property_obj.city or ""), _escape(property_obj.state or ""), _escape(property_obj.zip_code or "")]
+        if part
+    )
+    line2_part = f", {line2}" if line2 else ""
+    full_address = ", ".join(part for part in [line1, line2_part, city_state] if part).strip()
+    return (line1, full_address)
+
+
+def _build_lease_context(lease):
+    unit = lease.unit if lease else None
+    property_obj = unit.property if unit else None
+    tenant = lease.tenant if lease else None
+    organization = lease.organization if lease else None
+
+    org_name = _escape(organization.name if organization else "")
+    landlord_name = org_name or "Property Management"
+    landlord_email = _safe_text(getattr(organization.owner, "email", "") if organization else "", "N/A")
+    landlord_phone = _safe_text(getattr(organization.owner, "phone", "") if organization else "", "N/A")
+
+    if property_obj:
+        if landlord_name == "Property Management":
+            landlord_name = _safe_text(property_obj.owner_name, landlord_name)
+        landlord_email = _safe_text(
+            landlord_email if landlord_email != "N/A" else getattr(property_obj, "owner_email", ""),
+            landlord_email,
+        )
+        landlord_phone = _safe_text(
+            landlord_phone if landlord_phone != "N/A" else getattr(property_obj, "owner_phone", ""),
+            landlord_phone,
+        )
+
+    lease_start_date = lease.start_date.strftime("%B %d, %Y") if lease and lease.start_date else "Not specified"
+    lease_end_date = lease.end_date.strftime("%B %d, %Y") if lease and lease.end_date else "Not specified"
+
+    _, property_address = _build_property_address_block(property_obj)
+    _, org_address = _build_property_address_block(property_obj)
+    tenant_name = _normalize_full_name(getattr(tenant, "first_name", ""), getattr(tenant, "last_name", ""))
+
+    return {
+        "landlord_name": landlord_name,
+        "landlord_address": org_address,
+        "landlord_email": landlord_email,
+        "landlord_phone": landlord_phone,
+        "tenant_name": tenant_name,
+        "tenant_email": _safe_text(getattr(tenant, "email", ""), "N/A"),
+        "tenant_phone": _safe_text(getattr(tenant, "phone", ""), "N/A"),
+        "tenant_first_name": _safe_text(getattr(tenant, "first_name", ""), ""),
+        "tenant_last_name": _safe_text(getattr(tenant, "last_name", ""), ""),
+        "property_name": _safe_text(getattr(property_obj, "name", ""), "N/A"),
+        "property_address": property_address or "N/A",
+        "unit_number": _safe_text(getattr(unit, "unit_number", ""), "N/A"),
+        "start_date": lease_start_date,
+        "end_date": lease_end_date,
+        "monthly_rent": _format_currency(getattr(lease, "monthly_rent", 0)),
+        "security_deposit": _format_currency(getattr(lease, "security_deposit", 0)),
+        "lease_id": _safe_text(getattr(lease, "id", ""), "N/A"),
+        "date": _safe_text(timezone.localdate().strftime("%B %d, %Y"), ""),
+        "today_date": _safe_text(timezone.localdate().strftime("%B %d, %Y"), ""),
+        "lease_start_date": lease_start_date,
+        "lease_end_date": lease_end_date,
+    }
+
+
+def _normalize_html_document_content(html_content):
+    if not html_content:
+        return ""
+
+    if "<html" in html_content.lower():
+        return html_content
+
+    return f"""\
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Lease Agreement</title>
+    <style>
+      body {{
+        font-family: Georgia, "Times New Roman", serif;
+        margin: 0;
+        padding: 40px;
+        color: #1a1a1a;
+        line-height: 1.7;
+      }}
+      .container {{ max-width: 900px; margin: 0 auto; }}
+      .header {{ text-align: center; margin-bottom: 40px; border-bottom: 2px solid #1f2937; padding-bottom: 16px; }}
+      .header h1 {{ margin: 0; font-size: 32px; letter-spacing: 1.5px; text-transform: uppercase; }}
+      .header p {{ margin: 0; color: #4b5563; }}
+      .party-box {{
+        display: flex;
+        gap: 24px;
+        margin-bottom: 28px;
+      }}
+      .party-card {{
+        flex: 1;
+        background: #f8fafc;
+        border-left: 3px solid #111827;
+        padding: 14px;
+      }}
+      .section {{ margin-top: 28px; }}
+      .section h2 {{ font-size: 18px; border-bottom: 1px solid #cbd5e1; padding-bottom: 6px; }}
+      .section p {{ font-size: 14px; margin: 14px 0; }}
+      .signatures {{
+        margin-top: 48px;
+        padding-top: 24px;
+        border-top: 2px solid #111827;
+      }}
+      .signature-grid {{
+        display: flex;
+        gap: 44px;
+      }}
+      .signature-box {{ flex: 1; }}
+      .line {{ border-bottom: 1px solid #94a3b8; min-height: 30px; margin-bottom: 6px; padding-bottom: 6px; }}
+      .line p {{ margin: 0; color: #4b5563; }}
+      .section p.footnote {{ color: #6b7280; font-size: 12px; }}
+      .title-note {{ margin-top: 18px; font-size: 13px; color: #374151; }}
+    </style>
+  </head>
+  <body>
+    <div class="container">"""
+    + html_content + """
+    </div>
+  </body>
+</html>
+"""
+
+
+def _find_lease_template(organization):
+    if not organization:
+        return None
+
+    try:
+        templates = DocumentTemplate.objects.filter(
+            organization=organization,
+            content__isnull=False,
+        ).exclude(content="")
+    except Exception:
+        return None
+
+    template = templates.filter(template_type__iexact="lease").order_by("-is_default", "-updated_at", "-id").first()
+    if template and template.content:
+        return template
+
+    template = (
+        templates.filter(
+            template_type=DocumentTemplate.TYPE_CUSTOM,
+            name__icontains="lease",
+        )
+        .exclude(
+            name__icontains="notice",
+        )
+        .order_by(
+            "-is_default",
+            "-updated_at",
+            "-id",
+        )
+        .first()
+    )
+    if template and template.content:
+        return template
+
+    return None
+
+
+def _get_lease_context(lease):
+    """Build a consistent lease context for document rendering."""
+    base_context = {}
+    context_builder = globals().get("_build_lease_context")
+    if callable(context_builder):
+        try:
+            base_context = dict(context_builder(lease) or {})
+        except Exception:
+            base_context = {}
+
+    def _safe_text(value, default="N/A"):
+        if value is None:
+            return default
+        text = str(value).strip()
+        return text if text else default
+
+    def _format_date(value):
+        if not value:
+            return "Not set"
+        if hasattr(value, "strftime"):
+            try:
+                return value.strftime("%B %d, %Y")
+            except TypeError:
+                pass
+        text = str(value).strip()
+        return text if text else "Not set"
+
+    def _format_currency(value):
+        if value in (None, "", "N/A"):
+            return "$0.00"
+        text = str(value).strip()
+        if text.startswith("$"):
+            return text
+        try:
+            return f"${float(text):,.2f}"
+        except (TypeError, ValueError):
+            pass
+        cleaned = "".join(ch for ch in text if ch.isdigit() or ch == "." or ch == "-")
+        if not cleaned:
+            return "$0.00"
+        try:
+            return f"${float(cleaned):,.2f}"
+        except (TypeError, ValueError):
+            return f"${text}"
+
+    lease_obj = lease
+    property_obj = getattr(getattr(lease_obj, "unit", None), "property", None)
+    unit = getattr(lease_obj, "unit", None)
+    organization = getattr(lease_obj, "organization", None)
+    tenant = getattr(lease_obj, "tenant", None)
+    landlord_owner = getattr(organization, "owner", None) if organization else None
+
+    property_name = _safe_text(
+        base_context.get("property_name"),
+        default=_safe_text(getattr(property_obj, "name", ""), default="N/A"),
+    )
+
+    property_address = _safe_text(base_context.get("property_address"))
+    if property_address == "N/A":
+        address_parts = [
+            _safe_text(getattr(property_obj, "street_address", ""), default=""),
+            _safe_text(getattr(property_obj, "city", ""), default=""),
+            _safe_text(getattr(property_obj, "state", ""), default=""),
+            _safe_text(getattr(property_obj, "zip_code", ""), default=""),
+        ]
+        property_address = ", ".join(part for part in address_parts if part)
+        if not property_address:
+            property_address = _safe_text(getattr(property_obj, "address", ""), default="N/A")
+
+    tenant_name = _safe_text(base_context.get("tenant_name"))
+    if tenant_name == "N/A":
+        tenant_name = _safe_text(f"{getattr(tenant, 'first_name', '')} {getattr(tenant, 'last_name', '')}", default="N/A")
+
+    landlord_name = _safe_text(base_context.get("landlord_name"))
+    if landlord_name == "N/A":
+        landlord_name = _safe_text(getattr(organization, "name", ""), default="Property Management")
+
+    context = {
+        "today_date": _safe_text(
+            base_context.get("today_date"),
+            default=timezone.now().strftime("%B %d, %Y"),
+        ),
+        "landlord_name": landlord_name,
+        "landlord_address": _safe_text(
+            base_context.get("landlord_address"),
+            default=_safe_text(getattr(landlord_owner, "address", ""), default="N/A"),
+        ),
+        "tenant_name": tenant_name,
+        "tenant_email": _safe_text(
+            base_context.get("tenant_email"),
+            default=_safe_text(getattr(tenant, "email", ""), default="N/A"),
+        ),
+        "property_address": property_address,
+        "property_name": property_name,
+        "unit_number": _safe_text(
+            base_context.get("unit_number"),
+            default=_safe_text(getattr(unit, "unit_number", ""), default="N/A"),
+        ),
+        "start_date": _format_date(
+            base_context.get("start_date")
+            if base_context.get("start_date")
+            else getattr(lease_obj, "start_date", None)
+        ),
+        "end_date": _format_date(
+            base_context.get("end_date")
+            if base_context.get("end_date")
+            else getattr(lease_obj, "end_date", None)
+        ),
+        "monthly_rent": _format_currency(
+            base_context.get("monthly_rent", getattr(lease_obj, "monthly_rent", None))
+        ),
+        "security_deposit": _format_currency(
+            base_context.get("security_deposit", getattr(lease_obj, "security_deposit", None))
+        ),
+        "lease_id": _safe_text(
+            base_context.get("lease_id"),
+            default=str(getattr(lease_obj, "id", "")),
+        ),
+    }
+
+    for key, default in [
+        ("landlord_address", "N/A"),
+        ("tenant_name", "N/A"),
+        ("tenant_email", "N/A"),
+        ("property_address", "N/A"),
+        ("property_name", "N/A"),
+        ("unit_number", "N/A"),
+        ("start_date", "Not set"),
+        ("end_date", "Not set"),
+        ("monthly_rent", "$0.00"),
+        ("security_deposit", "$0.00"),
+        ("lease_id", ""),
+        ("today_date", timezone.now().strftime("%B %d, %Y")),
+        ("landlord_name", "Property Management"),
+    ]:
+        if not context.get(key):
+            context[key] = default
+
+    return context
+
+
+def _generate_default_lease_html(lease):
+    """Generate a full default residential lease agreement as HTML."""
+    ctx = _get_lease_context(lease)
+
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Lease Agreement</title>
+    <style>
+        body {{
+            font-family: Georgia, "Times New Roman", serif;
+            margin: 0;
+            padding: 40px;
+            color: #1a1a1a;
+            line-height: 1.7;
+        }}
+        .container {{ max-width: 900px; margin: 0 auto; }}
+        .header {{
+            text-align: center;
+            margin-bottom: 40px;
+            border-bottom: 2px solid #1f2937;
+            padding-bottom: 16px;
+        }}
+        .header h1 {{
+            margin: 0;
+            font-size: 28px;
+            letter-spacing: 1.5px;
+            text-transform: uppercase;
+        }}
+        .header p {{ margin: 5px 0 0 0; color: #4b5563; font-size: 14px; }}
+        .party-box {{
+            display: flex;
+            gap: 24px;
+            margin-bottom: 28px;
+        }}
+        .party-card {{
+            flex: 1;
+            background: #f8fafc;
+            border-left: 3px solid #111827;
+            padding: 14px;
+        }}
+        .party-card p {{ margin: 4px 0; font-size: 14px; }}
+        .party-card strong {{ display: block; margin-bottom: 4px; }}
+        .section {{ margin-top: 28px; }}
+        .section h2 {{
+            font-size: 17px;
+            border-bottom: 1px solid #cbd5e1;
+            padding-bottom: 6px;
+            margin-bottom: 10px;
+        }}
+        .section p {{ font-size: 14px; margin: 10px 0; }}
+        .signatures {{
+            margin-top: 48px;
+            padding-top: 24px;
+            border-top: 2px solid #111827;
+        }}
+        .signatures h2 {{ font-size: 17px; margin-bottom: 20px; }}
+        .signature-grid {{ display: flex; gap: 44px; }}
+        .signature-box {{ flex: 1; }}
+        .line {{
+            border-bottom: 1px solid #94a3b8;
+            min-height: 30px;
+            margin-bottom: 6px;
+            padding-bottom: 6px;
+        }}
+        .line p {{ margin: 0; color: #4b5563; font-size: 13px; }}
+        .footnote {{
+            text-align: center;
+            font-size: 11px;
+            color: #9ca3af;
+            margin-top: 40px;
+        }}
+    </style>
+</head>
+<body>
+    <div class="container">
+
+        <div class="header">
+            <h1>Residential Lease Agreement</h1>
+            <p>State of Tennessee</p>
+        </div>
+
+        <p class="title-note">
+            This Residential Lease Agreement (&ldquo;Agreement&rdquo;) is entered into as of
+            <strong>{ctx['today_date']}</strong>, by and between:
+        </p>
+
+        <div class="party-box">
+            <div class="party-card">
+                <strong>LANDLORD</strong>
+                <p>{ctx['landlord_name']}</p>
+                <p style="color:#6b7280; font-size:13px;">{ctx['landlord_address']}</p>
+            </div>
+            <div class="party-card">
+                <strong>TENANT</strong>
+                <p>{ctx['tenant_name']}</p>
+                <p style="color:#6b7280; font-size:13px;">{ctx['tenant_email']}</p>
+            </div>
+        </div>
+
+        <div class="section">
+            <h2>1. Premises</h2>
+            <p>
+                Landlord hereby leases to Tenant the property located at
+                <strong>{ctx['property_address']}, Unit {ctx['unit_number']}</strong>
+                (&ldquo;{ctx['property_name']}&rdquo;), hereinafter referred to as the
+                &ldquo;Premises,&rdquo; for use as a private residential dwelling only.
+            </p>
+        </div>
+
+        <div class="section">
+            <h2>2. Term</h2>
+            <p>
+                The lease term shall commence on <strong>{ctx['start_date']}</strong> and shall
+                terminate on <strong>{ctx['end_date']}</strong>, unless renewed or terminated
+                earlier in accordance with the terms of this Agreement or applicable law.
+            </p>
+        </div>
+
+        <div class="section">
+            <h2>3. Rent</h2>
+            <p>
+                Tenant agrees to pay Landlord a monthly rent of <strong>{ctx['monthly_rent']}</strong>,
+                due on the first (1st) day of each calendar month. Rent shall be payable via the methods
+                designated by Landlord, including online payment through the tenant portal. If rent is not
+                received by the fifth (5th) day of the month, a late fee of five percent (5%) of the
+                monthly rent amount shall be assessed.
+            </p>
+        </div>
+
+        <div class="section">
+            <h2>4. Security Deposit</h2>
+            <p>
+                Upon execution of this Agreement, Tenant shall pay a security deposit of
+                <strong>{ctx['security_deposit']}</strong>. The security deposit shall be held by
+                Landlord and returned to Tenant within thirty (30) days of the termination of this
+                Agreement and Tenant&rsquo;s vacating of the Premises, less any deductions for unpaid
+                rent, damages beyond normal wear and tear, or other charges as permitted by Tennessee
+                law (Tenn. Code Ann. &sect; 66-28-301).
+            </p>
+        </div>
+
+        <div class="section">
+            <h2>5. Utilities</h2>
+            <p>
+                Tenant shall be responsible for the payment of all utilities and services to the
+                Premises, including but not limited to electricity, gas, water, sewer, trash
+                collection, internet, and cable, unless otherwise agreed in writing.
+            </p>
+        </div>
+
+        <div class="section">
+            <h2>6. Use of Premises</h2>
+            <p>
+                The Premises shall be used exclusively as a private residence for Tenant and
+                authorized occupants. Tenant shall not use the Premises for any unlawful purpose
+                and shall comply with all applicable laws, ordinances, and homeowners&rsquo;
+                association rules. Tenant shall not disturb the peace and quiet enjoyment of
+                other residents.
+            </p>
+        </div>
+
+        <div class="section">
+            <h2>7. Maintenance and Repairs</h2>
+            <p>
+                Tenant shall maintain the Premises in a clean and habitable condition and shall
+                promptly notify Landlord of any maintenance issues or needed repairs. Tenant shall
+                be responsible for repairs necessitated by the negligence or misuse by Tenant or
+                Tenant&rsquo;s guests. Landlord shall be responsible for maintaining the structural
+                components, plumbing, electrical, heating, and cooling systems in good working
+                order, in accordance with Tennessee law.
+            </p>
+        </div>
+
+        <div class="section">
+            <h2>8. Entry by Landlord</h2>
+            <p>
+                Landlord or Landlord&rsquo;s agents may enter the Premises for inspection,
+                maintenance, repairs, or to show the Premises to prospective tenants or purchasers,
+                provided Landlord gives Tenant at least twenty-four (24) hours&rsquo; written or
+                electronic notice, except in cases of emergency.
+            </p>
+        </div>
+
+        <div class="section">
+            <h2>9. Alterations</h2>
+            <p>
+                Tenant shall not make any alterations, additions, or improvements to the Premises
+                without the prior written consent of Landlord. Any approved alterations shall become
+                the property of Landlord upon termination of this Agreement, unless otherwise agreed
+                in writing.
+            </p>
+        </div>
+
+        <div class="section">
+            <h2>10. Insurance</h2>
+            <p>
+                Landlord&rsquo;s insurance does not cover Tenant&rsquo;s personal property. Tenant
+                is strongly encouraged to obtain renter&rsquo;s insurance to protect personal
+                belongings against loss, theft, fire, or other covered events.
+            </p>
+        </div>
+
+        <div class="section">
+            <h2>11. Termination and Renewal</h2>
+            <p>
+                Either party may terminate this Agreement at the end of the lease term by providing
+                at least thirty (30) days&rsquo; written notice prior to the expiration date. If
+                neither party provides notice, this Agreement shall automatically convert to a
+                month-to-month tenancy under the same terms and conditions, terminable by either
+                party with thirty (30) days&rsquo; written notice.
+            </p>
+        </div>
+
+        <div class="section">
+            <h2>12. Default and Remedies</h2>
+            <p>
+                If Tenant fails to pay rent or otherwise breaches any term of this Agreement,
+                Landlord may pursue all remedies available under Tennessee law, including but not
+                limited to serving a fourteen (14) day notice to pay or vacate (Tenn. Code Ann.
+                &sect; 66-28-505). Landlord&rsquo;s acceptance of partial payment shall not waive
+                Landlord&rsquo;s right to pursue the full amount owed or to proceed with eviction.
+            </p>
+        </div>
+
+        <div class="section">
+            <h2>13. Governing Law</h2>
+            <p>
+                This Agreement shall be governed by and construed in accordance with the laws of
+                the State of Tennessee. The Tennessee Uniform Residential Landlord and Tenant Act
+                (Tenn. Code Ann. &sect; 66-28-101 et seq.) shall apply to this Agreement.
+            </p>
+        </div>
+
+        <div class="section">
+            <h2>14. Entire Agreement</h2>
+            <p>
+                This Agreement constitutes the entire agreement between the parties and supersedes
+                all prior negotiations, representations, or agreements relating to the subject
+                matter hereof. This Agreement may be amended only by a written instrument signed
+                by both parties.
+            </p>
+        </div>
+
+        <div class="signatures">
+            <h2>Signatures</h2>
+            <div class="signature-grid">
+                <div class="signature-box">
+                    <div class="line">
+                        <p><strong>Landlord:</strong></p>
+                    </div>
+                    <p style="font-size:13px; color:#6b7280;">Name: {ctx['landlord_name']}</p>
+                    <p style="font-size:13px; color:#6b7280;">Date: ___________________</p>
+                </div>
+                <div class="signature-box">
+                    <div class="line">
+                        <p><strong>Tenant:</strong></p>
+                    </div>
+                    <p style="font-size:13px; color:#6b7280;">Name: {ctx['tenant_name']}</p>
+                    <p style="font-size:13px; color:#6b7280;">Date: ___________________</p>
+                </div>
+            </div>
+        </div>
+
+        <p class="footnote">
+            Lease ID: {ctx['lease_id']} &middot; Generated on {ctx['today_date']}
+        </p>
+
+    </div>
+</body>
+</html>"""
+
 def _build_lease_pdf(lease):
     property_obj = lease.unit.property if lease.unit else None
     property_name = _safe_text(property_obj.name if property_obj else "", "Selected property")
@@ -531,7 +1119,23 @@ def _build_lease_pdf(lease):
 
 
 def generate_lease_document(lease):
-    return _build_lease_pdf(lease)
+    def _has_meaningful_rendered_content(content):
+        if not content:
+            return False
+        stripped = re.sub(r"<[^>]+>", "", content or "")
+        stripped = html_unescape(stripped)
+        stripped = re.sub(r"\s+", " ", stripped or "").strip()
+        return len(stripped) >= 50
+
+    template = _find_lease_template(getattr(lease, "organization", None))
+    context = _build_lease_context(lease)
+
+    if template and template.content:
+        rendered = render_document_template_content(template.content, context)
+        if _has_meaningful_rendered_content(rendered):
+            return _normalize_html_document_content(rendered)
+
+    return _generate_default_lease_html(lease)
 
 
 _PLACEHOLDER_PATTERN = re.compile(r"{{\s*([a-zA-Z0-9_]+)\s*}}")

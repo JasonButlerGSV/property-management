@@ -477,12 +477,14 @@ class Lease(models.Model):
     SIGNATURE_DRAFT = "draft"
     SIGNATURE_SENT = "sent"
     SIGNATURE_VIEWED = "viewed"
+    SIGNATURE_TENANT_SIGNED = "tenant_signed"
     SIGNATURE_SIGNED = "signed"
     SIGNATURE_DECLINED = "declined"
     SIGNATURE_STATUS_CHOICES = [
         (SIGNATURE_DRAFT, "Draft"),
         (SIGNATURE_SENT, "Sent"),
         (SIGNATURE_VIEWED, "Viewed"),
+        (SIGNATURE_TENANT_SIGNED, "Tenant Signed"),
         (SIGNATURE_SIGNED, "Signed"),
         (SIGNATURE_DECLINED, "Declined"),
     ]

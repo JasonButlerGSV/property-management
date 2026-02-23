@@ -3369,7 +3369,13 @@ class PropertyPhotoViewSet(viewsets.ModelViewSet):
 
 
 class LeaseViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
-    queryset = Lease.objects.all()
+    queryset = Lease.objects.select_related(
+        "tenant",
+        "unit",
+        "unit__property",
+        "organization",
+        "lease_document",
+    ).all()
     serializer_class = LeaseSerializer
 
     def get_permissions(self):
@@ -3501,39 +3507,61 @@ class LeaseViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
         if lease.lease_document and lease.lease_document.file:
             try:
                 lease.lease_document.file.seek(0)
-                content = lease.lease_document.file.read().decode("utf-8", errors="ignore")
+                content = LeaseViewSet._document_content_to_text(lease.lease_document.file.read())
             except Exception:
                 content = ""
         if not content:
-            content = generate_lease_document(lease)
+            content = LeaseViewSet._document_content_to_text(generate_lease_document(lease))
         return content
+
+    @staticmethod
+    def _document_content_to_text(content):
+        if content is None:
+            return ""
+        if isinstance(content, (bytes, bytearray)):
+            raw_content = bytes(content)
+            if raw_content.startswith(b"%PDF-"):
+                return "<p>This lease was generated as a PDF document. Please use the Download/Print option to view the full lease.</p>"
+            try:
+                return raw_content.decode("utf-8")
+            except UnicodeDecodeError:
+                return raw_content.decode("cp1252", errors="replace")
+        return str(content)
+
+    @staticmethod
+    def _document_storage_payload(content):
+        if isinstance(content, (bytes, bytearray)):
+            return bytes(content), ".pdf", "pdf"
+        normalized_content = LeaseViewSet._document_content_to_text(content)
+        return normalized_content.encode("utf-8"), ".html", "html"
 
     @action(detail=True, methods=["post"], url_path="generate-document")
     def generate_document(self, request, pk=None):
         lease = self._resolve_lease()
-        content = generate_lease_document(lease)
+        raw_content = generate_lease_document(lease)
         # Normalize to str — template may return bytes in various encodings
-        if isinstance(content, bytes):
-            try:
-                content = content.decode("utf-8")
-            except UnicodeDecodeError:
-                content = content.decode("cp1252", errors="replace")
+        content = LeaseViewSet._document_content_to_text(raw_content)
+        if not isinstance(content, str):
+            content = str(content or "")
+        document_bytes = content.encode("utf-8")
+        file_ext = ".html"
+        file_type = "html"
 
         if lease.lease_document_id:
             document = lease.lease_document
             document.file.save(
-                f"lease_{lease.id}.html",
-                ContentFile(content.encode("utf-8")),
+                f"lease_{lease.id}{file_ext}",
+                ContentFile(document_bytes),
                 save=True,
             )
             document.name = f"Lease Agreement - Lease {lease.id}"
-            document.file_size = len(content.encode("utf-8"))
-            document.file_type = "html"
+            document.file_size = len(document_bytes)
+            document.file_type = file_type
             document.save(update_fields=["name", "file_size", "file_type", "updated_at"])
         else:
             document = Document.objects.create(
                 name=f"Lease Agreement - Lease {lease.id}",
-                file=ContentFile(content.encode("utf-8"), name=f"lease_{lease.id}.html"),
+                file=ContentFile(document_bytes, name=f"lease_{lease.id}{file_ext}"),
                 organization=lease.organization,
                 document_type=Document.TYPE_LEASE_AGREEMENT,
                 uploaded_by=request.user,
@@ -3542,8 +3570,8 @@ class LeaseViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
                 tenant=lease.tenant,
                 lease=lease,
                 description=f"Generated lease agreement for tenant {lease.tenant}",
-                file_size=len(content.encode("utf-8")),
-                file_type="html",
+                file_size=len(document_bytes),
+                file_type=file_type,
             )
             lease.lease_document = document
 
@@ -3865,14 +3893,33 @@ class LeaseSigningPublicView(APIView):
     permission_classes = [AllowAny]
 
     @staticmethod
+    def _normalize_lease_content(content):
+        if content is None:
+            return ""
+        if isinstance(content, (bytes, bytearray)):
+            raw_content = bytes(content)
+            if raw_content.startswith(b"%PDF-"):
+                return (
+                    "<p>This lease was generated as a PDF document. Please download or print to review the full lease terms.</p>"
+                )
+            try:
+                return raw_content.decode("utf-8")
+            except UnicodeDecodeError:
+                return raw_content.decode("cp1252", errors="replace")
+        return content
+
+    @staticmethod
     def _lease_content(lease):
         if lease.lease_document and lease.lease_document.file:
             try:
                 lease.lease_document.file.seek(0)
-                return lease.lease_document.file.read().decode("utf-8", errors="ignore")
+                content = lease.lease_document.file.read()
+                if isinstance(content, (bytes, bytearray)) and bytes(content).startswith(b"%PDF-"):
+                    return LeaseSigningPublicView._normalize_lease_content(generate_lease_document(lease))
+                return LeaseSigningPublicView._normalize_lease_content(content)
             except Exception:
-                return generate_lease_document(lease)
-        return generate_lease_document(lease)
+                pass
+        return LeaseSigningPublicView._normalize_lease_content(generate_lease_document(lease))
 
     @staticmethod
     def _build_payload(lease, content):
@@ -3887,6 +3934,34 @@ class LeaseSigningPublicView(APIView):
                 address_parts.append(
                     f"{property_obj.city}, {property_obj.state} {property_obj.zip_code}".strip()
                 )
+        document_url = ""
+        document_file_type = None
+        document_name = ""
+        try:
+            document = lease.lease_document
+            if document and document.file:
+                try:
+                    document_url = document.file.url
+                except Exception:
+                    document_url = ""
+                document_file_type = document.file_type
+                document_name = document.file.name.rsplit("/", 1)[-1]
+        except Exception:
+            pass
+
+        if (
+            (not document_file_type or document_file_type == "pdf")
+            and isinstance(content, str)
+            and content.strip()
+            and (content.lstrip().startswith("<") or content.lstrip().startswith("This lease"))
+        ):
+            document_file_type = "html"
+        elif (
+            (not document_file_type or document_file_type == "pdf")
+            and isinstance(content, (bytes, bytearray))
+            and bytes(content).lstrip().startswith(b"<")
+        ):
+            document_file_type = "html"
 
         return {
             "id": lease.id,
@@ -3904,6 +3979,10 @@ class LeaseSigningPublicView(APIView):
             "unit_number": lease.unit.unit_number if lease.unit else "",
             "landlord_name": lease.organization.name if lease.organization else "Property Management",
             "tenant_name": f"{lease.tenant.first_name} {lease.tenant.last_name}".strip() if lease.tenant else "",
+            "document_url": document_url,
+            "lease_document_url": document_url,
+            "document_file_type": document_file_type,
+            "document_name": document_name,
             "content": content,
             "signing_token": lease.signing_token,
             "updated_at": lease.updated_at,
@@ -3911,7 +3990,7 @@ class LeaseSigningPublicView(APIView):
 
     def get(self, request, token):
         lease = (
-            Lease.objects.select_related("tenant", "unit__property", "application")
+            Lease.objects.select_related("tenant", "unit__property", "application", "lease_document", "organization")
             .filter(signing_token=token)
             .first()
         )
@@ -3923,7 +4002,7 @@ class LeaseSigningPublicView(APIView):
 
     def post(self, request, token):
         lease = (
-            Lease.objects.select_related("tenant", "unit")
+            Lease.objects.select_related("tenant", "unit__property", "application", "lease_document", "organization")
             .filter(signing_token=token)
             .first()
         )
@@ -3940,11 +4019,11 @@ class LeaseSigningPublicView(APIView):
             return Response({"agreed": "agreed must be a boolean."}, status=status.HTTP_400_BAD_REQUEST)
 
         if lease.signature_status == Lease.SIGNATURE_SIGNED:
+            payload = self._build_payload(lease, self._lease_content(lease))
             return Response(
                 {
                     "detail": "This lease has already been signed.",
-                    "lease": LeaseSerializer(lease).data,
-                    "content": self._lease_content(lease),
+                    **payload,
                 },
                 status=status.HTTP_200_OK,
             )
@@ -3957,7 +4036,10 @@ class LeaseSigningPublicView(APIView):
         if agreed:
             lease.tenant_signature = signature
             lease.tenant_signed_date = timezone.now()
-            lease.signature_status = Lease.SIGNATURE_SIGNED if lease.landlord_signature else Lease.SIGNATURE_VIEWED
+            if lease.landlord_signature and lease.signature_status != Lease.SIGNATURE_DECLINED:
+                lease.signature_status = Lease.SIGNATURE_SIGNED
+            else:
+                lease.signature_status = Lease.SIGNATURE_TENANT_SIGNED
         else:
             lease.signature_status = Lease.SIGNATURE_DECLINED
             lease.tenant_signature = signature
@@ -4009,14 +4091,75 @@ class LeaseSigningPublicView(APIView):
                 send_lease_welcome_email(tenant=lease.tenant, lease=lease)
         except Exception:
             logger.exception("Failed to send lease welcome email for lease=%s", lease.id)
-        return Response(
-            {
-                "detail": "Tenant signature recorded.",
-                "lease": LeaseSerializer(lease).data,
-                "content": self._lease_content(lease),
-            },
-            status=status.HTTP_200_OK,
+        payload = self._build_payload(lease, self._lease_content(lease))
+        payload["detail"] = "Tenant signature recorded."
+        return Response(payload, status=status.HTTP_200_OK)
+
+
+class LeaseSigningPublicDocumentView(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request, token):
+        lease = (
+            Lease.objects.select_related("tenant", "unit__property", "lease_document", "organization")
+            .filter(signing_token=token)
+            .first()
         )
+        if not lease:
+            return Response({"detail": "Lease signing link not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        document = lease.lease_document
+        if not document or not document.file:
+            return Response({"detail": "No document available."}, status=status.HTTP_404_NOT_FOUND)
+
+        file_name = document.file.name.rsplit("/", 1)[-1]
+        try:
+            document.file.seek(0)
+            document_file_content = document.file.read()
+        except Exception:
+            return Response({"detail": "No document available."}, status=status.HTTP_404_NOT_FOUND)
+        finally:
+            try:
+                document.file.close()
+            except Exception:
+                pass
+
+        raw_content = bytes(document_file_content) if isinstance(document_file_content, (bytes, bytearray)) else b""
+        is_pdf_data = raw_content.startswith(b"%PDF-")
+        normalized_content = LeaseSigningPublicView._normalize_lease_content(document_file_content)
+        normalized_trimmed = normalized_content.strip().lower() if isinstance(normalized_content, str) else ""
+        is_html_like = normalized_trimmed.startswith("<!doctype") or normalized_trimmed.startswith("<html")
+
+        if is_pdf_data and (document.file_type == "pdf" or not is_html_like) and (not file_name or file_name.lower().endswith(".pdf")):
+            document_file = document.file.open("rb")
+            response = FileResponse(document_file, as_attachment=False)
+            response["Content-Disposition"] = f'inline; filename="{file_name or f"lease_{lease.id}.pdf"}"'
+            response["Content-Type"] = "application/pdf"
+            return response
+
+        html_content = normalized_content
+        if not html_content or (document.file_type != "html" and not is_html_like):
+            html_content = LeaseSigningPublicView._normalize_lease_content(generate_lease_document(lease))
+        if not html_content:
+            return Response({"detail": "No document available."}, status=status.HTTP_404_NOT_FOUND)
+
+        if not isinstance(html_content, str):
+            html_content = str(html_content or "")
+
+        html_trimmed = html_content.strip()
+        if html_trimmed:
+            lower_content = html_trimmed.lower()
+            if not lower_content.startswith("<!doctype") and not lower_content.startswith("<html"):
+                html_content = (
+                    "<!DOCTYPE html>\n"
+                    "<html><head><meta charset=\"UTF-8\"><title>Lease Agreement</title></head>"
+                    f"<body>{html_content}</body></html>"
+                )
+
+        download_filename = f"lease_{lease.id}.html"
+        response = HttpResponse(html_content, content_type="text/html; charset=UTF-8")
+        response["Content-Disposition"] = f'inline; filename="{download_filename}"'
+        return response
 
 
 
@@ -9357,24 +9500,24 @@ class BulkLeaseActionView(APIView):
         return normalized
 
     def _generate_document(self, lease, user):
-        content = generate_lease_document(lease)
-        encoded = content.encode("utf-8")
+        raw_content = generate_lease_document(lease)
+        encoded, file_ext, file_type = LeaseViewSet._document_storage_payload(raw_content)
 
         if lease.lease_document_id:
             document = lease.lease_document
             document.file.save(
-                f"lease_{lease.id}.html",
+                f"lease_{lease.id}{file_ext}",
                 ContentFile(encoded),
                 save=True,
             )
             document.name = f"Lease Agreement - Lease {lease.id}"
             document.file_size = len(encoded)
-            document.file_type = "html"
+            document.file_type = file_type
             document.save(update_fields=["name", "file_size", "file_type", "updated_at"])
         else:
             document = Document.objects.create(
                 name=f"Lease Agreement - Lease {lease.id}",
-                file=ContentFile(encoded, name=f"lease_{lease.id}.html"),
+                file=ContentFile(encoded, name=f"lease_{lease.id}{file_ext}"),
                 organization=lease.organization,
                 document_type=Document.TYPE_LEASE_AGREEMENT,
                 uploaded_by=user,
@@ -9388,7 +9531,7 @@ class BulkLeaseActionView(APIView):
                     else "Generated lease agreement"
                 ),
                 file_size=len(encoded),
-                file_type="html",
+                file_type=file_type,
             )
             lease.lease_document = document
 
