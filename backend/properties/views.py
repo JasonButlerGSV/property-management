@@ -3700,11 +3700,14 @@ class LeaseViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
                 {"detail": "Signature is required."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        if lease.signature_status != Lease.SIGNATURE_TENANT_SIGNED:
+        if not lease.tenant_signature:
             return Response(
                 {"detail": "Tenant must sign first."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+
+        if lease.signature_status != Lease.SIGNATURE_TENANT_SIGNED:
+            lease.signature_status = Lease.SIGNATURE_TENANT_SIGNED
 
         lease.landlord_signature = signature
         lease.landlord_signed_date = timezone.now()
