@@ -39,6 +39,18 @@ import {
 import { useUser } from "../services/userContext";
 import PageHeader from "../components/PageHeader";
 
+const ONYX_BLACK = "#111118";
+const ONYX_BLACK_HOVER = "#2a2a35";
+const onyxAlpha = (alpha) => `rgba(17,17,24,${alpha})`;
+
+const neutralInputSx = {
+  "& .MuiOutlinedInput-root": {
+    "&.Mui-focused .MuiOutlinedInput-notchedOutline": { borderColor: "#6B6B80" },
+    "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: "#6B6B80" },
+  },
+  "& .MuiInputLabel-root.Mui-focused": { color: "#6B6B80" },
+};
+
 const toTimeAgo = (value) => {
   if (!value) {
     return "";
@@ -83,16 +95,16 @@ const getInitials = (name) =>
     .toUpperCase()
     .slice(0, 2);
 
-const getAvatarColor = (name, isFS = false) => {
+const getAvatarColor = (name) => {
   const colors = [
-    isFS ? "#14B8A6" : "#7C5CFC",
+    "#6B6B80",
     "#3b82f6",
     "#059669",
     "#d97706",
     "#dc2626",
-    isFS ? "#2DD4BF" : "#8b5cf6",
     "#06b6d4",
     "#ec4899",
+    "#8b5cf6",
   ];
   let hash = 0;
   for (let i = 0; i < name.length; i++) {
@@ -202,13 +214,9 @@ const getThreadPropertyUnit = (thread) => {
 };
 
 function Messages() {
-  const { user, isFS } = useUser();
+  const { user } = useUser();
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
-  const primaryActionColor = isFS ? "#14B8A6" : "#7C5CFC";
-  const primaryActionHoverColor = isFS ? "#0D9488" : "#6b52e5";
-  const primaryActionAlpha = (alpha) =>
-    isFS ? `rgba(20,184,166,${alpha})` : `rgba(124,92,252,${alpha})`;
   const [inbox, setInbox] = useState([]);
   const [sent, setSent] = useState([]);
   const [recipients, setRecipients] = useState({ users: [], tenants: [] });
@@ -602,11 +610,13 @@ function Messages() {
                 variant="outlined"
                 onClick={() => setComposeOpen(true)}
                 sx={{
-                  borderColor: primaryActionColor,
-                  color: primaryActionColor,
+                  borderColor: ONYX_BLACK,
+                  color: ONYX_BLACK,
+                  textTransform: "none",
                   "&:hover": {
-                    borderColor: "primary.main",
-                    color: "primary.main",
+                    borderColor: ONYX_BLACK_HOVER,
+                    color: ONYX_BLACK_HOVER,
+                    bgcolor: "transparent",
                   },
                 }}
               >
@@ -630,6 +640,7 @@ function Messages() {
                 sx={{
                   width: "100%",
                   mb: 1,
+                  ...neutralInputSx,
                 }}
               />
             </Box>
@@ -648,30 +659,30 @@ function Messages() {
                 { label: "Sent", value: "sent" },
               ].map((tab) => {
                 const active = filterTab === tab.value;
-                return (
-                  <Chip
-                    key={tab.value}
-                    label={tab.label}
-                    size="small"
-                    onClick={() => setFilterTab(tab.value)}
-                    sx={{
-                      cursor: "pointer",
-                      borderRadius: "999px",
-                      borderColor: active ? primaryActionColor : "divider",
-                      color: active ? primaryActionColor : "text.secondary",
-                      backgroundColor: active ? primaryActionAlpha(0.12) : "transparent",
-                      textDecoration: active ? "underline" : "none",
-                      textDecorationThickness: active ? "2px" : "auto",
-                      textUnderlineOffset: active ? "4px" : "0px",
-                      "&:hover": {
-                        backgroundColor: active
-                          ? primaryActionAlpha(0.16)
-                          : (theme) =>
-                              theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
-                      },
-                    }}
-                  />
-                );
+                  return (
+                    <Chip
+                      key={tab.value}
+                      label={tab.label}
+                      size="small"
+                      onClick={() => setFilterTab(tab.value)}
+                      sx={{
+                        cursor: "pointer",
+                        borderRadius: "999px",
+                        border: "1px solid",
+                        borderColor: active ? ONYX_BLACK : "divider",
+                        color: active ? ONYX_BLACK : "text.secondary",
+                        backgroundColor: active ? onyxAlpha(0.06) : "transparent",
+                        fontWeight: active ? 600 : 400,
+                        fontSize: "0.75rem",
+                        "&:hover": {
+                          backgroundColor: active
+                            ? onyxAlpha(0.1)
+                            : (theme) =>
+                                theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
+                        },
+                      }}
+                    />
+                  );
               })}
             </Box>
             <Box
@@ -701,10 +712,10 @@ function Messages() {
                       borderBottom: "1px solid",
                       borderColor: "divider",
                       backgroundColor: isActive
-                        ? primaryActionAlpha(0.1)
+                        ? onyxAlpha(0.06)
                         : "transparent",
                       borderLeft: isActive
-                        ? `3px solid ${primaryActionColor}`
+                        ? `3px solid ${ONYX_BLACK}`
                         : "3px solid transparent",
                       position: "relative",
                       "&:hover": {
@@ -724,7 +735,7 @@ function Messages() {
                         width: 36,
                         height: 36,
                         borderRadius: "50%",
-                        backgroundColor: getAvatarColor(thread.counterpart.name, isFS),
+                        backgroundColor: getAvatarColor(thread.counterpart.name),
                         color: "common.white",
                         display: "flex",
                         alignItems: "center",
@@ -764,7 +775,7 @@ function Messages() {
                           {thread.unreadCount > 0 ? (
                             <Box
                               sx={{
-                                backgroundColor: primaryActionColor,
+                                backgroundColor: ONYX_BLACK,
                                 color: "common.white",
                                 fontSize: "0.65rem",
                                 fontWeight: 700,
@@ -858,7 +869,7 @@ function Messages() {
                         height: 34,
                         fontSize: 13,
                         fontWeight: 700,
-                        bgcolor: getAvatarColor(selectedThread.counterpart.name, isFS),
+                        bgcolor: getAvatarColor(selectedThread.counterpart.name),
                       }}
                     >
                       {getInitials(selectedThread.counterpart.name)}
@@ -950,7 +961,7 @@ function Messages() {
                                   width: 28,
                                   height: 28,
                                   borderRadius: "50%",
-                                  backgroundColor: getAvatarColor(senderName, isFS),
+                                  backgroundColor: getAvatarColor(senderName),
                                   color: "common.white",
                                   display: "flex",
                                   alignItems: "center",
@@ -973,7 +984,7 @@ function Messages() {
                                   ? "16px 4px 16px 16px"
                                   : "4px 16px 16px 16px",
                                 backgroundColor: mine
-                                  ? primaryActionColor
+                                  ? ONYX_BLACK
                                   : (theme) =>
                                       theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
                                 color: mine ? "common.white" : "text.primary",
@@ -1090,6 +1101,7 @@ function Messages() {
                           handleReply();
                         }
                       }}
+                      sx={neutralInputSx}
                     />
                     <Tooltip title="Attachment support coming soon">
                       <span>
@@ -1108,10 +1120,10 @@ function Messages() {
                         px: 1.2,
                         py: 0.8,
                         borderRadius: "10px",
-                        bgcolor: primaryActionColor,
+                        bgcolor: ONYX_BLACK,
                         color: "common.white",
                         "&:hover": {
-                          bgcolor: primaryActionHoverColor,
+                          bgcolor: ONYX_BLACK_HOVER,
                         },
                         flexShrink: 0,
                       }}
@@ -1146,10 +1158,15 @@ function Messages() {
                   variant="outlined"
                   onClick={() => setComposeOpen(true)}
                 sx={{
-                    mt: 1,
-                    borderColor: primaryActionColor,
-                    color: primaryActionColor,
-                  }}
+                  mt: 1,
+                  borderColor: ONYX_BLACK,
+                  color: ONYX_BLACK,
+                  textTransform: "none",
+                  "&:hover": {
+                    borderColor: ONYX_BLACK_HOVER,
+                    bgcolor: "transparent",
+                  },
+                }}
                 >
                   Compose New Message
                 </Button>
@@ -1178,7 +1195,7 @@ function Messages() {
                 ? "1px solid"
                 : "1px solid",
             borderColor: "divider",
-            borderRadius: 2,
+            borderRadius: 3,
           },
         }}
       >
@@ -1224,7 +1241,12 @@ function Messages() {
                 );
               }}
               renderInput={(params) => (
-                <TextField {...params} label="To" placeholder="Search tenants..." />
+                <TextField
+                  {...params}
+                  label="To"
+                  placeholder="Search tenants..."
+                  sx={neutralInputSx}
+                />
               )}
             />
             <TextField
@@ -1236,6 +1258,7 @@ function Messages() {
                   subject: event.target.value,
                 }))
               }
+              sx={neutralInputSx}
             />
             <TextField
               multiline
@@ -1248,6 +1271,7 @@ function Messages() {
                   body: event.target.value,
                 }))
               }
+              sx={neutralInputSx}
             />
             <Box sx={{ display: "flex", justifyContent: "flex-end", gap: 1 }}>
               <Button
@@ -1255,7 +1279,7 @@ function Messages() {
                   setComposeOpen(false);
                   setComposeRecipient(null);
                 }}
-                sx={{ color: "text.secondary" }}
+                sx={{ color: "text.secondary", textTransform: "none" }}
               >
                 Cancel
               </Button>
@@ -1267,6 +1291,11 @@ function Messages() {
                   !composeValues.subject.trim() ||
                   !composeValues.body.trim()
                 }
+                sx={{
+                  bgcolor: ONYX_BLACK,
+                  textTransform: "none",
+                  "&:hover": { bgcolor: ONYX_BLACK_HOVER },
+                }}
               >
                 Send
               </Button>
@@ -1281,6 +1310,16 @@ function Messages() {
         onClose={closeThreadMenu}
         anchorOrigin={{ vertical: "top", horizontal: "right" }}
         transformOrigin={{ vertical: "top", horizontal: "right" }}
+        PaperProps={{
+          sx: {
+            borderRadius: 2,
+            border: "1px solid",
+            borderColor: "divider",
+            "& .MuiMenuItem-root": {
+              fontSize: "0.8125rem",
+            },
+          },
+        }}
       >
         <MenuItem
           onClick={markCurrentThreadAsRead}

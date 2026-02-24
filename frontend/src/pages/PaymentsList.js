@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+﻿import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link as RouterLink, useLocation, useNavigate } from "react-router-dom";
 import {
   Alert,
@@ -51,17 +51,36 @@ import {
   getLeases,
   getTenants,
   getTransactions,
+  downloadPaymentReceipt,
 } from "../services/api";
 import { useUser } from "../services/userContext";
-import KPIDashboard from "../components/KPIDashboard";
 import PageHeader from "../components/PageHeader";
 
-const STATUS_STYLES = {
-  completed: { backgroundColor: "rgba(76,175,80,0.16)", color: "#4caf50" },
-  pending: { backgroundColor: "rgba(255,152,0,0.16)", color: "#ff9800" },
-  processing: { backgroundColor: "rgba(255,152,0,0.16)", color: "#ff9800" },
-  failed: { backgroundColor: "rgba(244,67,54,0.16)", color: "#f44336" },
-  refunded: { backgroundColor: "rgba(158,158,158,0.16)", color: "#9e9e9e" },
+const ONYX_BLACK = "#111118";
+const ONYX_BLACK_HOVER = "#2a2a35";
+
+const neutralInputSx = {
+  "& .MuiOutlinedInput-root": {
+    "&.Mui-focused .MuiOutlinedInput-notchedOutline": { borderColor: "#6B6B80" },
+    "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: "#6B6B80" },
+  },
+  "& .MuiInputLabel-root.Mui-focused": { color: "#6B6B80" },
+};
+
+const neutralSelectProps = {
+  MenuProps: {
+    PaperProps: {
+      sx: {
+        "& .MuiMenuItem-root": {
+          fontSize: "0.8125rem",
+          "&.Mui-selected": {
+            backgroundColor: (t) =>
+              t.palette.mode === "dark" ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)",
+          },
+        },
+      },
+    },
+  },
 };
 
 const METHOD_OPTIONS = {
@@ -121,7 +140,19 @@ const DATE_PRESETS = [
   { value: "this_year", label: "This Year" },
 ];
 
-const AVATAR_COLORS = ["#7c5cfc", "#3b82f6", "#22c55e", "#eab308", "#ef4444", "#8b5cf6", "#06b6d4", "#ec4899"];
+const AVATAR_COLORS = ["#6B6B80", "#3b82f6", "#22c55e", "#eab308", "#ef4444", "#8b5cf6", "#06b6d4", "#ec4899"];
+
+const tableHeaderCellSx = {
+  backgroundColor: "transparent",
+  color: "text.secondary",
+  textTransform: "none",
+  letterSpacing: "0",
+  fontSize: "0.75rem",
+  fontWeight: 500,
+  borderBottom: "1px solid",
+  borderColor: "divider",
+  py: 1.2,
+};
 
 const parseList = (payload) => {
   const extracted = extractList(payload);
@@ -233,7 +264,38 @@ const statusLabel = (status) => {
   );
 };
 
-const statusStyle = (status) => STATUS_STYLES[normalize(status)] || STATUS_STYLES.processing;
+const buildStatusPill = (status) => {
+  const statusKey = normalize(status);
+  const config = {
+    completed: { color: "#16A34A", bg: "rgba(22,163,74,0.08)", label: "Completed" },
+    pending: { color: "#EA580C", bg: "rgba(234,88,12,0.08)", label: "Pending" },
+    processing: { color: "#EA580C", bg: "rgba(234,88,12,0.08)", label: "Processing" },
+    failed: { color: "#DC2626", bg: "rgba(220,38,38,0.08)", label: "Failed" },
+    refunded: { color: "#6B7280", bg: "rgba(107,114,128,0.08)", label: "Refunded" },
+  };
+  const c = config[statusKey] || {
+    color: "#6B7280",
+    bg: "rgba(107,114,128,0.08)",
+    label: statusLabel(status),
+  };
+  return (
+    <Box
+      sx={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 0.75,
+        px: 1,
+        py: 0.3,
+        borderRadius: 1,
+        backgroundColor: c.bg,
+        border: `1px solid ${c.color}18`,
+      }}
+    >
+      <Box sx={{ width: 6, height: 6, borderRadius: "50%", backgroundColor: c.color, flexShrink: 0 }} />
+      <Typography sx={{ fontSize: "0.72rem", fontWeight: 600, color: c.color }}>{c.label}</Typography>
+    </Box>
+  );
+};
 
 const getMethodMeta = (value) => METHOD_OPTIONS[normalize(value)] || { label: normalize(value).replace(/_/g, " "), icon: <Receipt fontSize="small" /> };
 
@@ -510,40 +572,6 @@ function PaymentsList() {
           completedPayments.length
         : 0,
     [completedPayments]
-  );
-
-  const statCards = useMemo(
-    () => [
-      {
-        label: "Total Collected",
-        value: formatMoney(totalCollected),
-        icon: <AttachMoney sx={{ fontSize: 18, color: "text.secondary" }} />,
-      },
-      {
-        label: "This Month",
-        value: formatMoney(thisMonthCollected),
-        color: "#4caf50",
-        icon: <AttachMoney sx={{ fontSize: 18, color: "text.secondary" }} />,
-      },
-      {
-        label: "Pending",
-        value: String(pendingCount),
-        color: "#ff9800",
-        icon: <Search sx={{ fontSize: 18, color: "text.secondary" }} />,
-      },
-      {
-        label: "Failed",
-        value: String(failedCount),
-        color: "#f44336",
-        icon: <Close sx={{ fontSize: 18, color: "text.secondary" }} />,
-      },
-      {
-        label: "Avg Payment",
-        value: formatMoney(avgPayment),
-        icon: <AttachMoney sx={{ fontSize: 18, color: "text.secondary" }} />,
-      },
-    ],
-    [totalCollected, thisMonthCollected, pendingCount, failedCount, avgPayment]
   );
 
   const filteredPayments = useMemo(() => {
@@ -894,13 +922,6 @@ function PaymentsList() {
     return parsePaymentDate(selectedPayment) || parseDate(selectedPayment.created_at);
   }, [selectedPayment]);
 
-  const selectedStatus = useMemo(() => {
-    if (!selectedPayment) {
-      return "";
-    }
-    return statusLabel(selectedPayment.status);
-  }, [selectedPayment]);
-
   const selectedTransactionId = useMemo(() => {
     if (!selectedPayment) {
       return "";
@@ -1014,7 +1035,7 @@ function PaymentsList() {
       source?.category_detail?.name ||
       selectedPayment.journal_entry?.debit_account_name ||
       "Cash";
-    return "Debit: " + categoryName + " (" + categoryCode + ") � " + formatMoney(selectedPayment.amount);
+    return "Debit: " + categoryName + " (" + categoryCode + ") ï¿½ " + formatMoney(selectedPayment.amount);
   }, [selectedPayment, drawerEntryTransaction]);
 
   const creditLine = useMemo(() => {
@@ -1030,11 +1051,11 @@ function PaymentsList() {
       source?.category_detail?.name ||
       selectedPayment.journal_entry?.credit_account_name ||
       "Rental Income";
-    return "Credit: " + categoryName + " (" + categoryCode + ") � " + formatMoney(selectedPayment.amount);
+    return "Credit: " + categoryName + " (" + categoryCode + ") ï¿½ " + formatMoney(selectedPayment.amount);
   }, [selectedPayment, drawerEntryTransaction]);
 
   return (
-    <Box sx={{ p: 3, color: "text.primary" }}>
+    <Box sx={{ maxWidth: 1320, mx: "auto", px: { xs: 2, md: 3 }, pt: 3, pb: 3, color: "text.primary" }}>
       <PageHeader
         title="Payments"
         subtitle="Track payment activity and statuses."
@@ -1043,7 +1064,12 @@ function PaymentsList() {
             variant="contained"
             startIcon={<Add />}
             onClick={openRecordPaymentDialog}
-            sx={{ backgroundColor: "#7c5cfc", textTransform: "none", px: 2 }}
+            sx={{
+              bgcolor: ONYX_BLACK,
+              textTransform: "none",
+              px: 2,
+              "&:hover": { bgcolor: ONYX_BLACK_HOVER },
+            }}
           >
             Record Payment
           </Button>
@@ -1055,8 +1081,6 @@ function PaymentsList() {
           {error}
         </Alert>
       ) : null}
-
-      <KPIDashboard items={statCards} />
 
       <Box
         sx={{
@@ -1072,7 +1096,7 @@ function PaymentsList() {
           onChange={(event) => setSearchTerm(event.target.value)}
           placeholder="Search by tenant, property, or unit..."
           size="small"
-          sx={{ maxWidth: { xs: "100%", sm: 300 }, width: "100%" }}
+          sx={{ maxWidth: { xs: "100%", sm: 300 }, width: "100%", ...neutralInputSx }}
           InputProps={{
             startAdornment: (
               <InputAdornment position="start">
@@ -1085,45 +1109,45 @@ function PaymentsList() {
         <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
           {STATUS_FILTERS.map((status) => {
             const active = statusFilter === status.value;
-            return (
-              <Chip
-                key={status.value}
-                label={status.label}
-                onClick={() => setStatusFilter(status.value)}
-                size="small"
-                sx={{
-                  borderRadius: 12,
+          return (
+            <Chip
+              key={status.value}
+              label={status.label}
+              onClick={() => setStatusFilter(status.value)}
+              size="small"
+              sx={{
+                borderRadius: 12,
+                backgroundColor: (theme) =>
+                  active
+                    ? ONYX_BLACK
+                    : theme.palette.mode === "dark"
+                    ? "rgba(255,255,255,0.03)"
+                    : "rgba(0,0,0,0.04)",
+                color: (theme) => (active ? "#fff" : theme.palette.text.secondary),
+                border: (theme) =>
+                  active
+                    ? "none"
+                    : `1px solid ${
+                        theme.palette.mode === "dark" ? "rgba(255,255,255,0.16)" : "rgba(0,0,0,0.14)"
+                      }`,
+                textTransform: "none",
+                fontWeight: 600,
+                cursor: "pointer",
+                "&:hover": {
                   backgroundColor: (theme) =>
                     active
-                      ? "#7C5CFC"
+                      ? ONYX_BLACK_HOVER
                       : theme.palette.mode === "dark"
-                      ? "rgba(255,255,255,0.03)"
-                      : "rgba(0,0,0,0.04)",
-                  color: (theme) => (active ? "#fff" : theme.palette.text.secondary),
-                  border: (theme) =>
-                    active
-                      ? "none"
-                      : `1px solid ${
-                          theme.palette.mode === "dark" ? "rgba(255,255,255,0.16)" : "rgba(0,0,0,0.14)"
-                        }`,
-                  textTransform: "none",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                  "&:hover": {
-                    backgroundColor: (theme) =>
-                      active
-                        ? "#6d4de8"
-                        : theme.palette.mode === "dark"
-                        ? "rgba(255,255,255,0.06)"
-                        : "rgba(0,0,0,0.08)",
-                  },
-                }}
-              />
+                      ? "rgba(255,255,255,0.06)"
+                      : "rgba(0,0,0,0.08)",
+                },
+              }}
+            />
             );
           })}
         </Box>
 
-        <FormControl size="small" sx={{ minWidth: 170 }}>
+        <FormControl size="small" sx={{ minWidth: 170, ...neutralInputSx }}>
           <Select
             native
             value={methodFilter}
@@ -1133,6 +1157,7 @@ function PaymentsList() {
               backgroundColor: (theme) =>
                 theme.palette.mode === "dark" ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.03)",
             }}
+            MenuProps={neutralSelectProps.MenuProps}
           >
             {METHOD_FILTERS.map((method) => (
               <option style={{ color: "inherit" }} key={method.value} value={method.value}>
@@ -1142,7 +1167,7 @@ function PaymentsList() {
           </Select>
         </FormControl>
 
-        <FormControl size="small" sx={{ minWidth: 170 }}>
+        <FormControl size="small" sx={{ minWidth: 170, ...neutralInputSx }}>
           <Select
             native
             value={datePreset}
@@ -1152,6 +1177,7 @@ function PaymentsList() {
               backgroundColor: (theme) =>
                 theme.palette.mode === "dark" ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.03)",
             }}
+            MenuProps={neutralSelectProps.MenuProps}
           >
             {DATE_PRESETS.map((preset) => (
               <option style={{ color: "inherit" }} key={preset.value} value={preset.value}>
@@ -1222,26 +1248,23 @@ function PaymentsList() {
                   fontSize: "0.6rem",
                 }}
               >
-                {month.total > 0 ? `${(month.total / 1000).toFixed(1)}k` : "�"}
+                {month.total > 0 ? `${(month.total / 1000).toFixed(1)}k` : "ï¿½"}
               </Typography>
               <Box
                 sx={{
                   width: "100%",
                   maxWidth: 48,
                   height: month.total > 0 ? Math.max((month.total / maxMonthTotal) * 82, 10) : 4,
-                  backgroundColor: index === monthlyTotals.length - 1 ? "#7C5CFC" : "rgba(124,92,252,0.3)",
+                  backgroundColor: index === monthlyTotals.length - 1 ? ONYX_BLACK : "rgba(17,17,24,0.25)",
                   borderRadius: "4px 4px 0 0",
                   transition: "height 0.3s",
                   borderTop: (theme) =>
                     month.total > 0
-                      ? "1px solid rgba(124,92,252,0.35)"
+                      ? "1px solid rgba(17,17,24,0.2)"
                       : theme.palette.mode === "dark"
                       ? "1px solid rgba(255,255,255,0.18)"
                       : "1px solid rgba(0,0,0,0.18)",
-                  backgroundImage:
-                    month.total > 0
-                      ? "linear-gradient(180deg, rgba(255,255,255,0.08), rgba(255,255,255,0))"
-                      : "none",
+                  backgroundImage: "none",
                 }}
               />
               <Typography
@@ -1262,29 +1285,29 @@ function PaymentsList() {
       {loading ? (
         <Box sx={{ display: "flex", justifyContent: "center", alignItems: "center", py: 12 }}>
           <Box sx={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 1.2 }}>
-            <CircularProgress sx={{ color: "#7c5cfc" }} />
+            <CircularProgress sx={{ color: "text.secondary" }} />
             <Typography variant="body2" sx={{ color: "text.secondary" }}>
               Loading...
             </Typography>
           </Box>
         </Box>
-      ) : filteredPayments.length === 0 ? (
-        <Box sx={{ textAlign: "center", py: 12 }}>
-          <AttachMoney sx={{ fontSize: 64, color: "rgba(255,255,255,0.15)", mb: 1 }} />
-          <Typography variant="h6" sx={{ color: "rgba(255,255,255,0.3)", mb: 1 }}>
-            No payments recorded
-          </Typography>
-          <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.25)" }}>
-            Payments will appear here when tenants pay rent or you record manual payments
-          </Typography>
-          <Button
-            variant="contained"
-            startIcon={<Add />}
-            onClick={openRecordPaymentDialog}
-            sx={{ mt: 2, backgroundColor: "#7C5CFC" }}
-          >
-            + Record Payment
-          </Button>
+        ) : filteredPayments.length === 0 ? (
+          <Box sx={{ textAlign: "center", py: 12 }}>
+            <AttachMoney sx={{ fontSize: 64, color: "text.disabled", mb: 1 }} />
+            <Typography variant="h6" sx={{ color: "text.secondary", mb: 1 }}>
+              No payments recorded
+            </Typography>
+            <Typography variant="body2" sx={{ color: "text.disabled" }}>
+              Payments will appear here when tenants pay rent or you record manual payments
+            </Typography>
+            <Button
+              variant="contained"
+              startIcon={<Add />}
+              onClick={openRecordPaymentDialog}
+              sx={{ mt: 2, bgcolor: ONYX_BLACK, "&:hover": { bgcolor: ONYX_BLACK_HOVER } }}
+            >
+              + Record Payment
+            </Button>
         </Box>
       ) : (
         <TableContainer
@@ -1301,79 +1324,20 @@ function PaymentsList() {
         >
           <Table>
             <TableHead>
-              <TableRow
-                sx={{
-                  backgroundColor: (theme) =>
-                    theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
-                }}
-              >
-                <TableCell
-                  sx={{
-                    color: "text.secondary",
-                    fontWeight: 600,
-                    textTransform: "uppercase",
-                    fontSize: "0.7rem",
-                    letterSpacing: "0.05em",
-                  }}
-                >
-                  Tenant
+              <TableRow>
+                <TableCell sx={tableHeaderCellSx}>Tenant</TableCell>
+                <TableCell sx={{ ...tableHeaderCellSx, display: { xs: "none", md: "table-cell" } }}>
+                  Property
                 </TableCell>
-                <TableCell
-                  sx={{
-                    display: { xs: "none", md: "table-cell" },
-                    color: "text.secondary",
-                    fontWeight: 600,
-                    textTransform: "uppercase",
-                    fontSize: "0.7rem",
-                    letterSpacing: "0.05em",
-                  }}
-                >
-                  Property � Unit
+                <TableCell sx={{ ...tableHeaderCellSx, display: { xs: "none", md: "table-cell" } }}>
+                  Unit
                 </TableCell>
-                <TableCell
-                  sx={{
-                    color: "text.secondary",
-                    fontWeight: 600,
-                    textTransform: "uppercase",
-                    fontSize: "0.7rem",
-                    letterSpacing: "0.05em",
-                  }}
-                >
-                  Amount
-                </TableCell>
-                <TableCell
-                  sx={{
-                    display: { xs: "none", md: "table-cell" },
-                    color: "text.secondary",
-                    fontWeight: 600,
-                    textTransform: "uppercase",
-                    fontSize: "0.7rem",
-                    letterSpacing: "0.05em",
-                  }}
-                >
+                <TableCell sx={tableHeaderCellSx}>Amount</TableCell>
+                <TableCell sx={{ ...tableHeaderCellSx, display: { xs: "none", md: "table-cell" } }}>
                   Date
                 </TableCell>
-                <TableCell
-                  sx={{
-                    color: "text.secondary",
-                    fontWeight: 600,
-                    textTransform: "uppercase",
-                    fontSize: "0.7rem",
-                    letterSpacing: "0.05em",
-                  }}
-                >
-                  Status
-                </TableCell>
-                <TableCell
-                  align="right"
-                  sx={{
-                    color: "text.secondary",
-                    fontWeight: 600,
-                    textTransform: "uppercase",
-                    fontSize: "0.7rem",
-                    letterSpacing: "0.05em",
-                  }}
-                >
+                <TableCell sx={tableHeaderCellSx}>Status</TableCell>
+                <TableCell align="right" sx={tableHeaderCellSx}>
                   Actions
                 </TableCell>
               </TableRow>
@@ -1385,8 +1349,6 @@ function PaymentsList() {
                 const unitNumber = getUnitLabel(payment);
                 const method = getMethodMeta(payment.payment_method);
                 const paymentDate = parsePaymentDate(payment);
-                const status = statusLabel(payment.status);
-                const statusKey = normalize(payment.status);
 
                 return (
                   <TableRow
@@ -1400,6 +1362,7 @@ function PaymentsList() {
                       },
                       borderBottom: (theme) =>
                         theme.palette.mode === "dark" ? "1px solid rgba(255,255,255,0.04)" : "1px solid rgba(0,0,0,0.06)",
+                      "& .MuiTableCell-root": { fontSize: "0.8125rem" },
                     }}
                   >
                     <TableCell>
@@ -1438,46 +1401,51 @@ function PaymentsList() {
                     </TableCell>
 
                     <TableCell sx={{ display: { xs: "none", md: "table-cell" } }}>
-                      <Typography variant="body2" sx={{ color: "text.primary", fontWeight: 600 }}>
+                      <Typography
+                        variant="body2"
+                        sx={{ color: "text.primary", fontWeight: 600, fontSize: "0.8125rem" }}
+                      >
                         {propertyName}
                       </Typography>
-                      <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                        Unit {unitNumber}
+                    </TableCell>
+
+                    <TableCell sx={{ display: { xs: "none", md: "table-cell" } }}>
+                      <Typography
+                        variant="body2"
+                        sx={{ color: "text.secondary", fontSize: "0.8125rem" }}
+                      >
+                        {unitNumber}
                       </Typography>
                     </TableCell>
 
                     <TableCell>
-                      <Typography variant="h6" sx={{ color: "text.primary", fontWeight: 700 }}>
+                      <Typography
+                        sx={{ color: "text.primary", fontWeight: 700, fontSize: "0.9rem" }}
+                      >
                         {formatMoney(payment.amount)}
                       </Typography>
                       <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, mt: 0.4 }}>
                         <Box sx={{ color: "text.secondary" }}>{method.icon}</Box>
-                        <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                        <Typography variant="caption" sx={{ color: "text.secondary", fontSize: "0.8125rem" }}>
                           {method.label}
                         </Typography>
                       </Box>
                     </TableCell>
 
                     <TableCell sx={{ display: { xs: "none", md: "table-cell" } }}>
-                      <Typography variant="body2" sx={{ color: "text.primary", fontWeight: 600 }}>
+                      <Typography
+                        variant="body2"
+                        sx={{ color: "text.primary", fontWeight: 600, fontSize: "0.8125rem" }}
+                      >
                         {formatDate(paymentDate)}
                       </Typography>
-                      <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                      <Typography variant="caption" sx={{ color: "text.secondary", fontSize: "0.8125rem" }}>
                         {relativeTime(paymentDate)}
                       </Typography>
                     </TableCell>
 
                     <TableCell>
-                      <Chip
-                        label={status}
-                        size="small"
-                        sx={{
-                          ...statusStyle(statusKey),
-                          fontWeight: 600,
-                          textTransform: "none",
-                          borderRadius: "8px",
-                        }}
-                      />
+                      {buildStatusPill(payment.status)}
                     </TableCell>
 
                     <TableCell align="right" onClick={(event) => event.stopPropagation()}>
@@ -1513,7 +1481,8 @@ function PaymentsList() {
         PaperProps={{
           sx: {
             width: { xs: "100%", md: 500 },
-            borderLeft: "1px solid rgba(255,255,255,0.12)",
+            borderLeft: "1px solid",
+            borderColor: "divider",
             bgcolor: "background.paper",
             color: "text.primary",
           },
@@ -1524,7 +1493,8 @@ function PaymentsList() {
             <Box
               sx={{
                 p: 3,
-                borderBottom: "1px solid rgba(255,255,255,0.08)",
+                borderBottom: "1px solid",
+                borderColor: "divider",
                 display: "flex",
                 justifyContent: "space-between",
                 alignItems: "flex-start",
@@ -1532,22 +1502,12 @@ function PaymentsList() {
               }}
             >
               <Box>
-                <Typography variant="h6" sx={{ fontWeight: 700, color: "#fff" }}>
+                <Typography variant="h6" sx={{ fontWeight: 700, color: "text.primary" }}>
                   Payment Details
                 </Typography>
-                <Chip
-                  label={selectedStatus}
-                  size="small"
-                  sx={{
-                    mt: 1,
-                    ...statusStyle(normalize(selectedPayment.status)),
-                    textTransform: "none",
-                    fontWeight: 600,
-                    borderRadius: "8px",
-                  }}
-                />
+                {buildStatusPill(selectedPayment.status)}
               </Box>
-              <IconButton onClick={closeDrawer} sx={{ color: "rgba(255,255,255,0.7)" }}>
+              <IconButton onClick={closeDrawer} sx={{ color: "text.secondary" }}>
                 <Close />
               </IconButton>
             </Box>
@@ -1557,7 +1517,8 @@ function PaymentsList() {
                 p: 3,
                 py: 3,
                 textAlign: "center",
-                backgroundColor: "rgba(255,255,255,0.02)",
+                backgroundColor: (t) =>
+                  t.palette.mode === "dark" ? "rgba(255,255,255,0.02)" : "rgba(0,0,0,0.02)",
               }}
             >
               <Typography
@@ -1568,7 +1529,7 @@ function PaymentsList() {
               </Typography>
               <Typography
                 variant="body2"
-                sx={{ color: "rgba(255,255,255,0.5)", mt: 1, textTransform: "none" }}
+                sx={{ color: "text.secondary", mt: 1, textTransform: "none" }}
               >
                 {drawerStatusText}
               </Typography>
@@ -1576,7 +1537,7 @@ function PaymentsList() {
 
             <Box sx={{ p: 3, flexGrow: 1 }}>
               <Box sx={{ mb: 2 }}>
-                <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.5)" }}>
+                <Typography variant="caption" sx={{ color: "text.secondary" }}>
                   Tenant
                 </Typography>
                 {selectedTenant?.id ? (
@@ -1585,7 +1546,7 @@ function PaymentsList() {
                     to={"/tenants/" + selectedTenant.id}
                     sx={{
                       display: "block",
-                      color: "#fff",
+                      color: "text.primary",
                       fontWeight: 700,
                       textDecoration: "none",
                     }}
@@ -1593,87 +1554,79 @@ function PaymentsList() {
                     {selectedTenant.name}
                   </MuiLink>
                 ) : (
-                  <Typography variant="body2" sx={{ color: "#fff", fontWeight: 700 }}>
+                  <Typography variant="body2" sx={{ color: "text.primary", fontWeight: 700 }}>
                     {selectedTenant?.name || "N/A"}
                   </Typography>
                 )}
               </Box>
 
               <Box sx={{ mb: 2 }}>
-                <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.5)" }}>
+                <Typography variant="caption" sx={{ color: "text.secondary" }}>
                   Property
                 </Typography>
-                <Typography variant="body2" sx={{ color: "#fff", mb: 0.5 }}>
+                <Typography variant="body2" sx={{ color: "text.primary", mb: 0.5 }}>
                   {selectedProperty}
                 </Typography>
               </Box>
 
               <Box sx={{ mb: 2 }}>
-                <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.5)" }}>
+                <Typography variant="caption" sx={{ color: "text.secondary" }}>
                   Unit
                 </Typography>
-                <Typography variant="body2" sx={{ color: "#fff", mb: 0.5 }}>
+                <Typography variant="body2" sx={{ color: "text.primary", mb: 0.5 }}>
                   {selectedUnit}
                 </Typography>
               </Box>
 
               <Box sx={{ mb: 2 }}>
-                <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.5)" }}>
+                <Typography variant="caption" sx={{ color: "text.secondary" }}>
                   Amount
                 </Typography>
-                <Typography variant="body2" sx={{ color: "#fff", mb: 0.5, fontWeight: 700 }}>
+                <Typography variant="body2" sx={{ color: "text.primary", mb: 0.5, fontWeight: 700 }}>
                   {formatMoney(selectedPayment.amount)}
                 </Typography>
               </Box>
 
               <Box sx={{ mb: 2 }}>
-                <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.5)" }}>
+                <Typography variant="caption" sx={{ color: "text.secondary" }}>
                   Method
                 </Typography>
                 <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-                  <Box sx={{ color: "rgba(255,255,255,0.75)" }}>{selectedMethod.icon}</Box>
-                  <Typography variant="body2" sx={{ color: "#fff", fontWeight: 700 }}>
+                  <Box sx={{ color: "text.secondary" }}>{selectedMethod.icon}</Box>
+                  <Typography variant="body2" sx={{ color: "text.primary", fontWeight: 700 }}>
                     {selectedMethod.label}
                   </Typography>
                 </Box>
               </Box>
 
               <Box sx={{ mb: 2 }}>
-                <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.5)" }}>
+                <Typography variant="caption" sx={{ color: "text.secondary" }}>
                   Date
                 </Typography>
-                <Typography variant="body2" sx={{ color: "#fff", fontWeight: 600 }}>
+                <Typography variant="body2" sx={{ color: "text.primary", fontWeight: 600 }}>
                   {formatDateTime(selectedDate)}
                 </Typography>
               </Box>
 
               <Box sx={{ mb: 2 }}>
-                <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.5)" }}>
+                <Typography variant="caption" sx={{ color: "text.secondary" }}>
                   Status
                 </Typography>
                 <Box sx={{ mt: 0.5 }}>
-                  <Chip
-                    label={selectedStatus}
-                    size="small"
-                    sx={{
-                      ...statusStyle(normalize(selectedPayment.status)),
-                      textTransform: "none",
-                      fontWeight: 600,
-                    }}
-                  />
+                  {buildStatusPill(selectedPayment.status)}
                 </Box>
               </Box>
 
               {selectedTransactionId ? (
                 <Box sx={{ mb: 2 }}>
-                  <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.5)" }}>
+                  <Typography variant="caption" sx={{ color: "text.secondary" }}>
                     Transaction ID
                   </Typography>
                   <Stack direction="row" spacing={1} alignItems="center">
                     <Typography
                       variant="body2"
                       sx={{
-                        color: "rgba(255,255,255,0.85)",
+                        color: "text.primary",
                         fontFamily: "monospace",
                         fontSize: "0.85rem",
                         flex: 1,
@@ -1686,7 +1639,7 @@ function PaymentsList() {
                     <IconButton
                       size="small"
                       onClick={() => handleCopy(selectedTransactionId, "Transaction ID copied")}
-                      sx={{ color: "rgba(255,255,255,0.7)" }}
+                      sx={{ color: "text.secondary" }}
                     >
                       <ContentCopy fontSize="small" />
                     </IconButton>
@@ -1696,14 +1649,14 @@ function PaymentsList() {
 
               {selectedStripeId ? (
                 <Box sx={{ mb: 2 }}>
-                  <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.5)" }}>
+                  <Typography variant="caption" sx={{ color: "text.secondary" }}>
                     Stripe Payment ID
                   </Typography>
                   <Stack direction="row" spacing={1} alignItems="center">
                     <Typography
                       variant="body2"
                       sx={{
-                        color: "rgba(255,255,255,0.85)",
+                        color: "text.primary",
                         fontFamily: "monospace",
                         fontSize: "0.85rem",
                         flex: 1,
@@ -1716,7 +1669,7 @@ function PaymentsList() {
                     <IconButton
                       size="small"
                       onClick={() => handleCopy(selectedStripeId, "Stripe Payment ID copied")}
-                      sx={{ color: "rgba(255,255,255,0.7)" }}
+                      sx={{ color: "text.secondary" }}
                     >
                       <ContentCopy fontSize="small" />
                     </IconButton>
@@ -1724,22 +1677,25 @@ function PaymentsList() {
                 </Box>
               ) : null}
 
-              <Divider sx={{ borderColor: "rgba(255,255,255,0.08)", my: 2 }} />
+              <Divider sx={{ borderColor: "divider", my: 2 }} />
 
-              <Typography variant="subtitle2" sx={{ color: "rgba(255,255,255,0.9)", fontWeight: 600, mb: 1.2 }}>
+              <Typography
+                variant="subtitle2"
+                sx={{ color: "text.primary", fontWeight: 600, mb: 1.2 }}
+              >
                 Accounting Entry
               </Typography>
               {selectedHasAccounting ? (
                 <Box>
                   <Typography
                     variant="body2"
-                    sx={{ color: "rgba(255,255,255,0.9)", fontWeight: 500, mb: 0.5 }}
+                    sx={{ color: "text.primary", fontWeight: 500, mb: 0.5 }}
                   >
                     {debitLine}
                   </Typography>
                   <Typography
                     variant="body2"
-                    sx={{ color: "rgba(255,255,255,0.9)", fontWeight: 500, mb: 1 }}
+                    sx={{ color: "text.primary", fontWeight: 500, mb: 1 }}
                   >
                     {creditLine}
                   </Typography>
@@ -1754,7 +1710,7 @@ function PaymentsList() {
                   />
                 </Box>
               ) : (
-                <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.45)" }}>
+                <Typography variant="body2" sx={{ color: "text.secondary" }}>
                   No journal entry linked
                 </Typography>
               )}
@@ -1766,7 +1722,8 @@ function PaymentsList() {
                 mt: "auto",
                 display: "flex",
                 gap: 1,
-                borderTop: "1px solid rgba(255,255,255,0.08)",
+                borderTop: "1px solid",
+                borderColor: "divider",
                 position: "sticky",
                 bottom: 0,
                 backgroundColor: "background.paper",
@@ -1782,6 +1739,7 @@ function PaymentsList() {
                     showSnackbar("Tenant details unavailable.", "error");
                   }
                 }}
+                sx={{ textTransform: "none", borderColor: "divider", color: "text.primary" }}
               >
                 View Tenant
               </Button>
@@ -1795,6 +1753,7 @@ function PaymentsList() {
                     showSnackbar("Lease details unavailable.", "error");
                   }
                 }}
+                sx={{ textTransform: "none", borderColor: "divider", color: "text.primary" }}
               >
                 View Lease
               </Button>
@@ -1802,10 +1761,24 @@ function PaymentsList() {
                 fullWidth
                 variant="contained"
                 startIcon={<FileDownload />}
-                onClick={() => {
-                  showSnackbar("Receipt download coming soon", "info");
+                onClick={async () => {
+                  try {
+                    const response = await downloadPaymentReceipt(selectedPayment.id);
+                    const blob = new Blob([response.data], { type: "application/pdf" });
+                    const url = URL.createObjectURL(blob);
+                    const anchor = document.createElement("a");
+                    anchor.href = url;
+                    anchor.download = `payment_receipt_${selectedPayment.id}.pdf`;
+                    anchor.rel = "noopener";
+                    document.body.appendChild(anchor);
+                    anchor.click();
+                    anchor.remove();
+                    URL.revokeObjectURL(url);
+                  } catch (err) {
+                    showSnackbar("Unable to download receipt.", "error");
+                  }
                 }}
-                sx={{ backgroundColor: "#7C5CFC" }}
+                sx={{ bgcolor: ONYX_BLACK, "&:hover": { bgcolor: ONYX_BLACK_HOVER } }}
               >
                 Download Receipt
               </Button>
@@ -1814,7 +1787,20 @@ function PaymentsList() {
         ) : null}
       </Drawer>
 
-      <Dialog open={recordPaymentOpen} onClose={closeRecordPaymentDialog} maxWidth="sm" fullWidth>
+      <Dialog
+        open={recordPaymentOpen}
+        onClose={closeRecordPaymentDialog}
+        maxWidth="sm"
+        fullWidth
+        PaperProps={{
+          sx: {
+            backgroundColor: "background.paper",
+            border: "1px solid",
+            borderColor: "divider",
+            borderRadius: 3,
+          },
+        }}
+      >
         <DialogTitle>Record Payment</DialogTitle>
         <DialogContent>
           <Box sx={{ mt: 1, display: "grid", gap: 1.6 }}>
@@ -1828,6 +1814,7 @@ function PaymentsList() {
               error={Boolean(recordPaymentErrors.lease)}
               helperText={recordPaymentErrors.lease}
               required
+              sx={neutralInputSx}
             >
               <MenuItem value="" disabled>
                 {recordPaymentLeaseLoading ? "Loading leases..." : "Select a lease"}
@@ -1849,6 +1836,7 @@ function PaymentsList() {
               error={Boolean(recordPaymentErrors.amount)}
               helperText={recordPaymentErrors.amount}
               required
+              sx={neutralInputSx}
             />
             <TextField
               fullWidth
@@ -1861,6 +1849,7 @@ function PaymentsList() {
               error={Boolean(recordPaymentErrors.payment_date)}
               helperText={recordPaymentErrors.payment_date}
               required
+              sx={neutralInputSx}
             />
             <TextField
               select
@@ -1872,6 +1861,7 @@ function PaymentsList() {
               error={Boolean(recordPaymentErrors.payment_method)}
               helperText={recordPaymentErrors.payment_method}
               required
+              sx={neutralInputSx}
             >
               <MenuItem value="" disabled>
                 Select method
@@ -1892,6 +1882,7 @@ function PaymentsList() {
               error={Boolean(recordPaymentErrors.status)}
               helperText={recordPaymentErrors.status}
               required
+              sx={neutralInputSx}
             >
               <MenuItem value="" disabled>
                 Select status
@@ -1910,16 +1901,17 @@ function PaymentsList() {
               minRows={3}
               value={recordPaymentValues.notes}
               onChange={updateRecordPaymentField("notes")}
+              sx={neutralInputSx}
             />
           </Box>
         </DialogContent>
         <DialogActions>
-          <Button onClick={closeRecordPaymentDialog} color="inherit">
+          <Button onClick={closeRecordPaymentDialog} sx={{ color: "text.secondary", textTransform: "none" }}>
             Cancel
           </Button>
           <Button
             variant="contained"
-            sx={{ backgroundColor: "#7C5CFC" }}
+            sx={{ bgcolor: ONYX_BLACK, textTransform: "none", "&:hover": { bgcolor: ONYX_BLACK_HOVER } }}
             onClick={submitRecordPayment}
             disabled={recordPaymentSubmitting || recordPaymentLeaseLoading}
             startIcon={
@@ -1970,4 +1962,5 @@ function PaymentsList() {
 }
 
 export default PaymentsList;
+
 

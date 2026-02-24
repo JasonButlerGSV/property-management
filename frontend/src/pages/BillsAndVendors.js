@@ -3,7 +3,6 @@ import {
   Alert,
   Box,
   Button,
-  Card,
   Chip,
   CircularProgress,
   Dialog,
@@ -30,15 +29,11 @@ import {
   TableContainer,
   TableHead,
   TableRow,
-  Tab,
-  Tabs,
   TextField,
   Typography,
   Checkbox,
-  useTheme,
 } from "@mui/material";
 import Add from "@mui/icons-material/Add";
-import Edit from "@mui/icons-material/Edit";
 import MoreVert from "@mui/icons-material/MoreVert";
 import Search from "@mui/icons-material/Search";
 import Visibility from "@mui/icons-material/Visibility";
@@ -46,26 +41,41 @@ import {
   cancelBill,
   createBill,
   approveBill,
-  createVendor,
   deleteBill,
-  deleteVendor,
   getAccountingCategories,
   getBill,
-  getBillAging,
   getBillPayments,
-  getBillSummary,
   getBills,
   getProperties,
   getUnits,
-  getVendor,
-  getVendorBills,
-  getVendorSummary,
   getVendors,
   payBill,
   updateBill,
-  updateVendor,
 } from "../services/api";
 import PageHeader from "../components/PageHeader";
+
+const ONYX_BLACK = "#111118";
+const ONYX_BLACK_HOVER = "#2a2a35";
+
+const neutralInputSx = {
+  "& .MuiOutlinedInput-root": {
+    "&.Mui-focused .MuiOutlinedInput-notchedOutline": { borderColor: "#6B6B80" },
+    "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: "#6B6B80" },
+  },
+  "& .MuiInputLabel-root.Mui-focused": { color: "#6B6B80" },
+};
+
+const tableHeaderSx = {
+  backgroundColor: "transparent",
+  color: "text.secondary",
+  textTransform: "none",
+  letterSpacing: "0",
+  fontSize: "0.75rem",
+  fontWeight: 500,
+  borderBottom: "1px solid",
+  borderColor: "divider",
+  py: 1.2,
+};
 
 const parseList = (payload) => {
   if (Array.isArray(payload)) return payload;
@@ -134,44 +144,7 @@ const daysUntil = (value) => {
   return Math.ceil((dueDate - today) / (1000 * 60 * 60 * 24));
 };
 
-const BILL_STATUS_STYLES = {
-  draft: { backgroundColor: "rgba(158,158,158,0.18)", color: "#9e9e9e", borderColor: "rgba(158,158,158,0.3)" },
-  pending: { backgroundColor: "rgba(255,152,0,0.16)", color: "#ff9800", borderColor: "rgba(255,152,0,0.3)" },
-  approved: { backgroundColor: "rgba(59,130,246,0.16)", color: "#3b82f6", borderColor: "rgba(59,130,246,0.3)" },
-  overdue: { backgroundColor: "rgba(244,67,54,0.16)", color: "#f44336", borderColor: "rgba(244,67,54,0.3)" },
-  paid: { backgroundColor: "rgba(76,175,80,0.16)", color: "#4caf50", borderColor: "rgba(76,175,80,0.3)" },
-  cancelled: { backgroundColor: "rgba(158,158,158,0.18)", color: "#9e9e9e", borderColor: "rgba(158,158,158,0.3)" },
-};
-
-const BILL_STATUS_LABELS = {
-  draft: "Draft",
-  pending: "Pending",
-  approved: "Approved",
-  overdue: "Overdue",
-  paid: "Paid",
-  cancelled: "Cancelled",
-};
-
 const BILL_FILTER_OPTIONS = ["all", "draft", "pending", "approved", "overdue", "paid", "cancelled"];
-
-const AGING_LABELS = [
-  "Current",
-  "1-30 Days",
-  "31-60 Days",
-  "61-90 Days",
-  "90+ Days",
-];
-
-const CATEGORY_PALETTE = [
-  "rgba(124,92,252,0.24)",
-  "rgba(59,130,246,0.24)",
-  "rgba(16,185,129,0.24)",
-  "rgba(245,158,11,0.24)",
-  "rgba(239,68,68,0.24)",
-  "rgba(14,165,233,0.24)",
-  "rgba(236,72,153,0.24)",
-  "rgba(34,197,94,0.24)",
-];
 
 const billAmount = (bill) =>
   toNumber(
@@ -222,129 +195,6 @@ const dueMeta = (bill) => {
   return { text: "", color: null };
 };
 
-const BILL_SUMMARY_FALLBACK = {
-  totalOutstanding: 0,
-  dueThisWeek: 0,
-  overdueCount: 0,
-  overdueAmount: 0,
-  paidThisMonth: 0,
-  totalBills: 0,
-};
-
-const normalizeBillSummary = (payload, bills) => {
-  const data = payload || {};
-  const base = {
-    totalOutstanding: toNumber(data.total_outstanding || data.outstanding || data.unpaid_total),
-    dueThisWeek: Number(data.due_this_week || data.dueThisWeek || data.due_within_7_days || 0),
-    overdueCount: Number(data.overdue_count || data.overdue || data.overdue_count_total || data.overdue_count_bills || 0),
-    overdueAmount: toNumber(
-      data.overdue_amount ||
-        data.overdue_sum ||
-        data.overdue_total ||
-        data.overdue_outstanding ||
-        data.overdue_balance ||
-        0
-    ),
-    paidThisMonth: toNumber(data.paid_this_month || data.paidThisMonth || 0),
-    totalBills: Number(data.total_bills || data.count || data.totalBills || bills.length || 0),
-  };
-  if (Object.keys(data).length > 0) {
-    return base;
-  }
-  if (!bills.length) return BILL_SUMMARY_FALLBACK;
-  const now = new Date();
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-  return bills.reduce(
-    (acc, bill) => {
-      const status = billStatusFromData(bill);
-      const paid = billPaid(bill);
-      const balance = billBalance(bill);
-      const due = daysUntil(bill.due_date || bill.dueDate || bill.due_on);
-      if (["draft", "pending", "approved", "overdue"].includes(status)) {
-        acc.totalOutstanding += balance;
-      }
-      if (due !== null && due >= 0 && due <= 7) {
-        acc.dueThisWeek += 1;
-      }
-      if (status === "overdue") {
-        acc.overdueCount += 1;
-        acc.overdueAmount += balance;
-      }
-      const paidDate = parseDate(bill.updated_at || bill.paid_at);
-      if (status === "paid" && paidDate && paidDate >= monthStart) {
-        acc.paidThisMonth += paid;
-      }
-      acc.totalBills += 1;
-      return acc;
-    },
-    { ...BILL_SUMMARY_FALLBACK }
-  );
-};
-
-const AGING_FALLBACK = AGING_LABELS.map((label) => ({ label, amount: 0, count: 0 }));
-
-const normalizeAging = (payload) => {
-  if (!payload) return AGING_FALLBACK;
-  if (Array.isArray(payload)) {
-    const list = payload.map((entry) => ({
-      label: entry.label || "",
-      amount: toNumber(entry.amount || entry.total || entry.balance || entry.value || 0),
-      count: Number(entry.count || 0),
-    }));
-    return AGING_LABELS.map((label, index) => {
-      const found = list.find((entry) => normalize(entry.label) === normalize(label));
-      return found || AGING_FALLBACK[index];
-    });
-  }
-  const source = payload || {};
-  const keys = ["current", "one_to_thirty", "thirty_one_to_sixty", "sixty_one_to_ninety", "ninety_plus"];
-  return AGING_LABELS.map((label, index) => {
-    const value = source[keys[index]] || source[label] || 0;
-    if (typeof value === "number") {
-      return { label, amount: toNumber(value), count: 0 };
-    }
-    if (typeof value === "object") {
-      return {
-        label,
-        amount: toNumber(value.amount, value.total || 0),
-        count: Number(value.count || value.bills_count || 0),
-      };
-    }
-    return AGING_FALLBACK[index];
-  });
-};
-
-const VENDOR_SUMMARY_FALLBACK = {
-  totalVendors: 0,
-  activeVendors: 0,
-  vendors1099: 0,
-  outstanding: 0,
-};
-
-const normalizeVendorSummary = (payload, vendors, bills) => {
-  const data = payload || {};
-  if (Object.keys(data).length) {
-    return {
-      totalVendors: Number(data.total_vendors || data.totalVendors || vendors.length || 0),
-      activeVendors: Number(data.active_vendors || data.activeVendors || 0),
-      vendors1099: Number(data.vendors_1099 || data.vendors1099 || 0),
-      outstanding: toNumber(data.outstanding || data.total_outstanding || data.outstanding_balance || 0),
-    };
-  }
-  const activeCount = vendors.reduce(
-    (acc, vendor) => acc + (normalize(vendor.is_active ?? vendor.active ?? true) !== "false" ? 1 : 0),
-    0
-  );
-  const eligible = vendors.reduce((acc, vendor) => acc + (normalize(vendor.is_1099_eligible) === "true" ? 1 : 0), 0);
-  const outstanding = bills.reduce((acc, bill) => acc + billBalance(bill), 0);
-  return {
-    totalVendors: vendors.length,
-    activeVendors: activeCount,
-    vendors1099: eligible,
-    outstanding,
-  };
-};
-
 const initialBillForm = {
   vendor_id: "",
   property_id: "",
@@ -358,18 +208,6 @@ const initialBillForm = {
   due_date: toInputDate(new Date()),
   is_recurring: false,
   recurring_frequency: "",
-  notes: "",
-};
-
-const initialVendorForm = {
-  name: "",
-  contact_name: "",
-  email: "",
-  phone: "",
-  address: "",
-  category_id: "",
-  tax_id: "",
-  is_1099_eligible: false,
   notes: "",
 };
 
@@ -398,20 +236,14 @@ const RECURRENCE = [
 ];
 
 function BillsAndVendors() {
-  const [activeTab, setActiveTab] = useState(0);
-
   const [loading, setLoading] = useState(true);
   const [loadingBills, setLoadingBills] = useState(false);
-  const [loadingVendors, setLoadingVendors] = useState(false);
 
   const [bills, setBills] = useState([]);
   const [vendors, setVendors] = useState([]);
   const [properties, setProperties] = useState([]);
   const [units, setUnits] = useState([]);
   const [categories, setCategories] = useState([]);
-  const [billSummary, setBillSummary] = useState(BILL_SUMMARY_FALLBACK);
-  const [, setAgingBuckets] = useState(AGING_FALLBACK);
-  const [vendorSummary, setVendorSummary] = useState(VENDOR_SUMMARY_FALLBACK);
 
   const [billFilters, setBillFilters] = useState({
     search: "",
@@ -419,22 +251,14 @@ function BillsAndVendors() {
     vendorId: "",
     propertyId: "",
   });
-  const [vendorSearch, setVendorSearch] = useState("");
 
   const [billMenuAnchor, setBillMenuAnchor] = useState(null);
   const [billMenuId, setBillMenuId] = useState("");
-  const [vendorMenuAnchor, setVendorMenuAnchor] = useState(null);
-  const [vendorMenuId, setVendorMenuId] = useState("");
 
   const [billDialogOpen, setBillDialogOpen] = useState(false);
   const [billDialogMode, setBillDialogMode] = useState("create");
   const [billForm, setBillForm] = useState(initialBillForm);
   const [editingBillId, setEditingBillId] = useState("");
-
-  const [vendorDialogOpen, setVendorDialogOpen] = useState(false);
-  const [vendorDialogMode, setVendorDialogMode] = useState("create");
-  const [vendorForm, setVendorForm] = useState(initialVendorForm);
-  const [editingVendorId, setEditingVendorId] = useState("");
 
   const [payDialogOpen, setPayDialogOpen] = useState(false);
   const [payingBill, setPayingBill] = useState(null);
@@ -444,31 +268,9 @@ function BillsAndVendors() {
   const [selectedBill, setSelectedBill] = useState(null);
   const [billDetailPayments, setBillDetailPayments] = useState([]);
 
-  const [vendorDrawerOpen, setVendorDrawerOpen] = useState(false);
-  const [selectedVendor, setSelectedVendor] = useState(null);
-  const [vendorDrawerBills, setVendorDrawerBills] = useState([]);
-  const [vendorDrawerPayments, setVendorDrawerPayments] = useState([]);
-  const [vendorDrawerTab, setVendorDrawerTab] = useState(0);
-  const [vendorDrawerLoading, setVendorDrawerLoading] = useState(false);
-
   const [submitting, setSubmitting] = useState(false);
   const [billActionLoading, setBillActionLoading] = useState({});
   const [snackbar, setSnackbar] = useState({ open: false, message: "", severity: "success" });
-
-  const theme = useTheme();
-  const isDarkMode = theme.palette.mode === "dark";
-  const mutedText = "text.secondary";
-  const mutedTextStrong = isDarkMode ? "rgba(255,255,255,0.72)" : "text.secondary";
-  const primaryText = isDarkMode ? "#fff" : "text.primary";
-  const surfaceBg = (themeParam) => (themeParam.palette.mode === "dark" ? "rgba(255,255,255,0.03)" : themeParam.palette.background.paper);
-  const surfaceBgSubtle = (themeParam) =>
-    (themeParam.palette.mode === "dark" ? "rgba(255,255,255,0.02)" : themeParam.palette.background.paper);
-  const surfaceBorder = (themeParam) =>
-    (themeParam.palette.mode === "dark" ? "1px solid rgba(255,255,255,0.06)" : `1px solid ${themeParam.palette.divider}`);
-  const surfaceDivider = (themeParam) =>
-    (themeParam.palette.mode === "dark" ? "rgba(255,255,255,0.08)" : themeParam.palette.divider);
-  const tabLabelColor = (themeParam) =>
-    (themeParam.palette.mode === "dark" ? "rgba(255,255,255,0.7)" : "text.secondary");
 
   const showMessage = useCallback((message, severity = "success") => {
     setSnackbar({ open: true, message, severity });
@@ -507,22 +309,6 @@ function BillsAndVendors() {
     });
     return map;
   }, [categories]);
-  const vendorBillStats = useMemo(() => {
-    const map = new Map();
-    bills.forEach((bill) => {
-      const vendorId = resolveId(bill.vendor_id || bill.vendor?.id || bill.vendor);
-      if (!vendorId) {
-        return;
-      }
-      const existing = map.get(vendorId) || { billCount: 0, outstanding: 0, totalPaid: 0 };
-      existing.billCount += 1;
-      existing.outstanding += billBalance(bill);
-      existing.totalPaid += billPaid(bill);
-      map.set(vendorId, existing);
-    });
-    return map;
-  }, [bills]);
-
   const filteredUnits = useMemo(() => {
     if (!billForm.property_id) {
       return units;
@@ -609,73 +395,10 @@ function BillsAndVendors() {
         return matchesText && matchesStatus && matchesVendor && matchesProperty;
       });
   }, [bills, billFilters, enrichBill]);
-  const visibleVendors = useMemo(() => {
-    const query = normalize(vendorSearch);
-    return vendors
-      .map((vendor) => {
-        const id = resolveId(vendor.id);
-        const stats = vendorBillStats.get(id) || { billCount: 0, outstanding: 0 };
-        const category = vendor.category?.name || vendor.category_name || vendor.category || "";
-        return {
-          ...vendor,
-          __billCount: stats.billCount,
-          __outstanding: stats.outstanding,
-          __totalPaid: stats.totalPaid,
-          __category: category,
-          __isActive: normalize(vendor.is_active ?? vendor.active ?? true) !== "false",
-        };
-      })
-      .filter((vendor) => {
-        if (!query) {
-          return true;
-        }
-        return (
-          normalize(vendor.name).includes(query) ||
-          normalize(vendor.contact_name).includes(query) ||
-          normalize(vendor.email).includes(query) ||
-          normalize(vendor.phone).includes(query) ||
-          normalize(vendor.__category).includes(query)
-        );
-      });
-  }, [vendors, vendorSearch, vendorBillStats]);
-
-  const vendorSummaryFromLoaded = useMemo(
-    () => normalizeVendorSummary(vendorSummary, vendors, bills),
-    [vendorSummary, vendors, bills]
-  );
-
-  const selectedVendorSummary = useMemo(() => {
-    const now = new Date();
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-    if (!selectedVendor) {
-      return { totalPaid: 0, totalPaidYtd: 0 };
-    }
-    const totalPaid = vendorDrawerPayments.reduce((sum, payment) => sum + toNumber(payment.amount), 0);
-    const totalPaidYtd = vendorDrawerPayments
-      .filter((payment) => {
-        const paidDate = parseDate(payment.payment_date || payment.created_at || payment.date);
-        return paidDate && paidDate >= monthStart;
-      })
-      .reduce((sum, payment) => sum + toNumber(payment.amount), 0);
-    const stats = vendorBillStats.get(resolveId(selectedVendor.id)) || { outstanding: 0 };
-    return { totalPaid, totalPaidYtd, outstanding: stats.outstanding };
-  }, [selectedVendor, vendorDrawerPayments, vendorBillStats]);
 
   const loadLookups = async () => {
     setLoading(true);
-    const [
-      billSummaryRes,
-      agingRes,
-      vendorSummaryRes,
-      billsRes,
-      vendorsRes,
-      propertiesRes,
-      unitsRes,
-      categoriesRes,
-    ] = await Promise.allSettled([
-      getBillSummary(),
-      getBillAging(),
-      getVendorSummary(),
+    const [billsRes, vendorsRes, propertiesRes, unitsRes, categoriesRes] = await Promise.allSettled([
       getBills(),
       getVendors(),
       getProperties(),
@@ -686,9 +409,6 @@ function BillsAndVendors() {
     const billsData = parseList(billsRes.status === "fulfilled" ? billsRes.value?.data : []);
     const vendorsData = parseList(vendorsRes.status === "fulfilled" ? vendorsRes.value?.data : []);
     setBills(billsData);
-    setBillSummary(normalizeBillSummary(billSummaryRes.status === "fulfilled" ? billSummaryRes.value?.data : null, billsData));
-    setAgingBuckets(normalizeAging(agingRes.status === "fulfilled" ? agingRes.value?.data : null));
-    setVendorSummary(normalizeVendorSummary(vendorSummaryRes.status === "fulfilled" ? vendorSummaryRes.value?.data : null, vendorsData, billsData));
     setVendors(vendorsData);
     setProperties(parseList(propertiesRes.status === "fulfilled" ? propertiesRes.value?.data : []));
     setUnits(parseList(unitsRes.status === "fulfilled" ? unitsRes.value?.data : []));
@@ -710,52 +430,12 @@ function BillsAndVendors() {
   const refreshBills = async () => {
     setLoadingBills(true);
     try {
-      const [summaryRes, agingRes, billsRes] = await Promise.allSettled([
-        getBillSummary(),
-        getBillAging(),
-        getBills(),
-      ]);
-      const billsData = parseList(billsRes.status === "fulfilled" ? billsRes.value?.data : []);
-      if (billsRes.status === "fulfilled") {
-        setBills(billsData);
-      }
-      if (summaryRes.status === "fulfilled") {
-        setBillSummary(normalizeBillSummary(summaryRes.value?.data, billsData));
-      }
-      if (agingRes.status === "fulfilled") {
-        setAgingBuckets(normalizeAging(agingRes.value?.data));
-      }
-      if (summaryRes.status === "rejected" || agingRes.status === "rejected") {
-        showMessage("Could not refresh bill data", "warning");
-      }
+      const billsRes = await getBills();
+      setBills(parseList(billsRes?.data));
+    } catch {
+      showMessage("Could not refresh bills", "warning");
     } finally {
       setLoadingBills(false);
-    }
-  };
-
-  const refreshVendors = async () => {
-    setLoadingVendors(true);
-    try {
-      const [vendorSummaryRes, vendorsRes] = await Promise.allSettled([
-        getVendorSummary(),
-        getVendors(),
-      ]);
-      const vendorsData = parseList(vendorsRes.status === "fulfilled" ? vendorsRes.value?.data : []);
-      if (vendorsRes.status === "fulfilled") {
-        setVendors(vendorsData);
-        setVendorSummary(
-          normalizeVendorSummary(
-            vendorSummaryRes.status === "fulfilled" ? vendorSummaryRes.value?.data : null,
-            vendorsData,
-            bills
-          )
-        );
-      }
-      if (vendorSummaryRes.status === "rejected") {
-        showMessage("Could not refresh vendor data", "warning");
-      }
-    } finally {
-      setLoadingVendors(false);
     }
   };
 
@@ -767,16 +447,6 @@ function BillsAndVendors() {
   const closeBillMenu = () => {
     setBillMenuAnchor(null);
     setBillMenuId("");
-  };
-
-  const openVendorMenu = (event, vendorId) => {
-    setVendorMenuAnchor(event.currentTarget);
-    setVendorMenuId(String(vendorId));
-  };
-
-  const closeVendorMenu = () => {
-    setVendorMenuAnchor(null);
-    setVendorMenuId("");
   };
 
   const openBillDialog = (mode = "create", bill = null) => {
@@ -813,34 +483,6 @@ function BillsAndVendors() {
     setBillDialogOpen(false);
     setBillForm(initialBillForm);
     setEditingBillId("");
-  };
-
-  const openVendorDialog = (mode = "create", vendor = null) => {
-    setVendorDialogMode(mode);
-    if (mode === "edit" && vendor) {
-      setVendorForm({
-        name: vendor.name || "",
-        contact_name: vendor.contact_name || "",
-        email: vendor.email || "",
-        phone: vendor.phone || "",
-        address: vendor.address || "",
-        category_id: resolveId(vendor.category_id || vendor.category?.id || vendor.category),
-        tax_id: vendor.tax_id || "",
-        is_1099_eligible: normalize(vendor.is_1099_eligible) === "true",
-        notes: vendor.notes || "",
-      });
-      setEditingVendorId(resolveId(vendor.id));
-    } else {
-      setVendorForm(initialVendorForm);
-      setEditingVendorId("");
-    }
-    setVendorDialogOpen(true);
-  };
-
-  const closeVendorDialog = () => {
-    setVendorDialogOpen(false);
-    setVendorForm(initialVendorForm);
-    setEditingVendorId("");
   };
 
   const openPayDialog = (bill) => {
@@ -890,36 +532,6 @@ function BillsAndVendors() {
     setBillDetailPayments([]);
   };
 
-  const openVendorDrawer = async (vendor) => {
-    const id = resolveId(vendor.id);
-    setSelectedVendor(vendor);
-    setVendorDrawerOpen(true);
-    setVendorDrawerTab(0);
-    setVendorDrawerLoading(true);
-    try {
-      const [vendorRes, billsRes, paymentsRes] = await Promise.allSettled([
-        getVendor(id),
-        getVendorBills(id),
-        getBillPayments({ vendor_id: id }),
-      ]);
-      if (vendorRes.status === "fulfilled") {
-        setSelectedVendor(vendorRes.value?.data || vendor);
-      }
-      setVendorDrawerBills(parseList(billsRes.status === "fulfilled" ? billsRes.value?.data : []));
-      setVendorDrawerPayments(parseList(paymentsRes.status === "fulfilled" ? paymentsRes.value?.data : []));
-    } finally {
-      setVendorDrawerLoading(false);
-    }
-  };
-
-  const closeVendorDrawer = () => {
-    setVendorDrawerOpen(false);
-    setSelectedVendor(null);
-    setVendorDrawerBills([]);
-    setVendorDrawerPayments([]);
-    setVendorDrawerTab(0);
-  };
-
   const submitBill = async () => {
     if (!billForm.vendor_id) {
       showMessage("Vendor is required", "warning");
@@ -963,39 +575,6 @@ function BillsAndVendors() {
     }
   };
 
-  const submitVendor = async () => {
-    if (!vendorForm.name) {
-      showMessage("Vendor name is required", "warning");
-      return;
-    }
-    setSubmitting(true);
-    try {
-      const payload = {
-        name: vendorForm.name,
-        contact_name: vendorForm.contact_name,
-        email: vendorForm.email,
-        phone: vendorForm.phone,
-        address: vendorForm.address,
-        category_id: vendorForm.category_id || null,
-        tax_id: vendorForm.tax_id,
-        is_1099_eligible: !!vendorForm.is_1099_eligible,
-        notes: vendorForm.notes,
-      };
-      if (vendorDialogMode === "edit" && editingVendorId) {
-        await updateVendor(editingVendorId, payload);
-        showMessage("Vendor updated");
-      } else {
-        await createVendor(payload);
-        showMessage("Vendor created");
-      }
-      await refreshVendors();
-      closeVendorDialog();
-    } catch {
-      showMessage("Could not save vendor", "error");
-    } finally {
-      setSubmitting(false);
-    }
-  };
 
   const submitPayment = async () => {
     if (!payingBill?.id) {
@@ -1028,12 +607,8 @@ function BillsAndVendors() {
       });
       showMessage("Payment recorded");
       await refreshBills();
-      await refreshVendors();
       if (selectedBill && resolveId(selectedBill.id) === resolveId(payingBill.id)) {
         await openBillDrawer(selectedBill);
-      }
-      if (vendorDrawerOpen && selectedVendor) {
-        await openVendorDrawer(selectedVendor);
       }
       closePayDialog();
     } catch {
@@ -1063,9 +638,6 @@ function BillsAndVendors() {
       await refreshBills();
       if (selectedBill && resolveId(selectedBill.id) === billId) {
         await openBillDrawer(selectedBill);
-      }
-      if (vendorDrawerOpen && selectedVendor) {
-        await openVendorDrawer(selectedVendor);
       }
     } catch {
       showMessage("Could not approve bill", "error");
@@ -1111,91 +683,30 @@ function BillsAndVendors() {
     closeBillMenu();
   };
 
-  const doVendorAction = async (action) => {
-    const vendor = vendors.find((item) => resolveId(item.id) === vendorMenuId);
-    if (!vendor) {
-      closeVendorMenu();
-      return;
-    }
-    if (action === "view_bills") {
-      openVendorDrawer(vendor);
-    }
-    if (action === "deactivate") {
-      const active = normalize(vendor.is_active ?? vendor.active ?? true) !== "false";
-      try {
-        await updateVendor(vendorMenuId, { is_active: !active, active: !active });
-        showMessage(active ? "Vendor deactivated" : "Vendor activated");
-        await refreshVendors();
-      } catch {
-        showMessage("Could not update vendor", "error");
-      }
-    }
-    if (action === "delete") {
-      if (window.confirm("Delete this vendor?")) {
-        try {
-          await deleteVendor(vendorMenuId);
-          showMessage("Vendor deleted");
-          await refreshVendors();
-          if (selectedVendor && resolveId(selectedVendor.id) === vendorMenuId) {
-            closeVendorDrawer();
-          }
-        } catch {
-          showMessage("Could not delete vendor", "error");
-        }
-      }
-    }
-    closeVendorMenu();
+  const billStatusLabel = (status) => {
+    const labels = { draft: "Draft", pending: "Pending", approved: "Approved", overdue: "Overdue", paid: "Paid", cancelled: "Cancelled" };
+    return labels[status] || "Pending";
   };
 
-  const billSummaryCards = [
-    { title: "Total Outstanding", value: formatMoney(billSummary.totalOutstanding), valueColor: "#f59e0b" },
-    {
-      title: "Overdue",
-      value: formatMoney(billSummary.overdueAmount),
-      valueColor: "#f97316",
-      note: `${Number(billSummary.overdueCount || 0).toLocaleString("en-US")} bills`,
-    },
-    { title: "Paid This Month", value: formatMoney(billSummary.paidThisMonth), valueColor: "#22c55e" },
-    { title: "Total Bills", value: (Number(billSummary.totalBills || 0)).toLocaleString("en-US"), valueColor: primaryText },
-  ];
-
-  const vendorStatCards = [
-    { title: "Total Vendors", value: vendorSummaryFromLoaded.totalVendors, valueColor: primaryText },
-    { title: "Active", value: vendorSummaryFromLoaded.activeVendors, valueColor: "#22c55e" },
-    { title: "Total Outstanding", value: vendorSummaryFromLoaded.outstanding, valueColor: "#ef4444" },
-    { title: "1099 Vendors", value: vendorSummaryFromLoaded.vendors1099, valueColor: "#a78bfa" },
-  ];
-
-  const billStatusLabel = (status) => BILL_STATUS_LABELS[status] || "Pending";
-
-  const billStatusChip = (status, size = "small") => {
-    const style = BILL_STATUS_STYLES[status] || BILL_STATUS_STYLES.pending;
+  const billStatusIndicator = (status, size = "small") => {
+    const configs = {
+      draft: { color: "#6B7280", label: "Draft" },
+      pending: { color: "#EA580C", label: "Pending" },
+      approved: { color: "#2563EB", label: "Approved" },
+      overdue: { color: "#DC2626", label: "Overdue" },
+      paid: { color: "#16A34A", label: "Paid" },
+      cancelled: { color: "#6B7280", label: "Cancelled" },
+    };
+    const c = configs[status] || configs.pending;
     return (
-      <Chip
-        size={size}
-        label={billStatusLabel(status)}
-        sx={{
-          height: size === "small" ? 24 : 28,
-          color: style.color,
-          backgroundColor: style.backgroundColor,
-          border: `1px solid ${style.borderColor}`,
-          fontWeight: 700,
-          borderRadius: "999px",
-          "& .MuiChip-label": { px: 1.2 },
-        }}
-      />
+      <Box sx={{ display: "inline-flex", alignItems: "center", gap: 0.75, px: 1, py: 0.3, borderRadius: 1, backgroundColor: `${c.color}14`, border: `1px solid ${c.color}18` }}>
+        <Box sx={{ width: 6, height: 6, borderRadius: "50%", backgroundColor: c.color, flexShrink: 0 }} />
+        <Typography sx={{ fontSize: size === "small" ? "0.72rem" : "0.78rem", fontWeight: 600, color: c.color }}>
+          {c.label}
+        </Typography>
+      </Box>
     );
   };
-
-  const maskedTaxId = (value) => {
-    if (!value) return "-";
-    const text = String(value);
-    if (text.length <= 4) return "****";
-    return `${"*".repeat(Math.max(0, text.length - 4))}${text.slice(-4)}`;
-  };
-
-  const vendorGridBills = useMemo(() => vendorDrawerBills.map((bill) => enrichBill(bill)), [vendorDrawerBills, enrichBill]);
-  const vendorGridPayments = vendorDrawerPayments;
 
   if (loading) {
     return (
@@ -1205,17 +716,10 @@ function BillsAndVendors() {
     );
   }
 
-  const selectedVendorIsActive = (vendor) => normalize(vendor?.is_active ?? vendor?.active ?? true) !== "false";
-  const billTableHeaderSx = {
-    color: "text.secondary",
-    fontWeight: 600,
-    backgroundColor: (theme) => (theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)"),
-  };
-
   return (
-    <Box>
+    <Box sx={{ maxWidth: 1320, mx: "auto", px: { xs: 2, md: 3 }, pt: 3, pb: 3, color: "text.primary" }}>
       <PageHeader
-        title="Expenses"
+        title="Bills"
         subtitle="Track bills, vendor payments, and operating costs."
         actions={(
           <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", justifyContent: { xs: "flex-start", sm: "flex-end" } }}>
@@ -1223,7 +727,7 @@ function BillsAndVendors() {
               variant="contained"
               startIcon={<Add />}
               onClick={() => openBillDialog("create", null)}
-              sx={{ backgroundColor: "#7c3aed" }}
+              sx={{ bgcolor: ONYX_BLACK, textTransform: "none", "&:hover": { bgcolor: ONYX_BLACK_HOVER } }}
             >
               + New Bill
             </Button>
@@ -1231,381 +735,250 @@ function BillsAndVendors() {
         )}
       />
 
-      <Tabs value={activeTab} onChange={(event, value) => setActiveTab(value)} sx={{ mb: 2 }} textColor="primary" indicatorColor="primary">
-        <Tab label="Bills" sx={{ color: tabLabelColor }} />
-        <Tab label="Vendors" sx={{ color: tabLabelColor }} />
-      </Tabs>
-
-      <Box sx={{ display: activeTab === 0 ? "block" : "none" }}>
-        <Stack direction={{ xs: "column", lg: "row" }} spacing={1.5} sx={{ mb: 2 }}>
-          {billSummaryCards.map((card) => (
-            <Card
-              key={card.title}
-              sx={{
-                flex: 1,
-                p: 2,
-                borderRadius: "16px",
-                border: surfaceBorder,
-                backgroundColor: surfaceBg,
-                position: "relative",
-                overflow: "hidden",
-                "&::before": {
-                  content: "\"\"",
-                  position: "absolute",
-                  left: 0,
-                  right: 0,
-                  top: 0,
-                  height: "2px",
-                  background: `linear-gradient(90deg, ${card.valueColor}, rgba(255,255,255,0))`,
-                },
-              }}
+      <Paper
+        sx={{
+          mb: 2,
+          p: 2,
+          borderRadius: 2,
+          border: "1px solid",
+          borderColor: "divider",
+          bgcolor: "background.paper",
+        }}
+      >
+        <Stack direction={{ xs: "column", md: "row" }} spacing={1.5} sx={{ mb: 2 }}>
+          <TextField
+            fullWidth
+            size="small"
+            placeholder="Search bills..."
+            value={billFilters.search}
+            onChange={(event) => setBillFilters((prev) => ({ ...prev, search: event.target.value }))}
+            sx={neutralInputSx}
+            InputProps={{
+              startAdornment: (
+                <InputAdornment position="start">
+                  <Search fontSize="small" />
+                </InputAdornment>
+              ),
+            }}
+          />
+          <FormControl fullWidth size="small" sx={{ minWidth: 180, ...neutralInputSx }}>
+            <InputLabel id="bills-vendor-filter-label" shrink>
+              Vendor
+            </InputLabel>
+            <Select
+              labelId="bills-vendor-filter-label"
+              label="Vendor"
+              displayEmpty
+              value={billFilters.vendorId}
+              onChange={(event) => setBillFilters((prev) => ({ ...prev, vendorId: event.target.value }))}
             >
-              <Typography variant="caption" sx={{ color: mutedText }}>
-                {card.title}
-              </Typography>
-              <Typography variant="h5" sx={{ color: card.valueColor, fontWeight: 700 }}>
-                {card.value}
-              </Typography>
-              {card.note ? (
-                <Typography variant="caption" sx={{ color: mutedText }}>
-                  {card.note}
-                </Typography>
-              ) : null}
-            </Card>
-          ))}
+              <MenuItem value="">All Vendors</MenuItem>
+              {vendors.map((vendor) => (
+                <MenuItem key={vendor.id} value={String(vendor.id)}>
+                  {vendor.name}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+          <FormControl fullWidth size="small" sx={{ minWidth: 180, ...neutralInputSx }}>
+            <InputLabel id="bills-property-filter-label" shrink>
+              Property
+            </InputLabel>
+            <Select
+              labelId="bills-property-filter-label"
+              label="Property"
+              displayEmpty
+              value={billFilters.propertyId}
+              onChange={(event) => setBillFilters((prev) => ({ ...prev, propertyId: event.target.value }))}
+            >
+              <MenuItem value="">All Properties</MenuItem>
+              {properties.map((property) => (
+                <MenuItem key={property.id} value={String(property.id)}>
+                  {property.name}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
         </Stack>
-
-        <Paper
-          sx={{
-            mb: 2,
-            p: 2,
-            borderRadius: "14px",
-            backgroundColor: surfaceBg,
-            border: surfaceBorder,
-          }}
-        >
-          <Stack direction={{ xs: "column", md: "row" }} spacing={1.5} sx={{ mb: 2 }}>
-            <TextField
-              fullWidth
+        <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", rowGap: 1 }}>
+          {BILL_FILTER_OPTIONS.map((status) => (
+            <Chip
+              key={status}
               size="small"
-              placeholder="Search bills..."
-              value={billFilters.search}
-              onChange={(event) => setBillFilters((prev) => ({ ...prev, search: event.target.value }))}
-              InputProps={{
-                startAdornment: (
-                  <InputAdornment position="start">
-                    <Search fontSize="small" />
-                  </InputAdornment>
-                ),
+              label={status === "all" ? "All" : billStatusLabel(status)}
+              clickable
+              onClick={() => setBillFilters((prev) => ({ ...prev, status }))}
+              sx={{
+                backgroundColor: billFilters.status === status ? "rgba(17,17,24,0.08)" : "rgba(148,163,184,0.15)",
+                color: billFilters.status === status ? "text.primary" : "text.secondary",
+                fontWeight: billFilters.status === status ? 600 : 400,
+                border: billFilters.status === status ? `1px solid ${ONYX_BLACK}` : "1px solid transparent",
               }}
             />
-            <FormControl fullWidth size="small" sx={{ minWidth: 180 }}>
-              <InputLabel id="bills-vendor-filter-label" shrink>Vendor</InputLabel>
-              <Select
-                labelId="bills-vendor-filter-label"
-                label="Vendor"
-                displayEmpty
-                value={billFilters.vendorId}
-                onChange={(event) => setBillFilters((prev) => ({ ...prev, vendorId: event.target.value }))}
-              >
-                <MenuItem value="">All Vendors</MenuItem>
-                {vendors.map((vendor) => (
-                  <MenuItem key={vendor.id} value={String(vendor.id)}>
-                    {vendor.name}
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-            <FormControl fullWidth size="small" sx={{ minWidth: 180 }}>
-              <InputLabel id="bills-property-filter-label" shrink>Property</InputLabel>
-              <Select
-                labelId="bills-property-filter-label"
-                label="Property"
-                displayEmpty
-                value={billFilters.propertyId}
-                onChange={(event) => setBillFilters((prev) => ({ ...prev, propertyId: event.target.value }))}
-              >
-                <MenuItem value="">All Properties</MenuItem>
-                {properties.map((property) => (
-                  <MenuItem key={property.id} value={String(property.id)}>
-                    {property.name}
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-          </Stack>
-          <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", rowGap: 1 }}>
-            {BILL_FILTER_OPTIONS.map((status) => (
-              <Chip
-                key={status}
-                size="small"
-                label={status === "all" ? "All" : billStatusLabel(status)}
-                clickable
-                onClick={() => setBillFilters((prev) => ({ ...prev, status }))}
-                sx={{
-                  backgroundColor: billFilters.status === status ? "rgba(124,92,252,0.18)" : "rgba(148,163,184,0.15)",
-                  color: billFilters.status === status ? primaryText : mutedText,
-                }}
-              />
-            ))}
-          </Stack>
-        </Paper>
-
-        <TableContainer component={Paper} sx={{ borderRadius: "14px", overflow: "hidden" }}>
-          <Table stickyHeader size="small">
-            <TableHead>
-              <TableRow>
-                <TableCell sx={billTableHeaderSx}>
-                  Vendor
-                </TableCell>
-                <TableCell sx={billTableHeaderSx}>
-                  Description
-                </TableCell>
-                <TableCell sx={billTableHeaderSx}>
-                  Property
-                </TableCell>
-                <TableCell sx={billTableHeaderSx}>
-                  Amount
-                </TableCell>
-                <TableCell sx={billTableHeaderSx}>
-                  Due Date
-                </TableCell>
-                <TableCell sx={billTableHeaderSx}>
-                  Status
-                </TableCell>
-                <TableCell sx={billTableHeaderSx}>
-                  Actions
-                </TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {loadingBills ? (
-                <TableRow>
-                  <TableCell colSpan={7} sx={{ py: 6, textAlign: "center" }}>
-                    <CircularProgress size={20} />
-                  </TableCell>
-                </TableRow>
-              ) : visibleBills.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={7}>
-                    <Alert severity="info" sx={{ borderRadius: "12px", mt: 1 }}>
-                      No bills found.
-                    </Alert>
-                  </TableCell>
-                </TableRow>
-              ) : (
-                visibleBills.map((bill) => {
-                  const row = enrichBill(bill);
-                  const dueInfo = row.__dueMeta;
-                  const approveLoading = getBillActionLoading(row.id, "approve");
-                  const payLoading = getBillActionLoading(row.id, "pay");
-                  return (
-                    <TableRow key={row.id || row.bill_number} hover>
-                    <TableCell>
-                        <Typography sx={{ fontWeight: 700, color: primaryText }}>{row.__vendor_name}</Typography>
-                        <Typography variant="caption" sx={{ color: mutedText, display: "block" }}>
-                          {row.__vendor_category || "Vendor"}
-                        </Typography>
-                      </TableCell>
-                      <TableCell>
-                        <Typography sx={{ fontWeight: 600, color: primaryText, maxWidth: 240 }} noWrap>
-                          {row.bill_number ? `#${row.bill_number}` : "Bill"}
-                          {row.description ? ` � ${row.description}` : ""}
-                        </Typography>
-                      </TableCell>
-                      <TableCell>
-                        <Typography sx={{ color: mutedTextStrong }}>{row.__property_name || "-"}</Typography>
-                        {row.__unit_name ? (
-                          <Typography variant="caption" sx={{ color: mutedText, display: "block" }}>
-                            Unit {row.__unit_name}
-                          </Typography>
-                        ) : null}
-                      </TableCell>
-                      <TableCell>
-                        <Typography sx={{ fontWeight: 700, color: primaryText }}>{formatMoney(row.__total)}</Typography>
-                        {row.__paid > 0 ? (
-                          <Typography variant="caption" sx={{ color: mutedText, display: "block" }}>
-                            {formatMoney(row.__paid)} paid / {formatMoney(row.__total)}
-                          </Typography>
-                        ) : null}
-                      </TableCell>
-                      <TableCell>
-                        <Typography sx={{ color: dueInfo.color || mutedTextStrong }}>
-                          {formatDate(row.due_date || row.dueDate || row.due_on)}
-                        </Typography>
-                        {dueInfo.text ? (
-                          <Typography variant="caption" sx={{ color: dueInfo.color, display: "block" }}>
-                            {dueInfo.text}
-                          </Typography>
-                        ) : null}
-                      </TableCell>
-                       <TableCell>{billStatusChip(row.__status)}</TableCell>
-                       <TableCell>
-                         <Stack direction="row" spacing={0.5} alignItems="center">
-                           {(row.__status === "draft" || row.__status === "pending") ? (
-                             <Button
-                               size="small"
-                               variant="contained"
-                               sx={{ backgroundColor: "#3b82f6" }}
-                               disabled={approveLoading}
-                               onClick={() => approveBillAction(row)}
-                               startIcon={
-                                 approveLoading ? (
-                                   <CircularProgress color="inherit" size={12} thickness={6} />
-                                 ) : null
-                               }
-                             >
-                               {approveLoading ? "Approving..." : "Approve"}
-                             </Button>
-                           ) : null}
-                           {row.__status === "approved" && row.__balance > 0 ? (
-                              <Button
-                                size="small"
-                                variant="contained"
-                                sx={{ backgroundColor: "#4caf50" }}
-                                disabled={payLoading || submitting}
-                                onClick={() => openPayDialog(row)}
-                                startIcon={
-                                  payLoading ? (
-                                    <CircularProgress color="inherit" size={12} thickness={6} />
-                                  ) : null
-                                }
-                              >
-                                {payLoading ? "Processing..." : "Record Payment"}
-                              </Button>
-                           ) : null}
-                           <IconButton size="small" onClick={() => openBillDrawer(row)}>
-                             <Visibility />
-                           </IconButton>
-                          <IconButton size="small" onClick={(event) => openBillMenu(event, row.id)}>
-                            <MoreVert />
-                          </IconButton>
-                        </Stack>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })
-              )}
-            </TableBody>
-          </Table>
-        </TableContainer>
-      </Box>
-
-      <Box sx={{ display: activeTab === 1 ? "block" : "none" }}>
-        <Stack direction={{ xs: "column", md: "row" }} spacing={2} sx={{ mb: 2 }}>
-          {vendorStatCards.map((card) => (
-            <Card
-              key={card.title}
-              sx={{
-                flex: 1,
-                p: 2,
-                borderRadius: "16px",
-                border: surfaceBorder,
-                backgroundColor: surfaceBg,
-              }}
-            >
-              <Typography variant="caption" sx={{ color: mutedText }}>
-                {card.title}
-              </Typography>
-              <Typography variant="h5" sx={{ color: card.valueColor, fontWeight: 700 }}>
-                {card.title === "Total Outstanding" ? formatMoney(card.value) : card.value}
-              </Typography>
-            </Card>
           ))}
         </Stack>
+      </Paper>
 
-        <TextField
-          fullWidth
-          size="small"
-          value={vendorSearch}
-          onChange={(event) => setVendorSearch(event.target.value)}
-          placeholder="Search vendors..."
-          sx={{ mb: 2 }}
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <Search fontSize="small" />
-              </InputAdornment>
-            ),
-          }}
-        />
-        {loadingVendors ? (
-          <Box sx={{ display: "flex", justifyContent: "center", py: 6 }}>
-            <CircularProgress />
-          </Box>
-        ) : visibleVendors.length === 0 ? (
-          <Alert severity="info">No vendors found.</Alert>
-        ) : (
-          <TableContainer component={Paper} sx={{ borderRadius: "14px", overflow: "hidden" }}>
-            <Table stickyHeader size="small">
-              <TableHead>
-                <TableRow>
-                  <TableCell sx={billTableHeaderSx}>Vendor</TableCell>
-                  <TableCell sx={billTableHeaderSx}>Contact</TableCell>
-                  <TableCell sx={billTableHeaderSx}>Email</TableCell>
-                  <TableCell sx={billTableHeaderSx}>Phone</TableCell>
-                  <TableCell sx={billTableHeaderSx} align="right">
-                    Number of Bills
-                  </TableCell>
-                  <TableCell sx={billTableHeaderSx} align="right">
-                    Total Paid
-                  </TableCell>
-                  <TableCell sx={billTableHeaderSx}>1099 Eligible</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {visibleVendors.map((vendor) => (
-                  <TableRow
-                    hover
-                    key={vendor.id}
-                    onClick={() => openVendorDrawer(vendor)}
-                    sx={{ cursor: "pointer" }}
-                  >
-                    <TableCell>{vendor.name || "-"}</TableCell>
-                    <TableCell>{vendor.contact_name || "-"}</TableCell>
-                    <TableCell>{vendor.email || "-"}</TableCell>
-                    <TableCell>{vendor.phone || "-"}</TableCell>
-                    <TableCell align="right">{vendor.__billCount}</TableCell>
-                    <TableCell align="right">{formatMoney(vendor.__totalPaid)}</TableCell>
+      <TableContainer
+        component={Paper}
+        sx={{ borderRadius: 2, border: "1px solid", borderColor: "divider", bgcolor: "background.paper" }}
+      >
+        <Table stickyHeader size="small">
+          <TableHead>
+            <TableRow>
+              <TableCell sx={tableHeaderSx}>
+                Vendor
+              </TableCell>
+              <TableCell sx={tableHeaderSx}>
+                Description
+              </TableCell>
+              <TableCell sx={tableHeaderSx}>
+                Property
+              </TableCell>
+              <TableCell sx={tableHeaderSx}>
+                Amount
+              </TableCell>
+              <TableCell sx={tableHeaderSx}>
+                Due Date
+              </TableCell>
+              <TableCell sx={tableHeaderSx}>
+                Status
+              </TableCell>
+              <TableCell sx={tableHeaderSx}>
+                Actions
+              </TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {loadingBills ? (
+              <TableRow>
+                <TableCell colSpan={7} sx={{ py: 6, textAlign: "center" }}>
+                  <CircularProgress size={20} />
+                </TableCell>
+              </TableRow>
+            ) : visibleBills.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={7}>
+                  <Alert severity="info" sx={{ borderRadius: "12px", mt: 1 }}>
+                    No bills found.
+                  </Alert>
+                </TableCell>
+              </TableRow>
+            ) : (
+              visibleBills.map((bill) => {
+                const row = enrichBill(bill);
+                const dueInfo = row.__dueMeta;
+                const approveLoading = getBillActionLoading(row.id, "approve");
+                const payLoading = getBillActionLoading(row.id, "pay");
+                return (
+                  <TableRow key={row.id || row.bill_number} hover>
                     <TableCell>
-                      <Chip
-                        size="small"
-                        label={vendor.is_1099_eligible ? "Yes" : "No"}
-                        sx={{
-                          color: vendor.is_1099_eligible ? "#a78bfa" : "text.secondary",
-                          backgroundColor: vendor.is_1099_eligible ? "rgba(167,139,250,0.18)" : "rgba(148,163,184,0.18)",
-                        }}
-                      />
+                      <Typography sx={{ fontWeight: 700, color: "text.primary" }}>{row.__vendor_name}</Typography>
+                      <Typography variant="caption" sx={{ color: "text.secondary", display: "block" }}>
+                        {row.__vendor_category || "Vendor"}
+                      </Typography>
+                    </TableCell>
+                    <TableCell>
+                      <Typography sx={{ fontWeight: 600, color: "text.primary", maxWidth: 240 }} noWrap>
+                        {row.bill_number ? `#${row.bill_number}` : "Bill"}
+                        {row.description ? ` \u00a0${row.description}` : ""}
+                      </Typography>
+                    </TableCell>
+                    <TableCell>
+                      <Typography sx={{ color: "text.secondary" }}>{row.__property_name || "-"}</Typography>
+                      {row.__unit_name ? (
+                        <Typography variant="caption" sx={{ color: "text.secondary", display: "block" }}>
+                          Unit {row.__unit_name}
+                        </Typography>
+                      ) : null}
+                    </TableCell>
+                    <TableCell>
+                      <Typography sx={{ fontWeight: 700, color: "text.primary" }}>{formatMoney(row.__total)}</Typography>
+                      {row.__paid > 0 ? (
+                        <Typography variant="caption" sx={{ color: "text.secondary", display: "block" }}>
+                          {formatMoney(row.__paid)} paid / {formatMoney(row.__total)}
+                        </Typography>
+                      ) : null}
+                    </TableCell>
+                    <TableCell>
+                      <Typography sx={{ color: dueInfo.color || "text.secondary" }}>
+                        {formatDate(row.due_date || row.dueDate || row.due_on)}
+                      </Typography>
+                      {dueInfo.text ? (
+                        <Typography variant="caption" sx={{ color: dueInfo.color, display: "block" }}>
+                          {dueInfo.text}
+                        </Typography>
+                      ) : null}
+                    </TableCell>
+                    <TableCell>{billStatusIndicator(row.__status)}</TableCell>
+                    <TableCell>
+                      <Stack direction="row" spacing={0.5} alignItems="center">
+                        {(row.__status === "draft" || row.__status === "pending") ? (
+                          <Button
+                            size="small"
+                            variant="contained"
+                            sx={{ bgcolor: ONYX_BLACK, textTransform: "none", "&:hover": { bgcolor: ONYX_BLACK_HOVER } }}
+                            disabled={approveLoading}
+                            onClick={() => approveBillAction(row)}
+                            startIcon={
+                              approveLoading ? (
+                                <CircularProgress color="inherit" size={12} thickness={6} />
+                              ) : null
+                            }
+                          >
+                            {approveLoading ? "Approving..." : "Approve"}
+                          </Button>
+                        ) : null}
+                        {row.__status === "approved" && row.__balance > 0 ? (
+                          <Button
+                            size="small"
+                            variant="contained"
+                            sx={{ bgcolor: ONYX_BLACK, textTransform: "none", "&:hover": { bgcolor: ONYX_BLACK_HOVER } }}
+                            disabled={payLoading || submitting}
+                            onClick={() => openPayDialog(row)}
+                            startIcon={
+                              payLoading ? (
+                                <CircularProgress color="inherit" size={12} thickness={6} />
+                              ) : null
+                            }
+                          >
+                            {payLoading ? "Processing..." : "Record Payment"}
+                          </Button>
+                        ) : null}
+                        <IconButton size="small" onClick={() => openBillDrawer(row)}>
+                          <Visibility />
+                        </IconButton>
+                        <IconButton size="small" onClick={(event) => openBillMenu(event, row.id)}>
+                          <MoreVert />
+                        </IconButton>
+                      </Stack>
                     </TableCell>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </TableContainer>
-        )}
-      </Box>
+                );
+              })
+            )}
+          </TableBody>
+        </Table>
+      </TableContainer>
 
       <Menu
         anchorEl={billMenuAnchor}
         open={Boolean(billMenuAnchor)}
         onClose={closeBillMenu}
         anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
+        PaperProps={{
+          sx: {
+            borderRadius: 2,
+            border: "1px solid",
+            borderColor: "divider",
+            "& .MuiMenuItem-root": { fontSize: "0.8125rem" },
+          },
+        }}
       >
         <MenuItem onClick={() => doBillAction("view")}>View</MenuItem>
         {selectedBill && billStatusFromData(selectedBill) !== "paid" ? <MenuItem onClick={() => doBillAction("cancel")}>Cancel</MenuItem> : null}
         <MenuItem onClick={() => doBillAction("edit")}>Edit</MenuItem>
         <MenuItem onClick={() => doBillAction("delete")}>Delete</MenuItem>
-      </Menu>
-
-      <Menu
-        anchorEl={vendorMenuAnchor}
-        open={Boolean(vendorMenuAnchor)}
-        onClose={closeVendorMenu}
-        anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
-      >
-        <MenuItem onClick={() => doVendorAction("view_bills")}>View Bills</MenuItem>
-        <MenuItem onClick={() => doVendorAction("deactivate")}>Deactivate</MenuItem>
-        <MenuItem onClick={() => doVendorAction("delete")}>Delete</MenuItem>
       </Menu>
 
       <Drawer
@@ -1619,25 +992,32 @@ function BillsAndVendors() {
             <Box sx={{ mb: 2 }}>
               <Stack direction="row" justifyContent="space-between" alignItems="start" sx={{ mb: 2 }}>
                 <Box>
-                  <Typography variant="h6" sx={{ fontWeight: 700, color: primaryText }}>
+                  <Typography variant="h6" sx={{ fontWeight: 700, color: "text.primary" }}>
                     {selectedBill.__vendor_name}
                   </Typography>
-                  <Typography variant="caption" sx={{ color: mutedText }}>
+                  <Typography variant="caption" sx={{ color: "text.secondary" }}>
                     {selectedBill.bill_number ? `#${selectedBill.bill_number}` : "Bill"}
                   </Typography>
                 </Box>
-                {billStatusChip(selectedBill.__status, "small")}
+                {billStatusIndicator(selectedBill.__status, "small")}
               </Stack>
-              <Typography variant="body2" sx={{ color: selectedBill.__dueMeta.color || mutedText }}>
+              <Typography variant="body2" sx={{ color: selectedBill.__dueMeta.color || "text.secondary" }}>
                 Due {formatDate(selectedBill.due_date || selectedBill.dueDate || selectedBill.due_on)}
               </Typography>
             </Box>
 
-            <Paper sx={{ p: 2, borderRadius: "12px", mb: 2, backgroundColor: (theme) => (theme.palette.mode === "dark" ? "rgba(124,92,252,0.08)" : theme.palette.action.hover) }}>
+            <Paper
+              sx={{
+                p: 2,
+                borderRadius: "12px",
+                mb: 2,
+                backgroundColor: (theme) => (theme.palette.mode === "dark" ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.02)"),
+              }}
+            >
               <Typography variant="h5" sx={{ fontWeight: 700 }}>
                 {formatMoney(selectedBill.__total)}
               </Typography>
-              <Typography variant="caption" sx={{ color: mutedTextStrong, display: "block" }}>
+              <Typography variant="caption" sx={{ color: "text.secondary", display: "block" }}>
                 Paid: {formatMoney(selectedBill.__paid)}
               </Typography>
               <Typography variant="body2" sx={{ fontWeight: 700, color: selectedBill.__balance > 0 ? "#ef4444" : "#22c55e", mt: 0.5 }}>
@@ -1645,32 +1025,32 @@ function BillsAndVendors() {
               </Typography>
             </Paper>
 
-            <Divider sx={{ borderColor: surfaceDivider, mb: 1.5 }} />
+            <Divider sx={{ borderColor: "divider", mb: 1.5 }} />
             <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1 }}>
               Details
             </Typography>
             <Stack spacing={0.8} sx={{ mb: 2 }}>
-              <Typography variant="body2" sx={{ color: mutedTextStrong }}>
+              <Typography variant="body2" sx={{ color: "text.secondary" }}>
                 Vendor: {selectedBill.__vendor_name}
               </Typography>
-              <Typography variant="body2" sx={{ color: mutedTextStrong }}>
+              <Typography variant="body2" sx={{ color: "text.secondary" }}>
                 Property: {selectedBill.__property_name || "-"} {selectedBill.__unit_name ? `(Unit ${selectedBill.__unit_name})` : ""}
               </Typography>
-              <Typography variant="body2" sx={{ color: mutedTextStrong }}>
+              <Typography variant="body2" sx={{ color: "text.secondary" }}>
                 Category: {selectedBill.__category_name || "-"}
               </Typography>
-              <Typography variant="body2" sx={{ color: mutedTextStrong }}>
+              <Typography variant="body2" sx={{ color: "text.secondary" }}>
                 Bill Date: {formatDate(selectedBill.bill_date)}
               </Typography>
-              <Typography variant="body2" sx={{ color: mutedTextStrong }}>
+              <Typography variant="body2" sx={{ color: "text.secondary" }}>
                 Description: {selectedBill.description || "-"}
               </Typography>
-              <Typography variant="body2" sx={{ color: mutedTextStrong }}>
+              <Typography variant="body2" sx={{ color: "text.secondary" }}>
                 Notes: {selectedBill.notes || "-"}
               </Typography>
             </Stack>
 
-            <Divider sx={{ borderColor: surfaceDivider, mb: 1.5 }} />
+            <Divider sx={{ borderColor: "divider", mb: 1.5 }} />
             <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1 }}>
               Payment history
             </Typography>
@@ -1680,19 +1060,19 @@ function BillsAndVendors() {
                   {billDetailPayments.map((payment) => (
                     <Paper
                       key={payment.id || `${payment.reference}-${payment.payment_date}`}
-                      sx={{ p: 1.5, borderRadius: "10px", backgroundColor: surfaceBg }}
+                      sx={{ p: 1.5, borderRadius: "10px", backgroundColor: "background.paper" }}
                     >
-                      <Typography variant="body2" sx={{ color: primaryText, fontWeight: 600 }}>
-                        {formatMoney(payment.amount)} � {payment.method || payment.payment_method || "Payment"}
+                      <Typography variant="body2" sx={{ color: "text.primary", fontWeight: 600 }}>
+                        {formatMoney(payment.amount)} - {payment.method || payment.payment_method || "Payment"}
                       </Typography>
-                      <Typography variant="caption" sx={{ color: mutedText }}>
-                        {formatDate(payment.payment_date || payment.created_at)} � Ref: {payment.reference || "-"} � {payment.method || payment.payment_method || "-"}
+                      <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                        {formatDate(payment.payment_date || payment.created_at)} - Ref: {payment.reference || "-"} - {payment.method || payment.payment_method || "-"}
                       </Typography>
                     </Paper>
                   ))}
                 </Stack>
               ) : (
-                <Typography variant="body2" sx={{ color: mutedText }}>
+                <Typography variant="body2" sx={{ color: "text.secondary" }}>
                   No payments yet.
                 </Typography>
               )}
@@ -1703,7 +1083,7 @@ function BillsAndVendors() {
                 <Button
                   fullWidth
                   variant="contained"
-                  sx={{ backgroundColor: "#16a34a" }}
+                  sx={{ bgcolor: ONYX_BLACK, textTransform: "none", "&:hover": { bgcolor: ONYX_BLACK_HOVER } }}
                   disabled={getBillActionLoading(selectedBill.id, "pay") || submitting}
                   onClick={() => openPayDialog(selectedBill)}
                   startIcon={
@@ -1735,7 +1115,6 @@ function BillsAndVendors() {
                     await cancelBill(selectedBill.id, {});
                     showMessage("Bill cancelled");
                     await refreshBills();
-                    await refreshVendors();
                     closeBillDrawer();
                   } catch {
                     showMessage("Could not cancel bill", "error");
@@ -1753,190 +1132,29 @@ function BillsAndVendors() {
         )}
       </Drawer>
 
-      <Drawer
-        anchor="right"
-        open={vendorDrawerOpen}
-        onClose={closeVendorDrawer}
-        PaperProps={{ sx: { width: 550, backgroundColor: "background.paper" } }}
+      <Dialog
+        open={payDialogOpen}
+        onClose={closePayDialog}
+        maxWidth="sm"
+        fullWidth
+        PaperProps={{
+          sx: {
+            borderRadius: 3,
+          },
+        }}
       >
-        {selectedVendor ? (
-          <Box sx={{ p: 3, height: "100%", display: "flex", flexDirection: "column" }}>
-            <Stack direction="row" justifyContent="space-between" alignItems="start" sx={{ mb: 1 }}>
-              <Box>
-                <Typography variant="h6" sx={{ fontWeight: 700, color: primaryText }}>
-                  {selectedVendor.name}
-                </Typography>
-                <Typography variant="caption" sx={{ color: mutedText }}>
-                  {selectedVendor.__category || "Vendor"}
-                </Typography>
-              </Box>
-              <Chip
-                size="small"
-                label={selectedVendorIsActive(selectedVendor) ? "Active" : "Inactive"}
-                sx={{
-                  color: selectedVendorIsActive(selectedVendor) ? "#22c55e" : "#9ca3af",
-                  backgroundColor: selectedVendorIsActive(selectedVendor) ? "rgba(39,202,64,0.16)" : "rgba(107,114,128,0.16)",
-                }}
-              />
-            </Stack>
-
-            <Paper sx={{ p: 2, mb: 2, borderRadius: "12px", backgroundColor: surfaceBg }}>
-              <Typography variant="subtitle2" sx={{ color: primaryText, fontWeight: 700, mb: 1 }}>
-                Contact info
-              </Typography>
-              <Typography variant="body2" sx={{ color: mutedText }}>
-                Contact: {selectedVendor.contact_name || "-"} � {selectedVendor.email || "-"} � {selectedVendor.phone || "-"}
-              </Typography>
-              <Typography variant="body2" sx={{ color: mutedText, mt: 0.5 }}>
-                Address: {selectedVendor.address || "-"}
-              </Typography>
-            </Paper>
-
-            <Paper sx={{ p: 2, mb: 2, borderRadius: "12px", backgroundColor: surfaceBg }}>
-              <Typography variant="subtitle2" sx={{ color: primaryText, fontWeight: 700, mb: 1 }}>
-                Tax info
-              </Typography>
-              <Typography variant="body2" sx={{ color: mutedTextStrong }}>
-                Tax ID: {maskedTaxId(selectedVendor.tax_id)}
-              </Typography>
-              {selectedVendor.is_1099_eligible ? (
-                <Chip
-                  size="small"
-                  label="1099 Eligible"
-                  sx={{ mt: 1, color: "#ddd6fe", backgroundColor: "rgba(124,92,252,0.2)" }}
-                />
-              ) : null}
-            </Paper>
-
-            <Tabs value={vendorDrawerTab} onChange={(event, value) => setVendorDrawerTab(value)} sx={{ mb: 1 }}>
-              <Tab label="Bills" />
-              <Tab label="Payments" />
-            </Tabs>
-
-            <Box sx={{ flex: 1, overflowY: "auto", backgroundColor: "transparent" }}>
-              {vendorDrawerLoading ? (
-                <CircularProgress />
-              ) : vendorDrawerTab === 0 ? (
-                vendorGridBills.length ? (
-                  <Stack spacing={1}>
-                    {vendorGridBills.map((bill) => (
-                      <Paper
-                        key={bill.id}
-                        sx={{ p: 1.5, borderRadius: "12px", backgroundColor: surfaceBg }}
-                      >
-                        <Typography sx={{ color: primaryText, fontWeight: 700 }}>
-                          {bill.bill_number || `Bill #${bill.id}`} � {bill.__vendor_name}
-                        </Typography>
-                        <Typography variant="body2" sx={{ color: mutedText }}>
-                          {bill.__property_name || "-"} � Due {formatDate(bill.due_date || bill.dueDate || bill.due_on)}
-                        </Typography>
-                        <Stack direction="row" justifyContent="space-between" alignItems="center">
-                          <Typography sx={{ color: "#22c55e", fontWeight: 700 }}>{formatMoney(bill.__total)}</Typography>
-                          {billStatusChip(bill.__status)}
-                        </Stack>
-                      </Paper>
-                    ))}
-                  </Stack>
-                ) : (
-                  <Typography variant="body2" sx={{ color: mutedText }}>
-                    No bills on file for this vendor.
-                  </Typography>
-                )
-              ) : vendorGridPayments.length ? (
-                <Stack spacing={1}>
-                  {vendorGridPayments.map((payment) => (
-                    <Paper
-                      key={payment.id || `${payment.reference}-${payment.payment_date}`}
-                      sx={{ p: 1.5, borderRadius: "12px", backgroundColor: surfaceBg }}
-                    >
-                      <Typography sx={{ color: primaryText, fontWeight: 700 }}>
-                        {formatMoney(payment.amount)} � {payment.method || payment.payment_method || "Payment"}
-                      </Typography>
-                      <Typography variant="caption" sx={{ color: mutedText }}>
-                        {formatDate(payment.payment_date || payment.created_at)} � Ref: {payment.reference || "-"}
-                      </Typography>
-                    </Paper>
-                  ))}
-                </Stack>
-              ) : (
-                <Typography variant="body2" sx={{ color: mutedText }}>
-                  No payments found for this vendor.
-                </Typography>
-              )}
-            </Box>
-
-            <Paper sx={{ p: 2, mt: 2, borderRadius: "12px", backgroundColor: surfaceBgSubtle }}>
-              <Typography variant="subtitle2" sx={{ color: mutedText, fontWeight: 700 }}>
-                Summary
-              </Typography>
-              <Typography variant="body2" sx={{ color: mutedText }}>
-                Total paid all-time: {formatMoney(selectedVendorSummary.totalPaid)}
-              </Typography>
-              <Typography variant="body2" sx={{ color: mutedText }}>
-                Total paid YTD: {formatMoney(selectedVendorSummary.totalPaidYtd)}
-              </Typography>
-              <Typography variant="body2" sx={{ color: selectedVendorSummary.outstanding > 0 ? "#ef4444" : "#22c55e", fontWeight: 700 }}>
-                Outstanding: {formatMoney(selectedVendorSummary.outstanding)}
-              </Typography>
-            </Paper>
-
-            <Stack direction="row" spacing={1} sx={{ mt: 1.5 }}>
-              <Button
-                fullWidth
-                variant="contained"
-                sx={{ backgroundColor: "#7c5cfc" }}
-                onClick={() => {
-                  openBillDialog("create", null);
-                  setBillForm((prev) => ({ ...prev, vendor_id: resolveId(selectedVendor.id) }));
-                }}
-              >
-                New Bill
-              </Button>
-              <Button
-                fullWidth
-                variant="outlined"
-                onClick={() => {
-                  closeVendorDrawer();
-                  openVendorDialog("edit", selectedVendor);
-                }}
-              >
-                Edit Vendor
-              </Button>
-              <Button
-                fullWidth
-                variant="outlined"
-                color="inherit"
-                onClick={async () => {
-                  const current = selectedVendorIsActive(selectedVendor);
-                  try {
-                    await updateVendor(resolveId(selectedVendor.id), { is_active: !current, active: !current });
-                    showMessage(current ? "Vendor deactivated" : "Vendor activated");
-                    await refreshVendors();
-                    setSelectedVendor((prev) => (prev ? { ...prev, is_active: !current, active: !current } : prev));
-                  } catch {
-                    showMessage("Could not update vendor", "error");
-                  }
-                }}
-              >
-                Deactivate
-              </Button>
-            </Stack>
-          </Box>
-        ) : null}
-      </Drawer>
-
-      <Dialog open={payDialogOpen} onClose={closePayDialog} maxWidth="sm" fullWidth>
         <DialogTitle>Record Payment</DialogTitle>
         <DialogContent>
           {payingBill ? (
             <>
               <Alert severity="info" sx={{ mb: 2 }}>
-                {payingBill.__vendor_name} � {formatMoney(payingBill.__balance)} due
+                {payingBill.__vendor_name} - {formatMoney(payingBill.__balance)} due
               </Alert>
               <Stack spacing={2}>
                 <TextField
                   size="small"
                   fullWidth
+                  sx={neutralInputSx}
                   label="Amount"
                   type="number"
                   value={payForm.amount}
@@ -1946,6 +1164,7 @@ function BillsAndVendors() {
                 <TextField
                   size="small"
                   fullWidth
+                  sx={neutralInputSx}
                   label="Payment Date"
                   type="date"
                   value={payForm.payment_date}
@@ -1956,6 +1175,7 @@ function BillsAndVendors() {
                   select
                   size="small"
                   fullWidth
+                  sx={neutralInputSx}
                   label="Payment Method"
                   value={payForm.payment_method}
                   onChange={(event) => setPayForm((prev) => ({ ...prev, payment_method: event.target.value }))}
@@ -1971,6 +1191,7 @@ function BillsAndVendors() {
                   <TextField
                     size="small"
                     fullWidth
+                    sx={neutralInputSx}
                     label="Check Number"
                     value={payForm.check_number}
                     onChange={(event) => setPayForm((prev) => ({ ...prev, check_number: event.target.value }))}
@@ -1979,6 +1200,7 @@ function BillsAndVendors() {
                 <TextField
                   size="small"
                   fullWidth
+                  sx={neutralInputSx}
                   label="Reference"
                   value={payForm.reference}
                   onChange={(event) => setPayForm((prev) => ({ ...prev, reference: event.target.value }))}
@@ -1986,6 +1208,7 @@ function BillsAndVendors() {
                 <TextField
                   size="small"
                   fullWidth
+                  sx={neutralInputSx}
                   label="Notes"
                   multiline
                   minRows={2}
@@ -1997,11 +1220,13 @@ function BillsAndVendors() {
           ) : null}
         </DialogContent>
         <DialogActions>
-          <Button onClick={closePayDialog}>Cancel</Button>
+          <Button onClick={closePayDialog} sx={{ color: "text.secondary", textTransform: "none" }}>
+            Cancel
+          </Button>
           <Button
             variant="contained"
             disabled={submitting || getBillActionLoading(resolveId(payingBill?.id), "pay")}
-            sx={{ backgroundColor: "#16a34a" }}
+            sx={{ bgcolor: ONYX_BLACK, textTransform: "none", "&:hover": { bgcolor: ONYX_BLACK_HOVER } }}
             onClick={submitPayment}
             startIcon={
               getBillActionLoading(resolveId(payingBill?.id), "pay") ? (
@@ -2014,12 +1239,22 @@ function BillsAndVendors() {
         </DialogActions>
       </Dialog>
 
-      <Dialog open={billDialogOpen} onClose={closeBillDialog} maxWidth="md" fullWidth>
+      <Dialog
+        open={billDialogOpen}
+        onClose={closeBillDialog}
+        maxWidth="md"
+        fullWidth
+        PaperProps={{
+          sx: {
+            borderRadius: 3,
+          },
+        }}
+      >
         <DialogTitle>{billDialogMode === "edit" ? "Edit Bill" : "Create Bill"}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
-            <FormControl fullWidth size="small">
-              <Typography variant="caption" sx={{ color: mutedText, mb: 0.5 }}>
+            <FormControl fullWidth size="small" sx={{ ...neutralInputSx }}>
+              <Typography variant="caption" sx={{ color: "text.secondary", mb: 0.5 }}>
                 Vendor
               </Typography>
               <Select
@@ -2037,8 +1272,8 @@ function BillsAndVendors() {
             </FormControl>
 
             <Stack direction="row" spacing={2}>
-              <FormControl fullWidth size="small">
-                <Typography variant="caption" sx={{ color: mutedText, mb: 0.5 }}>
+              <FormControl fullWidth size="small" sx={{ ...neutralInputSx }}>
+                <Typography variant="caption" sx={{ color: "text.secondary", mb: 0.5 }}>
                   Property
                 </Typography>
                 <Select
@@ -2055,8 +1290,8 @@ function BillsAndVendors() {
                   ))}
                 </Select>
               </FormControl>
-              <FormControl fullWidth size="small">
-                <Typography variant="caption" sx={{ color: mutedText, mb: 0.5 }}>
+              <FormControl fullWidth size="small" sx={{ ...neutralInputSx }}>
+                <Typography variant="caption" sx={{ color: "text.secondary", mb: 0.5 }}>
                   Unit
                 </Typography>
                 <Select
@@ -2074,25 +1309,27 @@ function BillsAndVendors() {
               </FormControl>
             </Stack>
 
-            <TextField
-              fullWidth
-              size="small"
-              label="Bill Number"
-              value={billForm.bill_number}
-              onChange={(event) => setBillForm((prev) => ({ ...prev, bill_number: event.target.value }))}
-            />
-            <TextField
-              fullWidth
-              size="small"
-              label="Description"
-              value={billForm.description}
-              onChange={(event) => setBillForm((prev) => ({ ...prev, description: event.target.value }))}
-            />
-            <FormControl fullWidth size="small">
-                <Typography variant="caption" sx={{ color: mutedText, mb: 0.5 }}>
+              <TextField
+                fullWidth
+                size="small"
+                sx={neutralInputSx}
+                label="Bill Number"
+                value={billForm.bill_number}
+                onChange={(event) => setBillForm((prev) => ({ ...prev, bill_number: event.target.value }))}
+              />
+              <TextField
+                fullWidth
+                size="small"
+                sx={neutralInputSx}
+                label="Description"
+                value={billForm.description}
+                onChange={(event) => setBillForm((prev) => ({ ...prev, description: event.target.value }))}
+              />
+            <FormControl fullWidth size="small" sx={{ ...neutralInputSx }}>
+                <Typography variant="caption" sx={{ color: "text.secondary", mb: 0.5 }}>
                   Expense Account
                 </Typography>
-              <Select
+                <Select
                 value={billForm.category_id}
                 onChange={(event) => setBillForm((prev) => ({ ...prev, category_id: event.target.value }))}
                 displayEmpty
@@ -2110,6 +1347,7 @@ function BillsAndVendors() {
               <TextField
                 fullWidth
                 size="small"
+                sx={neutralInputSx}
                 label="Amount"
                 type="number"
                 value={billForm.amount}
@@ -2118,6 +1356,7 @@ function BillsAndVendors() {
               <TextField
                 fullWidth
                 size="small"
+                sx={neutralInputSx}
                 label="Tax Amount"
                 type="number"
                 value={billForm.tax_amount}
@@ -2129,6 +1368,7 @@ function BillsAndVendors() {
               <TextField
                 fullWidth
                 size="small"
+                sx={neutralInputSx}
                 label="Bill Date"
                 type="date"
                 value={billForm.bill_date}
@@ -2138,6 +1378,7 @@ function BillsAndVendors() {
               <TextField
                 fullWidth
                 size="small"
+                sx={neutralInputSx}
                 label="Due Date"
                 type="date"
                 value={billForm.due_date}
@@ -2154,8 +1395,8 @@ function BillsAndVendors() {
             </FormGroup>
 
             {billForm.is_recurring ? (
-              <FormControl fullWidth size="small">
-                <Typography variant="caption" sx={{ color: mutedText, mb: 0.5 }}>
+              <FormControl fullWidth size="small" sx={{ ...neutralInputSx }}>
+                <Typography variant="caption" sx={{ color: "text.secondary", mb: 0.5 }}>
                   Recurring Frequency
                 </Typography>
                 <Select
@@ -2176,6 +1417,7 @@ function BillsAndVendors() {
             <TextField
               fullWidth
               size="small"
+              sx={neutralInputSx}
               label="Notes"
               multiline
               minRows={2}
@@ -2185,96 +1427,15 @@ function BillsAndVendors() {
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={closeBillDialog}>Cancel</Button>
-          <Button onClick={submitBill} variant="contained" disabled={submitting} sx={{ backgroundColor: "#7c5cfc" }}>
-            Save
+          <Button onClick={closeBillDialog} sx={{ color: "text.secondary", textTransform: "none" }}>
+            Cancel
           </Button>
-        </DialogActions>
-      </Dialog>
-
-      <Dialog open={vendorDialogOpen} onClose={closeVendorDialog} maxWidth="sm" fullWidth>
-        <DialogTitle>{vendorDialogMode === "edit" ? "Edit Vendor" : "Create Vendor"}</DialogTitle>
-        <DialogContent>
-          <Stack spacing={2} sx={{ mt: 1 }}>
-            <TextField
-              size="small"
-              fullWidth
-              label="Name"
-              value={vendorForm.name}
-              onChange={(event) => setVendorForm((prev) => ({ ...prev, name: event.target.value }))}
-            />
-            <TextField
-              size="small"
-              fullWidth
-              label="Contact Name"
-              value={vendorForm.contact_name}
-              onChange={(event) => setVendorForm((prev) => ({ ...prev, contact_name: event.target.value }))}
-            />
-            <TextField
-              size="small"
-              fullWidth
-              label="Email"
-              value={vendorForm.email}
-              onChange={(event) => setVendorForm((prev) => ({ ...prev, email: event.target.value }))}
-            />
-            <TextField
-              size="small"
-              fullWidth
-              label="Phone"
-              value={vendorForm.phone}
-              onChange={(event) => setVendorForm((prev) => ({ ...prev, phone: event.target.value }))}
-            />
-            <TextField
-              size="small"
-              fullWidth
-              label="Address"
-              value={vendorForm.address}
-              onChange={(event) => setVendorForm((prev) => ({ ...prev, address: event.target.value }))}
-            />
-            <FormControl fullWidth size="small">
-              <Typography variant="caption" sx={{ color: mutedText, mb: 0.5 }}>
-                Category
-              </Typography>
-              <Select
-                value={vendorForm.category_id}
-                onChange={(event) => setVendorForm((prev) => ({ ...prev, category_id: event.target.value }))}
-                displayEmpty
-              >
-                <MenuItem value="">No category</MenuItem>
-                {categories.map((category) => (
-                  <MenuItem key={category.id} value={category.id}>
-                    {category.name}
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-            <TextField
-              size="small"
-              fullWidth
-              label="Tax ID"
-              value={vendorForm.tax_id}
-              onChange={(event) => setVendorForm((prev) => ({ ...prev, tax_id: event.target.value }))}
-            />
-            <FormGroup row>
-              <FormControlLabel
-                control={<Checkbox checked={vendorForm.is_1099_eligible} onChange={(event) => setVendorForm((prev) => ({ ...prev, is_1099_eligible: event.target.checked }))} />}
-                label="Is 1099 Eligible"
-              />
-            </FormGroup>
-            <TextField
-              size="small"
-              fullWidth
-              label="Notes"
-              multiline
-              minRows={2}
-              value={vendorForm.notes}
-              onChange={(event) => setVendorForm((prev) => ({ ...prev, notes: event.target.value }))}
-            />
-          </Stack>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={closeVendorDialog}>Cancel</Button>
-          <Button onClick={submitVendor} variant="contained" disabled={submitting} sx={{ backgroundColor: "#7c5cfc" }}>
+          <Button
+            onClick={submitBill}
+            variant="contained"
+            disabled={submitting}
+            sx={{ bgcolor: ONYX_BLACK, textTransform: "none", "&:hover": { bgcolor: ONYX_BLACK_HOVER } }}
+          >
             Save
           </Button>
         </DialogActions>
