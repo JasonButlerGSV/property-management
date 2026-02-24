@@ -65,7 +65,7 @@ function getDaysListed(listing) {
   return Math.floor(diff / (1000 * 60 * 60 * 24));
 }
 
-const ONYX_ACCENT = "#7C3AED";
+const ONYX_ACCENT = "#111118";
 
 const LIST_BEDROOM_OPTIONS = [
   { value: "", label: "Any" },
@@ -158,9 +158,9 @@ function ListingCard({ listing, onCopy, onToggleListing, onEdit }) {
         flexDirection: "column",
         cursor: "pointer",
         "&:hover": {
-          borderColor: "rgba(124,92,252,0.25)",
+          borderColor: "rgba(17,17,24,0.25)",
           transform: "translateY(-2px)",
-          boxShadow: "0 8px 24px rgba(124,92,252,0.08)",
+          boxShadow: "0 8px 24px rgba(17,17,24,0.08)",
         },
       }}
     >
@@ -172,7 +172,7 @@ function ListingCard({ listing, onCopy, onToggleListing, onEdit }) {
           background: (theme) =>
             theme.palette.mode === "dark"
               ? "linear-gradient(145deg, rgba(30,30,40,0.9) 0%, rgba(20,20,28,0.95) 100%)"
-              : `linear-gradient(145deg, ${alpha(ONYX_ACCENT, 0.2)} 0%, rgba(236, 238, 255, 0.72) 100%)`,
+            : `linear-gradient(145deg, ${alpha(ONYX_ACCENT, 0.18)} 0%, rgba(0,0,0,0.08) 100%)`,
         }}
       >
         {primaryPhoto ? (
@@ -196,7 +196,7 @@ function ListingCard({ listing, onCopy, onToggleListing, onEdit }) {
               flexDirection: "column",
               alignItems: "center",
               justifyContent: "center",
-              background: "linear-gradient(135deg, #667eea 0%, #764ba2 100%)",
+              background: "linear-gradient(135deg, rgba(0,0,0,0.15) 0%, rgba(0,0,0,0.35) 100%)",
               color: "#fff",
             }}
           >
@@ -218,7 +218,7 @@ function ListingCard({ listing, onCopy, onToggleListing, onEdit }) {
             px: 1.2,
             py: 0.3,
             borderRadius: "6px",
-            bgcolor: listing?.is_listed ? "#22c55e" : "rgba(0,0,0,0.5)",
+            bgcolor: listing?.is_listed ? "#111118" : "rgba(0,0,0,0.5)",
             color: "#fff",
             textTransform: "uppercase",
           }}
@@ -289,11 +289,11 @@ function ListingCard({ listing, onCopy, onToggleListing, onEdit }) {
                 padding: 0,
                 "& .MuiSwitch-switchBase": {
                   padding: "2px",
-                  "&.Mui-checked": {
+                "&.Mui-checked": {
                     transform: "translateX(18px)",
                     color: "#fff",
                     "& + .MuiSwitch-track": {
-                      backgroundColor: "#7C5CFC",
+                      backgroundColor: "#22c55e",
                       opacity: 1,
                     },
                   },
@@ -301,7 +301,8 @@ function ListingCard({ listing, onCopy, onToggleListing, onEdit }) {
                 "& .MuiSwitch-thumb": {
                   width: 16,
                   height: 16,
-                  boxShadow: "none",
+                  boxShadow: "0 1px 3px rgba(0,0,0,0.2)",
+                  backgroundColor: "#fff",
                 },
                 "& .MuiSwitch-track": {
                   borderRadius: 10,
@@ -315,7 +316,7 @@ function ListingCard({ listing, onCopy, onToggleListing, onEdit }) {
               sx={{
                 fontSize: "0.72rem",
                 fontWeight: 600,
-                color: listing?.is_listed ? "#7C5CFC" : "text.disabled",
+                color: listing?.is_listed ? "#4caf50" : "text.disabled",
                 letterSpacing: "0.02em",
               }}
             >
@@ -332,10 +333,10 @@ function ListingCard({ listing, onCopy, onToggleListing, onEdit }) {
                   onEdit(listing);
                 }}
                 sx={{
-                  color: "text.disabled",
+                  color: "text.secondary",
                   p: 0.75,
                   borderRadius: "6px",
-                  "&:hover": { color: "#7C5CFC", bgcolor: "rgba(124,92,252,0.06)" },
+                  "&:hover": { color: "text.primary" },
                 }}
               >
                 <EditIcon sx={{ fontSize: 16 }} />
@@ -350,10 +351,10 @@ function ListingCard({ listing, onCopy, onToggleListing, onEdit }) {
                 }}
                 disabled={!publicUrl}
                 sx={{
-                  color: "text.disabled",
+                  color: "text.secondary",
                   p: 0.75,
                   borderRadius: "6px",
-                  "&:hover": { color: "#7C5CFC", bgcolor: "rgba(124,92,252,0.06)" },
+                  "&:hover": { color: "text.primary" },
                 }}
               >
                 <ContentCopyIcon sx={{ fontSize: 16 }} />
@@ -369,10 +370,10 @@ function ListingCard({ listing, onCopy, onToggleListing, onEdit }) {
                   rel="noreferrer"
                   onClick={(event) => event.stopPropagation()}
                   sx={{
-                    color: "#7C5CFC",
+                    color: "text.secondary",
                     p: 0.75,
                     borderRadius: "6px",
-                    "&:hover": { bgcolor: "rgba(124,92,252,0.06)" },
+                    "&:hover": { color: "text.primary" },
                   }}
                 >
                   <OpenInNewIcon sx={{ fontSize: 16 }} />
@@ -723,6 +724,16 @@ function MyListings() {
   };
 
   const handleToggleListing = async (listing) => {
+    const newIsListed = !listing.is_listed;
+
+    setListings((prev) =>
+      prev.map((l) =>
+        l.id === listing.id ? { ...l, is_listed: newIsListed } : l
+      )
+    );
+
+    setSnackbarMessage(newIsListed ? "Listing is now live" : "Listing unlisted");
+
     try {
       const payload = {
         property: listing.property,
@@ -732,7 +743,7 @@ function MyListings() {
         square_feet: listing.square_feet ?? 0,
         rent_amount: listing.rent_amount ?? 0,
         is_available: listing.is_available ?? true,
-        is_listed: !listing.is_listed,
+        is_listed: newIsListed,
         listing_title: listing.listing_title || "",
         listing_description: listing.listing_description || "",
         listing_photos: listing.listing_photos || [],
@@ -744,12 +755,13 @@ function MyListings() {
         listing_contact_phone: listing.listing_contact_phone || "",
       };
       await updateUnit(listing.id, payload);
-      setSnackbarMessage(listing.is_listed ? "Unit unlisted" : "Unit listed");
-      setTimeout(() => setSnackbarMessage(""), 1500);
-      loadListings();
     } catch (err) {
+      setListings((prev) =>
+        prev.map((l) =>
+          l.id === listing.id ? { ...l, is_listed: listing.is_listed } : l
+        )
+      );
       setSnackbarMessage("Unable to update listing status");
-      setTimeout(() => setSnackbarMessage(""), 2000);
     }
   };
 
@@ -788,7 +800,7 @@ function MyListings() {
                 variant="contained"
                 startIcon={<AddRoundedIcon />}
                 sx={{
-                  bgcolor: "#7C5CFC",
+                  bgcolor: "#111118",
                   color: "#fff",
                   fontWeight: 600,
                   textTransform: "none",
@@ -798,7 +810,7 @@ function MyListings() {
                   fontSize: "0.875rem",
                   boxShadow: "none",
                   "&:hover": {
-                    bgcolor: "#6a4de0",
+                    bgcolor: "#2a2a35",
                     boxShadow: "none",
                   },
                   whiteSpace: "nowrap",
@@ -827,10 +839,9 @@ function MyListings() {
             label="Listed"
             onClick={() => setStatusFilter("Listed")}
             sx={{
-              color: statusFilter === "Listed" ? "success.main" : "text.secondary",
-              borderColor:
-                statusFilter === "Listed" ? "success.main" : "divider",
-              bgcolor: statusFilter === "Listed" ? (theme) => alpha(theme.palette.success.main, 0.18) : "transparent",
+              color: statusFilter === "Listed" ? "common.white" : "text.secondary",
+              borderColor: statusFilter === "Listed" ? ONYX_ACCENT : "divider",
+              bgcolor: statusFilter === "Listed" ? ONYX_ACCENT : "transparent",
               borderRadius: "999px",
               "& .MuiChip-label": { px: 0.6 },
             }}
@@ -840,23 +851,49 @@ function MyListings() {
             label="Unlisted"
             onClick={() => setStatusFilter("Unlisted")}
             sx={{
-              color: statusFilter === "Unlisted" ? "text.primary" : "text.secondary",
+              color: statusFilter === "Unlisted" ? "common.white" : "text.secondary",
               borderColor:
-                statusFilter === "Unlisted" ? "text.secondary" : "divider",
-              bgcolor: statusFilter === "Unlisted" ? (theme) => alpha(theme.palette.text.primary, 0.08) : "transparent",
+                statusFilter === "Unlisted" ? ONYX_ACCENT : "divider",
+              bgcolor: statusFilter === "Unlisted" ? ONYX_ACCENT : "transparent",
               borderRadius: "999px",
               "& .MuiChip-label": { px: 0.6 },
             }}
             variant={statusFilter === "Unlisted" ? "filled" : "outlined"}
           />
-          <FormControl size="small" sx={{ minWidth: 200 }}>
+          <FormControl
+            size="small"
+            sx={{
+              minWidth: 200,
+              "& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline": {
+                borderColor: "#111118",
+              },
+              "& .MuiInputLabel-root.Mui-focused": {
+                color: "#111118",
+              },
+            }}
+          >
             <InputLabel id="property-filter-label">Property</InputLabel>
-            <Select
-              labelId="property-filter-label"
-              value={propertyFilter}
-              label="Property"
-              onChange={(event) => setPropertyFilter(event.target.value)}
-            >
+              <Select
+                labelId="property-filter-label"
+                value={propertyFilter}
+                label="Property"
+                onChange={(event) => setPropertyFilter(event.target.value)}
+                MenuProps={{
+                  PaperProps: {
+                    sx: {
+                      "& .MuiMenuItem-root.Mui-selected": {
+                        backgroundColor: "rgba(17,17,24,0.08)",
+                      },
+                      "& .MuiMenuItem-root.Mui-selected:hover": {
+                        backgroundColor: "rgba(17,17,24,0.12)",
+                      },
+                      "& .MuiMenuItem-root:hover": {
+                        backgroundColor: "rgba(0,0,0,0.04)",
+                      },
+                    },
+                  },
+                }}
+              >
               <MenuItem value="">All Properties</MenuItem>
               {uniqueProperties.map((property) => (
                 <MenuItem key={property.id} value={property.id}>
@@ -884,14 +921,40 @@ function MyListings() {
             ))}
           </Box>
 
-          <FormControl size="small" sx={{ minWidth: 220 }}>
+          <FormControl
+            size="small"
+            sx={{
+              minWidth: 220,
+              "& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline": {
+                borderColor: "#111118",
+              },
+              "& .MuiInputLabel-root.Mui-focused": {
+                color: "#111118",
+              },
+            }}
+          >
             <InputLabel id="listings-sort-label">Sort</InputLabel>
-            <Select
-              labelId="listings-sort-label"
-              value={sortBy}
-              label="Sort"
-              onChange={(event) => setSortBy(event.target.value)}
-            >
+              <Select
+                labelId="listings-sort-label"
+                value={sortBy}
+                label="Sort"
+                onChange={(event) => setSortBy(event.target.value)}
+                MenuProps={{
+                  PaperProps: {
+                    sx: {
+                      "& .MuiMenuItem-root.Mui-selected": {
+                        backgroundColor: "rgba(17,17,24,0.08)",
+                      },
+                      "& .MuiMenuItem-root.Mui-selected:hover": {
+                        backgroundColor: "rgba(17,17,24,0.12)",
+                      },
+                      "& .MuiMenuItem-root:hover": {
+                        backgroundColor: "rgba(0,0,0,0.04)",
+                      },
+                    },
+                  },
+                }}
+              >
               {SORT_OPTIONS.map((option) => (
                 <MenuItem key={option.value} value={option.value}>
                   {option.label}
@@ -921,7 +984,22 @@ function MyListings() {
                       { value: rentAmountRange[1], label: formatCurrency(rentAmountRange[1]) },
                     ]
               }
-              sx={{ "& .MuiSlider-markLabel": { fontSize: "0.72rem" } }}
+              sx={{
+                color: "#111118",
+                "& .MuiSlider-markLabel": { fontSize: "0.72rem" },
+                "& .MuiSlider-thumb": {
+                  backgroundColor: "#111118",
+                  "&:hover, &.Mui-focusVisible": {
+                    boxShadow: "0 0 0 6px rgba(17,17,24,0.25)",
+                  },
+                },
+                "& .MuiSlider-track": {
+                  backgroundColor: "#111118",
+                },
+                "& .MuiSlider-rail": {
+                  backgroundColor: "rgba(0,0,0,0.15)",
+                },
+              }}
             />
           </Box>
         </Box>
@@ -951,7 +1029,16 @@ function MyListings() {
             <Typography sx={{ color: "text.secondary", mb: 2.2 }}>
               List your first unit to start attracting tenants
             </Typography>
-              <Button onClick={openBuilderForCreate} variant="contained" sx={{ borderRadius: "8px" }}>
+              <Button
+                onClick={openBuilderForCreate}
+                variant="contained"
+                sx={{
+                  borderRadius: "8px",
+                  bgcolor: "#111118",
+                  color: "#fff",
+                  "&:hover": { bgcolor: "#2a2a35" },
+                }}
+              >
                 + List a Unit
               </Button>
           </Box>
@@ -989,7 +1076,17 @@ function MyListings() {
             <CloseIcon />
           </IconButton>
         </DialogTitle>
-        <DialogContent dividers>
+        <DialogContent
+          dividers
+          sx={{
+            "& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline": {
+              borderColor: "#111118",
+            },
+            "& .MuiInputLabel-root.Mui-focused": {
+              color: "#111118",
+            },
+          }}
+        >
           <Box sx={{ display: "flex", flexDirection: "column", gap: 3 }}>
             {builderMode === "create" ? (
               <Box>
@@ -1006,6 +1103,14 @@ function MyListings() {
                       setBuilderUnitId("");
                     }}
                     fullWidth
+                    sx={{
+                      "& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline": {
+                        borderColor: "#111118",
+                      },
+                      "& .MuiInputLabel-root.Mui-focused": {
+                        color: "#111118",
+                      },
+                    }}
                   >
                     <MenuItem value="">Select a property...</MenuItem>
                     {properties.map((property) => (
@@ -1021,6 +1126,14 @@ function MyListings() {
                     onChange={(event) => setBuilderUnitId(event.target.value)}
                     fullWidth
                     disabled={!builderPropertyId}
+                    sx={{
+                      "& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline": {
+                        borderColor: "#111118",
+                      },
+                      "& .MuiInputLabel-root.Mui-focused": {
+                        color: "#111118",
+                      },
+                    }}
                   >
                     <MenuItem value="">Select a unit...</MenuItem>
                     {builderPropertyUnits.map((unit) => (
@@ -1040,10 +1153,9 @@ function MyListings() {
                   p: 2,
                   borderRadius: 2,
                   bgcolor: (theme) =>
-                    theme.palette.mode === "dark" ? "rgba(124,58,237,0.08)" : "rgba(124,58,237,0.04)",
+                    theme.palette.mode === "dark" ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.03)",
                   border: "1px solid",
-                  borderColor: (theme) =>
-                    theme.palette.mode === "dark" ? "rgba(124,58,237,0.2)" : "rgba(124,58,237,0.12)",
+                  borderColor: "divider",
                 }}
               >
                 <Typography
@@ -1338,7 +1450,11 @@ function MyListings() {
             variant="contained"
             onClick={handleBuilderSave}
             disabled={builderSaving || !builderUnitId}
-            sx={{ minWidth: 140 }}
+            sx={{
+              minWidth: 140,
+              backgroundColor: "#111118",
+              "&:hover": { backgroundColor: "#2a2a35" },
+            }}
           >
             {builderSaving
               ? builderUploading

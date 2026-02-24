@@ -1578,6 +1578,12 @@ function SyndicationDashboard() {
               "& .MuiOutlinedInput-notchedOutline": {
                 borderRadius: "5px",
               },
+              "& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline": {
+                borderColor: "#111118",
+              },
+              "& .MuiInputLabel-root.Mui-focused": {
+                color: "#111118",
+              },
             }}
           >
           <MenuItem value="">All Properties</MenuItem>
@@ -1610,6 +1616,12 @@ function SyndicationDashboard() {
             "& .MuiOutlinedInput-notchedOutline": {
               borderRadius: "5px",
             },
+              "& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline": {
+                borderColor: "#111118",
+              },
+              "& .MuiInputLabel-root.Mui-focused": {
+                color: "#111118",
+              },
           }}
         >
           {STATUS_OPTIONS.map((status) => (

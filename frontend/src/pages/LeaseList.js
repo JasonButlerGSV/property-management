@@ -21,12 +21,14 @@ import {
   Dialog,
   Divider,
   Drawer,
+  FormControl,
   Menu,
   MenuItem,
   Paper,
   DialogActions,
   DialogContent,
   DialogTitle,
+  InputAdornment,
   Select,
   Snackbar,
   Stack,
@@ -71,7 +73,7 @@ import api from "../services/api";
 import BulkActionBar from "../components/BulkActionBar";
 import PageHeader from "../components/PageHeader";
 
-const ACCENT = "#7C5CFC";
+const ACCENT = "#111118";
 const MUTED = "text.secondary";
 const STEP_LABELS = [
   "Created",
@@ -99,15 +101,15 @@ const SORT_OPTIONS = [
 ];
 
 const tableHeaderSx = {
-  backgroundColor: (theme) =>
-    theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
+  backgroundColor: "transparent",
   color: "text.secondary",
-  textTransform: "uppercase",
-  letterSpacing: "0.05em",
-  fontSize: 11,
-  fontWeight: 600,
+  textTransform: "none",
+  letterSpacing: "0",
+  fontSize: "0.75rem",
+  fontWeight: 500,
   borderBottom: "1px solid",
   borderColor: "divider",
+  py: 1.2,
 };
 
 const formatDate = (value) => {
@@ -1119,355 +1121,356 @@ function LeaseList() {
     });
   }, [selectedLease, selectedLeasePayments]);
 
-  if (loading) {
-    return (
-      <Box sx={{ minHeight: "100vh", backgroundColor: "background.default", color: "text.primary", display: "grid", placeItems: "center" }}>
-        <Box sx={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 1.2 }}>
-          <CircularProgress sx={{ color: ACCENT }} />
-          <Typography variant="body2" sx={{ color: "text.secondary" }}>
-            Loading...
-          </Typography>
-        </Box>
-      </Box>
-    );
-  }
-
   return (
-    <Box sx={{ minHeight: "100vh", backgroundColor: "background.default", color: "text.primary" }}>
-      <Box sx={{ maxWidth: 1320, mx: "auto", px: { xs: 2, md: 3 }, pt: 3, pb: 3 }}>
-        <PageHeader
-          title="Leases"
-          subtitle="Manage contracts, renewals, and signature workflows."
-        />
+    <Box sx={{ maxWidth: 1320, mx: "auto", px: { xs: 2, md: 3 }, pt: 3, pb: 3, color: "text.primary" }}>
+      <PageHeader
+        title="Leases"
+        subtitle="Manage contracts, renewals, and signature workflows."
+      />
 
-        {error ? (
-          <Alert severity="error" sx={{ mt: 3 }}>
-            {error}
-          </Alert>
-        ) : null}
+      {error ? (
+        <Alert severity="error" sx={{ mb: 1.5 }}>
+          {error}
+        </Alert>
+      ) : null}
 
-        <Paper
-          sx={{ mt: 3, border: "1px solid", borderColor: "divider", p: 2, backgroundColor: "background.paper" }}
-          elevation={0}
-        >
-          <Box
-            sx={{
-              display: "flex",
-              flexDirection: { xs: "column", lg: "row" },
-              gap: 2,
-              alignItems: { xs: "stretch", lg: "center" },
+      <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 1, mb: 1.5 }}>
+        <FormControl size="small" sx={{ minWidth: 180 }}>
+          <Select
+            value={statusFilter}
+            displayEmpty
+            renderValue={(value) => {
+              if (value === "all") return "All Statuses";
+              const labels = {
+                active: "Active",
+                pending: "Pending",
+                draft: "Draft",
+                expiring60: "Expiring Soon",
+                expired: "Expired",
+                terminated: "Terminated",
+              };
+              return labels[value] || value;
             }}
+            onChange={(event) => setStatusFilter(event.target.value)}
           >
-            <TextField
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              size="small"
-              placeholder="Search by tenant, property, or unit..."
-              fullWidth
-              InputProps={{
-                startAdornment: (
-                  <Box component="span" sx={{ display: "inline-flex", mr: 1, color: MUTED }}>
-                    <SearchIcon fontSize="small" />
-                  </Box>
-                ),
-              }}
-            />
-            <Select
-              size="small"
-              value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value)}
-              sx={{ minWidth: 180 }}
-            >
-              {STATUS_FILTER_OPTIONS.map((option) => (
-                <MenuItem value={option.value} key={option.value}>
-                  {option.label}
+            {STATUS_FILTER_OPTIONS.map((option) => (
+              <MenuItem value={option.value} key={option.value}>
+                {option.label}
+              </MenuItem>
+            ))}
+          </Select>
+        </FormControl>
+
+        <FormControl size="small" sx={{ minWidth: 180 }}>
+          <Select
+            value={propertyFilter}
+            displayEmpty
+            renderValue={(value) => {
+              if (value === "all") return "All Properties";
+              return value;
+            }}
+            onChange={(event) => setPropertyFilter(event.target.value)}
+          >
+            <MenuItem value="all">All Properties</MenuItem>
+            {propertyOptions
+              .filter((name) => name !== "all")
+              .map((name) => (
+                <MenuItem key={name} value={name}>
+                  {name}
                 </MenuItem>
               ))}
-            </Select>
+          </Select>
+        </FormControl>
 
-            <Select
-              size="small"
-              value={propertyFilter}
-              onChange={(event) => setPropertyFilter(event.target.value)}
-              sx={{ minWidth: 240 }}
-            >
-              <MenuItem value="all">All Properties</MenuItem>
-              {propertyOptions
-                .filter((name) => name !== "all")
-                .map((name) => (
-                  <MenuItem key={name} value={name}>
-                    {name}
-                  </MenuItem>
-                ))}
-            </Select>
+        <FormControl size="small" sx={{ minWidth: 180 }}>
+          <Select
+            value={sortOption}
+            onChange={(event) => setSortOption(event.target.value)}
+          >
+            {SORT_OPTIONS.map((option) => (
+              <MenuItem value={option.value} key={option.value}>
+                {option.label}
+              </MenuItem>
+            ))}
+          </Select>
+        </FormControl>
 
-            <Select
-              size="small"
-              value={sortOption}
-              onChange={(event) => setSortOption(event.target.value)}
-              sx={{ minWidth: 220 }}
-            >
-              {SORT_OPTIONS.map((option) => (
-                <MenuItem value={option.value} key={option.value}>
-                  {option.label}
-                </MenuItem>
-              ))}
-            </Select>
-          </Box>
-        </Paper>
+        <TextField
+          size="small"
+          placeholder="Search by tenant, property, or unit..."
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          inputProps={{ style: { fontSize: "0.8125rem" } }}
+          InputProps={{
+            startAdornment: (
+              <InputAdornment position="start">
+                <SearchIcon sx={{ color: "text.secondary", fontSize: 18 }} />
+              </InputAdornment>
+            ),
+          }}
+          sx={{ minWidth: 260 }}
+        />
       </Box>
 
-      <Box sx={{ maxWidth: 1320, mx: "auto", px: { xs: 2, md: 3 }, py: 3 }}>
-        <BulkActionBar
-          selectedCount={selectedLeaseIds.length}
-          onClear={() => setSelectedLeaseIds([])}
-          actions={[
-            {
-              label: "Send Renewal Notices",
-              onClick: () =>
-                handleBulkLeaseAction(
-                  "send_renewal_notice",
-                  "Bulk renewal notices processed."
-                ),
-              disabled: !selectedLeaseIds.length || actionLoading.startsWith("bulk-"),
-            },
-            {
-              label: "Generate Documents",
-              onClick: () =>
-                handleBulkLeaseAction(
-                  "generate_documents",
-                  "Bulk document generation processed."
-                ),
-              disabled: !selectedLeaseIds.length || actionLoading.startsWith("bulk-"),
-            },
-          ]}
-        />
+      <BulkActionBar
+        selectedCount={selectedLeaseIds.length}
+        onClear={() => setSelectedLeaseIds([])}
+        actions={[
+          {
+            label: "Send Renewal Notices",
+            onClick: () =>
+              handleBulkLeaseAction(
+                "send_renewal_notice",
+                "Bulk renewal notices processed."
+              ),
+            disabled: !selectedLeaseIds.length || actionLoading.startsWith("bulk-"),
+          },
+          {
+            label: "Generate Documents",
+            onClick: () =>
+              handleBulkLeaseAction(
+                "generate_documents",
+                "Bulk document generation processed."
+              ),
+            disabled: !selectedLeaseIds.length || actionLoading.startsWith("bulk-"),
+          },
+        ]}
+      />
 
-        {filtered.length === 0 ? (
-          <Paper
-            sx={{
-              py: 8,
-              border: "1px solid",
-              borderColor: "divider",
-              borderRadius: 2,
-              backgroundColor: "background.paper",
-              textAlign: "center",
-            }}
-            elevation={0}
-          >
-            <VerifiedUser sx={{ fontSize: 64, color: "text.disabled" }} />
-            <Typography variant="h6" sx={{ mt: 2 }}>
-              No leases yet
-            </Typography>
-            <Typography variant="body2" sx={{ mt: 1, color: MUTED, maxWidth: 500, mx: "auto" }}>
-              Create your first lease from an approved application or add one manually.
-            </Typography>
-            <Button
-              variant="contained"
-              sx={{ mt: 3, backgroundColor: ACCENT }}
-              onClick={() => navigate("/leases/new")}
-            >
-              + Add Lease
-            </Button>
-          </Paper>
-        ) : (
-          <TableContainer
-            component={Paper}
-            sx={{ border: "1px solid", borderColor: "divider", borderRadius: 2, backgroundColor: "background.paper", overflowX: "auto" }}
-            elevation={0}
-          >
-            <Table size="small">
-               <TableHead>
-                 <TableRow>
-                   <TableCell padding="checkbox" sx={tableHeaderSx}>
-                     <Checkbox
-                       checked={allFilteredSelected}
-                       indeterminate={
-                         !allFilteredSelected &&
-                         selectedLeaseIds.some((id) => filteredLeaseIds.includes(id))
-                       }
-                       onChange={(event) => toggleSelectAllFiltered(event.target.checked)}
-                        sx={{ color: "text.secondary" }}
-                      />
-                   </TableCell>
-                   <TableCell sx={tableHeaderSx}>Property - Unit</TableCell>
-                   <TableCell sx={tableHeaderSx}>Tenant</TableCell>
-                   <TableCell sx={{ ...tableHeaderSx, display: { xs: "none", md: "table-cell" } }}>Term</TableCell>
-                   <TableCell sx={tableHeaderSx}>Rent</TableCell>
-                    <TableCell sx={{ ...tableHeaderSx, display: { xs: "none", md: "table-cell" } }}>Expiration</TableCell>
-                    <TableCell sx={tableHeaderSx}>Status</TableCell>
-                    <TableCell sx={tableHeaderSx}>Renewal</TableCell>
-                   <TableCell sx={{ ...tableHeaderSx, textAlign: "right" }}>Actions</TableCell>
-                 </TableRow>
-               </TableHead>
-              <TableBody>
-                {filtered.map((lease) => {
-                  const expiration = lease._expiration;
-                  const term = monthDiff(lease.start_date, lease.end_date);
-                  return (
-                    <TableRow
-                      key={lease.id}
-                      sx={{
+      <TableContainer
+        component={Paper}
+        sx={{ border: "1px solid", borderColor: "divider", borderRadius: 2, backgroundColor: "background.paper", overflowX: "auto" }}
+        elevation={0}
+      >
+        <Table size="small">
+          <TableHead>
+            <TableRow>
+              <TableCell padding="checkbox" sx={tableHeaderSx}>
+                <Checkbox
+                  checked={allFilteredSelected}
+                  indeterminate={
+                    !allFilteredSelected &&
+                    selectedLeaseIds.some((id) => filteredLeaseIds.includes(id))
+                  }
+                  onChange={(event) => toggleSelectAllFiltered(event.target.checked)}
+                  sx={{ color: "text.secondary" }}
+                />
+              </TableCell>
+              <TableCell sx={tableHeaderSx}>Property</TableCell>
+              <TableCell sx={tableHeaderSx}>Unit</TableCell>
+              <TableCell sx={tableHeaderSx}>Tenant</TableCell>
+              <TableCell sx={{ ...tableHeaderSx, display: { xs: "none", md: "table-cell" } }}>Term</TableCell>
+              <TableCell sx={tableHeaderSx}>Rent</TableCell>
+              <TableCell sx={{ ...tableHeaderSx, display: { xs: "none", md: "table-cell" } }}>Expiration</TableCell>
+              <TableCell sx={tableHeaderSx}>Status</TableCell>
+              <TableCell sx={tableHeaderSx}>Renewal</TableCell>
+              <TableCell sx={{ ...tableHeaderSx, textAlign: "right" }}>Actions</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {loading ? (
+              <TableRow>
+                <TableCell colSpan={10} sx={{ borderBottom: "none", py: 8 }}>
+                  <Box sx={{ display: "grid", placeItems: "center" }}>
+                    <CircularProgress size={24} />
+                  </Box>
+                </TableCell>
+              </TableRow>
+            ) : filtered.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={10} sx={{ borderBottom: "none", py: 8 }}>
+                  <Box sx={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 1 }}>
+                    <VerifiedUser sx={{ fontSize: 64, color: "text.disabled" }} />
+                    <Typography variant="h6" sx={{ mt: 2 }}>
+                      No leases yet
+                    </Typography>
+                    <Typography variant="body2" sx={{ mt: 1, color: MUTED, maxWidth: 500 }}>
+                      Create your first lease from an approved application or add one manually.
+                    </Typography>
+                    <Button
+                      variant="contained"
+                      sx={{ mt: 3, backgroundColor: ACCENT }}
+                      onClick={() => navigate("/leases/new")}
+                    >
+                      + Add Lease
+                    </Button>
+                  </Box>
+                </TableCell>
+              </TableRow>
+            ) : null}
+
+            {!loading &&
+              filtered.map((lease) => {
+                const expiration = lease._expiration;
+                const term = monthDiff(lease.start_date, lease.end_date);
+                return (
+                  <TableRow
+                    key={lease.id}
+                    sx={{
+                      cursor: "pointer",
+                      "& td": {
                         borderBottom: "1px solid",
                         borderColor: "divider",
-                        cursor: "pointer",
-                        "&:hover": {
-                          backgroundColor: (theme) =>
-                            theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
-                        },
-                      }}
-                      onClick={() => openDrawer(lease)}
+                        fontSize: 13,
+                        color: "text.primary",
+                      },
+                      "&:hover": {
+                        backgroundColor: (theme) =>
+                          theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
+                      },
+                    }}
+                    onClick={() => openDrawer(lease)}
+                  >
+                    <TableCell
+                      padding="checkbox"
+                      onClick={(event) => event.stopPropagation()}
                     >
-                      <TableCell
-                        padding="checkbox"
-                        onClick={(event) => event.stopPropagation()}
+                      <Checkbox
+                        checked={selectedLeaseIds.includes(lease.id)}
+                        onChange={(event) =>
+                          toggleSelectLease(lease.id, event.target.checked)
+                        }
+                        sx={{ color: "text.secondary" }}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <Typography variant="body2" sx={{ fontWeight: 600, color: "text.primary" }}>
+                        {lease._propertyName}
+                      </Typography>
+                    </TableCell>
+                    <TableCell>
+                      <Typography variant="body2" sx={{ color: "text.primary" }}>
+                        {lease._unitNumber ? `Unit ${lease._unitNumber}` : "-"}
+                      </Typography>
+                    </TableCell>
+                    <TableCell>
+                      <Typography variant="body2" sx={{ fontWeight: 600, color: "text.primary" }}>
+                        {lease._tenantDisplayName || "Unassigned"}
+                      </Typography>
+                      <Typography
+                        variant="caption"
+                        sx={{ color: MUTED, fontStyle: lease._tenantDisplayName ? "normal" : "italic", display: { xs: "none", md: "block" } }}
                       >
-                        <Checkbox
-                          checked={selectedLeaseIds.includes(lease.id)}
-                          onChange={(event) =>
-                            toggleSelectLease(lease.id, event.target.checked)
-                          }
-                          sx={{ color: "text.secondary" }}
+                        {lease._tenantDisplayName ? lease._tenantEmail : "Unassigned"}
+                      </Typography>
+                      {lease._applicationId ? (
+                        <Chip
+                          size="small"
+                          label="From Application"
+                          variant="outlined"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            navigate(`/applications?highlight=${lease._applicationId}`);
+                          }}
+                          sx={{
+                            mt: 0.3,
+                            fontSize: "0.65rem",
+                            height: 18,
+                            cursor: "pointer",
+                            borderColor: "divider",
+                            color: "text.secondary",
+                          }}
                         />
-                      </TableCell>
-                      <TableCell>
-                        <Typography variant="body2" sx={{ fontWeight: 600, color: "text.primary" }}>
-                          {lease._propertyName}
+                      ) : null}
+                    </TableCell>
+                    <TableCell sx={{ display: { xs: "none", md: "table-cell" } }}>
+                      <Typography variant="body2" sx={{ color: "text.primary", fontWeight: 600 }}>
+                        {formatMonthYear(lease.start_date)} - {formatMonthYear(lease.end_date)}
+                      </Typography>
+                      <Typography variant="caption" sx={{ color: MUTED }}>
+                        {term || "-"}
+                      </Typography>
+                    </TableCell>
+                    <TableCell>
+                      <Typography variant="body2" sx={{ color: "text.primary", fontWeight: 600 }}>
+                        {formatCurrency(lease.monthly_rent)}
+                      </Typography>
+                      <Typography variant="caption" sx={{ color: MUTED, display: { xs: "none", md: "block" } }}>
+                        ~{formatCurrency(Number(lease.monthly_rent || 0) * 12)} /yr
+                      </Typography>
+                    </TableCell>
+                    <TableCell sx={{ display: { xs: "none", md: "table-cell" } }}>
+                      <Box sx={{ display: "inline-flex", alignItems: "center", gap: 0.7, color: expiration.color }}>
+                        {expiration.icon}
+                        <Typography variant="body2" sx={{ color: expiration.color, lineHeight: 1.4 }}>
+                          {expiration.label}
                         </Typography>
-                        <Typography variant="caption" sx={{ color: MUTED }}>
-                          Unit {lease._unitNumber || "-"}
-                        </Typography>
-                      </TableCell>
-                      <TableCell>
-                        <Typography variant="body2" sx={{ fontWeight: 600, color: "text.primary" }}>
-                          {lease._tenantDisplayName || "Unassigned"}
-                        </Typography>
-                        <Typography
-                          variant="caption"
-                          sx={{ color: MUTED, fontStyle: lease._tenantDisplayName ? "normal" : "italic", display: { xs: "none", md: "block" } }}
-                        >
-                          {lease._tenantDisplayName ? lease._tenantEmail : "Unassigned"}
-                        </Typography>
-                        {lease._applicationId ? (
-                          <Chip
+                      </Box>
+                    </TableCell>
+                    <TableCell>{statusChip(lease)}</TableCell>
+                    <TableCell>{renewalChip(lease)}</TableCell>
+                    <TableCell align="right">
+                      <Box
+                        sx={{
+                          display: "inline-flex",
+                          gap: { xs: 0.25, sm: 0.5 },
+                          justifyContent: "flex-end",
+                          flexWrap: "nowrap",
+                        }}
+                      >
+                        {`${lease.renewal_status || ""}`.toLowerCase() === "requested" ? (
+                          <Tooltip title="Send Offer">
+                            <IconButton
+                              size="small"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                openOfferDialog(lease);
+                              }}
+                              sx={{ color: "#f59e0b" }}
+                              aria-label={`Send renewal offer for lease ${lease.id}`}
+                            >
+                              <SendRoundedIcon fontSize="small" />
+                            </IconButton>
+                          </Tooltip>
+                        ) : null}
+                        <Tooltip title="View">
+                          <IconButton
                             size="small"
-                            label="From Application"
-                            variant="outlined"
                             onClick={(event) => {
                               event.stopPropagation();
-                              navigate(`/applications?highlight=${lease._applicationId}`);
+                              openDrawer(lease);
                             }}
-                            sx={{
-                              mt: 0.3,
-                              fontSize: "0.65rem",
-                              height: 18,
-                              cursor: "pointer",
-                              borderColor: "divider",
-                              color: "text.secondary",
-                            }}
-                          />
-                        ) : null}
-                      </TableCell>
-                      <TableCell sx={{ display: { xs: "none", md: "table-cell" } }}>
-                          <Typography variant="body2" sx={{ color: "text.primary", fontWeight: 600 }}>
-                            {formatMonthYear(lease.start_date)} - {formatMonthYear(lease.end_date)}
-                          </Typography>
-                          <Typography variant="caption" sx={{ color: MUTED }}>
-                            {term || "-"}
-                          </Typography>
-                        </TableCell>
-                      <TableCell>
-                        <Typography variant="body2" sx={{ color: "text.primary", fontWeight: 600 }}>
-                          {formatCurrency(lease.monthly_rent)}
-                        </Typography>
-                        <Typography variant="caption" sx={{ color: MUTED, display: { xs: "none", md: "block" } }}>
-                          ~{formatCurrency(Number(lease.monthly_rent || 0) * 12)} /yr
-                        </Typography>
-                      </TableCell>
-                       <TableCell sx={{ display: { xs: "none", md: "table-cell" } }}>
-                          <Box sx={{ display: "inline-flex", alignItems: "center", gap: 0.7, color: expiration.color }}>
-                            {expiration.icon}
-                            <Typography variant="body2" sx={{ color: expiration.color, lineHeight: 1.4 }}>
-                              {expiration.label}
-                            </Typography>
-                          </Box>
-                        </TableCell>
-                       <TableCell>{statusChip(lease)}</TableCell>
-                       <TableCell>{renewalChip(lease)}</TableCell>
-                      <TableCell align="right">
-                          <Box
-                            sx={{
-                              display: "inline-flex",
-                              gap: { xs: 0.25, sm: 0.5 },
-                              justifyContent: "flex-end",
-                              flexWrap: "nowrap",
-                            }}
+                            sx={{ color: "text.secondary" }}
+                            aria-label={`View lease ${lease.id}`}
                           >
-                            {`${lease.renewal_status || ""}`.toLowerCase() === "requested" ? (
-                              <Tooltip title="Send Offer">
-                                <IconButton
-                                  size="small"
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    openOfferDialog(lease);
-                                  }}
-                                  sx={{ color: "#f59e0b" }}
-                                  aria-label={`Send renewal offer for lease ${lease.id}`}
-                                >
-                                  <SendRoundedIcon fontSize="small" />
-                                </IconButton>
-                              </Tooltip>
-                            ) : null}
-                            <Tooltip title="View">
-                              <IconButton
-                                size="small"
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  openDrawer(lease);
-                                }}
-                                sx={{ color: "text.secondary" }}
-                                aria-label={`View lease ${lease.id}`}
-                              >
-                                <VisibilityRoundedIcon fontSize="small" />
-                              </IconButton>
-                            </Tooltip>
-                            <Tooltip title="Edit">
-                              <IconButton
-                                size="small"
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  navigate(`/leases/${lease.id}/edit`);
-                                }}
-                                sx={{ color: "text.secondary" }}
-                                aria-label={`Edit lease ${lease.id}`}
-                              >
-                                <EditRoundedIcon fontSize="small" />
-                              </IconButton>
-                            </Tooltip>
-                            <Tooltip title="More">
-                              <IconButton
-                                size="small"
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  setMenuAnchor(event.currentTarget);
-                                  setMenuLease(lease);
-                                }}
-                                sx={{ color: "text.secondary" }}
-                                aria-label={`More actions for lease ${lease.id}`}
-                              >
-                                <MoreVertIcon fontSize="small" />
-                              </IconButton>
-                            </Tooltip>
-                           </Box>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </TableContainer>
-        )}
-      </Box>
+                            <VisibilityRoundedIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                        <Tooltip title="Edit">
+                          <IconButton
+                            size="small"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              navigate(`/leases/${lease.id}/edit`);
+                            }}
+                            sx={{ color: "text.secondary" }}
+                            aria-label={`Edit lease ${lease.id}`}
+                          >
+                            <EditRoundedIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                        <Tooltip title="More">
+                          <IconButton
+                            size="small"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setMenuAnchor(event.currentTarget);
+                              setMenuLease(lease);
+                            }}
+                            sx={{ color: "text.secondary" }}
+                            aria-label={`More actions for lease ${lease.id}`}
+                          >
+                            <MoreVertIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                      </Box>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+          </TableBody>
+        </Table>
+      </TableContainer>
 
       <Menu
         anchorEl={menuAnchor}
