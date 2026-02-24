@@ -26,12 +26,16 @@ from properties.models import (
     AccountingCategory,
     AccountingPeriod,
     Document,
+    BankReconciliation,
+    ImportedTransaction,
     JournalEntry,
     JournalEntryLine,
     Lease,
     LateFeeRule,
     Organization,
+    ReconciliationMatch,
     OwnerStatement,
+    SecurityDepositLedger,
     Payment,
     Property,
     RentLedgerEntry,
@@ -97,6 +101,66 @@ class AccountingTestBase(TestCase):
             organization=self.organization,
             account_code=account_code,
         )
+
+    def authenticate(self, username, password):
+        user = User.objects.get(username=username)
+        refresh = RefreshToken.for_user(user)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {str(refresh.access_token)}")
+
+    def create_reconciliation_journal_entry(self, *, entry_date, amount, debit_account_code="1020", credit_account_code="4100", memo="Reconciliation JE"):
+        debit_account = self.get_account(debit_account_code)
+        credit_account = self.get_account(credit_account_code)
+        entry = JournalEntry.objects.create(
+            organization=self.organization,
+            entry_date=entry_date,
+            memo=memo,
+            status=JournalEntry.STATUS_POSTED,
+            source_type="test",
+        )
+        JournalEntryLine.objects.create(
+            journal_entry=entry,
+            organization=self.organization,
+            account=debit_account,
+            debit_amount=amount,
+            credit_amount=Decimal("0.00"),
+        )
+        JournalEntryLine.objects.create(
+            journal_entry=entry,
+            organization=self.organization,
+            account=credit_account,
+            debit_amount=Decimal("0.00"),
+            credit_amount=amount,
+        )
+        return entry
+
+    def create_booked_imported_transaction(self, *, amount, entry, entry_date, description="Bank statement row"):
+        return ImportedTransaction.objects.create(
+            organization=self.organization,
+            date=entry_date,
+            description=description,
+            amount=amount,
+            status=ImportedTransaction.STATUS_BOOKED,
+            journal_entry=entry,
+        )
+
+    def create_org_user(self, *, username, email, password="SecurePass123!", role=UserProfile.ROLE_MANAGER):
+        user = User.objects.create_user(
+            username=username,
+            email=email,
+            password=password,
+        )
+        organization = Organization.objects.create(
+            name=f"{username} organization",
+            owner=user,
+            plan=Organization.PLAN_ENTERPRISE,
+        )
+        profile, _ = UserProfile.objects.get_or_create(user=user)
+        profile.role = role
+        profile.organization = organization
+        profile.is_org_admin = role == UserProfile.ROLE_ADMIN
+        profile.email_verified = True
+        profile.save(update_fields=["role", "organization", "is_org_admin", "email_verified"])
+        return user, organization
 
     def create_property(self, name="Southpoint Residence"):
         return Property.objects.create(
@@ -1325,6 +1389,322 @@ class TestGenerateRentCharges(AccountingTestBase):
         self.assertEqual(_to_decimal(updated_row["outstanding_balance"]), Decimal("0.00"))
 
 
+class TestSecurityDepositAccounting(AccountingTestBase):
+    def create_security_deposit_lease(
+        self,
+        unit_number="S1",
+        monthly_rent=Decimal("1500.00"),
+    ):
+        tenant = Tenant.objects.create(
+            organization=self.organization,
+            first_name="Deposit",
+            last_name=f"Tenant{unit_number}",
+            email=f"deposit.{unit_number.lower()}@acme.test",
+            phone="555-2100",
+        )
+        unit = Unit.objects.create(
+            property=self.property,
+            organization=self.organization,
+            unit_number=unit_number,
+            bedrooms=2,
+            bathrooms=Decimal("1.0"),
+            square_feet=900,
+            rent_amount=monthly_rent,
+            is_available=False,
+        )
+        return Lease.objects.create(
+            unit=unit,
+            tenant=tenant,
+            organization=self.organization,
+            start_date=date(2025, 1, 1),
+            end_date=date(2026, 12, 31),
+            monthly_rent=monthly_rent,
+            security_deposit=monthly_rent,
+            is_active=True,
+        )
+
+    def test_receive_security_deposit_creates_ledger_and_journal_entry(self):
+        lease = self.create_security_deposit_lease("S101", monthly_rent=Decimal("1200.00"))
+
+        response = self.client.post(
+            "/api/accounting/security-deposits/receive/",
+            {
+                "lease_id": lease.id,
+                "amount": "1200.00",
+                "source_id": 5001,
+                "entry_date": "2026-03-01",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
+        self.assertEqual(_to_decimal(response.data["running_balance"]), Decimal("1200.00"))
+
+        journal = response.data["journal_entry"]
+        lines = journal["lines"]
+        self.assertEqual(journal["status"], JournalEntry.STATUS_POSTED)
+        self.assertEqual(len(lines), 2)
+        self.assertSetEqual(
+            {line["account"] for line in lines},
+            {self.get_account("1200").id, self.get_account("2100").id},
+        )
+        self.assertEqual(sum(_to_decimal(line["debit_amount"]) for line in lines), Decimal("1200.00"))
+        self.assertEqual(sum(_to_decimal(line["credit_amount"]) for line in lines), Decimal("1200.00"))
+
+        ledger_entries = response.data["ledger_entries"]
+        self.assertEqual(len(ledger_entries), 1)
+        self.assertEqual(ledger_entries[0]["entry_type"], SecurityDepositLedger.TYPE_RECEIPT)
+        self.assertEqual(_to_decimal(ledger_entries[0]["balance"]), Decimal("1200.00"))
+
+        entry = JournalEntry.objects.get(
+            organization=self.organization,
+            source_type="security_deposit_receipt",
+            source_id=5001,
+        )
+        self.assertEqual(entry.id, journal["id"])
+        self.assertEqual(entry.lines.count(), 2)
+
+    def test_return_deposit_creates_balance_reductions_and_deduction_lines(self):
+        lease = self.create_security_deposit_lease("S102", monthly_rent=Decimal("1300.00"))
+
+        receive = self.client.post(
+            "/api/accounting/security-deposits/receive/",
+            {
+                "lease_id": lease.id,
+                "amount": "1300.00",
+                "source_id": 5100,
+                "entry_date": "2026-03-02",
+            },
+            format="json",
+        )
+        self.assertEqual(receive.status_code, status.HTTP_201_CREATED, receive.content)
+
+        response = self.client.post(
+            "/api/accounting/security-deposits/return/",
+            {
+                "lease_id": lease.id,
+                "return_amount": "700.00",
+                "rent_deduction": "300.00",
+                "damage_deduction": "200.00",
+                "source_id": 5101,
+                "entry_date": "2026-03-15",
+                "description": "Moveout settlement",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
+        self.assertEqual(_to_decimal(response.data["running_balance"]), Decimal("0.00"))
+
+        journal = response.data["journal_entry"]
+        lines = journal["lines"]
+        self.assertEqual(len(lines), 4)
+        self.assertSetEqual(
+            {line["account"] for line in lines},
+            {
+                self.get_account("2100").id,
+                self.get_account("1200").id,
+                self.get_account("1100").id,
+                self.get_account("4900").id,
+            },
+        )
+        self.assertEqual(sum(_to_decimal(line["debit_amount"]) for line in lines), Decimal("1200.00"))
+        self.assertEqual(sum(_to_decimal(line["credit_amount"]) for line in lines), Decimal("1200.00"))
+
+        ledger_entries = response.data["ledger_entries"]
+        self.assertEqual(len(ledger_entries), 3)
+        entry_types = {entry["entry_type"] for entry in ledger_entries}
+        self.assertEqual(
+            entry_types,
+            {
+                SecurityDepositLedger.TYPE_RETURN,
+                SecurityDepositLedger.TYPE_DEDUCTION_RENT,
+                SecurityDepositLedger.TYPE_DEDUCTION_DAMAGE,
+            },
+        )
+
+        entry = JournalEntry.objects.get(
+            organization=self.organization,
+            source_type="security_deposit_return",
+            source_id=5101,
+        )
+        self.assertEqual(entry.id, journal["id"])
+
+    def test_security_deposit_operations_are_idempotent(self):
+        lease = self.create_security_deposit_lease("S103", monthly_rent=Decimal("800.00"))
+
+        first_receive = self.client.post(
+            "/api/accounting/security-deposits/receive/",
+            {
+                "lease_id": lease.id,
+                "amount": "800.00",
+                "source_id": 5201,
+                "entry_date": "2026-03-03",
+            },
+            format="json",
+        )
+        self.assertEqual(first_receive.status_code, status.HTTP_201_CREATED, first_receive.content)
+
+        second_receive = self.client.post(
+            "/api/accounting/security-deposits/receive/",
+            {
+                "lease_id": lease.id,
+                "amount": "800.00",
+                "source_id": 5201,
+                "entry_date": "2026-03-03",
+            },
+            format="json",
+        )
+        self.assertEqual(second_receive.status_code, status.HTTP_200_OK, second_receive.content)
+        self.assertEqual(first_receive.data["journal_entry"]["id"], second_receive.data["journal_entry"]["id"])
+        self.assertEqual(
+            JournalEntry.objects.filter(
+                organization=self.organization,
+                source_type="security_deposit_receipt",
+                source_id=5201,
+            ).count(),
+            1,
+        )
+
+        first_return = self.client.post(
+            "/api/accounting/security-deposits/return/",
+            {
+                "lease_id": lease.id,
+                "return_amount": "200.00",
+                "source_id": 5202,
+                "entry_date": "2026-03-10",
+            },
+            format="json",
+        )
+        self.assertEqual(first_return.status_code, status.HTTP_201_CREATED, first_return.content)
+
+        second_return = self.client.post(
+            "/api/accounting/security-deposits/return/",
+            {
+                "lease_id": lease.id,
+                "return_amount": "200.00",
+                "source_id": 5202,
+                "entry_date": "2026-03-10",
+            },
+            format="json",
+        )
+        self.assertEqual(second_return.status_code, status.HTTP_200_OK, second_return.content)
+        self.assertEqual(first_return.data["journal_entry"]["id"], second_return.data["journal_entry"]["id"])
+        self.assertEqual(
+            JournalEntry.objects.filter(
+                organization=self.organization,
+                source_type="security_deposit_return",
+                source_id=5202,
+            ).count(),
+            1,
+        )
+
+    def test_return_rejects_amount_exceeding_current_balance(self):
+        lease = self.create_security_deposit_lease("S104", monthly_rent=Decimal("600.00"))
+
+        receive = self.client.post(
+            "/api/accounting/security-deposits/receive/",
+            {
+                "lease_id": lease.id,
+                "amount": "600.00",
+                "source_id": 5301,
+                "entry_date": "2026-03-04",
+            },
+            format="json",
+        )
+        self.assertEqual(receive.status_code, status.HTTP_201_CREATED, receive.content)
+
+        over_return = self.client.post(
+            "/api/accounting/security-deposits/return/",
+            {
+                "lease_id": lease.id,
+                "return_amount": "800.00",
+                "source_id": 5302,
+                "entry_date": "2026-03-11",
+            },
+            format="json",
+        )
+        self.assertEqual(over_return.status_code, status.HTTP_400_BAD_REQUEST, over_return.content)
+        self.assertIn(
+            "cannot exceed current deposit balance",
+            str(over_return.data.get("detail", "")).lower(),
+        )
+        self.assertEqual(
+            JournalEntry.objects.filter(
+                organization=self.organization,
+                source_type="security_deposit_return",
+                source_id=5302,
+            ).count(),
+            0,
+        )
+
+    def test_receive_rejects_when_deposit_account_missing(self):
+        lease = self.create_security_deposit_lease("S105", monthly_rent=Decimal("1000.00"))
+        deposit_asset = self.get_account("1200")
+        deposit_asset.is_active = False
+        deposit_asset.save(update_fields=["is_active"])
+
+        response = self.client.post(
+            "/api/accounting/security-deposits/receive/",
+            {
+                "lease_id": lease.id,
+                "amount": "1000.00",
+                "source_id": 5401,
+                "entry_date": "2026-03-05",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST, response.content)
+        self.assertIn("1200", str(response.data.get("detail", "")))
+
+    def test_summary_returns_lease_level_balances(self):
+        lease_one = self.create_security_deposit_lease("S106", monthly_rent=Decimal("1200.00"))
+        lease_two = self.create_security_deposit_lease("S107", monthly_rent=Decimal("900.00"))
+
+        self.client.post(
+            "/api/accounting/security-deposits/receive/",
+            {
+                "lease_id": lease_one.id,
+                "amount": "1000.00",
+                "source_id": 5501,
+                "entry_date": "2026-03-01",
+            },
+            format="json",
+        )
+        self.client.post(
+            "/api/accounting/security-deposits/receive/",
+            {
+                "lease_id": lease_two.id,
+                "amount": "600.00",
+                "source_id": 5502,
+                "entry_date": "2026-03-02",
+            },
+            format="json",
+        )
+        self.client.post(
+            "/api/accounting/security-deposits/return/",
+            {
+                "lease_id": lease_two.id,
+                "return_amount": "300.00",
+                "source_id": 5503,
+                "entry_date": "2026-03-03",
+            },
+            format="json",
+        )
+
+        summary = self.client.get(
+            "/api/accounting/security-deposits/summary/",
+            {"as_of": "2026-03-31"},
+            format="json",
+        )
+        self.assertEqual(summary.status_code, status.HTTP_200_OK, summary.content)
+        self.assertEqual(summary.data["summary"]["lease_count"], 2)
+        self.assertEqual(summary.data["summary"]["positive_lease_count"], 2)
+        self.assertEqual(_to_decimal(summary.data["summary"]["total_held"]), Decimal("1300.00"))
+
+        summary_rows = {row["lease_id"]: row for row in summary.data["rows"]}
+        self.assertEqual(_to_decimal(summary_rows[lease_one.id]["balance"]), Decimal("1000.00"))
+        self.assertEqual(_to_decimal(summary_rows[lease_two.id]["balance"]), Decimal("300.00"))
+
+
 class TestOwnerPortalEndpoints(AccountingTestBase):
     def authenticate(self, username, password):
         user = User.objects.get(username=username)
@@ -1531,12 +1911,535 @@ class TestOwnerPortalEndpoints(AccountingTestBase):
 
 
 class TestAccountingPlaceholderReconciliation(AccountingTestBase):
-    def test_import_mapping_and_booking_todo(self):
-        self.skipTest("TODO: add import mapping and booking transition assertions in next pass.")
+    def test_reconciliation_create_with_auto_match(self):
+        journal_entry = self.create_reconciliation_journal_entry(
+            entry_date=date(2026, 2, 14),
+            amount=Decimal("125.00"),
+        )
+        imported_tx = self.create_booked_imported_transaction(
+            amount=Decimal("125.00"),
+            entry=journal_entry,
+            entry_date=date(2026, 2, 14),
+            description="Auto-match fixture",
+        )
 
-    def test_reconciliation_match_edge_cases_todo(self):
-        self.skipTest("TODO: add reconciliation match edge case coverage in next pass.")
+        response = self.client.post(
+            "/api/accounting/reconciliations/",
+            {
+                "account": self.get_account("1020").id,
+                "start_date": "2026-02-14",
+                "end_date": "2026-02-20",
+                "statement_ending_balance": "125.00",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
+        self.assertEqual(response.data.get("auto_matched"), 1)
 
-    def test_duplicate_and_ambiguous_match_todo(self):
-        self.skipTest("TODO: add duplicate/ambiguous-match coverage in next pass.")
+        detail = self.client.get(f"/api/accounting/reconciliations/{response.data['id']}/").data
+        self.assertEqual(detail["matched_count"], 1)
+        self.assertEqual(detail["unmatched_bank_count"], 0)
+        self.assertEqual(detail["unmatched_book_count"], 0)
+        self.assertEqual(_to_decimal(detail["difference"]), Decimal("0.00"))
+        self.assertEqual(
+            ImportedTransaction.objects.get(id=imported_tx.id).status,
+            ImportedTransaction.STATUS_MATCHED,
+        )
+
+    def test_reconciliation_manual_match_and_unmatch(self):
+        journal_entry = self.create_reconciliation_journal_entry(
+            entry_date=date(2026, 2, 15),
+            amount=Decimal("200.00"),
+            memo="Manual match JE",
+        )
+        imported_tx = self.create_booked_imported_transaction(
+            amount=Decimal("150.00"),
+            entry=journal_entry,
+            entry_date=date(2026, 2, 15),
+            description="Manual match fixture",
+        )
+        bank_line_id = JournalEntryLine.objects.filter(
+            journal_entry=journal_entry,
+            account=self.get_account("1020"),
+        ).values_list("id", flat=True).first()
+
+        response = self.client.post(
+            "/api/accounting/reconciliations/",
+            {
+                "account": self.get_account("1020").id,
+                "start_date": "2026-02-14",
+                "end_date": "2026-02-20",
+                "statement_ending_balance": "200.00",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
+        reconciliation_id = response.data["id"]
+
+        match_response = self.client.post(
+            f"/api/accounting/reconciliations/{reconciliation_id}/add-match/",
+            {
+                "imported_transaction_id": imported_tx.id,
+                "journal_entry_line_id": bank_line_id,
+            },
+            format="json",
+        )
+        self.assertEqual(match_response.status_code, status.HTTP_201_CREATED, match_response.content)
+        self.assertEqual(
+            match_response.data["match_type"],
+            ReconciliationMatch.MATCH_TYPE_MANUAL,
+        )
+        self.assertEqual(
+            ImportedTransaction.objects.get(id=imported_tx.id).status,
+            ImportedTransaction.STATUS_MATCHED,
+        )
+
+        remove_response = self.client.post(
+            f"/api/accounting/reconciliations/{reconciliation_id}/remove-match/",
+            {"match_id": match_response.data["id"]},
+            format="json",
+        )
+        self.assertEqual(remove_response.status_code, status.HTTP_200_OK, remove_response.content)
+        self.assertEqual(
+            ImportedTransaction.objects.get(id=imported_tx.id).status,
+            ImportedTransaction.STATUS_BOOKED,
+        )
+
+    def test_reconciliation_exclude_and_reinclude(self):
+        journal_entry = self.create_reconciliation_journal_entry(
+            entry_date=date(2026, 2, 10),
+            amount=Decimal("100.00"),
+            memo="Exclude fixture JE",
+        )
+        imported_tx = self.create_booked_imported_transaction(
+            amount=Decimal("100.00"),
+            entry=journal_entry,
+            entry_date=date(2026, 2, 10),
+            description="Exclude fixture txn",
+        )
+
+        response = self.client.post(
+            "/api/accounting/reconciliations/",
+            {
+                "account": self.get_account("1020").id,
+                "start_date": "2026-02-01",
+                "end_date": "2026-02-28",
+                "statement_ending_balance": "100.00",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
+        reconciliation_id = response.data["id"]
+
+        exclude_response = self.client.post(
+            f"/api/accounting/reconciliations/{reconciliation_id}/exclude/",
+            {"imported_transaction_id": imported_tx.id},
+            format="json",
+        )
+        self.assertEqual(exclude_response.status_code, status.HTTP_201_CREATED, exclude_response.content)
+        self.assertEqual(exclude_response.data["match_type"], ReconciliationMatch.MATCH_TYPE_EXCLUDED)
+        self.assertEqual(
+            ImportedTransaction.objects.get(id=imported_tx.id).status,
+            ImportedTransaction.STATUS_EXCLUDED,
+        )
+
+        remove_response = self.client.post(
+            f"/api/accounting/reconciliations/{reconciliation_id}/remove-match/",
+            {"match_id": exclude_response.data["id"]},
+            format="json",
+        )
+        self.assertEqual(remove_response.status_code, status.HTTP_200_OK, remove_response.content)
+        self.assertEqual(
+            ImportedTransaction.objects.get(id=imported_tx.id).status,
+            ImportedTransaction.STATUS_BOOKED,
+        )
+
+    def test_reconciliation_auto_match_is_idempotent(self):
+        journal_entry = self.create_reconciliation_journal_entry(
+            entry_date=date(2026, 2, 14),
+            amount=Decimal("80.00"),
+        )
+        self.create_booked_imported_transaction(
+            amount=Decimal("80.00"),
+            entry=journal_entry,
+            entry_date=date(2026, 2, 14),
+            description="Auto-match idempotent fixture",
+        )
+
+        response = self.client.post(
+            "/api/accounting/reconciliations/",
+            {
+                "account": self.get_account("1020").id,
+                "start_date": "2026-02-14",
+                "end_date": "2026-02-20",
+                "statement_ending_balance": "80.00",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
+        reconciliation_id = response.data["id"]
+
+        auto_match_response = self.client.post(
+            f"/api/accounting/reconciliations/{reconciliation_id}/auto-match/",
+            {},
+            format="json",
+        )
+        self.assertEqual(auto_match_response.status_code, status.HTTP_200_OK, auto_match_response.content)
+        self.assertEqual(auto_match_response.data.get("auto_matched"), 0)
+        self.assertEqual(
+            ReconciliationMatch.objects.filter(reconciliation_id=reconciliation_id).count(),
+            1,
+        )
+
+    def test_reconciliation_manual_match_is_idempotent(self):
+        journal_entry = self.create_reconciliation_journal_entry(
+            entry_date=date(2026, 2, 16),
+            amount=Decimal("90.00"),
+            memo="Manual idempotent fixture JE",
+        )
+        imported_tx = self.create_booked_imported_transaction(
+            amount=Decimal("90.00"),
+            entry=journal_entry,
+            entry_date=date(2026, 2, 16),
+            description="Manual idempotent fixture",
+        )
+        bank_line_id = JournalEntryLine.objects.filter(
+            journal_entry=journal_entry,
+            account=self.get_account("1020"),
+        ).values_list("id", flat=True).first()
+
+        response = self.client.post(
+            "/api/accounting/reconciliations/",
+            {
+                "account": self.get_account("1020").id,
+                "start_date": "2026-02-14",
+                "end_date": "2026-02-20",
+                "statement_ending_balance": "90.00",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
+        reconciliation_id = response.data["id"]
+
+        first_match = self.client.post(
+            f"/api/accounting/reconciliations/{reconciliation_id}/add-match/",
+            {
+                "imported_transaction_id": imported_tx.id,
+                "journal_entry_line_id": bank_line_id,
+            },
+            format="json",
+        )
+        self.assertEqual(first_match.status_code, status.HTTP_201_CREATED, first_match.content)
+        first_match_id = first_match.data["id"]
+
+        duplicate_match = self.client.post(
+            f"/api/accounting/reconciliations/{reconciliation_id}/add-match/",
+            {
+                "imported_transaction_id": imported_tx.id,
+                "journal_entry_line_id": bank_line_id,
+            },
+            format="json",
+        )
+        self.assertEqual(duplicate_match.status_code, status.HTTP_200_OK, duplicate_match.content)
+        self.assertEqual(duplicate_match.data["id"], first_match_id)
+        self.assertEqual(
+            ReconciliationMatch.objects.filter(reconciliation_id=reconciliation_id).count(),
+            1,
+        )
+
+    def test_reconciliation_complete_blocks_when_unbalanced(self):
+        journal_entry = self.create_reconciliation_journal_entry(
+            entry_date=date(2026, 2, 7),
+            amount=Decimal("180.00"),
+            memo="Unbalanced JE",
+        )
+        journal_entry_line_id = JournalEntryLine.objects.filter(
+            journal_entry=journal_entry,
+            account=self.get_account("1020"),
+        ).first().id
+        self.assertTrue(journal_entry_line_id)
+
+        response = self.client.post(
+            "/api/accounting/reconciliations/",
+            {
+                "account": self.get_account("1020").id,
+                "start_date": "2026-02-01",
+                "end_date": "2026-02-28",
+                "statement_ending_balance": "150.00",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
+
+        reconciliation_id = response.data["id"]
+        complete_response = self.client.post(
+            f"/api/accounting/reconciliations/{reconciliation_id}/complete/",
+            {},
+            format="json",
+        )
+        self.assertEqual(complete_response.status_code, status.HTTP_400_BAD_REQUEST, complete_response.content)
+        self.assertEqual(
+            complete_response.data["detail"],
+            "Reconciliation cannot be completed because the account is out of balance.",
+        )
+        recon = BankReconciliation.objects.get(id=reconciliation_id)
+        self.assertEqual(recon.status, BankReconciliation.STATUS_IN_PROGRESS)
+
+    def test_reconciliation_action_with_stale_reconciliation_id(self):
+        response = self.client.post(
+            "/api/accounting/reconciliations/999999/auto-match/",
+            {},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND, response.content)
+
+    def test_reconciliation_stale_reconciliation_id_for_action_endpoints(self):
+        match_response = self.client.post(
+            "/api/accounting/reconciliations/999999/match/",
+            {},
+            format="json",
+        )
+        self.assertEqual(match_response.status_code, status.HTTP_404_NOT_FOUND, match_response.content)
+
+        auto_match_response = self.client.post(
+            "/api/accounting/reconciliations/999999/auto-match/",
+            {},
+            format="json",
+        )
+        self.assertEqual(auto_match_response.status_code, status.HTTP_404_NOT_FOUND, auto_match_response.content)
+
+        exclude_response = self.client.post(
+            "/api/accounting/reconciliations/999999/exclude/",
+            {},
+            format="json",
+        )
+        self.assertEqual(exclude_response.status_code, status.HTTP_404_NOT_FOUND, exclude_response.content)
+
+        remove_response = self.client.post(
+            "/api/accounting/reconciliations/999999/remove-match/",
+            {"match_id": 1},
+            format="json",
+        )
+        self.assertEqual(remove_response.status_code, status.HTTP_404_NOT_FOUND, remove_response.content)
+
+    def test_reconciliation_actions_scoped_to_active_organization(self):
+        response = self.client.post(
+            "/api/accounting/reconciliations/",
+            {
+                "account": self.get_account("1020").id,
+                "start_date": "2026-02-01",
+                "end_date": "2026-02-28",
+                "statement_ending_balance": "0.00",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
+        reconciliation_id = response.data["id"]
+
+        foreign_user, _ = self.create_org_user(username="cross_org_recon", email="cross_org_recon@acme.test")
+        self.authenticate(foreign_user.username, "SecurePass123!")
+
+        listing = self.client.get("/api/accounting/reconciliations/")
+        if isinstance(listing.data, dict):
+            reconciliation_items = listing.data.get("results", [])
+        else:
+            reconciliation_items = listing.data
+        self.assertEqual(len(list(reconciliation_items)), 0, listing.data)
+
+        detail_response = self.client.get(f"/api/accounting/reconciliations/{reconciliation_id}/")
+        self.assertEqual(detail_response.status_code, status.HTTP_404_NOT_FOUND, detail_response.content)
+
+        auto_match_response = self.client.post(
+            f"/api/accounting/reconciliations/{reconciliation_id}/auto-match/",
+            {},
+            format="json",
+        )
+        self.assertEqual(auto_match_response.status_code, status.HTTP_404_NOT_FOUND, auto_match_response.content)
+
+        complete_response = self.client.post(
+            f"/api/accounting/reconciliations/{reconciliation_id}/complete/",
+            {},
+            format="json",
+        )
+        self.assertEqual(complete_response.status_code, status.HTTP_404_NOT_FOUND, complete_response.content)
+
+    def test_reconciliation_complete_is_idempotent(self):
+        response = self.client.post(
+            "/api/accounting/reconciliations/",
+            {
+                "account": self.get_account("1020").id,
+                "start_date": "2026-02-01",
+                "end_date": "2026-02-28",
+                "statement_ending_balance": "0.00",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
+        reconciliation_id = response.data["id"]
+
+        first_complete = self.client.post(
+            f"/api/accounting/reconciliations/{reconciliation_id}/complete/",
+            {},
+            format="json",
+        )
+        self.assertEqual(first_complete.status_code, status.HTTP_200_OK, first_complete.content)
+        second_complete = self.client.post(
+            f"/api/accounting/reconciliations/{reconciliation_id}/complete/",
+            {},
+            format="json",
+        )
+        self.assertEqual(second_complete.status_code, status.HTTP_200_OK, second_complete.content)
+        self.assertEqual(second_complete.data["status"], BankReconciliation.STATUS_COMPLETED)
+
+    def test_reconciliation_access_denied_for_tenant(self):
+        tenant_user = User.objects.create_user(
+            username="tenant_recon_user",
+            email="tenant.recon@acme.test",
+            password="TenantPass123!",
+        )
+        tenant_profile, _ = UserProfile.objects.get_or_create(user=tenant_user)
+        tenant_profile.role = UserProfile.ROLE_TENANT
+        tenant_profile.organization = self.organization
+        tenant_profile.email_verified = True
+        tenant_profile.save(update_fields=["role", "organization", "email_verified"])
+        self.authenticate(tenant_user.username, "TenantPass123!")
+
+        response = self.client.post(
+            "/api/accounting/reconciliations/",
+            {
+                "account": self.get_account("1020").id,
+                "start_date": "2026-02-01",
+                "end_date": "2026-02-28",
+                "statement_ending_balance": "0.00",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN, response.content)
+
+    def test_reconciliation_access_denied_for_readonly(self):
+        readonly_user = User.objects.create_user(
+            username="readonly_recon_user",
+            email="readonly.recon@acme.test",
+            password="ReadonlyPass123!",
+        )
+        readonly_profile, _ = UserProfile.objects.get_or_create(user=readonly_user)
+        readonly_profile.role = UserProfile.ROLE_READONLY
+        readonly_profile.organization = self.organization
+        readonly_profile.email_verified = True
+        readonly_profile.save(update_fields=["role", "organization", "email_verified"])
+        self.authenticate(readonly_user.username, "ReadonlyPass123!")
+
+        response = self.client.post(
+            "/api/accounting/reconciliations/1/complete/",
+            {},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN, response.content)
+
+    def test_reconciliation_duplicate_open_range_blocked(self):
+        response_a = self.client.post(
+            "/api/accounting/reconciliations/",
+            {
+                "account": self.get_account("1020").id,
+                "start_date": "2026-02-01",
+                "end_date": "2026-02-10",
+                "statement_ending_balance": "0.00",
+            },
+            format="json",
+        )
+        self.assertEqual(response_a.status_code, status.HTTP_201_CREATED, response_a.content)
+
+        response_b = self.client.post(
+            "/api/accounting/reconciliations/",
+            {
+                "account": self.get_account("1020").id,
+                "start_date": "2026-02-05",
+                "end_date": "2026-02-15",
+                "statement_ending_balance": "0.00",
+            },
+            format="json",
+        )
+        self.assertEqual(response_b.status_code, status.HTTP_400_BAD_REQUEST, response_b.content)
+        self.assertEqual(
+            response_b.data["detail"],
+            "An open reconciliation already exists for this account in the selected date range.",
+        )
+
+    def test_reconciliation_close_alias_matches_complete(self):
+        journal_entry = self.create_reconciliation_journal_entry(
+            entry_date=date(2026, 2, 14),
+            amount=Decimal("95.00"),
+        )
+        self.create_booked_imported_transaction(
+            amount=Decimal("95.00"),
+            entry=journal_entry,
+            entry_date=date(2026, 2, 14),
+            description="Close alias fixture",
+        )
+
+        response = self.client.post(
+            "/api/accounting/reconciliations/",
+            {
+                "account": self.get_account("1020").id,
+                "start_date": "2026-02-14",
+                "end_date": "2026-02-20",
+                "statement_ending_balance": "95.00",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
+        reconciliation_id = response.data["id"]
+
+        # close alias should mirror complete behavior.
+        close_response = self.client.post(
+            f"/api/accounting/reconciliations/{reconciliation_id}/close/",
+            {},
+            format="json",
+        )
+        self.assertEqual(close_response.status_code, status.HTTP_200_OK, close_response.content)
+        self.assertEqual(close_response.data["status"], BankReconciliation.STATUS_COMPLETED)
+
+    def test_reconciliation_detail_payload_contract(self):
+        journal_entry = self.create_reconciliation_journal_entry(
+            entry_date=date(2026, 2, 14),
+            amount=Decimal("125.00"),
+        )
+        self.create_booked_imported_transaction(
+            amount=Decimal("125.00"),
+            entry=journal_entry,
+            entry_date=date(2026, 2, 14),
+            description="Payload contract fixture",
+        )
+
+        response = self.client.post(
+            "/api/accounting/reconciliations/",
+            {
+                "account": self.get_account("1020").id,
+                "start_date": "2026-02-14",
+                "end_date": "2026-02-20",
+                "statement_ending_balance": "125.00",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
+        detail = self.client.get(f"/api/accounting/reconciliations/{response.data['id']}/").data
+
+        for expected in [
+            "matched_count",
+            "unmatched_bank_count",
+            "unmatched_book_count",
+            "book_balance",
+            "difference",
+            "matches",
+            "unmatched_bank_transactions",
+            "unmatched_book_entries",
+        ]:
+            self.assertIn(expected, detail)
+
+        self.assertIsInstance(detail["matches"], list)
+        self.assertIsInstance(detail["unmatched_bank_transactions"], list)
+        self.assertIsInstance(detail["unmatched_book_entries"], list)
+        if detail["matches"]:
+            self.assertIn("imported_transaction_detail", detail["matches"][0])
+            self.assertIn("journal_entry_line_detail", detail["matches"][0])
 

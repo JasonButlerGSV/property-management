@@ -87,6 +87,11 @@ import {
 import SkillBuilder from "../components/SkillBuilder";
 import SkillsTab, { ERP_CHANNELS, ERP_CHANNEL_COLORS } from "../components/SkillsTab";
 
+const AGENT_TEXT_BLACK = "#111118";
+const AGENT_BLACK_HOVER = "#0F172A";
+const AGENT_ACTIVE_BADGE_BG = "rgba(107,114,128,0.16)";
+const AGENT_ACTIVE_BADGE_TEXT = "#6B7280";
+
 const AGENT_CHANNEL_OPTIONS = [
   { value: "marketing", label: "Marketing", code: "MKT", icon: CampaignRoundedIcon },
   { value: "sales", label: "Sales", code: "SAL", icon: DescriptionRoundedIcon },
@@ -905,7 +910,7 @@ function AgentManager() {
   /* ─── Dialog header with channel icon + color accent ─── */
   const renderDialogHeader = () => {
     const channel = normalizeAgentChannelValue(agentForm.channel);
-    const color = CHANNEL_COLORS[channel] || "#7C5CFC";
+    const color = CHANNEL_COLORS[channel] || AGENT_TEXT_BLACK;
     const isEditing = Boolean(editingAgent?.id);
 
     return (
@@ -940,7 +945,7 @@ function AgentManager() {
               px: 2.5,
               py: 1.2,
               cursor: "pointer",
-              borderBottom: activeTab === index ? "2px solid #7C5CFC" : "2px solid transparent",
+              borderBottom: activeTab === index ? `2px solid ${AGENT_TEXT_BLACK}` : "2px solid transparent",
               mb: "-1px",
               transition: "all 0.15s",
               display: "flex",
@@ -951,7 +956,7 @@ function AgentManager() {
             <Typography sx={{
               fontSize: "0.82rem",
               fontWeight: activeTab === index ? 700 : 500,
-              color: activeTab === index ? "#7C5CFC" : "text.disabled",
+              color: activeTab === index ? AGENT_TEXT_BLACK : "text.disabled",
             }}>
               {tab.label}
             </Typography>
@@ -963,8 +968,8 @@ function AgentManager() {
                 fontSize: "0.6rem",
                 fontWeight: 700,
                 minWidth: 24,
-                bgcolor: activeTab === index ? "rgba(124,92,252,0.06)" : "action.hover",
-                color: activeTab === index ? "#7C5CFC" : "text.disabled",
+                bgcolor: activeTab === index ? AGENT_ACTIVE_BADGE_BG : "action.hover",
+                color: activeTab === index ? AGENT_TEXT_BLACK : "text.disabled",
               }}
             />
           </Box>
@@ -981,7 +986,7 @@ function AgentManager() {
               <Chip
                 label={`${agentProfiles.filter(p => p?.is_active).length} ACTIVE`}
                 size="small"
-                sx={{ height: 20, fontSize: "0.625rem", fontWeight: 700, letterSpacing: "0.05em", bgcolor: "rgba(124,92,252,0.06)", color: "#7C5CFC" }}
+                sx={{ height: 20, fontSize: "0.625rem", fontWeight: 700, letterSpacing: "0.05em", bgcolor: AGENT_ACTIVE_BADGE_BG, color: AGENT_ACTIVE_BADGE_TEXT }}
               />
             )}
           </Box>
@@ -1014,8 +1019,8 @@ function AgentManager() {
               onClick={handleOpenCreate}
               sx={{
                 textTransform: "none", fontWeight: 600, fontSize: "0.82rem",
-                bgcolor: "#7C5CFC", borderRadius: "8px", px: 2, boxShadow: "none",
-                "&:hover": { bgcolor: "#6a4de0", boxShadow: "none" },
+                bgcolor: AGENT_TEXT_BLACK, borderRadius: "8px", px: 2, boxShadow: "none",
+                "&:hover": { bgcolor: AGENT_BLACK_HOVER, boxShadow: "none" },
               }}
             >
               New Agent
@@ -1028,8 +1033,8 @@ function AgentManager() {
               onClick={handleOpenCreateSkill}
               sx={{
                 textTransform: "none", fontWeight: 600, fontSize: "0.82rem",
-                bgcolor: "#7C5CFC", borderRadius: "8px", px: 2, boxShadow: "none",
-                "&:hover": { bgcolor: "#6a4de0", boxShadow: "none" },
+                bgcolor: AGENT_TEXT_BLACK, borderRadius: "8px", px: 2, boxShadow: "none",
+                "&:hover": { bgcolor: AGENT_BLACK_HOVER, boxShadow: "none" },
               }}
             >
               New Skill
@@ -1160,14 +1165,14 @@ function AgentManager() {
                   borderRadius: "10px", border: "2px dashed", borderColor: "divider", bgcolor: "background.paper",
                   display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
                   gap: 0.8, cursor: "pointer", transition: "all 0.15s", minHeight: 120,
-                  "&:hover": { borderColor: "rgba(124,92,252,0.3)", bgcolor: "rgba(124,92,252,0.03)" },
+                  "&:hover": { borderColor: "rgba(17,17,24,0.2)", bgcolor: "rgba(17,17,24,0.03)" },
                 }}
               >
                 <Box sx={{
-                  width: 32, height: 32, borderRadius: "50%", bgcolor: "rgba(124,92,252,0.08)",
+                  width: 32, height: 32, borderRadius: "50%", bgcolor: "rgba(17,17,24,0.08)",
                   display: "flex", alignItems: "center", justifyContent: "center",
                 }}>
-                  <AddRoundedIcon sx={{ fontSize: 16, color: "#7C5CFC" }} />
+                  <AddRoundedIcon sx={{ fontSize: 16, color: AGENT_TEXT_BLACK }} />
                 </Box>
                 <Typography sx={{ fontSize: "0.78rem", fontWeight: 600, color: "text.secondary" }}>New Agent</Typography>
               </Box>
@@ -1205,11 +1210,11 @@ function AgentManager() {
                   onClick={() => setActivityFilter(type)}
                   sx={{
                     fontSize: "0.72rem", fontWeight: 600, borderRadius: "6px",
-                    bgcolor: isActive ? "#7C5CFC" : "background.paper",
+                    bgcolor: isActive ? AGENT_TEXT_BLACK : "background.paper",
                     color: isActive ? "#fff" : "text.secondary",
                     border: isActive ? "none" : 1,
                     borderColor: isActive ? "transparent" : "divider",
-                    "&:hover": { bgcolor: isActive ? "#6a4de0" : "action.hover" },
+                    "&:hover": { bgcolor: isActive ? AGENT_BLACK_HOVER : "action.hover" },
                   }}
                 />
               );
@@ -1767,8 +1772,8 @@ function AgentManager() {
               sx={{
                 textTransform: "none",
                 fontWeight: 600,
-                bgcolor: "#7C5CFC",
-                "&:hover": { bgcolor: "#6a4de0" },
+                bgcolor: AGENT_TEXT_BLACK,
+                "&:hover": { bgcolor: AGENT_BLACK_HOVER },
                 boxShadow: "none",
                 px: 2.5,
               }}

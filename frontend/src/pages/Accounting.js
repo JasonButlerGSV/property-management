@@ -136,7 +136,8 @@ import {
   getReconciliations,
   createReconciliation,
   getReconciliation,
-  completeReconciliation,
+  closeReconciliation,
+  autoMatchReconciliation,
   addReconciliationMatch,
   removeReconciliationMatch,
   excludeReconciliationItem,
@@ -230,6 +231,11 @@ const formatSignedMoney = (value) => {
 const parseNumber = (value) => {
   const n = Number(value);
   return Number.isFinite(n) ? n : 0;
+};
+
+const roundToCents = (value) => {
+  const amount = parseNumber(value);
+  return Math.round(amount * 100) / 100;
 };
 
 const trendPercent = (current, previous) => {
@@ -746,7 +752,7 @@ const detectImportMapping = (headers = []) => {
 
 function Accounting() {
   const { role } = useUser();
-  const canAccessAccounting = role === "admin" || role === "accountant";
+  const canAccessAccounting = role === "admin" || role === "manager" || role === "accountant";
   const theme = useTheme();
   const isDialogMobile = useMediaQuery(theme.breakpoints.down("sm"));
   const navigate = useNavigate();
@@ -1076,9 +1082,9 @@ const nonHeaderCategoryAccounts = useMemo(
     });
   }, [reconciliationUnmatchedBook, reconciledBookRows]);
   const reconciliationSummary = useMemo(() => {
-    const statementBalance = parseNumber(activeReconciliation?.statement_ending_balance);
-    const bookBalance = parseNumber(activeReconciliation?.book_balance);
-    const difference = statementBalance - bookBalance;
+    const statementBalance = roundToCents(activeReconciliation?.statement_ending_balance);
+    const bookBalance = roundToCents(activeReconciliation?.book_balance);
+    const difference = roundToCents(statementBalance - bookBalance);
     return {
       matchedCount: parseNumber(activeReconciliation?.matched_count || reconciliationMatches.length),
       unmatchedBankCount: parseNumber(activeReconciliation?.unmatched_bank_count || reconciliationUnmatchedBank.length),
@@ -1086,7 +1092,7 @@ const nonHeaderCategoryAccounts = useMemo(
       statementBalance,
       bookBalance,
       difference,
-      isBalanced: Math.abs(difference) < 0.01,
+      isBalanced: difference === 0,
     };
   }, [activeReconciliation, reconciliationMatches, reconciliationUnmatchedBank.length, reconciliationUnmatchedBook.length]);
 
@@ -1788,6 +1794,10 @@ const nonHeaderCategoryAccounts = useMemo(
         setReconciliationError("Select an asset account.");
         return;
       }
+      if (reconciliationForm.end_date && reconciliationForm.start_date && reconciliationForm.end_date < reconciliationForm.start_date) {
+        setReconciliationError("End date must be on or after start date.");
+        return;
+      }
       const response = await createReconciliation({
         account,
         start_date: reconciliationForm.start_date,
@@ -1804,8 +1814,9 @@ const nonHeaderCategoryAccounts = useMemo(
       } else {
         setReconciliationError("Unable to start reconciliation.");
       }
-    } catch {
-      setReconciliationError("Unable to start reconciliation.");
+    } catch (err) {
+      const detail = err?.response?.data?.detail;
+      setReconciliationError(typeof detail === "string" ? detail : "Unable to start reconciliation.");
     } finally {
       setReconciliationLoading(false);
     }
@@ -1841,8 +1852,24 @@ const nonHeaderCategoryAccounts = useMemo(
       setReconBankSelection([]);
       setReconBookSelection([]);
       await reloadActiveReconciliation();
-    } catch {
-      setReconciliationError("Unable to match transactions.");
+    } catch (err) {
+      const detail = err?.response?.data?.detail;
+      setReconciliationError(typeof detail === "string" ? detail : "Unable to match transactions.");
+    } finally {
+      setReconciliationLoading(false);
+    }
+  };
+
+  const handleReconcileAutoMatch = async () => {
+    if (!activeReconciliation?.id) return;
+    setReconciliationLoading(true);
+    setReconciliationError("");
+    try {
+      await autoMatchReconciliation(activeReconciliation.id);
+      await reloadActiveReconciliation();
+    } catch (err) {
+      const detail = err?.response?.data?.detail;
+      setReconciliationError(typeof detail === "string" ? detail : "Unable to auto-match transactions.");
     } finally {
       setReconciliationLoading(false);
     }
@@ -1861,8 +1888,9 @@ const nonHeaderCategoryAccounts = useMemo(
       });
       setReconBankSelection([]);
       await reloadActiveReconciliation();
-    } catch {
-      setReconciliationError("Unable to exclude bank row.");
+    } catch (err) {
+      const detail = err?.response?.data?.detail;
+      setReconciliationError(typeof detail === "string" ? detail : "Unable to exclude bank row.");
     } finally {
       setReconciliationLoading(false);
     }
@@ -1875,8 +1903,9 @@ const nonHeaderCategoryAccounts = useMemo(
     try {
       await removeReconciliationMatch(activeReconciliation.id, { match_id: Number(matchId) });
       await reloadActiveReconciliation();
-    } catch {
-      setReconciliationError("Unable to remove match.");
+    } catch (err) {
+      const detail = err?.response?.data?.detail;
+      setReconciliationError(typeof detail === "string" ? detail : "Unable to remove match.");
     } finally {
       setReconciliationLoading(false);
     }
@@ -1888,10 +1917,11 @@ const nonHeaderCategoryAccounts = useMemo(
     setReconciliationLoading(true);
     setReconciliationError("");
     try {
-      await completeReconciliation(activeReconciliation.id);
+      await closeReconciliation(activeReconciliation.id);
       await reloadActiveReconciliation();
-    } catch {
-      setReconciliationError("Reconciliation could not be completed.");
+    } catch (err) {
+      const detail = err?.response?.data?.detail;
+      setReconciliationError(typeof detail === "string" ? detail : "Reconciliation could not be completed.");
     } finally {
       setReconciliationLoading(false);
     }
@@ -2904,21 +2934,30 @@ const nonHeaderCategoryAccounts = useMemo(
     await loadAccounts();
   };
 
+  const toFiniteNumberOrNull = (value) => {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  };
+  const sumCategoryTotals = (rows) => {
+    return Array.isArray(rows)
+      ? rows.reduce((sum, item) => sum + parseNumber(item?.total ?? item?.amount ?? 0), 0)
+      : null;
+  };
   const summaryIncome =
-    parseNumber(dashboardPnL?.income_current_month) ||
-    parseNumber(dashboardPnL?.total_income_current_month) ||
-    parseNumber(dashboardPnL?.income) ||
+    toFiniteNumberOrNull(dashboardPnL?.total_income_current_month) ??
+    toFiniteNumberOrNull(dashboardPnL?.total_income) ??
+    sumCategoryTotals(dashboardPnL?.income) ??
+    parseNumber(dashboardPnL?.income_current_month) ??
+    parseNumber(dashboardPnL?.income) ??
     parseNumber(dashboardPnL?.total_income);
   const summaryExpense =
-    parseNumber(dashboardPnL?.expense_current_month) ||
-    parseNumber(dashboardPnL?.total_expenses_current_month) ||
-    parseNumber(dashboardPnL?.expense) ||
+    toFiniteNumberOrNull(dashboardPnL?.total_expenses_current_month) ??
+    toFiniteNumberOrNull(dashboardPnL?.total_expenses) ??
+    sumCategoryTotals(dashboardPnL?.expenses) ??
+    parseNumber(dashboardPnL?.expense_current_month) ??
+    parseNumber(dashboardPnL?.expense) ??
     parseNumber(dashboardPnL?.total_expenses);
-  const summaryNet =
-    parseNumber(dashboardPnL?.noi_current_month) ||
-    parseNumber(dashboardPnL?.net_income_current_month) ||
-    parseNumber(dashboardPnL?.net_income) ||
-    summaryIncome - summaryExpense;
+  const summaryNet = summaryIncome - summaryExpense;
   const dashboardTrialTotals = trialBalanceBucket(accountBalances);
   const summaryCash = parseNumber(dashboardTrialTotals.cash);
   const summaryReceivable =
@@ -3762,8 +3801,14 @@ const nonHeaderCategoryAccounts = useMemo(
   const reconciliationBankRowsCount = reconciliationBankRows.length;
   const reconciliationBookRowsCount = reconciliationBookRows.length;
   const reconciliationHasData = Boolean(activeReconciliation);
+  const reconciliationIsCompleted = activeReconciliation?.status === "completed";
   const canMatchSelection = reconBankSelection.length === 1 && reconBookSelection.length === 1;
   const canExcludeSelection = reconBankSelection.length === 1 && !reconMatchByBank[String(reconBankSelection[0])];
+  const canAutoMatch =
+    reconciliationBankRowsCount > 0 &&
+    reconciliationBookRowsCount > 0 &&
+    !reconciliationLoading &&
+    !reconciliationIsCompleted;
 
   if (!canAccessAccounting) {
     return (
@@ -6527,6 +6572,11 @@ const nonHeaderCategoryAccounts = useMemo(
         <DialogTitle>Start Reconciliation</DialogTitle>
         <DialogContent sx={{ display: "grid", gap: 1, pt: 1 }}>
           {reconciliationError ? <Alert severity="error">{reconciliationError}</Alert> : null}
+          {reconciliationAccounts.length === 0 ? (
+            <Alert severity="warning">
+              No eligible asset accounts are available. Create or reopen an asset account in Chart of Accounts before reconciling.
+            </Alert>
+          ) : null}
           <FormControl fullWidth size="small">
             <InputLabel>Bank Account</InputLabel>
             <Select
@@ -6581,7 +6631,7 @@ const nonHeaderCategoryAccounts = useMemo(
             variant="contained"
             sx={{ bgcolor: accent }}
             onClick={startReconciliation}
-            disabled={reconciliationLoading}
+            disabled={reconciliationLoading || reconciliationAccounts.length === 0}
           >
             {reconciliationLoading ? <CircularProgress size={16} sx={{ mr: 1 }} /> : null}
             Start Reconciliation
@@ -6602,13 +6652,16 @@ const nonHeaderCategoryAccounts = useMemo(
           {!reconciliationHasData ? (
             <Alert severity="info">No reconciliation loaded.</Alert>
           ) : null}
-          {reconciliationHasData ? (
-            <>
-              <Paper variant="outlined" sx={{ p: 1.2, display: "grid", gap: 0.8 }}>
-                <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                  Statement Balance: {money(reconciliationSummary.statementBalance)} | Book Balance:{" "}
-                  {money(reconciliationSummary.bookBalance)}
-                </Typography>
+            {reconciliationHasData ? (
+              <>
+                <Paper variant="outlined" sx={{ p: 1.2, display: "grid", gap: 0.8 }}>
+                  <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                    Reconciliation #{activeReconciliation.id} · {activeReconciliation.status}
+                  </Typography>
+                  <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                    Statement Balance: {money(reconciliationSummary.statementBalance)} | Book Balance:{" "}
+                    {money(reconciliationSummary.bookBalance)}
+                  </Typography>
                 <Typography
                   sx={{
                     fontWeight: 700,
@@ -6618,12 +6671,20 @@ const nonHeaderCategoryAccounts = useMemo(
                 >
                   Difference: {formatMoneyWithSign(reconciliationSummary.difference)}
                 </Typography>
-                <Typography variant="body2">
-                  Matched: {reconciliationSummary.matchedCount} | Bank Unmatched:{" "}
-                  {reconciliationSummary.unmatchedBankCount} | Book Unmatched:{" "}
-                  {reconciliationSummary.unmatchedBookCount}
-                </Typography>
-                <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", alignItems: "center" }}>
+                  <Typography variant="body2">
+                    Matched: {reconciliationSummary.matchedCount} | Bank Unmatched:{" "}
+                    {reconciliationSummary.unmatchedBankCount} | Book Unmatched:{" "}
+                    {reconciliationSummary.unmatchedBookCount}
+                  </Typography>
+                  {activeReconciliation?.notes ? (
+                    <Typography
+                      variant="body2"
+                      sx={{ color: "text.secondary", fontFamily: "monospace", whiteSpace: "pre-wrap" }}
+                    >
+                      Notes: {activeReconciliation.notes}
+                    </Typography>
+                  ) : null}
+                  <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", alignItems: "center" }}>
                   <Button
                     size="small"
                     variant="contained"
@@ -6637,9 +6698,19 @@ const nonHeaderCategoryAccounts = useMemo(
                   <Button
                     size="small"
                     variant="contained"
+                    sx={{ bgcolor: "primary.main" }}
+                    onClick={handleReconcileAutoMatch}
+                    disabled={!canAutoMatch || reconciliationLoading}
+                  >
+                    {reconciliationLoading ? <CircularProgress size={14} sx={{ mr: 1 }} /> : null}
+                    Auto-Match
+                  </Button>
+                  <Button
+                    size="small"
+                    variant="contained"
                     sx={{ bgcolor: reconciliationSummary.isBalanced ? "success.main" : "text.disabled" }}
                     color={reconciliationSummary.isBalanced ? "success" : "inherit"}
-                    disabled={!reconciliationSummary.isBalanced || reconciliationLoading}
+                    disabled={!reconciliationSummary.isBalanced || reconciliationLoading || reconciliationIsCompleted}
                     onClick={handleReconcileComplete}
                   >
                     {reconciliationLoading ? <CircularProgress size={14} sx={{ mr: 1 }} /> : null}
@@ -6651,26 +6722,26 @@ const nonHeaderCategoryAccounts = useMemo(
               <Paper variant="outlined" sx={{ p: 1 }}>
                 <Typography sx={{ fontWeight: 700, mb: 1 }}>Matching Actions</Typography>
                 <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
-                  <Button
-                    size="small"
-                    variant="contained"
-                    sx={{ bgcolor: "success.main" }}
-                    disabled={!canMatchSelection || reconciliationLoading}
-                    onClick={handleReconcileMatch}
-                  >
-                    {reconciliationLoading ? <CircularProgress size={14} sx={{ mr: 1 }} /> : null}
-                    Match Selected
-                  </Button>
-                  <Button
-                    size="small"
-                    variant="contained"
-                    sx={{ bgcolor: "warning.main" }}
-                    disabled={!canExcludeSelection || reconciliationLoading}
-                    onClick={handleReconcileExclude}
-                  >
-                    {reconciliationLoading ? <CircularProgress size={14} sx={{ mr: 1 }} /> : null}
-                    Exclude
-                  </Button>
+                    <Button
+                      size="small"
+                      variant="contained"
+                      sx={{ bgcolor: "success.main" }}
+                      disabled={!canMatchSelection || reconciliationLoading || reconciliationIsCompleted}
+                      onClick={handleReconcileMatch}
+                    >
+                      {reconciliationLoading ? <CircularProgress size={14} sx={{ mr: 1 }} /> : null}
+                      Match Selected
+                    </Button>
+                    <Button
+                      size="small"
+                      variant="contained"
+                      sx={{ bgcolor: "warning.main" }}
+                      disabled={!canExcludeSelection || reconciliationLoading || reconciliationIsCompleted}
+                      onClick={handleReconcileExclude}
+                    >
+                      {reconciliationLoading ? <CircularProgress size={14} sx={{ mr: 1 }} /> : null}
+                      Exclude
+                    </Button>
                 </Box>
               </Paper>
 
@@ -6697,13 +6768,13 @@ const nonHeaderCategoryAccounts = useMemo(
                           </TableRow>
                         </TableHead>
                         <TableBody>
-                          {reconciliationBankRowsCount === 0 ? (
-                            <TableRow>
-                              <TableCell colSpan={5} sx={{ textAlign: "center", color: "text.secondary" }}>
-                                No bank rows in this reconciliation.
-                              </TableCell>
-                            </TableRow>
-                          ) : null}
+                            {reconciliationBankRowsCount === 0 ? (
+                              <TableRow>
+                                <TableCell colSpan={5} sx={{ textAlign: "center", color: "text.secondary" }}>
+                                  No bank rows to reconcile for this date range.
+                                </TableCell>
+                              </TableRow>
+                            ) : null}
                           {reconciliationBankRows.map((row) => {
                             const rowId = String(row.id || row.imported_transaction || "");
                             const rowMatch = reconMatchByBank[rowId];
@@ -6741,7 +6812,7 @@ const nonHeaderCategoryAccounts = useMemo(
                                     <Button
                                       size="small"
                                       onClick={() => handleReconcileUnmatch(rowMatch.id)}
-                                      disabled={reconciliationLoading}
+                                      disabled={reconciliationLoading || reconciliationIsCompleted}
                                     >
                                       Unmatch
                                     </Button>
@@ -6776,13 +6847,13 @@ const nonHeaderCategoryAccounts = useMemo(
                           </TableRow>
                         </TableHead>
                         <TableBody>
-                          {reconciliationBookRowsCount === 0 ? (
-                            <TableRow>
-                              <TableCell colSpan={5} sx={{ textAlign: "center", color: "text.secondary" }}>
-                                No book lines in this reconciliation.
-                              </TableCell>
-                            </TableRow>
-                          ) : null}
+                            {reconciliationBookRowsCount === 0 ? (
+                              <TableRow>
+                                <TableCell colSpan={5} sx={{ textAlign: "center", color: "text.secondary" }}>
+                                  No book lines to reconcile for this date range.
+                                </TableCell>
+                              </TableRow>
+                            ) : null}
                           {reconciliationBookRows.map((line) => {
                             const rowId = String(line.id || line.journal_entry_line || "");
                             const rowMatch = reconMatchByBookLine[rowId];
@@ -6809,7 +6880,7 @@ const nonHeaderCategoryAccounts = useMemo(
                                     <Button
                                       size="small"
                                       onClick={() => handleReconcileUnmatch(rowMatch.id)}
-                                      disabled={reconciliationLoading}
+                                      disabled={reconciliationLoading || reconciliationIsCompleted}
                                     >
                                       Unmatch
                                     </Button>

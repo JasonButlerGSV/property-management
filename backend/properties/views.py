@@ -43,7 +43,7 @@ from django.views.decorators.csrf import csrf_exempt
 from rest_framework_simplejwt.views import TokenObtainPairView
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
+from rest_framework.exceptions import APIException, PermissionDenied, ValidationError, NotFound
 from rest_framework.generics import GenericAPIView
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.pagination import PageNumberPagination
@@ -1321,6 +1321,12 @@ def _build_pnl_report_data(organization, date_from=None, date_to=None, property_
         "expenses": [
             {"category": row["account__name"] or "Uncategorized", "total": _to_float(row["total"])} for row in expense_lines
         ],
+        "total_income": _to_float(total_income),
+        "total_expenses": _to_float(total_expenses),
+        "noi": _to_float(total_income - total_expenses),
+        "total_income_current_month": _to_float(total_income),
+        "total_expenses_current_month": _to_float(total_expenses),
+        "noi_current_month": _to_float(total_income - total_expenses),
         "net_income": _to_float(total_income - total_expenses),
     }
 
@@ -1683,6 +1689,241 @@ def _build_rent_roll_report_data(organization, property_id=None):
             "month_charges_generated": float(total_month_charges_generated),
             "month_payments_received": float(total_month_payments_received),
             "month_charge_outstanding": float(total_month_charge_outstanding),
+        },
+    }
+
+
+def _empty_aging_summary():
+    return {
+        "total_current": 0.0,
+        "total_1_30": 0.0,
+        "total_31_60": 0.0,
+        "total_61_90": 0.0,
+        "total_91_plus": 0.0,
+        "total_outstanding": 0.0,
+        "tenant_count": 0,
+        "delinquent_count": 0,
+    }
+
+
+def _build_ar_aging_report_data(
+    organization, as_of=None, property_id=None, include_charges=False
+):
+    """Build AR aging report data using charge-level FIFO allocation."""
+    as_of = as_of or timezone.localdate()
+    property_id = _coerce_int(property_id)
+
+    charge_types = [RentLedgerEntry.TYPE_CHARGE, RentLedgerEntry.TYPE_LATE_FEE]
+    reduce_types = [
+        RentLedgerEntry.TYPE_PAYMENT,
+        RentLedgerEntry.TYPE_CREDIT,
+        RentLedgerEntry.TYPE_ADJUSTMENT,
+    ]
+
+    lease_ids_with_charges = set(
+        RentLedgerEntry.objects.filter(
+            organization=organization,
+            entry_type__in=charge_types,
+            date__lte=as_of,
+        )
+        .values_list("lease_id", flat=True)
+        .distinct()
+    )
+
+    leases_qs = Lease.objects.filter(id__in=lease_ids_with_charges).select_related(
+        "tenant", "unit", "unit__property"
+    )
+    if property_id:
+        leases_qs = leases_qs.filter(unit__property_id=property_id)
+
+    leases = list(leases_qs)
+    if not leases:
+        return {
+            "as_of": str(as_of),
+            "property_id": property_id,
+            "include_charges": bool(include_charges),
+            "bucket_method": "charge_date",
+            "rows": [],
+            "summary": _empty_aging_summary(),
+        }
+
+    lease_ids = [lease.id for lease in leases]
+    ledger_entries = list(
+        RentLedgerEntry.objects.filter(
+            organization=organization,
+            lease_id__in=lease_ids,
+            date__lte=as_of,
+        ).order_by("date", "id")
+    )
+
+    entries_by_lease = defaultdict(list)
+    for entry in ledger_entries:
+        entries_by_lease[entry.lease_id].append(entry)
+
+    last_payment_dates = dict(
+        Payment.objects.filter(
+            organization=organization,
+            lease_id__in=lease_ids,
+            status=Payment.STATUS_COMPLETED,
+            payment_date__lte=as_of,
+        )
+        .values("lease_id")
+        .annotate(last_date=Max("payment_date"))
+        .values_list("lease_id", "last_date")
+    )
+
+    rows = []
+    summary_current = Decimal("0.00")
+    summary_1_30 = Decimal("0.00")
+    summary_31_60 = Decimal("0.00")
+    summary_61_90 = Decimal("0.00")
+    summary_91_plus = Decimal("0.00")
+    delinquent_count = 0
+
+    for lease in leases:
+        entries = entries_by_lease.get(lease.id, [])
+        charges = []
+        reduction_pool = Decimal("0.00")
+
+        for entry in entries:
+            amt = _to_decimal(entry.amount)
+            if entry.entry_type in charge_types:
+                charges.append(
+                    {
+                        "entry_id": entry.id,
+                        "date": entry.date,
+                        "description": entry.description or "",
+                        "amount": abs(amt),
+                        "remaining": abs(amt),
+                        "entry_type": entry.entry_type,
+                    }
+                )
+            elif entry.entry_type in reduce_types:
+                reduction_pool += abs(amt)
+
+        pool = reduction_pool
+        for charge in charges:
+            if pool <= Decimal("0.00"):
+                break
+            applied = min(pool, charge["remaining"])
+            charge["remaining"] -= applied
+            pool -= applied
+
+        lease_current = Decimal("0.00")
+        lease_1_30 = Decimal("0.00")
+        lease_31_60 = Decimal("0.00")
+        lease_61_90 = Decimal("0.00")
+        lease_91_plus = Decimal("0.00")
+        charge_details = []
+
+        for charge in charges:
+            outstanding = charge["remaining"]
+            if outstanding <= Decimal("0.00"):
+                continue
+
+            days_overdue = (as_of - charge["date"]).days
+            if days_overdue <= 0:
+                bucket = "current"
+                lease_current += outstanding
+            elif days_overdue <= 30:
+                bucket = "1_30"
+                lease_1_30 += outstanding
+            elif days_overdue <= 60:
+                bucket = "31_60"
+                lease_31_60 += outstanding
+            elif days_overdue <= 90:
+                bucket = "61_90"
+                lease_61_90 += outstanding
+            else:
+                bucket = "91_plus"
+                lease_91_plus += outstanding
+
+            if include_charges:
+                charge_details.append(
+                    {
+                        "entry_id": charge["entry_id"],
+                        "date": str(charge["date"]),
+                        "description": charge["description"],
+                        "entry_type": charge["entry_type"],
+                        "amount": _to_float(charge["amount"]),
+                        "paid": _to_float(charge["amount"] - outstanding),
+                        "outstanding": _to_float(outstanding),
+                        "days_overdue": days_overdue,
+                        "bucket": bucket,
+                    }
+                )
+
+        total_outstanding = (
+            lease_current
+            + lease_1_30
+            + lease_31_60
+            + lease_61_90
+            + lease_91_plus
+        )
+
+        if total_outstanding <= Decimal("0.00"):
+            continue
+
+        past_due = lease_1_30 + lease_31_60 + lease_61_90 + lease_91_plus
+        if past_due > Decimal("0.00"):
+            delinquent_count += 1
+
+        summary_current += lease_current
+        summary_1_30 += lease_1_30
+        summary_31_60 += lease_31_60
+        summary_61_90 += lease_61_90
+        summary_91_plus += lease_91_plus
+
+        rows.append(
+            {
+                "lease_id": lease.id,
+                "tenant_id": lease.tenant_id,
+                "tenant_name": (
+                    f"{lease.tenant.first_name} {lease.tenant.last_name}".strip()
+                    if lease.tenant
+                    else ""
+                ),
+                "property_id": lease.unit.property.id if lease.unit and lease.unit.property else None,
+                "property_name": lease.unit.property.name if lease.unit and lease.unit.property else "",
+                "unit_id": lease.unit.id if lease.unit else None,
+                "unit_number": lease.unit.unit_number if lease.unit else "",
+                "lease_active": lease.is_active,
+                "current": _to_float(lease_current),
+                "days_1_30": _to_float(lease_1_30),
+                "days_31_60": _to_float(lease_31_60),
+                "days_61_90": _to_float(lease_61_90),
+                "days_91_plus": _to_float(lease_91_plus),
+                "total_outstanding": _to_float(total_outstanding),
+                "last_payment_date": (
+                    str(last_payment_dates[lease.id]) if lease.id in last_payment_dates else None
+                ),
+                "charges": charge_details if include_charges else [],
+            }
+        )
+
+    total_all = (
+        summary_current
+        + summary_1_30
+        + summary_31_60
+        + summary_61_90
+        + summary_91_plus
+    )
+
+    return {
+        "as_of": str(as_of),
+        "property_id": property_id,
+        "include_charges": bool(include_charges),
+        "bucket_method": "charge_date",
+        "rows": rows,
+        "summary": {
+            "total_current": _to_float(summary_current),
+            "total_1_30": _to_float(summary_1_30),
+            "total_31_60": _to_float(summary_31_60),
+            "total_61_90": _to_float(summary_61_90),
+            "total_91_plus": _to_float(summary_91_plus),
+            "total_outstanding": _to_float(total_all),
+            "tenant_count": len(rows),
+            "delinquent_count": delinquent_count,
         },
     }
 
@@ -6295,6 +6536,37 @@ class BankReconciliationViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet
     def _difference(self, reconciliation):
         return Decimal(reconciliation.statement_ending_balance) - self._book_balance(reconciliation)
 
+    def _reconciliation_for_update(self, reconciliation_id):
+        try:
+            return self.get_queryset().select_for_update().get(pk=reconciliation_id)
+        except BankReconciliation.DoesNotExist:
+            raise NotFound("Reconciliation not found.")
+
+    def _set_reconciliation_note(self, reconciliation, message):
+        if not message:
+            return
+        message = str(message).strip()
+        if not message:
+            return
+        if getattr(self.request, "user", None) and getattr(self.request.user, "username", None):
+            message = f"{message} (by {self.request.user.username})"
+        existing = (reconciliation.notes or "").strip()
+        reconciliation.notes = message if not existing else f"{existing}\n{message}"
+        reconciliation.save(update_fields=["notes"])
+
+    def _reconciliation_summary_payload(self, reconciliation):
+        unmatched_bank_count = self._unmatched_bank_transactions(reconciliation).count()
+        unmatched_book_count = self._unmatched_book_entries(reconciliation).count()
+        book_balance = self._book_balance(reconciliation)
+        difference = self._difference(reconciliation)
+        return {
+            "matched_count": reconciliation.matches.count(),
+            "unmatched_bank_count": unmatched_bank_count,
+            "unmatched_book_count": unmatched_book_count,
+            "book_balance": float(book_balance),
+            "difference": float(difference),
+        }
+
     def perform_create(self, serializer):
         organization = resolve_request_organization(self.request)
         if not organization:
@@ -6308,15 +6580,61 @@ class BankReconciliationViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet
 
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        account = serializer.validated_data.get("account")
+        if not account:
+            return Response({"account": "This field is required."}, status=status.HTTP_400_BAD_REQUEST)
+        if account.organization_id != organization.id:
+            return Response({"account": "Invalid account for this organization."}, status=status.HTTP_400_BAD_REQUEST)
+        if account.is_header:
+            return Response({"account": "Header accounts cannot be reconciled."}, status=status.HTTP_400_BAD_REQUEST)
+        if not account.account_type:
+            return Response(
+                {"account": "Account type is required for reconciliation."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if account.account_type.lower() != "asset":
+            return Response(
+                {"account": "Only asset accounts can be reconciled."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        start_date = serializer.validated_data.get("start_date")
+        end_date = serializer.validated_data.get("end_date")
+        if start_date and end_date and end_date < start_date:
+            return Response(
+                {"end_date": "End date must be greater than or equal to start date."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        overlap_exists = BankReconciliation.objects.filter(
+            organization=organization,
+            account=account,
+            status=BankReconciliation.STATUS_IN_PROGRESS,
+            start_date__lte=end_date,
+            end_date__gte=start_date,
+        ).exists()
+        if overlap_exists:
+            return Response(
+                {"detail": "An open reconciliation already exists for this account in the selected date range."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         with db_transaction.atomic():
             reconciliation = serializer.save(
                 organization=organization,
                 created_by=request.user,
             )
+            self._set_reconciliation_note(
+                reconciliation,
+                "Reconciliation started",
+            )
             auto_matched = auto_match_reconciliation(reconciliation)
+            if auto_matched:
+                self._set_reconciliation_note(
+                    reconciliation,
+                    f"Auto-match completed: {auto_matched} transaction(s).",
+                )
 
         data = BankReconciliationSerializer(reconciliation, context={"request": request}).data
         data["auto_matched"] = auto_matched
+        data.update(self._reconciliation_summary_payload(reconciliation))
         return Response(data, status=status.HTTP_201_CREATED)
 
     def retrieve(self, request, *args, **kwargs):
@@ -6333,25 +6651,36 @@ class BankReconciliationViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet
 
     @action(detail=True, methods=["post"], url_path="complete")
     def complete(self, request, pk=None):
-        reconciliation = self.get_object()
-        if reconciliation.status == BankReconciliation.STATUS_COMPLETED:
-            return Response({"detail": "Reconciliation is already completed."}, status=status.HTTP_400_BAD_REQUEST)
-        difference = self._difference(reconciliation)
-        if difference != 0:
-            return Response(
-                {
-                    "detail": "Reconciliation cannot be completed because the account is out of balance.",
-                    "difference": float(difference),
-                },
-                status=status.HTTP_400_BAD_REQUEST,
+        with db_transaction.atomic():
+            reconciliation = self._reconciliation_for_update(pk)
+            if reconciliation.status == BankReconciliation.STATUS_COMPLETED:
+                return Response(BankReconciliationSerializer(reconciliation, context={"request": request}).data)
+            difference = self._difference(reconciliation)
+            if difference != 0:
+                return Response(
+                    {
+                        "detail": "Reconciliation cannot be completed because the account is out of balance.",
+                        "difference": float(difference),
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            reconciliation.status = BankReconciliation.STATUS_COMPLETED
+            reconciliation.completed_at = timezone.now()
+            reconciliation.save(update_fields=["status", "completed_at"])
+            self._set_reconciliation_note(
+                reconciliation,
+                "Reconciliation completed successfully.",
             )
-        reconciliation.status = BankReconciliation.STATUS_COMPLETED
-        reconciliation.completed_at = timezone.now()
-        reconciliation.save(update_fields=["status", "completed_at"])
-        return Response(BankReconciliationSerializer(reconciliation).data)
+            data = BankReconciliationSerializer(reconciliation, context={"request": request}).data
+            data.update(self._reconciliation_summary_payload(reconciliation))
+            return Response(data)
 
     @action(detail=True, methods=["post"], url_path="finish")
     def finish(self, request, pk=None):
+        return self.complete(request, pk)
+
+    @action(detail=True, methods=["post"], url_path="close")
+    def close(self, request, pk=None):
         return self.complete(request, pk)
 
     @action(detail=True, methods=["post"], url_path="match")
@@ -6360,13 +6689,26 @@ class BankReconciliationViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet
 
     @action(detail=True, methods=["post"], url_path="auto-match")
     def auto_match(self, request, pk=None):
-        reconciliation = self.get_object()
-        auto_matched = auto_match_reconciliation(reconciliation)
-        return Response({"auto_matched": auto_matched})
+        with db_transaction.atomic():
+            reconciliation = self._reconciliation_for_update(pk)
+            if reconciliation.status == BankReconciliation.STATUS_COMPLETED:
+                return Response({"detail": "Reconciliation is already completed."}, status=status.HTTP_400_BAD_REQUEST)
+            auto_matched = auto_match_reconciliation(reconciliation)
+            if auto_matched:
+                self._set_reconciliation_note(
+                    reconciliation,
+                    f"Auto-match completed: {auto_matched} transaction(s).",
+                )
+            payload = {"auto_matched": auto_matched}
+            payload.update(self._reconciliation_summary_payload(reconciliation))
+            return Response(payload)
 
     @action(detail=True, methods=["post"], url_path="add-match")
     def add_match(self, request, pk=None):
-        reconciliation = self.get_object()
+        reconciliation = self._reconciliation_for_update(pk)
+        if reconciliation.status == BankReconciliation.STATUS_COMPLETED:
+            return Response({"detail": "Reconciliation is already completed."}, status=status.HTTP_400_BAD_REQUEST)
+
         organization = reconciliation.organization
         account = reconciliation.account
         imported_transaction_id = (
@@ -6379,7 +6721,7 @@ class BankReconciliationViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        imported_tx = ImportedTransaction.objects.filter(
+        imported_tx = ImportedTransaction.objects.select_for_update().filter(
             id=imported_transaction_id,
             organization=organization,
             status=ImportedTransaction.STATUS_BOOKED,
@@ -6390,7 +6732,7 @@ class BankReconciliationViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet
         if not imported_tx:
             return Response({"detail": "Imported transaction not found for this reconciliation."}, status=status.HTTP_404_NOT_FOUND)
 
-        book_line = JournalEntryLine.objects.filter(
+        book_line = JournalEntryLine.objects.select_for_update().filter(
             id=journal_entry_line_id,
             organization=organization,
             account=account,
@@ -6401,17 +6743,33 @@ class BankReconciliationViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet
         if not book_line:
             return Response({"detail": "Journal entry line not found for this reconciliation."}, status=status.HTTP_404_NOT_FOUND)
 
-        if ReconciliationMatch.objects.filter(imported_transaction=imported_tx).exclude(
+        if ReconciliationMatch.objects.select_for_update().filter(imported_transaction=imported_tx).exclude(
             reconciliation_id=reconciliation.id
         ).exists():
             return Response({"detail": "Imported transaction already matched in another reconciliation."}, status=status.HTTP_400_BAD_REQUEST)
-        if ReconciliationMatch.objects.filter(
+        existing_recon_match = ReconciliationMatch.objects.select_for_update().filter(
             reconciliation=reconciliation,
             imported_transaction=imported_tx,
-        ).exists():
+        ).first()
+        if existing_recon_match:
+            if (
+                existing_recon_match.match_type == ReconciliationMatch.MATCH_TYPE_EXCLUDED
+                and existing_recon_match.journal_entry_line_id is None
+            ):
+                existing_recon_match.journal_entry_line = book_line
+                existing_recon_match.match_type = ReconciliationMatch.MATCH_TYPE_MANUAL
+                existing_recon_match.save(update_fields=["journal_entry_line", "match_type"])
+                if imported_tx.status != ImportedTransaction.STATUS_MATCHED:
+                    imported_tx.status = ImportedTransaction.STATUS_MATCHED
+                    imported_tx.save(update_fields=["status"])
+                return Response(ReconciliationMatchSerializer(existing_recon_match).data)
+            if (
+                existing_recon_match.journal_entry_line_id == book_line.id
+                and existing_recon_match.match_type == ReconciliationMatch.MATCH_TYPE_MANUAL
+            ):
+                return Response(ReconciliationMatchSerializer(existing_recon_match).data)
             return Response({"detail": "Imported transaction already matched in this reconciliation."}, status=status.HTTP_400_BAD_REQUEST)
-
-        if ReconciliationMatch.objects.filter(journal_entry_line=book_line).exclude(
+        if ReconciliationMatch.objects.select_for_update().filter(journal_entry_line=book_line).exclude(
             reconciliation_id=reconciliation.id
         ).exists():
             return Response({"detail": "Journal entry line already matched in another reconciliation."}, status=status.HTTP_400_BAD_REQUEST)
@@ -6421,18 +6779,30 @@ class BankReconciliationViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet
         ).exists():
             return Response({"detail": "Journal entry line already matched in this reconciliation."}, status=status.HTTP_400_BAD_REQUEST)
 
-        match, _ = ReconciliationMatch.objects.get_or_create(
+        match, created = ReconciliationMatch.objects.select_for_update().get_or_create(
             reconciliation=reconciliation,
             imported_transaction=imported_tx,
-            journal_entry_line=book_line,
-            defaults={"match_type": ReconciliationMatch.MATCH_TYPE_MANUAL},
+            defaults={
+                "journal_entry_line": book_line,
+                "match_type": ReconciliationMatch.MATCH_TYPE_MANUAL,
+            },
         )
-        if match.match_type != ReconciliationMatch.MATCH_TYPE_MANUAL:
+        if not created or match.journal_entry_line_id != book_line.id or match.match_type != ReconciliationMatch.MATCH_TYPE_MANUAL:
             match.match_type = ReconciliationMatch.MATCH_TYPE_MANUAL
             match.journal_entry_line = book_line
             match.save(update_fields=["match_type", "journal_entry_line"])
 
-        return Response(ReconciliationMatchSerializer(match).data, status=status.HTTP_201_CREATED)
+        if imported_tx.status != ImportedTransaction.STATUS_MATCHED:
+            imported_tx.status = ImportedTransaction.STATUS_MATCHED
+            imported_tx.save(update_fields=["status"])
+            self._set_reconciliation_note(
+                reconciliation,
+                f"Manually matched imported transaction {imported_tx.id} to book line {book_line.id}.",
+            )
+
+        payload = ReconciliationMatchSerializer(match).data
+        status_code = status.HTTP_200_OK if not created else status.HTTP_201_CREATED
+        return Response(payload, status=status_code)
 
     @action(detail=True, methods=["post"], url_path="unmatch")
     def unmatch(self, request, pk=None):
@@ -6440,20 +6810,42 @@ class BankReconciliationViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet
 
     @action(detail=True, methods=["post"], url_path="remove-match")
     def remove_match(self, request, pk=None):
-        reconciliation = self.get_object()
+        reconciliation = self._reconciliation_for_update(pk)
+        if reconciliation.status == BankReconciliation.STATUS_COMPLETED:
+            return Response({"detail": "Reconciliation is already completed."}, status=status.HTTP_400_BAD_REQUEST)
         match_id = request.data.get("match_id")
         if not match_id:
             return Response({"match_id": "Required."}, status=status.HTTP_400_BAD_REQUEST)
 
-        match = ReconciliationMatch.objects.filter(id=match_id, reconciliation=reconciliation).first()
+        match = ReconciliationMatch.objects.select_for_update().filter(
+            id=match_id,
+            reconciliation=reconciliation,
+        ).first()
         if not match:
             return Response({"detail": "Match not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        imported_tx = match.imported_transaction
         match.delete()
+
+        if imported_tx:
+            remaining = ReconciliationMatch.objects.filter(imported_transaction=imported_tx).exists()
+            if not remaining and imported_tx.status == ImportedTransaction.STATUS_MATCHED:
+                imported_tx.status = ImportedTransaction.STATUS_BOOKED
+                imported_tx.save(update_fields=["status"])
+            elif not remaining and imported_tx.status == ImportedTransaction.STATUS_EXCLUDED:
+                imported_tx.status = ImportedTransaction.STATUS_BOOKED
+                imported_tx.save(update_fields=["status"])
+            self._set_reconciliation_note(
+                reconciliation,
+                f"Transaction {imported_tx.id} unmatched from reconciliation.",
+            )
         return Response({"removed": match_id})
 
     @action(detail=True, methods=["post"], url_path="exclude")
     def exclude(self, request, pk=None):
-        reconciliation = self.get_object()
+        reconciliation = self._reconciliation_for_update(pk)
+        if reconciliation.status == BankReconciliation.STATUS_COMPLETED:
+            return Response({"detail": "Reconciliation is already completed."}, status=status.HTTP_400_BAD_REQUEST)
         organization = reconciliation.organization
         account = reconciliation.account
         imported_transaction_id = request.data.get("imported_transaction_id")
@@ -6463,7 +6855,21 @@ class BankReconciliationViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        imported_tx = ImportedTransaction.objects.filter(
+        existing_match = ReconciliationMatch.objects.select_for_update().filter(
+            reconciliation=reconciliation,
+            imported_transaction=imported_transaction_id,
+        ).first()
+        if existing_match:
+            if existing_match.match_type == ReconciliationMatch.MATCH_TYPE_EXCLUDED:
+                return Response(ReconciliationMatchSerializer(existing_match).data, status=status.HTTP_200_OK)
+            return Response({"detail": "Imported transaction already matched in this reconciliation."}, status=status.HTTP_400_BAD_REQUEST)
+
+        if ReconciliationMatch.objects.select_for_update().filter(imported_transaction_id=imported_transaction_id).exclude(
+            reconciliation_id=reconciliation.id
+        ).exists():
+            return Response({"detail": "Imported transaction already matched in another reconciliation."}, status=status.HTTP_400_BAD_REQUEST)
+
+        imported_tx = ImportedTransaction.objects.select_for_update().filter(
             id=imported_transaction_id,
             organization=organization,
             status=ImportedTransaction.STATUS_BOOKED,
@@ -6487,7 +6893,18 @@ class BankReconciliationViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet
             match.match_type = ReconciliationMatch.MATCH_TYPE_EXCLUDED
             match.save(update_fields=["journal_entry_line", "match_type"])
 
-        return Response(ReconciliationMatchSerializer(match).data, status=status.HTTP_201_CREATED)
+        if imported_tx.status != ImportedTransaction.STATUS_EXCLUDED:
+            imported_tx.status = ImportedTransaction.STATUS_EXCLUDED
+            imported_tx.save(update_fields=["status"])
+
+        status_code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
+        if status_code == status.HTTP_201_CREATED:
+            self._set_reconciliation_note(
+                reconciliation,
+                f"Excluded imported transaction {imported_tx.id}.",
+            )
+
+        return Response(ReconciliationMatchSerializer(match).data, status=status_code)
 
 
 class ClassificationRuleViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
@@ -8738,6 +9155,34 @@ class AccountingRentRollView(EnterpriseAccountingRequiredMixin, APIView):
         payload = _build_rent_roll_report_data(
             organization=organization,
             property_id=request.query_params.get("property_id"),
+        )
+        return Response(payload)
+
+
+class AccountingARAgingView(EnterpriseAccountingRequiredMixin, APIView):
+    permission_classes = [CanAccessAccounting]
+    pagination_class = None
+
+    def get(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response(
+                {"detail": "No organization assigned."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        as_of = _parse_date_value(request.query_params.get("as_of")) or timezone.localdate()
+        property_id = _coerce_int(request.query_params.get("property_id"))
+        include_charges = request.query_params.get("include_charges", "").lower() in (
+            "true",
+            "1",
+            "yes",
+        )
+        payload = _build_ar_aging_report_data(
+            organization=organization,
+            as_of=as_of,
+            property_id=property_id,
+            include_charges=include_charges,
         )
         return Response(payload)
 

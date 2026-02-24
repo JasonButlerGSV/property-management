@@ -471,7 +471,7 @@ def scan_bookkeeping(org, with_ai=False):
     upcoming = timezone.now().date() + timedelta(days=7)
     due_bills = Bill.objects.filter(
         organization=org,
-        status__in=[Bill.STATUS_PENDING, Bill.STATUS_PARTIAL],
+        status__in=[Bill.STATUS_PENDING, Bill.STATUS_APPROVED, Bill.STATUS_PARTIAL],
         due_date__lte=upcoming,
     )
     created_count = 0

@@ -1408,6 +1408,7 @@ class Vendor(models.Model):
 class Bill(models.Model):
     STATUS_DRAFT = "draft"
     STATUS_PENDING = "pending"
+    STATUS_APPROVED = "approved"
     STATUS_PARTIAL = "partial"
     STATUS_PAID = "paid"
     STATUS_OVERDUE = "overdue"
@@ -1415,6 +1416,7 @@ class Bill(models.Model):
     STATUS_CHOICES = [
         (STATUS_DRAFT, "Draft"),
         (STATUS_PENDING, "Pending"),
+        (STATUS_APPROVED, "Approved"),
         (STATUS_PARTIAL, "Partially Paid"),
         (STATUS_PAID, "Paid"),
         (STATUS_OVERDUE, "Overdue"),
@@ -1797,6 +1799,67 @@ class RentLedgerEntry(models.Model):
 
     def __str__(self):
         return f"Ledger {self.lease_id} {self.entry_type} {self.amount}"
+
+
+class SecurityDepositLedger(models.Model):
+    TYPE_RECEIPT = "receipt"
+    TYPE_RETURN = "return"
+    TYPE_DEDUCTION_RENT = "deduction_rent"
+    TYPE_DEDUCTION_DAMAGE = "deduction_damage"
+    TYPE_DEDUCTION_OTHER = "deduction_other"
+    TYPE_ADJUSTMENT = "adjustment"
+    TYPE_CHOICES = [
+        (TYPE_RECEIPT, "Receipt"),
+        (TYPE_RETURN, "Return"),
+        (TYPE_DEDUCTION_RENT, "Rent Deduction"),
+        (TYPE_DEDUCTION_DAMAGE, "Damage Deduction"),
+        (TYPE_DEDUCTION_OTHER, "Other Deduction"),
+        (TYPE_ADJUSTMENT, "Adjustment"),
+    ]
+
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.CASCADE,
+        related_name="security_deposit_ledgers",
+    )
+    lease = models.ForeignKey(
+        Lease,
+        on_delete=models.CASCADE,
+        related_name="security_deposit_ledgers",
+    )
+    entry_type = models.CharField(max_length=20, choices=TYPE_CHOICES)
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    balance = models.DecimalField(max_digits=12, decimal_places=2)
+    description = models.CharField(max_length=255)
+    date = models.DateField()
+    source_type = models.CharField(max_length=50, blank=True)
+    source_id = models.IntegerField(blank=True, null=True)
+    journal_entry = models.ForeignKey(
+        "JournalEntry",
+        on_delete=models.SET_NULL,
+        related_name="security_deposit_ledgers",
+        null=True,
+        blank=True,
+    )
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        related_name="security_deposit_ledgers",
+        null=True,
+        blank=True,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["date", "created_at", "id"]
+        indexes = [
+            models.Index(fields=["organization", "lease"]),
+            models.Index(fields=["source_type", "source_id"]),
+            models.Index(fields=["date"]),
+        ]
+
+    def __str__(self):
+        return f"SecurityDepositLedger {self.lease_id} {self.entry_type} {self.amount}"
 
 
 class AccountingCategory(models.Model):

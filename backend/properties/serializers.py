@@ -46,6 +46,7 @@ from .models import (
     ReconciliationMatch,
     AccountingPeriod,
     RecurringTransaction,
+    SecurityDepositLedger,
     BlogPost,
     Lead,
     LeadActivity,
@@ -1110,7 +1111,9 @@ class VendorListSerializer(serializers.ModelSerializer):
         return obj.bills.count()
 
     def get_outstanding_balance(self, obj):
-        return obj.bills.filter(status__in=[Bill.STATUS_PENDING, Bill.STATUS_PARTIAL, Bill.STATUS_OVERDUE]).aggregate(
+        return obj.bills.filter(
+            status__in=[Bill.STATUS_PENDING, Bill.STATUS_APPROVED, Bill.STATUS_PARTIAL, Bill.STATUS_OVERDUE]
+        ).aggregate(
             total=Sum("balance_due")
         )["total"] or 0
 
@@ -1169,7 +1172,7 @@ class VendorSerializer(serializers.ModelSerializer):
 
     def get_outstanding_balance(self, obj):
         return obj.bills.filter(
-            status__in=[Bill.STATUS_PENDING, Bill.STATUS_PARTIAL, Bill.STATUS_OVERDUE]
+            status__in=[Bill.STATUS_PENDING, Bill.STATUS_APPROVED, Bill.STATUS_PARTIAL, Bill.STATUS_OVERDUE]
         ).aggregate(total=Sum("balance_due"))["total"] or 0
 
     def get_bill_count_by_status(self, obj):
@@ -1179,6 +1182,7 @@ class VendorSerializer(serializers.ModelSerializer):
         return {
             Bill.STATUS_DRAFT: counts.get(Bill.STATUS_DRAFT, 0),
             Bill.STATUS_PENDING: counts.get(Bill.STATUS_PENDING, 0),
+            Bill.STATUS_APPROVED: counts.get(Bill.STATUS_APPROVED, 0),
             Bill.STATUS_PARTIAL: counts.get(Bill.STATUS_PARTIAL, 0),
             Bill.STATUS_PAID: counts.get(Bill.STATUS_PAID, 0),
             Bill.STATUS_OVERDUE: counts.get(Bill.STATUS_OVERDUE, 0),
@@ -1524,6 +1528,82 @@ class LateFeeRuleSerializer(serializers.ModelSerializer):
         model = LateFeeRule
         fields = "__all__"
         read_only_fields = ["organization"]
+
+
+class SecurityDepositLedgerSerializer(serializers.ModelSerializer):
+    lease_detail = LeaseSerializer(source="lease", read_only=True)
+
+    class Meta:
+        model = SecurityDepositLedger
+        fields = "__all__"
+        read_only_fields = ["organization", "journal_entry", "balance", "created_at"]
+
+
+class SecurityDepositReceiveSerializer(serializers.Serializer):
+    lease_id = serializers.IntegerField()
+    amount = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=Decimal("0.00"))
+    source_id = serializers.IntegerField()
+    entry_date = serializers.DateField()
+    source_type = serializers.CharField(required=False, allow_blank=True, default="security_deposit_receipt")
+    description = serializers.CharField(required=False, allow_blank=True, default="")
+
+    def validate_amount(self, value):
+        if value is None:
+            return value
+        if value <= Decimal("0.00"):
+            raise serializers.ValidationError("Amount must be greater than 0.")
+        return value
+
+    def validate_lease_id(self, value):
+        if value <= 0:
+            raise serializers.ValidationError("lease_id must be positive.")
+        return value
+
+
+class SecurityDepositReturnSerializer(serializers.Serializer):
+    lease_id = serializers.IntegerField()
+    return_amount = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=Decimal("0.00"))
+    rent_deduction = serializers.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        min_value=Decimal("0.00"),
+        required=False,
+        default=Decimal("0.00"),
+    )
+    damage_deduction = serializers.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        min_value=Decimal("0.00"),
+        required=False,
+        default=Decimal("0.00"),
+    )
+    other_deduction = serializers.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        min_value=Decimal("0.00"),
+        required=False,
+        default=Decimal("0.00"),
+    )
+    source_id = serializers.IntegerField()
+    entry_date = serializers.DateField()
+    source_type = serializers.CharField(required=False, allow_blank=True, default="security_deposit_return")
+    description = serializers.CharField(required=False, allow_blank=True, default="")
+
+    def validate(self, attrs):
+        return_amount = attrs.get("return_amount") or Decimal("0.00")
+        rent_deduction = attrs.get("rent_deduction") or Decimal("0.00")
+        damage_deduction = attrs.get("damage_deduction") or Decimal("0.00")
+        other_deduction = attrs.get("other_deduction") or Decimal("0.00")
+        if (return_amount + rent_deduction + damage_deduction + other_deduction) <= Decimal("0.00"):
+            raise serializers.ValidationError("At least one return or deduction amount must be greater than 0.")
+        if return_amount < 0 or rent_deduction < 0 or damage_deduction < 0 or other_deduction < 0:
+            raise serializers.ValidationError("Return and deduction amounts must be non-negative.")
+        return attrs
+
+    def validate_lease_id(self, value):
+        if value <= 0:
+            raise serializers.ValidationError("lease_id must be positive.")
+        return value
 
 
 class AccountingCategorySerializer(serializers.ModelSerializer):

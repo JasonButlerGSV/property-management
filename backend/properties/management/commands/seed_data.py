@@ -1712,7 +1712,7 @@ class Command(BaseCommand):
                 "memo": "Security deposit received",
                 "entry_date": today - timedelta(days=2),
                 "debit_account": "1020",
-                "credit_account": "2200",
+                "credit_account": "2100",
                 "amount": Decimal("2000.00"),
                 "description": "Tenant security deposit received",
             },

@@ -12,10 +12,12 @@ from .payment_views import (
 )
 from . import tenant_portal_views
 from . import stripe_onboarding_views
+from .security_deposit_views import SecurityDepositLedgerViewSet
 from .views import (
   AccountingDashboardView,
   AccountingCashflowView,
-  BudgetVsActualView,
+    BudgetVsActualView,
+    AccountingARAgingView,
     AccountingCategoryViewSet,
     BudgetViewSet,
     AccountingPnLView,
@@ -203,6 +205,11 @@ router.register("documents", DocumentViewSet, basename="document")
 router.register("expenses", ExpenseViewSet, basename="expense")
 router.register("rent-ledger", RentLedgerEntryViewSet, basename="rent-ledger")
 router.register("accounting/late-fee-rules", LateFeeRuleViewSet, basename="late-fee-rule")
+router.register(
+    "accounting/security-deposits",
+    SecurityDepositLedgerViewSet,
+    basename="accounting-security-deposit",
+)
 router.register("vendors", VendorViewSet, basename="vendor")
 router.register("bills", BillViewSet, basename="bill")
 router.register("bill-payments", BillPaymentViewSet, basename="bill-payment")
@@ -519,11 +526,16 @@ urlpatterns = [
         RecordIncomeView.as_view(),
         name="accounting-record-income",
     ),
-  path(
-    "accounting/record-expense/",
-    RecordExpenseView.as_view(),
-    name="accounting-record-expense",
-  ),
+    path(
+        "accounting/reports/ar-aging/",
+        AccountingARAgingView.as_view(),
+        name="accounting-ar-aging",
+    ),
+    path(
+        "accounting/record-expense/",
+        RecordExpenseView.as_view(),
+        name="accounting-record-expense",
+    ),
   path(
     "accounting/record-distribution/",
     RecordDistributionView.as_view(),
@@ -565,7 +577,7 @@ urlpatterns = [
         name="accounting-tax-report",
     ),
     path(
-        "api/accounting/reports/budget-vs-actual/",
+        "accounting/reports/budget-vs-actual/",
         BudgetVsActualView.as_view(),
         name="accounting-budget-vs-actual",
     ),

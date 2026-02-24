@@ -209,9 +209,26 @@ def _calculate_late_fee(rule, base_amount):
         amount = _to_decimal(rule.amount)
     else:
         amount = (base_amount * _to_decimal(rule.amount)) / Decimal("100")
-        if rule.max_fee is not None:
-            amount = min(amount, _to_decimal(rule.max_fee))
+    if rule.max_fee is not None:
+        amount = min(amount, _to_decimal(rule.max_fee))
     return amount.quantize(Decimal("0.01"))
+
+
+def _prorate_rent(monthly_rent, lease_start, lease_end, month_start, month_end):
+    days_in_month = (month_end - month_start).days + 1
+    charge_start = max(lease_start, month_start) if lease_start else month_start
+    charge_end = min(lease_end, month_end) if lease_end else month_end
+    chargeable_days = (charge_end - charge_start).days + 1
+
+    if chargeable_days <= 0:
+        return Decimal("0.00"), False, 0, days_in_month
+
+    if chargeable_days >= days_in_month:
+        return _to_decimal(monthly_rent).quantize(Decimal("0.01")), False, days_in_month, days_in_month
+
+    daily_rate = _to_decimal(monthly_rent) / Decimal(str(days_in_month))
+    prorated = (daily_rate * Decimal(str(chargeable_days))).quantize(Decimal("0.01"))
+    return prorated, True, chargeable_days, days_in_month
 
 
 def generate_rent_charges_for_organization(
@@ -221,6 +238,7 @@ def generate_rent_charges_for_organization(
     user=None,
 ):
     month_start = _parse_month(month)
+    month_end = _month_end(month_start)
     month_label = month_start.strftime("%B %Y")
     previous_month_start = _previous_month_start(month_start)
     previous_month_label = previous_month_start.strftime("%B %Y")
@@ -269,6 +287,43 @@ def generate_rent_charges_for_organization(
             "charge_key": charge_key,
         }
 
+        lease_start = lease.start_date
+        lease_end = lease.end_date
+
+        # Skip if lease hasn't started yet
+        if lease_start and lease_start > month_end:
+            skipped += 1
+            detail["status"] = "skipped_not_started"
+            charges.append(detail)
+            continue
+
+        # Skip if lease ended before this month
+        if lease_end and lease_end < month_start:
+            skipped += 1
+            detail["status"] = "skipped_ended"
+            charges.append(detail)
+            continue
+
+        # --- Pro-ration for partial months ---
+        charge_amount, is_prorated, chargeable_days, days_in_month = _prorate_rent(
+            rent_amount, lease_start, lease_end, month_start, month_end
+        )
+        if charge_amount <= Decimal("0.00"):
+            skipped += 1
+            detail["status"] = "skipped_zero_prorated"
+            detail["amount"] = _to_money_number(Decimal("0.00"))
+            charges.append(detail)
+            continue
+
+        if is_prorated:
+            detail["is_prorated"] = True
+            detail["chargeable_days"] = chargeable_days
+            detail["days_in_month"] = days_in_month
+            detail["original_rent"] = _to_money_number(rent_amount)
+
+        rent_amount = charge_amount
+        detail["amount"] = _to_money_number(rent_amount)
+
         if _rent_charge_exists(organization, lease, month_start, charge_key):
             skipped += 1
             detail["status"] = "skipped_already_generated"
@@ -282,26 +337,27 @@ def generate_rent_charges_for_organization(
         detail["status"] = "would_generate" if dry_run else "generated"
 
         if not dry_run:
-            entry = _create_posted_entry(
-                organization=organization,
-                entry_date=month_start,
-                memo=memo,
-                source_type="rent_charge",
-                source_id=lease.id,
-                debit_account=ar_account,
-                credit_account=rental_income_account,
-                amount=rent_amount,
-                lease=lease,
-                user=user,
-            )
-            _create_ledger_entry(
-                lease=lease,
-                organization=organization,
-                entry_type=RentLedgerEntry.TYPE_CHARGE,
-                description=charge_description,
-                amount=rent_amount,
-                entry_date=month_start,
-            )
+            with db_transaction.atomic():
+                entry = _create_posted_entry(
+                    organization=organization,
+                    entry_date=month_start,
+                    memo=memo,
+                    source_type="rent_charge",
+                    source_id=lease.id,
+                    debit_account=ar_account,
+                    credit_account=rental_income_account,
+                    amount=rent_amount,
+                    lease=lease,
+                    user=user,
+                )
+                _create_ledger_entry(
+                    lease=lease,
+                    organization=organization,
+                    entry_type=RentLedgerEntry.TYPE_CHARGE,
+                    description=charge_description,
+                    amount=rent_amount,
+                    entry_date=month_start,
+                )
             detail["journal_entry_id"] = entry.id
             touched_lease_ids.add(lease.id)
 
@@ -389,26 +445,27 @@ def generate_rent_charges_for_organization(
                 detail["status"] = "would_generate" if dry_run else "generated"
 
                 if not dry_run:
-                    entry = _create_posted_entry(
-                        organization=organization,
-                        entry_date=month_start,
-                        memo=memo,
-                        source_type="late_fee",
-                        source_id=lease.id,
-                        debit_account=ar_account,
-                        credit_account=late_fee_income_account,
-                        amount=late_fee_amount,
-                        lease=lease,
-                        user=user,
-                    )
-                    _create_ledger_entry(
-                        lease=lease,
-                        organization=organization,
-                        entry_type=RentLedgerEntry.TYPE_LATE_FEE,
-                        description=f"{previous_month_label} Late Fee",
-                        amount=late_fee_amount,
-                        entry_date=month_start,
-                    )
+                    with db_transaction.atomic():
+                        entry = _create_posted_entry(
+                            organization=organization,
+                            entry_date=month_start,
+                            memo=memo,
+                            source_type="late_fee",
+                            source_id=lease.id,
+                            debit_account=ar_account,
+                            credit_account=late_fee_income_account,
+                            amount=late_fee_amount,
+                            lease=lease,
+                            user=user,
+                        )
+                        _create_ledger_entry(
+                            lease=lease,
+                            organization=organization,
+                            entry_type=RentLedgerEntry.TYPE_LATE_FEE,
+                            description=f"{previous_month_label} Late Fee",
+                            amount=late_fee_amount,
+                            entry_date=month_start,
+                        )
                     detail["journal_entry_id"] = entry.id
                     touched_lease_ids.add(lease.id)
 
@@ -433,4 +490,3 @@ def generate_rent_charges_for_organization(
         "late_fees": late_fees,
         "charges_created": generated,
     }
-

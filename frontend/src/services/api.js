@@ -367,6 +367,10 @@ export const getReconciliation = (id) =>
   api.get(`accounting/reconciliations/${id}/`);
 export const completeReconciliation = (id) =>
   api.post(`accounting/reconciliations/${id}/complete/`);
+export const closeReconciliation = (id) =>
+  api.post(`accounting/reconciliations/${id}/close/`);
+export const autoMatchReconciliation = (id) =>
+  api.post(`accounting/reconciliations/${id}/auto-match/`);
 export const addReconciliationMatch = (id, payload) =>
   api.post(`accounting/reconciliations/${id}/add-match/`, payload);
 export const removeReconciliationMatch = (id, payload) =>

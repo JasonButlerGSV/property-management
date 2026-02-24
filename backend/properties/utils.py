@@ -2005,7 +2005,7 @@ def auto_match_reconciliation(reconciliation):
         txn_amount = transaction.amount
         txn_date = transaction.date
         best_index = None
-        best_day_diff = None
+        best_score = None
 
         for index, entry in enumerate(unmatched_lines):
             if entry["amount"] != txn_amount:
@@ -2015,21 +2015,29 @@ def auto_match_reconciliation(reconciliation):
             if day_diff > 3:
                 continue
 
-            if best_day_diff is None or day_diff < best_day_diff:
-                best_day_diff = day_diff
+            score = (
+                day_diff,
+                entry["entry_date"],
+                entry["line"].journal_entry_id,
+                entry["line"].id,
+            )
+            if best_score is None or score < best_score:
                 best_index = index
+                best_score = score
 
         if best_index is None:
             continue
 
         matched_entry = unmatched_lines.pop(best_index)
         matched_line = matched_entry["line"]
-        ReconciliationMatch.objects.create(
+        match = ReconciliationMatch.objects.create(
             reconciliation=reconciliation,
             imported_transaction=transaction,
             journal_entry_line=matched_line,
             match_type=ReconciliationMatch.MATCH_TYPE_AUTO,
         )
+        transaction.status = ImportedTransaction.STATUS_MATCHED
+        transaction.save(update_fields=["status"])
         matched_count += 1
 
     return matched_count

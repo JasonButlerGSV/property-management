@@ -212,8 +212,8 @@ class Command(BaseCommand):
         )
         self._ensure_chart_account(
             organization=organization,
-            account_code="1030",
-            name="Security Deposit Account",
+            account_code="1200",
+            name="Security Deposits Held",
             account_type=AccountingCategory.ACCOUNT_TYPE_ASSET,
             normal_balance=AccountingCategory.NORMAL_BALANCE_DEBIT,
         )
@@ -233,8 +233,8 @@ class Command(BaseCommand):
         )
         self._ensure_chart_account(
             organization=organization,
-            account_code="2020",
-            name="Security Deposits Held",
+            account_code="2100",
+            name="Security Deposits Liability",
             account_type=AccountingCategory.ACCOUNT_TYPE_LIABILITY,
             normal_balance=AccountingCategory.NORMAL_BALANCE_CREDIT,
         )
@@ -282,15 +282,15 @@ class Command(BaseCommand):
             normal_balance=AccountingCategory.NORMAL_BALANCE_DEBIT,
         )
 
-        # Keep old 1200/2100 names stable if already used by seed_data.
-        default_asset = self._resolve_chart_account(organization, "1200")
-        if default_asset and default_asset.name == "Security Deposits Held":
-            default_asset.name = "Security Deposits Held (Legacy)"
-            default_asset.save(update_fields=["name"])
-        default_liability = self._resolve_chart_account(organization, "2100")
-        if default_liability and default_liability.name == "Security Deposits Liability":
-            default_liability.name = "Security Deposits Liability (Legacy)"
-            default_liability.save(update_fields=["name"])
+        # Keep explicit legacy names available if old account codes were used.
+        legacy_asset = self._resolve_chart_account(organization, "1030")
+        if legacy_asset and legacy_asset.name == "Security Deposit Account":
+            legacy_asset.name = "Security Deposit Account (Legacy)"
+            legacy_asset.save(update_fields=["name"])
+        legacy_liability = self._resolve_chart_account(organization, "2020")
+        if legacy_liability and legacy_liability.name == "Security Deposits Held":
+            legacy_liability.name = "Security Deposits Held (Legacy)"
+            legacy_liability.save(update_fields=["name"])
 
     def _ensure_core_operating_data(self, organization):
         properties = Property.objects.filter(organization=organization)
@@ -814,7 +814,7 @@ class Command(BaseCommand):
 
         account_operating = self._resolve_chart_account(organization, "1020")
         account_security = self._resolve_chart_account(
-            organization, "1030", ["Security Deposit Account"]
+            organization, "1200", ["Security Deposits Held", "Security Deposit Account"]
         )
         if not account_operating or not account_security:
             return 0
@@ -923,7 +923,9 @@ class Command(BaseCommand):
             return 0
 
         account_operating = self._resolve_chart_account(organization, "1020")
-        account_security = self._resolve_chart_account(organization, "2020", ["Security Deposits Held"])
+        account_security = self._resolve_chart_account(
+            organization, "2100", ["Security Deposits Liability", "Security Deposits Held"]
+        )
         if not account_operating or not account_security:
             return 0
 
@@ -1334,8 +1336,8 @@ class Command(BaseCommand):
         account_payable = self._resolve_chart_account(organization, "2010", ["Accounts Payable"])
         account_security = self._resolve_chart_account(
             organization,
-            "2020",
-            ["Security Deposits Held"],
+            "2100",
+            ["Security Deposits Liability", "Security Deposits Held"],
         )
         account_operating = self._resolve_chart_account(organization, "1020", ["Operating Account"])
         if not account_insurance or not account_payable or not account_security or not account_operating:
@@ -1367,7 +1369,7 @@ class Command(BaseCommand):
                     "template_lines": [
                         {
                             "debit_account_code": "1020",
-                            "credit_account_code": "1030",
+                            "credit_account_code": "2100",
                             "amount": "1000.00",
                             "description": "Security deposit received",
                         }

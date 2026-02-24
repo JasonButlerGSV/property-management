@@ -4,14 +4,14 @@ from decimal import Decimal
 from django.db.models import Count, Sum
 from django.utils import timezone
 from django.db import transaction as db_transaction
-from rest_framework import viewsets
+from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from .mixins import OrganizationQuerySetMixin, resolve_request_organization
-from .models import Bill, BillPayment, Vendor, AccountingCategory, JournalEntry
+from .models import Bill, BillPayment, Vendor, JournalEntry
 from .permissions import IsLandlord
 from .serializers import (
     BillCreateSerializer,
@@ -22,7 +22,7 @@ from .serializers import (
     VendorListSerializer,
     VendorSerializer,
 )
-from .views import _create_posted_journal_entry, _cash_account_for_organization, resolve_accounting_category
+from .views import _create_posted_journal_entry, _resolve_chart_account
 from .utils import seed_chart_of_accounts
 
 
@@ -107,7 +107,12 @@ class VendorViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
         total_outstanding = (
             Bill.objects.filter(
                 organization=organization,
-                status__in=[Bill.STATUS_PENDING, Bill.STATUS_PARTIAL, Bill.STATUS_OVERDUE],
+                status__in=[
+                    Bill.STATUS_PENDING,
+                    Bill.STATUS_APPROVED,
+                    Bill.STATUS_PARTIAL,
+                    Bill.STATUS_OVERDUE,
+                ],
             ).aggregate(total=Sum("balance_due"))["total"]
             or 0
         )
@@ -184,25 +189,39 @@ class BillViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
         queryset = queryset.order_by(ordering)
         return queryset
 
-    def _build_bill_payment_journal_entry(self, bill, payment, amount=None):
-        debit_account = bill.category
-        if not debit_account:
-            debit_account = resolve_accounting_category(
-                bill.organization, "Accounts Payable", AccountingCategory.TYPE_LIABILITY
+    def _build_bill_payment_journal_entry(self, bill, payment, amount=None, source_type="bill_payment", source_id=None):
+        ap_account = _resolve_chart_account(
+            bill.organization,
+            account_code="2010",
+            account_name="Accounts Payable",
+        )
+        cash_account = (
+            _resolve_chart_account(
+                bill.organization,
+                account_code="1010",
+                account_name="Operating Account",
             )
-        cash_account = _resolve_chart_account(bill.organization, account_code="1020")
-        if not debit_account or not cash_account:
-            return None
+            or _resolve_chart_account(
+                bill.organization,
+                account_code="1020",
+                account_name="Cash in Bank",
+            )
+        )
+        if not ap_account or not cash_account:
+            raise ValidationError("Required GL accounts not found (AP 2010, Cash).")
 
         payment_amount = amount if amount is not None else payment.amount
         payment_amount = Decimal(str(payment_amount or 0))
         if payment_amount <= 0:
             raise ValidationError("Payment amount must be greater than 0.")
 
+        if source_id is None:
+            source_id = payment.id
+
         memo = f"Payment for bill: {bill.description}" if bill.description else f"Payment for bill #{bill.id}"
         lines = [
             {
-                "account_id": debit_account.id,
+                "account_id": ap_account.id,
                 "debit_amount": payment_amount,
                 "credit_amount": Decimal("0.00"),
                 "description": memo,
@@ -226,16 +245,84 @@ class BillViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
             memo=memo,
             lines=lines,
             user=self.request.user,
-            source_type="manual",
-            source_id=payment.id,
+            source_type=source_type,
+            source_id=source_id,
             status=JournalEntry.STATUS_POSTED,
         )
 
     @action(detail=True, methods=["post"], url_path="approve")
     def approve(self, request, pk=None):
         bill = self.get_object()
-        bill.status = "approved"
-        bill.save(update_fields=["status", "updated_at"])
+        if bill.status not in (Bill.STATUS_DRAFT, Bill.STATUS_PENDING, Bill.STATUS_APPROVED):
+            return Response(
+                {"detail": "Only draft, pending, or approved bills can be approved."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        organization = bill.organization
+        with db_transaction.atomic():
+            accrual_exists = JournalEntry.objects.filter(
+                organization=organization,
+                source_type="bill_accrual",
+                source_id=bill.id,
+            ).exists()
+
+            if not accrual_exists:
+                expense_account = bill.category
+                if not expense_account or expense_account.is_header:
+                    expense_account = _resolve_chart_account(
+                        organization,
+                        account_code="5100",
+                        account_name="Operating Expenses",
+                    )
+
+                ap_account = _resolve_chart_account(
+                    organization,
+                    account_code="2010",
+                    account_name="Accounts Payable",
+                )
+
+                if not expense_account or expense_account.is_header or not ap_account:
+                    return Response(
+                        {"detail": "Required GL accounts not found (expense + AP 2010)."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                bill_amount = bill.total_amount
+                memo = (
+                    f"Bill accrual - {bill.vendor.name if bill.vendor else 'Unknown vendor'} - "
+                    f"#{bill.bill_number or bill.id}"
+                )
+
+                _create_posted_journal_entry(
+                    organization=organization,
+                    entry_date=bill.bill_date or bill.due_date or timezone.localdate(),
+                    memo=memo,
+                    lines=[
+                        {
+                            "account_id": expense_account.id,
+                            "debit_amount": bill_amount,
+                            "credit_amount": Decimal("0.00"),
+                            "description": memo[:300],
+                            "property_id": bill.property_id,
+                        },
+                        {
+                            "account_id": ap_account.id,
+                            "debit_amount": Decimal("0.00"),
+                            "credit_amount": bill_amount,
+                            "description": memo[:300],
+                            "property_id": bill.property_id,
+                        },
+                    ],
+                    source_type="bill_accrual",
+                    source_id=bill.id,
+                    user=request.user,
+                    status=JournalEntry.STATUS_POSTED,
+                )
+
+            bill.status = Bill.STATUS_APPROVED
+            bill.save(update_fields=["status"])
+
         return Response(BillSerializer(bill).data)
 
     @action(detail=True, methods=["post"], url_path="pay")
@@ -245,7 +332,7 @@ class BillViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
 
         payload = request.data.copy()
         payload["bill"] = bill.id
-        payload["amount"] = str(bill.amount)
+        payload.setdefault("amount", str(bill.balance_due))
         serializer = BillPaymentCreateSerializer(
             data=payload,
             context={"request": request},
@@ -254,22 +341,23 @@ class BillViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
 
         with db_transaction.atomic():
             payment = serializer.save(bill=bill)
-            journal_entry = None
-            try:
-                journal_entry = self._build_bill_payment_journal_entry(
-                    bill,
-                    payment,
-                    amount=payment.amount,
-                )
-            except ValidationError:
-                journal_entry = None
+            journal_entry = self._build_bill_payment_journal_entry(
+                bill,
+                payment,
+                amount=payment.amount,
+                source_type="bill_payment",
+                source_id=payment.id,
+            )
 
-            if journal_entry:
-                bill.journal_entry = journal_entry
-                payment.journal_entry = journal_entry
-                payment.save(update_fields=["journal_entry"])
+            bill.journal_entry = journal_entry
+            payment.journal_entry = journal_entry
+            payment.save(update_fields=["journal_entry"])
 
-            bill.status = Bill.STATUS_PAID
+            bill.refresh_from_db()
+            if bill.balance_due <= Decimal("0.00"):
+                bill.status = Bill.STATUS_PAID
+            else:
+                bill.status = Bill.STATUS_PARTIAL
             bill.save(update_fields=["status", "journal_entry", "updated_at"])
 
         payment.refresh_from_db()
@@ -299,7 +387,12 @@ class BillViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
 
         today = timezone.now().date()
         week_end = today + timedelta(days=7)
-        non_paid_statuses = [Bill.STATUS_PENDING, Bill.STATUS_PARTIAL, Bill.STATUS_OVERDUE]
+        non_paid_statuses = [
+            Bill.STATUS_PENDING,
+            Bill.STATUS_APPROVED,
+            Bill.STATUS_PARTIAL,
+            Bill.STATUS_OVERDUE,
+        ]
         bills = Bill.objects.filter(organization=organization)
         total_bills = bills.count()
         total_outstanding = (
@@ -361,7 +454,12 @@ class BillViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
         today = timezone.now().date()
         base = Bill.objects.filter(
             organization=organization,
-            status__in=[Bill.STATUS_PENDING, Bill.STATUS_PARTIAL, Bill.STATUS_OVERDUE],
+            status__in=[
+                Bill.STATUS_PENDING,
+                Bill.STATUS_APPROVED,
+                Bill.STATUS_PARTIAL,
+                Bill.STATUS_OVERDUE,
+            ],
         )
 
         one_to_30 = self._bucket(

@@ -233,7 +233,7 @@ class VendorPortalDashboardView(APIView):
         if total_earned is None:
             total_earned = 0
         pending_payment = (
-            bills.filter(status__in=[Bill.STATUS_PENDING, Bill.STATUS_PARTIAL, Bill.STATUS_OVERDUE])
+            bills.filter(status__in=[Bill.STATUS_PENDING, Bill.STATUS_APPROVED, Bill.STATUS_PARTIAL, Bill.STATUS_OVERDUE])
             .aggregate(total=Sum("balance_due"))["total"]
         )
         if pending_payment is None:
