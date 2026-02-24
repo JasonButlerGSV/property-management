@@ -63,7 +63,9 @@ const STATUS_COLORS = {
   expired: "#6b7280",
 };
 
-const ACCENT = "#7C3AED";
+const BRAND_BLACK = "#111118";
+const TEXT_SECONDARY = "#4B4B5F";
+const BORDER_COLOR = "#E2E2EA";
 const MATRIX_LEFT_COLUMNS = {
   property: 300,
   listUnit: 92,
@@ -162,7 +164,7 @@ function mapPlatformColor(platform) {
   return PLATFORM_BY_VALUE[platform]?.color || "#6b7280";
 }
 
-function MatrixToggle({ checked, disabled, onChange, size = 16 }) {
+function MatrixToggle({ checked, disabled, onChange, size = 16, activeColor = BRAND_BLACK }) {
   const trackWidth = 28;
   const trackHeight = 16;
   const thumbSize = 12;
@@ -189,7 +191,7 @@ function MatrixToggle({ checked, disabled, onChange, size = 16 }) {
             margin: 0,
             position: "relative",
             cursor: disabled ? "default" : "pointer",
-            background: checked ? ACCENT : "rgba(148,163,184,0.3)",
+            background: checked ? activeColor : "rgba(148,163,184,0.3)",
             transition: "background 160ms ease",
             opacity: disabled ? 0.5 : 1,
             flexShrink: 0,
@@ -213,7 +215,7 @@ function MatrixToggle({ checked, disabled, onChange, size = 16 }) {
   );
 }
 
-function InlineBar({ value, max, color = ACCENT, width = 72 }) {
+function InlineBar({ value, max, color = BRAND_BLACK, width = 72 }) {
   const safeValue = toSafeNumber(value);
   const safeMax = Math.max(1, toSafeNumber(max));
   const pct = clamp((safeValue / safeMax) * 100, 0, 100);
@@ -609,6 +611,9 @@ function SyndicationDashboard() {
     last_synced: "Last Synced",
   };
 
+  const matrixToggleActiveColor =
+    theme.palette.mode === "dark" ? "#E8E8EC" : BRAND_BLACK;
+
   const renderStateCell = (state, unit, platformValue) => {
     const unitListed = toBoolValue(
       unit?.is_listed ??
@@ -625,6 +630,7 @@ function SyndicationDashboard() {
             checked={Boolean(state?.is_active)}
             disabled={loadingAction || !unitListed}
             onChange={() => handleCellToggle(unit, platformValue)}
+            activeColor={matrixToggleActiveColor}
           />
         </span>
       </Tooltip>
@@ -849,13 +855,13 @@ function SyndicationDashboard() {
               sx={{
                 fontSize: "0.78rem",
                 fontWeight: 600,
-                color: "#7C5CFC",
-                borderColor: "#7C5CFC",
+                color: BRAND_BLACK,
+                borderColor: BORDER_COLOR,
                 borderRadius: "8px",
                 textTransform: "none",
                 "&:hover": {
-                  borderColor: "#7C5CFC",
-                  bgcolor: "rgba(124, 92, 252, 0.06)",
+                  borderColor: BRAND_BLACK,
+                  bgcolor: "rgba(17, 17, 24, 0.04)",
                 },
               }}
             >
@@ -929,7 +935,7 @@ function SyndicationDashboard() {
                         height: 36,
                         borderBottom: 1,
                         borderColor: "divider",
-                        backgroundColor: alpha(theme.palette.primary.main, 0.07),
+                        backgroundColor: alpha(theme.palette.text.primary, 0.04),
                         px: 1.5,
                         fontSize: 12,
                         color: "text.primary",
@@ -1387,12 +1393,12 @@ function SyndicationDashboard() {
                             </span>
                           </td>
                           <td style={{ padding: "10px 12px", borderTop: analyticsBorder }}>
-                            <InlineBar
-                              value={row.views}
-                              max={maxPerformanceMetric.maxViews}
-                              width={72}
-                              color={ACCENT}
-                            />
+                          <InlineBar
+                            value={row.views}
+                            max={maxPerformanceMetric.maxViews}
+                            width={72}
+                            color={BRAND_BLACK}
+                          />
                           </td>
                           <td style={{ padding: "10px 12px", borderTop: analyticsBorder }}>
                             <InlineBar
@@ -1470,6 +1476,12 @@ function SyndicationDashboard() {
                   fontSize: "11px",
                   padding: "5px 10px",
                   minHeight: "unset",
+                  color: TEXT_SECONDARY,
+                  borderColor: BORDER_COLOR,
+                  "&:hover": {
+                    borderColor: BRAND_BLACK,
+                    bgcolor: "rgba(17, 17, 24, 0.04)",
+                  },
                 }}
               >
                 Copy Feed URL
@@ -1509,24 +1521,24 @@ function SyndicationDashboard() {
             <Box
               key={t.value}
               onClick={() => setTab(t.value)}
-              sx={{
-                px: 2.5,
-                py: 1.2,
-                cursor: "pointer",
-                borderBottom:
-                  tab === t.value ? "2px solid #7C5CFC" : "2px solid transparent",
-                mb: "-1px",
-                transition: "all 0.15s",
-                display: "flex",
-                alignItems: "center",
-                gap: 0.6,
+                sx={{
+                  px: 2.5,
+                  py: 1.2,
+                  cursor: "pointer",
+                  borderBottom:
+                    tab === t.value ? `2px solid ${BRAND_BLACK}` : "2px solid transparent",
+                  mb: "-1px",
+                  transition: "all 0.15s",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 0.6,
               }}
             >
               <Typography
                 sx={{
                   fontSize: "0.85rem",
                   fontWeight: tab === t.value ? 700 : 500,
-                  color: tab === t.value ? "#7C5CFC" : "text.disabled",
+                  color: tab === t.value ? BRAND_BLACK : "text.disabled",
                 }}
               >
                 {t.label}
@@ -1622,6 +1634,13 @@ function SyndicationDashboard() {
               textTransform: "none",
               marginLeft: "auto",
               borderRadius: "6px",
+              color: TEXT_SECONDARY,
+              borderColor: BORDER_COLOR,
+              "&:hover": {
+                borderColor: BRAND_BLACK,
+                bgcolor: "rgba(17, 17, 24, 0.04)",
+              },
+              "& .MuiSvgIcon-root": { color: "inherit" },
           }}
         >
           {loadingAction ? "Syncing..." : "Sync All"}
@@ -1693,15 +1712,15 @@ function SyndicationDashboard() {
               gap: 1,
               px: 2,
               py: 1,
-              mb: 2,
-              borderRadius: "8px",
-              bgcolor: "rgba(124, 92, 252, 0.04)",
-              border: "1px solid rgba(124, 92, 252, 0.12)",
-            }}
-          >
-            <Typography sx={{ fontSize: "0.72rem", color: "text.secondary" }}>
-              <strong style={{ color: "#7C5CFC" }}>Beta:</strong>{" "}
-              Syndication tracking is active. Direct publishing to listing platforms
+                mb: 2,
+                borderRadius: "8px",
+                bgcolor: "rgba(37, 99, 235, 0.04)",
+                border: "1px solid rgba(37, 99, 235, 0.12)",
+              }}
+            >
+              <Typography sx={{ fontSize: "0.72rem", color: "text.secondary" }}>
+                <strong style={{ color: "#2563EB" }}>Beta:</strong>{" "}
+                Syndication tracking is active. Direct publishing to listing platforms
               (Zillow, Realtor.com, etc.) will be available in a future update.
               Currently, use the <strong>Feed URL</strong> to share your listings.
             </Typography>
