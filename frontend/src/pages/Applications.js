@@ -236,7 +236,7 @@ function getStatusDisplay(application) {
 
   if ((status === "approved" && application?.lease_id) || status === "lease_created") {
     return {
-      label: "Lease Sent",
+      label: "Leasing",
       sx: {
         backgroundColor: "rgba(37,99,235,0.16)",
         color: "#2563EB",
@@ -254,7 +254,7 @@ function getStatusDisplay(application) {
     under_review: { label: "Screening", sx: { backgroundColor: "rgba(255,152,0,0.16)", color: "#ff9800" } },
     approved: { label: "Approved", sx: { backgroundColor: "rgba(76,175,80,0.16)", color: "#4caf50" } },
     denied: { label: "Denied", sx: { backgroundColor: "rgba(244,67,54,0.16)", color: "#f44336" } },
-    lease_created: { label: "Lease Sent", sx: { backgroundColor: "rgba(37,99,235,0.16)", color: "#2563EB" } },
+    lease_created: { label: "Leasing", sx: { backgroundColor: "rgba(37,99,235,0.16)", color: "#2563EB" } },
     withdrawn: { label: "Withdrawn", sx: { backgroundColor: "rgba(158,158,158,0.16)", color: "#9e9e9e" } },
   };
 
@@ -279,7 +279,7 @@ const BOARD_COLUMNS = [
   { key: "new", label: "New", color: "#9e9e9e" },
   { key: "screening", label: "Screening", color: "#ff9800" },
   { key: "approved", label: "Approved", color: "#4caf50" },
-  { key: "lease_sent", label: "Lease Sent", color: "#2563EB" },
+  { key: "leasing", label: "Leasing", color: "#2563EB" },
   { key: "denied", label: "Denied", color: "#f44336" },
 ];
 
@@ -290,12 +290,65 @@ const BOARD_STATUS_BY_COLUMN = {
   denied: "denied",
 };
 
+const DRAG_TRANSITIONS = {
+  "new:screening": {
+    title: "Run Screening",
+    message: (name) => `Run screening for ${name}? This will send a consent request to the applicant.`,
+    confirmLabel: "Run Screening",
+    confirmColor: "#111118",
+    action: "screening",
+  },
+  "new:approved": {
+    title: "Approve Application",
+    message: (name) => `Approve ${name}'s application without screening?`,
+    confirmLabel: "Approve",
+    confirmColor: "#4caf50",
+    action: "approve",
+  },
+  "new:denied": {
+    title: "Deny Application",
+    message: (name) => `Deny ${name}'s application? This action is difficult to reverse.`,
+    confirmLabel: "Deny",
+    confirmColor: "#ef4444",
+    action: "deny",
+  },
+  "screening:approved": {
+    title: "Approve Application",
+    message: (name) => `Approve ${name}'s application?`,
+    confirmLabel: "Approve",
+    confirmColor: "#4caf50",
+    action: "approve",
+  },
+  "screening:denied": {
+    title: "Deny Application",
+    message: (name) => `Deny ${name}'s application? This action is difficult to reverse.`,
+    confirmLabel: "Deny",
+    confirmColor: "#ef4444",
+    action: "deny",
+  },
+  "approved:leasing": {
+    title: "Move to Leasing",
+    message: (name) =>
+      `Move ${name} to Leasing? This will create a draft lease. You can generate and send the lease document from the Leases page.`,
+    confirmLabel: "Create Lease",
+    confirmColor: "#111118",
+    action: "create_lease",
+  },
+  "approved:denied": {
+    title: "Deny Application",
+    message: (name) => `Deny ${name}'s application? This will revoke the approval.`,
+    confirmLabel: "Deny",
+    confirmColor: "#ef4444",
+    action: "deny",
+  },
+};
+
 function getColumnKey(application) {
   const status = application?.status;
   if (status === "submitted" || status === "pending") return "new";
   if (status === "under_review") return "screening";
-  if (status === "lease_created") return "lease_sent";
-  if (status === "approved") return application?.lease_id ? "lease_sent" : "approved";
+  if (status === "lease_created") return "leasing";
+  if (status === "approved") return application?.lease_id ? "leasing" : "approved";
   if (status === "denied") return "denied";
   if (status === "withdrawn") return "denied";
   return "new";
@@ -348,15 +401,15 @@ function getScreeningStatus(application, screening = application?.screening || {
 }
 
 const tableHeaderSx = {
-  backgroundColor: (theme) =>
-    theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
+  backgroundColor: "transparent",
   color: "text.secondary",
-  textTransform: "uppercase",
-  letterSpacing: "0.05em",
-  fontSize: 11,
-  fontWeight: 600,
+  textTransform: "none",
+  letterSpacing: "0",
+  fontSize: "0.75rem",
+  fontWeight: 500,
   borderBottom: "1px solid",
   borderColor: "divider",
+  py: 1.2,
 };
 
 function DetailField({ label, value }) {
@@ -366,18 +419,19 @@ function DetailField({ label, value }) {
     <Box>
       <Typography
         sx={{
-          fontSize: 12,
-          color: MUTED,
+          fontSize: 10.5,
+          color: "text.disabled",
           textTransform: "uppercase",
-          letterSpacing: "0.04em",
+          letterSpacing: "0.03em",
+          mb: 0.2,
         }}
       >
         {label}
       </Typography>
       {hasValue ? (
-        <Typography sx={{ color: "text.primary" }}>{displayValue}</Typography>
+        <Typography sx={{ color: "text.primary", fontSize: "0.875rem" }}>{displayValue}</Typography>
       ) : (
-        <Typography sx={{ color: "text.secondary", fontStyle: "italic" }}>Not provided</Typography>
+        <Typography sx={{ color: "text.secondary", fontStyle: "italic", fontSize: "0.875rem" }}>Not provided</Typography>
       )}
     </Box>
   );
@@ -386,7 +440,7 @@ function DetailField({ label, value }) {
 function DetailGrid({ rows }) {
   return (
     <Card variant="outlined" sx={{ border: "1px solid", borderColor: "divider", borderRadius: 2, backgroundColor: "background.paper" }}>
-      <CardContent sx={{ p: 2 }}>
+      <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
         <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" }, gap: 2 }}>
           {rows.map((row) => (
             <DetailField key={row.label} label={row.label} value={row.value} />
@@ -433,6 +487,9 @@ function KanbanCard({ application, onView, columnColor = "#cbd5e1", columnKey, o
       }}
       onDragEnd={(event) => {
         event.currentTarget.style.opacity = "1";
+      }}
+      onDragOver={(event) => {
+        event.preventDefault();
       }}
       sx={{
         p: "9px 11px 8px",
@@ -547,7 +604,9 @@ function Applications() {
   const [menuAnchor, setMenuAnchor] = useState(null);
   const [menuRow, setMenuRow] = useState(null);
   const [actionLoading, setActionLoading] = useState("");
+  const [dragConfirm, setDragConfirm] = useState(null);
   const [snackbar, setSnackbar] = useState({ open: false, message: "", severity: "success" });
+  const [dragging, setDragging] = useState(false);
 
   const resolveLinkedScreening = useCallback(
     (application) => {
@@ -819,27 +878,31 @@ function Applications() {
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData("applicationId", String(application.id));
     if (fromColumn) event.dataTransfer.setData("fromColumn", String(fromColumn));
+    setDragging(true);
   };
 
-  const handleColumnDrop = async (applicationId, targetColumn) => {
-    const newStatus = BOARD_STATUS_BY_COLUMN[targetColumn];
-    const normalizedApplicationId = toNumericId(applicationId);
-    if (!newStatus || !normalizedApplicationId) return;
+  useEffect(() => {
+    const handleDragEnd = () => setDragging(false);
+    document.addEventListener("dragend", handleDragEnd);
+    return () => document.removeEventListener("dragend", handleDragEnd);
+  }, []);
 
-    setApplications((previousApplications) =>
-      previousApplications.map((application) =>
-        String(application?.id) === String(applicationId)
-          ? { ...application, status: newStatus }
-          : application
-      )
-    );
+  const handleColumnDrop = (applicationId, targetColumn, fromColumn) => {
+    const application = applicationsWithScreening.find((app) => String(app?.id) === String(applicationId));
+    if (!application) return;
 
-    try {
-      await updateApplication(normalizedApplicationId, { status: newStatus });
-    } catch {
-      await loadApplications();
-      showSnackbar("Failed to move application", "error");
+    // Same column — do nothing
+    if (fromColumn === targetColumn) return;
+
+    const transitionKey = `${fromColumn}:${targetColumn}`;
+    const transition = DRAG_TRANSITIONS[transitionKey];
+
+    if (!transition) {
+      showSnackbar("This move is not allowed", "error");
+      return;
     }
+
+    setDragConfirm({ application, fromColumn, toColumn: targetColumn, transition });
   };
 
   const canTakeAction = (status) => ["submitted", "pending", "under_review"].includes(String(status));
@@ -1019,6 +1082,41 @@ function Applications() {
       closeOnSuccess: true,
     });
 
+  const handleDragConfirmAction = async () => {
+    if (!dragConfirm) return;
+    const { application, transition } = dragConfirm;
+    setDragConfirm(null);
+
+    switch (transition.action) {
+      case "screening":
+        await handleScreening(application);
+        break;
+      case "approve":
+        if (hasLinkedScreening(application) && isScreeningCompleteForApplication(application)) {
+          await handleApproveScreeningApplicant(application);
+        } else {
+          await handleApprove(application);
+        }
+        break;
+      case "deny":
+        if (hasLinkedScreening(application) && isScreeningCompleteForApplication(application)) {
+          await handleDenyScreeningApplicant(application);
+        } else {
+          await handleDeny(application);
+        }
+        break;
+      case "create_lease":
+        await handleCreateLease(application);
+        break;
+      default:
+        showSnackbar("Unknown action", "error");
+    }
+  };
+
+  const handleDragConfirmCancel = () => {
+    setDragConfirm(null);
+  };
+
   const openMenu = (event, application) => {
     setMenuAnchor(event.currentTarget);
     setMenuRow(application);
@@ -1148,27 +1246,7 @@ function Applications() {
 
     const screening = getLinkedScreening(application);
     if (!screening || !hasScreeningCoreData(screening)) {
-      return (
-        <Box sx={{ display: "grid", gap: 1 }}>
-          <Typography sx={{ color: MUTED }}>No screening is linked to this application yet.</Typography>
-          {canRunScreening(application.status) && !hasLinkedScreening(application) ? (
-              <Button
-                size="small"
-                variant="contained"
-                onClick={() => handleScreening(application)}
-                disabled={actionLoading === `screening-${application.id}`}
-                sx={{
-                  alignSelf: "flex-start",
-                  backgroundColor: "#111118",
-                  textTransform: "none",
-                  "&:hover": { backgroundColor: "#2a2a35" },
-                }}
-              >
-                Run Screening
-              </Button>
-          ) : null}
-        </Box>
-      );
+      return <Typography sx={{ color: MUTED, fontSize: 13 }}>No screening is linked to this application yet.</Typography>;
     }
 
     const scoreValue = Number(screening.credit_score || 0);
@@ -1401,7 +1479,7 @@ function Applications() {
                   submitted: "New",
                   under_review: "Screening",
                   approved: "Approved",
-                  lease_created: "Lease Sent",
+                  lease_created: "Leasing",
                   denied: "Denied",
                 };
                 return labels[value] || value;
@@ -1414,7 +1492,7 @@ function Applications() {
               <MenuItem value="submitted">New</MenuItem>
               <MenuItem value="under_review">Screening</MenuItem>
               <MenuItem value="approved">Approved</MenuItem>
-              <MenuItem value="lease_created">Lease Sent</MenuItem>
+              <MenuItem value="lease_created">Leasing</MenuItem>
               <MenuItem value="denied">Denied</MenuItem>
             </Select>
           </FormControl>
@@ -1488,33 +1566,34 @@ function Applications() {
             bgcolor: "background.paper",
           }}
       >
-        <Table>
-          <TableHead>
-            <TableRow>
-              <TableCell sx={tableHeaderSx}>Applicant</TableCell>
-              <TableCell sx={tableHeaderSx}>Unit</TableCell>
-              <TableCell sx={tableHeaderSx}>Applied</TableCell>
-              <TableCell sx={tableHeaderSx}>Income</TableCell>
-              <TableCell sx={tableHeaderSx}>Status</TableCell>
-              <TableCell sx={tableHeaderSx}>Screening</TableCell>
-              <TableCell sx={tableHeaderSx} align="right">Actions</TableCell>
+              <Table>
+                <TableHead>
+                  <TableRow>
+                    <TableCell sx={tableHeaderSx}>Applicant</TableCell>
+                    <TableCell sx={tableHeaderSx}>Property</TableCell>
+                    <TableCell sx={tableHeaderSx}>Unit</TableCell>
+                    <TableCell sx={tableHeaderSx}>Applied</TableCell>
+                    <TableCell sx={tableHeaderSx}>Income</TableCell>
+                    <TableCell sx={tableHeaderSx}>Status</TableCell>
+                    <TableCell sx={tableHeaderSx}>Screening</TableCell>
+                    <TableCell sx={tableHeaderSx} align="right">Actions</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
-            {loading ? (
+              {loading ? (
+                <TableRow>
+                  <TableCell colSpan={8} sx={{ borderBottom: "none", py: 8 }}>
+                    <Box sx={{ display: "grid", placeItems: "center" }}>
+                      <CircularProgress size={24} />
+                    </Box>
+                  </TableCell>
+                </TableRow>
+                ) : filteredRows.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={7} sx={{ borderBottom: "none", py: 8 }}>
-                  <Box sx={{ display: "grid", placeItems: "center" }}>
-                    <CircularProgress size={24} />
-                  </Box>
-                </TableCell>
-              </TableRow>
-              ) : filteredRows.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={7} sx={{ borderBottom: "none", py: 8 }}>
-                  <EmptyState
-                    icon={<DescriptionIcon />}
-                    title="No applications yet"
+                  <TableCell colSpan={8} sx={{ borderBottom: "none", py: 8 }}>
+                    <EmptyState
+                      icon={<DescriptionIcon />}
+                      title="No applications yet"
                     description="Applications will appear here when tenants apply to your listings."
                     actionLabel="Open Listings"
                     onAction={() => navigate("/listings")}
@@ -1524,11 +1603,12 @@ function Applications() {
               </TableRow>
             ) : null}
 
-              {!loading &&
+                {!loading &&
                 filteredRows.map((application) => {
-                 const ratio = ratioMeta(application.monthly_income, getUnitMeta(application).rentAmount);
-                 const screening = getLinkedScreening(application);
-                 const screeningStatus = getScreeningStatus(application, screening);
+                  const ratio = ratioMeta(application.monthly_income, getUnitMeta(application).rentAmount);
+                  const unitMeta = getUnitMeta(application);
+                  const screening = getLinkedScreening(application);
+                  const screeningStatus = getScreeningStatus(application, screening);
                   const recommendationMeta = getRecommendationMeta(screening?.recommendation);
                   return (
                   <TableRow
@@ -1553,8 +1633,13 @@ function Applications() {
                       <Typography sx={{ color: MUTED, fontSize: "0.75rem" }}>{application.email || "-"}</Typography>
                     </TableCell>
                     <TableCell>
+                      <Typography variant="body2" sx={{ color: "text.primary", fontWeight: 500 }}>
+                        {unitMeta.propertyName || "-"}
+                      </Typography>
+                    </TableCell>
+                    <TableCell>
                       <Typography variant="body2" sx={{ color: "text.primary" }}>
-                        {unitLabel(application)}
+                        {unitMeta.unitNumber ? `Unit ${unitMeta.unitNumber}` : "-"}
                       </Typography>
                     </TableCell>
                     <TableCell>
@@ -1731,26 +1816,31 @@ function Applications() {
             kanbanColumns.map((column) => {
               const hasItems = column.items.length > 0;
 
-              return (
+                return (
                 <Box
                   key={column.key}
+                  data-column={column.key}
                   onDragOver={(event) => {
-                    if (column.key === "lease_sent") return;
                     event.preventDefault();
                     event.currentTarget.style.backgroundColor = "rgba(0,0,0,0.03)";
+                    event.currentTarget.style.outline = "2px dashed rgba(0,0,0,0.15)";
+                    event.currentTarget.style.outlineOffset = "-2px";
                   }}
                   onDragLeave={(event) => {
                     event.currentTarget.style.backgroundColor = "";
+                    event.currentTarget.style.outline = "";
+                    event.currentTarget.style.outlineOffset = "";
                   }}
                   onDrop={(event) => {
                     event.preventDefault();
-                    event.currentTarget.style.backgroundColor = "";
-                    const applicationId = event.dataTransfer.getData("applicationId");
-                    const fromColumn = event.dataTransfer.getData("fromColumn");
-                    if (!applicationId || fromColumn === column.key) return;
-                    if (!BOARD_STATUS_BY_COLUMN[column.key]) return;
-                    handleColumnDrop(applicationId, column.key);
-                  }}
+                      event.currentTarget.style.backgroundColor = "";
+                      event.currentTarget.style.outline = "";
+                      event.currentTarget.style.outlineOffset = "";
+                      const applicationId = event.dataTransfer.getData("applicationId");
+                      const fromColumn = event.dataTransfer.getData("fromColumn");
+                      if (!applicationId || fromColumn === column.key) return;
+                      handleColumnDrop(applicationId, column.key, fromColumn);
+                    }}
                   sx={{
                     backgroundColor: "background.paper",
                     border: "1px solid",
@@ -1766,6 +1856,7 @@ function Applications() {
                 >
                   <Box
                     sx={{
+                      pointerEvents: dragging ? "none" : "auto",
                       p: "9px 11px",
                       display: "flex",
                       justifyContent: "space-between",
@@ -1806,6 +1897,36 @@ function Applications() {
                   </Box>
 
                   <Box
+                    onDragOver={(event) => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      const columnElement = event.currentTarget.closest('[data-column]');
+                      if (!columnElement) return;
+                      columnElement.style.backgroundColor = "rgba(0,0,0,0.03)";
+                      columnElement.style.outline = "2px dashed rgba(0,0,0,0.15)";
+                      columnElement.style.outlineOffset = "-2px";
+                    }}
+                    onDragLeave={(event) => {
+                      event.stopPropagation();
+                      const columnElement = event.currentTarget.closest('[data-column]');
+                      if (!columnElement) return;
+                      columnElement.style.backgroundColor = "";
+                      columnElement.style.outline = "";
+                      columnElement.style.outlineOffset = "";
+                    }}
+                    onDrop={(event) => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      const columnElement = event.currentTarget.closest('[data-column]');
+                      if (!columnElement) return;
+                      columnElement.style.backgroundColor = "";
+                      columnElement.style.outline = "";
+                      columnElement.style.outlineOffset = "";
+                      const applicationId = event.dataTransfer.getData("applicationId");
+                      const fromColumn = event.dataTransfer.getData("fromColumn");
+                      if (!applicationId || fromColumn === column.key) return;
+                      handleColumnDrop(applicationId, column.key, fromColumn);
+                    }}
                     sx={{
                       flex: 1,
                       overflowY: "auto",
@@ -1915,6 +2036,8 @@ function Applications() {
         PaperProps={{
           sx: {
             width: { xs: "100%", md: "600px" },
+            height: { xs: "100%", md: "80vh" },
+            maxHeight: { md: "80vh" },
             backgroundColor: "background.paper",
             p: 0,
             overflow: "hidden",
@@ -1922,7 +2045,7 @@ function Applications() {
         }}
       >
         {selectedApp ? (
-          <Box sx={{ display: "flex", flexDirection: "column", maxHeight: "85vh" }}>
+          <Box sx={{ display: "flex", flexDirection: "column", height: "100%" }}>
             <DialogTitle sx={{ p: 3, pb: 2, borderBottom: "1px solid", borderColor: "divider" }}>
               <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 1 }}>
                 <Box>
@@ -1956,15 +2079,27 @@ function Applications() {
                     }}
                   >
                     <Box>
-                      <Typography sx={{ color: MUTED, fontSize: 12 }}>Monthly Income</Typography>
+                      <Typography
+                        sx={{ color: "text.disabled", fontSize: 10.5, textTransform: "uppercase", letterSpacing: "0.03em" }}
+                      >
+                        Monthly Income
+                      </Typography>
                       <Typography sx={{ fontWeight: 700 }}>{formatCurrency(selectedApp.monthly_income)}</Typography>
                     </Box>
                     <Box>
-                      <Typography sx={{ color: MUTED, fontSize: 12 }}>Income Ratio</Typography>
+                      <Typography
+                        sx={{ color: "text.disabled", fontSize: 10.5, textTransform: "uppercase", letterSpacing: "0.03em" }}
+                      >
+                        Income Ratio
+                      </Typography>
                       <Typography sx={{ fontWeight: 700, color: ratio.color }}>{ratio.value ? `${ratio.value.toFixed(1)}x` : "-"}</Typography>
                     </Box>
                     <Box>
-                      <Typography sx={{ color: MUTED, fontSize: 12 }}>Credit Score</Typography>
+                      <Typography
+                        sx={{ color: "text.disabled", fontSize: 10.5, textTransform: "uppercase", letterSpacing: "0.03em" }}
+                      >
+                        Credit Score
+                      </Typography>
                     <Typography sx={{ fontWeight: 700 }}>
                       {selectedApp.credit_score || getLinkedScreening(selectedApp)?.credit_score || "-"}
                     </Typography>
@@ -1984,17 +2119,21 @@ function Applications() {
                     <Box
                       sx={{
                         mx: 3,
-                        mb: 1,
-                        p: 1.5,
-                        borderRadius: 2,
-                        bgcolor: "rgba(158,158,158,0.08)",
-                        border: "1px solid rgba(158,158,158,0.2)",
+                        mt: 1,
+                        mb: 0.5,
+                        px: 1.5,
+                        py: 0.8,
+                        borderRadius: 1.5,
+                        bgcolor: "rgba(158,158,158,0.06)",
+                        border: "1px solid rgba(158,158,158,0.15)",
                         display: "flex",
                         alignItems: "center",
-                        gap: 1,
+                        gap: 0.8,
                       }}
                     >
-                      <Typography sx={{ fontSize: 13, color: "text.secondary" }}>⚠️ No screening has been run for this applicant.</Typography>
+                      <Typography sx={{ fontSize: 11.5, color: "text.secondary" }}>
+                        ⚠️ No screening has been run for this applicant.
+                      </Typography>
                     </Box>
                   );
                 }
@@ -2004,29 +2143,31 @@ function Applications() {
               const isComplete = screening.credit_score && screening.background_check;
               const hasConsent = screening.consent_status === "consented";
 
-              if (isComplete) {
-                const recColor = {
-                  approved: "#4caf50",
-                  conditional: "#ff9800",
-                  denied: "#f44336",
+                if (isComplete) {
+                  const recColor = {
+                    approved: "#4caf50",
+                    conditional: "#ff9800",
+                    denied: "#f44336",
                 }[normalizeValue(screening.recommendation)] || "#757575";
 
-                return (
-                  <Box
-                    sx={{
-                      mx: 3,
-                      mb: 1,
-                      p: 1.5,
-                      borderRadius: 2,
-                      bgcolor: "rgba(76,175,80,0.06)",
-                      border: "1px solid rgba(76,175,80,0.2)",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                    }}
-                  >
+                  return (
+                    <Box
+                      sx={{
+                        mx: 3,
+                       mt: 1,
+                        mb: 0.5,
+                        px: 1.5,
+                        py: 0.8,
+                        borderRadius: 1.5,
+                        bgcolor: "rgba(76,175,80,0.06)",
+                        border: "1px solid rgba(76,175,80,0.15)",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                      }}
+                    >
                     <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
-                      <Typography sx={{ fontSize: 13, fontWeight: 600 }}>Screening Complete</Typography>
+                      <Typography sx={{ fontSize: 11.5, fontWeight: 600 }}>Screening Complete</Typography>
                       <Chip
                         size="small"
                         label={`Score: ${screening.credit_score}`}
@@ -2058,17 +2199,19 @@ function Applications() {
                   <Box
                     sx={{
                       mx: 3,
-                      mb: 1,
-                      p: 1.5,
-                      borderRadius: 2,
+                       mt: 1,
+                       mb: 0.5,
+                       px: 1.5,
+                       py: 0.8,
+                       borderRadius: 1.5,
                       bgcolor: "rgba(37,99,235,0.06)",
-                      border: "1px solid rgba(37,99,235,0.2)",
+                        border: "1px solid rgba(37,99,235,0.15)",
                       display: "flex",
                       alignItems: "center",
-                      gap: 1,
+                        gap: 0.8,
                     }}
                   >
-                    <Typography sx={{ fontSize: 13, color: "#2563EB", fontWeight: 600 }}>
+                     <Typography sx={{ fontSize: 11.5, color: "#2563EB", fontWeight: 600 }}>
                       ✅ Tenant consent received — ready to run screening.
                     </Typography>
                   </Box>
@@ -2095,15 +2238,15 @@ function Applications() {
             })()}
 
             <Box sx={{ borderBottom: "1px solid", borderColor: "divider" }}>
-              <Tabs
-                value={activeTab}
-                onChange={(event, next) => setActiveTab(next)}
-                TabIndicatorProps={{ sx: { backgroundColor: "#111118" } }}
-                sx={{
-                  px: 1,
-                  "& .MuiTab-root": { textTransform: "none", color: "text.secondary" },
-                  "& .Mui-selected": { color: "#111118" },
-                }}
+                <Tabs
+                  value={activeTab}
+                  onChange={(event, next) => setActiveTab(next)}
+                  TabIndicatorProps={{ sx: { backgroundColor: "#6B6B80" } }}
+                  sx={{
+                    px: 1,
+                    "& .MuiTab-root": { textTransform: "none", color: "text.secondary", fontSize: "0.85rem" },
+                    "& .Mui-selected": { color: "#4B4B5F" },
+                  }}
               >
                 <Tab label="Personal Info" />
                 <Tab label="Residence History" />
@@ -2274,6 +2417,63 @@ function Applications() {
                      View Lease →
                   </Button>
               )}
+            </Box>
+          </Box>
+        ) : null}
+      </Dialog>
+
+      <Dialog
+        open={Boolean(dragConfirm)}
+        onClose={handleDragConfirmCancel}
+        maxWidth="xs"
+        fullWidth
+        PaperProps={{
+          sx: {
+            backgroundColor: "background.paper",
+            borderRadius: 3,
+            p: 0,
+            overflow: "hidden",
+          },
+        }}
+      >
+        {dragConfirm ? (
+          <Box sx={{ p: 3 }}>
+            <Typography sx={{ fontSize: "1.1rem", fontWeight: 700, color: "text.primary", mb: 0.5 }}>
+              {dragConfirm.transition.title}
+            </Typography>
+            <Typography sx={{ fontSize: "0.875rem", color: "text.secondary", mb: 3, lineHeight: 1.5 }}>
+              {dragConfirm.transition.message(getApplicantName(dragConfirm.application))}
+            </Typography>
+            <Box sx={{ display: "flex", gap: 1, justifyContent: "flex-end" }}>
+              <Button
+                size="small"
+                variant="outlined"
+                onClick={handleDragConfirmCancel}
+                sx={{
+                  textTransform: "none",
+                  borderColor: "divider",
+                  color: "text.secondary",
+                  "&:hover": { borderColor: "text.secondary" },
+                }}
+              >
+                Cancel
+              </Button>
+              <Button
+                size="small"
+                variant="contained"
+                onClick={handleDragConfirmAction}
+                disabled={Boolean(actionLoading)}
+                sx={{
+                  textTransform: "none",
+                  backgroundColor: dragConfirm.transition.confirmColor,
+                  "&:hover": {
+                    backgroundColor: dragConfirm.transition.confirmColor,
+                    filter: "brightness(0.9)",
+                  },
+                }}
+              >
+                {dragConfirm.transition.confirmLabel}
+              </Button>
             </Box>
           </Box>
         ) : null}
