@@ -1,4 +1,4 @@
-ï»¿from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 import random
 
@@ -396,31 +396,31 @@ class Command(BaseCommand):
     ]
 
     SERVICE_AGREEMENTS = [
-        {"title": "Monthly HVAC Maintenance â€” Riverside Office Park", "customer": "Riverside Office Park", "status": ServiceAgreement.STATUS_ACTIVE, "frequency": ServiceAgreement.FREQUENCY_MONTHLY, "total": "350.00", "start_date": date(2026, 1, 1), "end_date": date(2026, 12, 31), "auto_renew": True, "next_service_date": date(2026, 1, 1), "created_days_before_start": 35, "description": "Monthly HVAC maintenance contract with system diagnostics and tune-ups.", "customer_message": "Keep all office units comfortable with preventative HVAC service.", "notes": "Recurring monthly visits include diagnostics and seasonal tuning.", "lines": [
+        {"title": "Monthly HVAC Maintenance — Riverside Office Park", "customer": "Riverside Office Park", "status": ServiceAgreement.STATUS_ACTIVE, "frequency": ServiceAgreement.FREQUENCY_MONTHLY, "total": "350.00", "start_date": date(2026, 1, 1), "end_date": date(2026, 12, 31), "auto_renew": True, "next_service_date": date(2026, 1, 1), "created_days_before_start": 35, "description": "Monthly HVAC maintenance contract with system diagnostics and tune-ups.", "customer_message": "Keep all office units comfortable with preventative HVAC service.", "notes": "Recurring monthly visits include diagnostics and seasonal tuning.", "lines": [
             {"description": "AC Tune-Up", "pricebook_name": "AC Tune-Up", "quantity": "2", "unit_price": "150.00", "tax_rate": "0.00", "is_taxable": False},
             {"description": "Furnace Filter Replacement", "pricebook_name": "Furnace Filter Replacement", "quantity": "4", "unit_price": "25.00", "tax_rate": "0.00", "is_taxable": False},
         ]},
-        {"title": "Quarterly Plumbing Inspection â€” Oak Street Apartments", "customer": "Oak Street Apartments", "status": ServiceAgreement.STATUS_ACTIVE, "frequency": ServiceAgreement.FREQUENCY_QUARTERLY, "total": "200.00", "start_date": date(2026, 2, 1), "end_date": date(2026, 11, 30), "auto_renew": True, "next_service_date": date(2026, 2, 1), "created_days_before_start": 28, "description": "Quarterly plumbing inspections for resident suites and common-area systems.", "customer_message": "Quarterly inspection coverage to prevent burst line outages and water damage.", "notes": "Coverage includes drain and fixture checks each quarter.", "lines": [
+        {"title": "Quarterly Plumbing Inspection — Oak Street Apartments", "customer": "Oak Street Apartments", "status": ServiceAgreement.STATUS_ACTIVE, "frequency": ServiceAgreement.FREQUENCY_QUARTERLY, "total": "200.00", "start_date": date(2026, 2, 1), "end_date": date(2026, 11, 30), "auto_renew": True, "next_service_date": date(2026, 2, 1), "created_days_before_start": 28, "description": "Quarterly plumbing inspections for resident suites and common-area systems.", "customer_message": "Quarterly inspection coverage to prevent burst line outages and water damage.", "notes": "Coverage includes drain and fixture checks each quarter.", "lines": [
             {"description": "Drain Cleaning", "pricebook_name": "Drain Cleaning", "quantity": "1", "unit_price": "120.00", "tax_rate": "0.00", "is_taxable": False},
             {"description": "Leak Detection", "pricebook_name": "Leak Detection", "quantity": "1", "unit_price": "50.00", "tax_rate": "0.00", "is_taxable": False},
             {"description": "Pipe Insulation", "pricebook_name": "Pipe Insulation", "quantity": "4", "unit_price": "7.50", "tax_rate": "0.00", "is_taxable": False},
         ]},
-        {"title": "Annual Electrical Safety Audit â€” Downtown Business Center", "customer": "Downtown Business Center", "status": ServiceAgreement.STATUS_ACTIVE, "frequency": ServiceAgreement.FREQUENCY_ANNUAL, "total": "1200.00", "start_date": date(2026, 1, 1), "end_date": date(2026, 12, 31), "auto_renew": True, "next_service_date": date(2026, 1, 1), "created_days_before_start": 42, "description": "Annual electrical safety audit with panel and grounding review.", "customer_message": "Safety and compliance audit for all commercial tenant floors.", "notes": "Annual service includes full panel diagnostics and report package.", "lines": [
+        {"title": "Annual Electrical Safety Audit — Downtown Business Center", "customer": "Downtown Business Center", "status": ServiceAgreement.STATUS_ACTIVE, "frequency": ServiceAgreement.FREQUENCY_ANNUAL, "total": "1200.00", "start_date": date(2026, 1, 1), "end_date": date(2026, 12, 31), "auto_renew": True, "next_service_date": date(2026, 1, 1), "created_days_before_start": 42, "description": "Annual electrical safety audit with panel and grounding review.", "customer_message": "Safety and compliance audit for all commercial tenant floors.", "notes": "Annual service includes full panel diagnostics and report package.", "lines": [
             {"description": "Breaker Panel Upgrade", "pricebook_name": "Breaker Panel Upgrade", "quantity": "1", "unit_price": "600.00", "tax_rate": "0.00", "is_taxable": False},
             {"description": "Outlet Installation", "pricebook_name": "Outlet Installation", "quantity": "3", "unit_price": "200.00", "tax_rate": "0.00", "is_taxable": False},
         ]},
-        {"title": "Bi-Weekly Landscaping â€” Sunset Residential Complex", "customer": "Sunset Residential Complex", "status": ServiceAgreement.STATUS_EXPIRED, "frequency": ServiceAgreement.FREQUENCY_CUSTOM, "total": "175.00", "start_date": date(2025, 8, 1), "end_date": date(2025, 12, 31), "auto_renew": False, "next_service_date": date(2025, 12, 31), "created_days_before_start": 15, "description": "Bi-weekly landscaping scope for perimeter and shared garden areas.", "customer_message": "Expired service with completed 2025 coverage.", "notes": "Bi-weekly recurring cadence for exterior upkeep.", "lines": [
+        {"title": "Bi-Weekly Landscaping — Sunset Residential Complex", "customer": "Sunset Residential Complex", "status": ServiceAgreement.STATUS_EXPIRED, "frequency": ServiceAgreement.FREQUENCY_CUSTOM, "total": "175.00", "start_date": date(2025, 8, 1), "end_date": date(2025, 12, 31), "auto_renew": False, "next_service_date": date(2025, 12, 31), "created_days_before_start": 15, "description": "Bi-weekly landscaping scope for perimeter and shared garden areas.", "customer_message": "Expired service with completed 2025 coverage.", "notes": "Bi-weekly recurring cadence for exterior upkeep.", "lines": [
             {"description": "Garden Mulch Refresh", "pricebook_name": "Garden Mulch Refresh", "quantity": "1", "unit_price": "75.00", "tax_rate": "0.00", "is_taxable": False},
             {"description": "Power Wash", "pricebook_name": "Power Wash", "quantity": "1", "unit_price": "100.00", "tax_rate": "0.00", "is_taxable": False},
         ]},
     ]
 
     ESTIMATE_SEEDS = [
-        {"title": "HVAC System Diagnostic & Repair â€” Johnson Residence", "customer": "Johnson Residence", "status": Estimate.STATUS_APPROVED, "status_label": "approved", "total": "850.00", "line_items": ["Emergency HVAC Repair", "Compressor Diagnostics", "Thermostat Calibration", "Furnace Filter Replacement"], "job_type": WorkOrder.JOB_TYPE_REPAIR, "address_note": "Emergency repair completed for cooling complaint and high humidity."},
-        {"title": "Full Electrical Panel Upgrade â€” Martinez Commercial", "customer": "Martinez Commercial", "status": Estimate.STATUS_SENT, "status_label": "sent", "total": "3200.00", "line_items": ["Breaker Panel Upgrade", "Outlet Installation", "Ceiling Fan Installation", "Fixture Replacement"], "job_type": WorkOrder.JOB_TYPE_INSTALL, "address_note": "Office upgrade with panel and branch circuits for increased load."},
-        {"title": "Emergency Pipe Replacement â€” Oak Street Apartments", "customer": "Oak Street Apartments", "status": Estimate.STATUS_DRAFT, "status_label": "draft", "total": "1500.00", "line_items": ["Sewer Line Snaking", "Drain Cleaning", "Leak Detection"], "job_type": WorkOrder.JOB_TYPE_REPAIR, "address_note": "Pipe line replacement proposal for urgent tenant-facing outage."},
-        {"title": "Annual AC Maintenance Package â€” Riverside Office Park", "customer": "Riverside Office Park", "status": Estimate.STATUS_CONVERTED, "status_label": "completed", "total": "2400.00", "line_items": ["Annual PM Visit", "AC Tune-Up", "Compressor Diagnostics", "Furnace Filter Replacement"], "job_type": WorkOrder.JOB_TYPE_MAINTENANCE, "address_note": "Comprehensive maintenance package proposal for all office zones."},
-        {"title": "Kitchen Remodel Plumbing Rough-In â€” Chen Residence", "customer": "Chen Residence", "status": Estimate.STATUS_DECLINED, "status_label": "declined", "total": "4800.00", "line_items": ["Toilet Repair", "Faucet Installation", "Sewer Line Snaking", "Pipe Insulation"], "job_type": WorkOrder.JOB_TYPE_INSTALL, "address_note": "Kitchen remodel rough-in proposal with permits and fixture scope."},
+        {"title": "HVAC System Diagnostic & Repair — Johnson Residence", "customer": "Johnson Residence", "status": Estimate.STATUS_APPROVED, "status_label": "approved", "total": "850.00", "line_items": ["Emergency HVAC Repair", "Compressor Diagnostics", "Thermostat Calibration", "Furnace Filter Replacement"], "job_type": WorkOrder.JOB_TYPE_REPAIR, "address_note": "Emergency repair completed for cooling complaint and high humidity."},
+        {"title": "Full Electrical Panel Upgrade — Martinez Commercial", "customer": "Martinez Commercial", "status": Estimate.STATUS_SENT, "status_label": "sent", "total": "3200.00", "line_items": ["Breaker Panel Upgrade", "Outlet Installation", "Ceiling Fan Installation", "Fixture Replacement"], "job_type": WorkOrder.JOB_TYPE_INSTALL, "address_note": "Office upgrade with panel and branch circuits for increased load."},
+        {"title": "Emergency Pipe Replacement — Oak Street Apartments", "customer": "Oak Street Apartments", "status": Estimate.STATUS_DRAFT, "status_label": "draft", "total": "1500.00", "line_items": ["Sewer Line Snaking", "Drain Cleaning", "Leak Detection"], "job_type": WorkOrder.JOB_TYPE_REPAIR, "address_note": "Pipe line replacement proposal for urgent tenant-facing outage."},
+        {"title": "Annual AC Maintenance Package — Riverside Office Park", "customer": "Riverside Office Park", "status": Estimate.STATUS_CONVERTED, "status_label": "completed", "total": "2400.00", "line_items": ["Annual PM Visit", "AC Tune-Up", "Compressor Diagnostics", "Furnace Filter Replacement"], "job_type": WorkOrder.JOB_TYPE_MAINTENANCE, "address_note": "Comprehensive maintenance package proposal for all office zones."},
+        {"title": "Kitchen Remodel Plumbing Rough-In — Chen Residence", "customer": "Chen Residence", "status": Estimate.STATUS_DECLINED, "status_label": "declined", "total": "4800.00", "line_items": ["Toilet Repair", "Faucet Installation", "Sewer Line Snaking", "Pipe Insulation"], "job_type": WorkOrder.JOB_TYPE_INSTALL, "address_note": "Kitchen remodel rough-in proposal with permits and fixture scope."},
     ]
 
     PRICEBOOK_ITEMS = [
@@ -881,7 +881,7 @@ class Command(BaseCommand):
         },
         "converted": {
             "priority": Lead.PRIORITY_WARM,
-            "stage": Lead.STAGE_LEASED,
+            "stage": Lead.STAGE_APPLIED,
         },
         "lost": {
             "priority": Lead.PRIORITY_COLD,
@@ -1330,7 +1330,7 @@ class Command(BaseCommand):
                 "is_active": status == "available",
                 "notes": (
                     f"{payload.get('years_experience', '0')} years experience. "
-                    f"Status: {status} â€” {payload.get('notes', '').strip()}"
+                    f"Status: {status} — {payload.get('notes', '').strip()}"
                 ),
             }
             vendor, created_flag = Vendor.objects.get_or_create(

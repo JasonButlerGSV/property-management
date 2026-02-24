@@ -2753,7 +2753,6 @@ class Lead(models.Model):
         (STAGE_TOUR_SCHEDULED, "Tour Scheduled"),
         (STAGE_TOUR_COMPLETED, "Tour Completed"),
         (STAGE_APPLIED, "Applied"),
-        (STAGE_LEASED, "Leased"),
         (STAGE_LOST, "Lost"),
     ]
 

@@ -50,7 +50,7 @@ class Command(BaseCommand):
             (Lead.STAGE_TOUR_SCHEDULED, 3),
             (Lead.STAGE_TOUR_COMPLETED, 2),
             (Lead.STAGE_APPLIED, 2),
-            (Lead.STAGE_LEASED, 2),
+            (Lead.STAGE_APPLIED, 2),
             (Lead.STAGE_LOST, 1),
         ]
 
@@ -202,13 +202,13 @@ class Command(BaseCommand):
             ),
         )
 
-        if stage in {Lead.STAGE_APPLIED, Lead.STAGE_LEASED} and applications:
+        if stage in {Lead.STAGE_APPLIED, Lead.STAGE_APPLIED} and applications:
             lead.application = random.choice(applications)
         if stage in {Lead.STAGE_TOUR_SCHEDULED, Lead.STAGE_TOUR_COMPLETED}:
             lead.tour_date = timezone.now() + timedelta(
                 days=random.randint(1, 7) if stage == Lead.STAGE_TOUR_SCHEDULED else -random.randint(1, 5)
             )
-        if stage == Lead.STAGE_LEASED and tenants:
+        if stage == Lead.STAGE_APPLIED and tenants:
             lead.tenant = random.choice(tenants)
         lead.save(
             update_fields=[
@@ -290,7 +290,7 @@ class Command(BaseCommand):
             )
             count += 1
 
-        if stage == Lead.STAGE_LEASED:
+        if stage == Lead.STAGE_APPLIED:
             self._create_activity(
                 lead=lead,
                 created_by=actor,

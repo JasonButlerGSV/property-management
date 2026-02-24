@@ -3568,26 +3568,19 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                           </Box>
                           {subtitleText ? <Typography className="task-subtitle">{subtitleText}</Typography> : null}
                         </Box>
-                      {isChatEntry ? (
-                        <Box
-                          className={`task-status-badge${isChatThinking ? " badge-thinking" : ""}${isChatCompleted ? " badge-completed-chat" : ""}`}
-                          style={
-                            isChatThinking
-                              ? {
-                                  background: "var(--dashboard-accent-bg-subtle)",
-                                  color: dashboardMutedTextColor,
-                                }
-                              : !isChatCompleted
-                                ? {
-                                    background: "var(--dashboard-border-faint)",
-                                    color: dashboardMutedTextColor,
-                                  }
-                                : undefined
-                          }
-                        >
-                          {isChatThinking ? "Thinking..." : "COMPLETED"}
-                        </Box>
-                      ) : isDone ? (
+                        {isChatEntry ? (
+                          isChatThinking ? (
+                            <Box
+                              className="task-status-badge badge-thinking"
+                              style={{
+                                background: "var(--dashboard-accent-bg-subtle)",
+                                color: dashboardMutedTextColor,
+                              }}
+                            >
+                              Thinking...
+                            </Box>
+                          ) : null
+                        ) : isDone ? (
                         <Typography className="task-action" title={entry.actionTaken}>
                           {entry.actionTaken}
                         </Typography>

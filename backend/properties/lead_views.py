@@ -234,7 +234,7 @@ class LeadViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
         queryset = self.get_queryset()
         total_leads = queryset.count()
         new_leads = queryset.filter(stage=Lead.STAGE_NEW).count()
-        converted = queryset.filter(stage__in=[Lead.STAGE_APPLIED, Lead.STAGE_LEASED])
+        converted = queryset.filter(stage__in=[Lead.STAGE_APPLIED])
         converted_count = converted.count()
         tours_this_week_start = self._start_of_week(timezone.now())
         tours_this_week_end = tours_this_week_start + timedelta(days=7)
@@ -274,7 +274,6 @@ class LeadViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
             Lead.STAGE_TOUR_SCHEDULED,
             Lead.STAGE_TOUR_COMPLETED,
             Lead.STAGE_APPLIED,
-            Lead.STAGE_LEASED,
         ]
         pipeline = {}
         for stage in stages:

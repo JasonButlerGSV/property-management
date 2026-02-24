@@ -66,7 +66,6 @@ const PIPELINE_STAGES = [
   { key: "contacted", label: "Contacted" },
   { key: "touring", label: "Touring" },
   { key: "applied", label: "Applied" },
-  { key: "leased", label: "Leased" },
   { key: "lost", label: "Lost" },
 ];
 const STAGE_COLORS = {
@@ -74,7 +73,6 @@ const STAGE_COLORS = {
   contacted: "#8b5cf6",
   touring: "#f59e0b",
   applied: "#06b6d4",
-  leased: "#22c55e",
   lost: "#94a3b8",
 };
 const PROGRESS_STEPS = [
@@ -82,7 +80,6 @@ const PROGRESS_STEPS = [
   { key: "contacted", label: "Contacted" },
   { key: "tour", label: "Tour" },
   { key: "applied", label: "Applied" },
-  { key: "leased", label: "Leased" },
 ];
 const SOURCE_LABELS = {
   listing: "Listing",
@@ -118,7 +115,6 @@ const normalizeStage = (stage) => {
   if (["contacted", "follow_up", "follow-up", "followup", "reached_out", "responded"].includes(s)) return "contacted";
   if (["touring", "tour_scheduled", "tour-scheduled", "tour_completed", "showing", "visited"].includes(s)) return "touring";
   if (["applied", "application", "application_submitted", "screening", "approved"].includes(s)) return "applied";
-  if (["leased", "signed", "converted", "won", "closed"].includes(s)) return "leased";
   if (["lost", "rejected", "declined", "unresponsive", "dead", "archived", "disqualified"].includes(s)) return "lost";
   return "new";
 };
@@ -297,7 +293,6 @@ const getConversionHistory = (lead = null) => {
       { label: "Tour Scheduled", date: lead.tour_scheduled_at || lead.tour_date },
       { label: "Tour Completed", date: lead.tour_completed_at },
       { label: "Applied", date: lead.applied_at },
-      { label: "Leased", date: lead.leased_at },
     ].filter((entry) => entry.date);
   }
 
@@ -324,7 +319,7 @@ const stageIndex = (stage = "new", steps = PIPELINE_STAGES) => {
 const toApiStage = (boardStage = "") => {
   const normalized = normalizeStage(boardStage);
   if (normalized === "touring") return "tour_scheduled";
-  if (["new", "contacted", "applied", "leased", "lost"].includes(normalized)) return normalized;
+  if (["new", "contacted", "applied", "lost"].includes(normalized)) return normalized;
   return "new";
 };
 
@@ -679,7 +674,7 @@ function Leads() {
     if (!filtered.length) return 0;
     const converted = filtered.filter((lead) => {
       const stage = normalizeStage(lead.stage || "new");
-      return stage === "applied" || stage === "leased";
+      return stage === "applied";
     }).length;
     return Math.round((converted / filtered.length) * 100);
   }, [filtered]);
@@ -994,14 +989,6 @@ function Leads() {
           sx: { borderColor: ACCENT, color: ACCENT, textTransform: "none" },
         });
       }
-    } else if (stage === "leased") {
-        list.push({
-          key: "noop",
-          label: "View Application",
-          onClick: () => application?.id && navigate(`/applications?highlight=${application.id}`),
-          variant: "outlined",
-          sx: { borderColor: "rgba(124,92,252,0.5)", color: "#c4b5fd", textTransform: "none" },
-        });
     } else if (stage === "lost") {
       list.push({
         key: "reopen",
