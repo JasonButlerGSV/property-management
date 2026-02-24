@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+﻿import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   Alert,
@@ -10,11 +10,11 @@ import {
   DialogTitle,
   Divider,
   Chip,
-  Checkbox,
   CircularProgress,
   Drawer,
   IconButton,
   InputAdornment,
+  FormControl,
   Menu,
   MenuItem,
   Paper,
@@ -29,7 +29,6 @@ import {
   TableRow,
   TextField,
   Typography,
-  useTheme,
 } from "@mui/material";
 import AddRoundedIcon from "@mui/icons-material/AddRounded";
 import BuildIcon from "@mui/icons-material/Build";
@@ -41,7 +40,6 @@ import SearchIcon from "@mui/icons-material/Search";
 import VisibilityIcon from "@mui/icons-material/Visibility";
 import {
   assignMaintenanceVendor,
-  bulkUpdateMaintenance,
   deleteMaintenanceRequest,
   extractList,
   getMaintenanceRequests,
@@ -51,8 +49,6 @@ import {
   patchMaintenanceRequest,
 } from "../services/api";
 import { useUser } from "../services/userContext";
-import BulkActionBar from "../components/BulkActionBar";
-import KPIDashboard from "../components/KPIDashboard";
 import PageHeader from "../components/PageHeader";
 import EmptyState from "../components/EmptyState";
 
@@ -168,19 +164,23 @@ const getTenantName = (request) => {
   return full || tenant.username || tenant.email || tenant.name || "Unknown";
 };
 
-const getPropertyUnit = (request) => {
-  const unitNumber = request?.unit_detail?.unit_number || request?.unit_number || request?.unit || "";
-  const propertyName =
+const getPropertyName = (request) => {
+  return (
     request?.unit_detail?.property_name ||
     request?.property_name ||
     request?.property?.name ||
     request?.unit_detail?.property?.name ||
-    "";
+    ""
+  );
+};
 
-  if (propertyName && unitNumber) return `${propertyName} � ${unitNumber}`;
-  if (propertyName) return propertyName;
-  if (unitNumber) return unitNumber;
-  return "�";
+const getUnitNumber = (request) => {
+  return (
+    request?.unit_detail?.unit_number ||
+    request?.unit_number ||
+    request?.unit ||
+    ""
+  );
 };
 
 const getStatusLabel = (status = "") =>
@@ -218,30 +218,51 @@ const getStatusSuccessMessage = (status) => {
   return "Request updated";
 };
 
-const statusFilterOptions = ["All", "Open", "In Progress", "Completed", "Cancelled"];
-const priorityFilterOptions = ["All Priorities", "Emergency", "High", "Medium", "Low"];
-const sortOptions = ["Newest first", "Oldest first", "Priority (high to low)"];
-
-const tableHeaderCellSx = {
-  color: "text.secondary",
-  textTransform: "uppercase",
-  fontSize: "11px",
-  letterSpacing: "0.06em",
-  backgroundColor: (theme) =>
-    theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
-  fontWeight: 600,
-  borderBottom: "1px solid",
-  borderColor: "divider",
+const neutralInputSx = {
+  "& .MuiOutlinedInput-root": {
+    "&.Mui-focused .MuiOutlinedInput-notchedOutline": { borderColor: "#6B6B80" },
+    "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: "#6B6B80" },
+  },
+  "& .MuiInputLabel-root.Mui-focused": { color: "#6B6B80" },
 };
 
+const neutralSelectProps = {
+  MenuProps: {
+    PaperProps: {
+      sx: {
+        "& .MuiMenuItem-root": {
+          fontSize: "0.8125rem",
+          "&.Mui-selected": {
+            backgroundColor: (t) =>
+              t.palette.mode === "dark" ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)",
+            "&:hover": {
+              backgroundColor: (t) =>
+                t.palette.mode === "dark" ? "rgba(255,255,255,0.1)" : "rgba(0,0,0,0.08)",
+            },
+          },
+        },
+      },
+    },
+  },
+};
+
+const tableHeaderCellSx = {
+  backgroundColor: "transparent",
+  color: "text.secondary",
+  textTransform: "none",
+  letterSpacing: "0",
+  fontSize: "0.75rem",
+  fontWeight: 500,
+  borderBottom: "1px solid",
+  borderColor: "divider",
+  py: 1.2,
+};
 function MaintenanceList() {
-  const theme = useTheme();
   const { role } = useUser();
   const location = useLocation();
   const navigate = useNavigate();
 
   const [requests, setRequests] = useState([]);
-  const [selectedRequestIds, setSelectedRequestIds] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
@@ -386,9 +407,6 @@ function MaintenanceList() {
       closeAssignWorkOrderDialog();
       const refreshedRequests = await loadRequests();
       setRequests(refreshedRequests);
-      setSelectedRequestIds((previous) =>
-        previous.filter((id) => refreshedRequests.some((requestItem) => requestItem.id === id))
-      );
       await loadWorkOrdersForRequest(selectedRequest.id);
     } catch {
       setSnackbar({ open: true, message: "Unable to assign work order.", severity: "error" });
@@ -416,9 +434,6 @@ function MaintenanceList() {
       await loadVendors();
     }
     setRequests(data);
-    setSelectedRequestIds((previous) =>
-      previous.filter((id) => data.some((requestItem) => requestItem.id === id))
-    );
     return data;
   }, [loadRequests, loadVendors, role]);
 
@@ -428,9 +443,6 @@ function MaintenanceList() {
       setSnackbar({ open: true, message: "Maintenance request deleted successfully.", severity: "success" });
       const data = await loadRequests();
       setRequests(data);
-      setSelectedRequestIds((previous) =>
-        previous.filter((id) => data.some((requestItem) => requestItem.id === id))
-      );
       if (selectedRequest && selectedRequest.id === requestId) {
         setSelectedRequest(null);
         setDrawerOpen(false);
@@ -459,9 +471,6 @@ function MaintenanceList() {
       await patchMaintenanceRequest(request.id, { status: nextStatus });
       const data = await loadRequests();
       setRequests(data);
-      setSelectedRequestIds((previous) =>
-        previous.filter((id) => data.some((requestItem) => requestItem.id === id))
-      );
       const refreshed = data.find((item) => item.id === request.id);
       if (selectedRequest?.id === request.id) {
         setSelectedRequest(refreshed || request);
@@ -529,100 +538,6 @@ function MaintenanceList() {
       return right - left;
     });
   }, [requests, searchTerm, statusFilter, priorityFilter, sortValue]);
-
-  const filteredRequestIds = filteredRequests.map((request) => request.id);
-  const allFilteredSelected =
-    filteredRequestIds.length > 0 &&
-    filteredRequestIds.every((id) => selectedRequestIds.includes(id));
-
-  const toggleSelectAllFiltered = (checked) => {
-    if (checked) {
-      setSelectedRequestIds((previous) =>
-        Array.from(new Set([...previous, ...filteredRequestIds]))
-      );
-      return;
-    }
-    setSelectedRequestIds((previous) =>
-      previous.filter((id) => !filteredRequestIds.includes(id))
-    );
-  };
-
-  const toggleSelectRequest = (requestId, checked) => {
-    setSelectedRequestIds((previous) => {
-      if (checked) return Array.from(new Set([...previous, requestId]));
-      return previous.filter((id) => id !== requestId);
-    });
-  };
-
-  const applyBulkStatus = async (nextStatus, successMessage) => {
-    if (!selectedRequestIds.length || isUpdating) return;
-    setIsUpdating(true);
-    try {
-      await bulkUpdateMaintenance({
-        request_ids: selectedRequestIds,
-        status: nextStatus,
-      });
-      const data = await loadRequests();
-      setRequests(data);
-      setSelectedRequestIds([]);
-      if (selectedRequest?.id) {
-        const refreshed = data.find((item) => item.id === selectedRequest.id);
-        if (refreshed) {
-          setSelectedRequest(refreshed);
-        }
-      }
-      setSnackbar({
-        open: true,
-        message: successMessage,
-        severity: "success",
-      });
-    } catch {
-      setSnackbar({
-        open: true,
-        message: "Failed to apply bulk status update.",
-        severity: "error",
-      });
-    } finally {
-      setIsUpdating(false);
-    }
-  };
-
-  const stats = useMemo(() => {
-    return {
-      total: requests.length,
-      open: requests.filter((request) => ["submitted", "open", "pending"].includes(request.status)).length,
-      inProgress: requests.filter((request) => request.status === "in_progress").length,
-      completed: requests.filter((request) => request.status === "completed").length,
-      emergency: requests.filter((request) => request.priority === "emergency").length,
-    };
-  }, [requests]);
-
-  const handleMaintenanceKPIClick = (filter) => {
-    if (!filter || filter === "all") {
-      setStatusFilter("All");
-      setPriorityFilter("All");
-      return;
-    }
-    if (filter === "open") {
-      setStatusFilter("Open");
-      setPriorityFilter("All");
-      return;
-    }
-    if (filter === "in_progress") {
-      setStatusFilter("In Progress");
-      setPriorityFilter("All");
-      return;
-    }
-    if (filter === "completed") {
-      setStatusFilter("Completed");
-      setPriorityFilter("All");
-      return;
-    }
-    if (filter === "emergency") {
-      setStatusFilter("All");
-      setPriorityFilter("emergency");
-    }
-  };
 
   const menuActionItems = [
     {
@@ -694,7 +609,7 @@ function MaintenanceList() {
     }
   }, [location.pathname, location.state, navigate]);
   return (
-    <Box>
+    <Box sx={{ maxWidth: 1320, mx: "auto", px: { xs: 2, md: 3 }, pt: 3, pb: 3, color: "text.primary" }}>
       <PageHeader
         title="Maintenance Requests"
         subtitle="Track issues, priorities, and completion status."
@@ -706,11 +621,10 @@ function MaintenanceList() {
             size="small"
             sx={{
               borderColor: "divider",
-              color: "text.secondary",
+              color: "text.primary",
               "&:hover": {
-                borderColor: theme.palette.primary.main,
-                color: theme.palette.primary.main,
-                backgroundColor: "action.hover",
+                borderColor: "text.secondary",
+                bgcolor: "transparent",
               },
             }}
           >
@@ -720,56 +634,54 @@ function MaintenanceList() {
         )}
       />
 
-      <KPIDashboard
-        items={[
-          {
-            label: "Total Requests",
-            value: stats.total,
-            icon: <BuildIcon sx={{ fontSize: 18, color: "text.secondary" }} />,
-            onClick: () => handleMaintenanceKPIClick("all"),
-          },
-          {
-            label: "Open",
-            value: stats.open,
-            icon: <BuildIcon sx={{ fontSize: 18, color: "text.secondary" }} />,
-            onClick: () => handleMaintenanceKPIClick("open"),
-          },
-          {
-            label: "In Progress",
-            value: stats.inProgress,
-            icon: <BuildIcon sx={{ fontSize: 18, color: "text.secondary" }} />,
-            onClick: () => handleMaintenanceKPIClick("in_progress"),
-          },
-          {
-            label: "Completed",
-            value: stats.completed,
-            icon: <BuildIcon sx={{ fontSize: 18, color: "text.secondary" }} />,
-            onClick: () => handleMaintenanceKPIClick("completed"),
-          },
-          {
-            label: "Emergency",
-            value: stats.emergency,
-            icon: <BuildIcon sx={{ fontSize: 18, color: "text.secondary" }} />,
-            onClick: () => handleMaintenanceKPIClick("emergency"),
-          },
-        ]}
-      />
-
-      <Box
-        sx={{
-          display: "flex",
-          gap: 2,
-          mb: 3,
-          flexWrap: "wrap",
-          alignItems: "center",
-        }}
-      >
+      <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 1, mb: 1.5 }}>
+        <FormControl size="small" sx={{ minWidth: 160, ...neutralInputSx }}>
+          <Select
+            value={statusFilter}
+            displayEmpty
+            renderValue={(v) => (v === "All" ? "All Statuses" : v)}
+            onChange={(event) => setStatusFilter(event.target.value)}
+            {...neutralSelectProps}
+          >
+            <MenuItem value="All">All Statuses</MenuItem>
+            <MenuItem value="Open">Open</MenuItem>
+            <MenuItem value="In Progress">In Progress</MenuItem>
+            <MenuItem value="Completed">Completed</MenuItem>
+            <MenuItem value="Cancelled">Cancelled</MenuItem>
+          </Select>
+        </FormControl>
+        <FormControl size="small" sx={{ minWidth: 160, ...neutralInputSx }}>
+          <Select
+            value={priorityFilter}
+            displayEmpty
+            renderValue={(v) => (v === "All" ? "All Priorities" : v)}
+            onChange={(event) => setPriorityFilter(event.target.value)}
+            {...neutralSelectProps}
+          >
+            <MenuItem value="All">All Priorities</MenuItem>
+            <MenuItem value="Emergency">Emergency</MenuItem>
+            <MenuItem value="High">High</MenuItem>
+            <MenuItem value="Medium">Medium</MenuItem>
+            <MenuItem value="Low">Low</MenuItem>
+          </Select>
+        </FormControl>
+        <FormControl size="small" sx={{ minWidth: 160, ...neutralInputSx }}>
+          <Select
+            value={sortValue}
+            onChange={(event) => setSortValue(event.target.value)}
+            {...neutralSelectProps}
+          >
+          <MenuItem value="Newest first">Newest first</MenuItem>
+          <MenuItem value="Oldest first">Oldest first</MenuItem>
+          <MenuItem value="Priority (high to low)">Priority (high → low)</MenuItem>
+        </Select>
+        </FormControl>
         <TextField
           size="small"
+          placeholder="Search requests..."
           value={searchTerm}
           onChange={(event) => setSearchTerm(event.target.value)}
-          placeholder="Search requests..."
-          sx={{ maxWidth: "300px" }}
+          inputProps={{ style: { fontSize: "0.8125rem" } }}
           InputProps={{
             startAdornment: (
               <InputAdornment position="start">
@@ -777,90 +689,9 @@ function MaintenanceList() {
               </InputAdornment>
             ),
           }}
+          sx={{ minWidth: 240, ...neutralInputSx }}
         />
-
-        <Stack direction="row" spacing={1} alignItems="center" sx={{ flexWrap: "wrap" }}>
-          {statusFilterOptions.map((status) => (
-            <Chip
-              key={status}
-              label={status}
-              size="small"
-              onClick={() => setStatusFilter(status)}
-              sx={{
-                cursor: "pointer",
-                borderRadius: "999px",
-                border: "1px solid",
-                borderColor:
-                  statusFilter === status ? "rgba(124,58,237,0.5)" : "divider",
-                color: statusFilter === status ? "primary.main" : "text.secondary",
-                backgroundColor: statusFilter === status ? "rgba(124,58,237,0.22)" : "transparent",
-                "&:hover": {
-                  backgroundColor:
-                    statusFilter === status
-                      ? "rgba(124,58,237,0.25)"
-                      : (theme) => theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
-                },
-              }}
-            />
-          ))}
-        </Stack>
-
-        <Select
-          size="small"
-          value={priorityFilter}
-          onChange={(event) => setPriorityFilter(event.target.value)}
-          displayEmpty
-          sx={{ minWidth: 170 }}
-        >
-          {priorityFilterOptions.map((priority) => (
-            <MenuItem
-              key={priority}
-              value={priority === "All Priorities" ? "All" : priority}
-            >
-              {priority}
-            </MenuItem>
-          ))}
-        </Select>
-
-        <Select
-          size="small"
-          value={sortValue}
-          onChange={(event) => setSortValue(event.target.value)}
-          sx={{ minWidth: 190 }}
-        >
-          {sortOptions.map((option) => (
-            <MenuItem key={option} value={option}>
-              {option}
-            </MenuItem>
-          ))}
-        </Select>
       </Box>
-
-      {role !== "tenant" ? (
-        <BulkActionBar
-          selectedCount={selectedRequestIds.length}
-          actions={[
-            {
-              label: "Mark as In Progress",
-              onClick: () =>
-                applyBulkStatus("in_progress", "Selected requests marked In Progress."),
-              disabled: !selectedRequestIds.length || isUpdating,
-            },
-            {
-              label: "Mark as Completed",
-              onClick: () =>
-                applyBulkStatus("completed", "Selected requests marked Completed."),
-              disabled: !selectedRequestIds.length || isUpdating,
-            },
-            {
-              label: "Mark as Acknowledged",
-              onClick: () =>
-                applyBulkStatus("acknowledged", "Selected requests marked Acknowledged."),
-              disabled: !selectedRequestIds.length || isUpdating,
-            },
-          ]}
-        />
-      ) : null}
 
       {loading ? (
         <Box sx={{ minHeight: "38vh", display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -894,7 +725,10 @@ function MaintenanceList() {
               actionLabel="Add Request"
               onAction={() => navigate("/maintenance/new")}
               actionVariant="contained"
-              actionSx={{ backgroundColor: "#7c3aed" }}
+              actionSx={{
+                backgroundColor: "#111118",
+                "&:hover": { backgroundColor: "#2a2a35" },
+              }}
             />
           ) : (
             <EmptyState
@@ -912,21 +746,9 @@ function MaintenanceList() {
           <Table>
             <TableHead>
               <TableRow>
-                {role !== "tenant" ? (
-                  <TableCell padding="checkbox" sx={tableHeaderCellSx}>
-                    <Checkbox
-                      checked={allFilteredSelected}
-                      indeterminate={
-                        !allFilteredSelected &&
-                        selectedRequestIds.some((id) => filteredRequestIds.includes(id))
-                      }
-                      onChange={(event) => toggleSelectAllFiltered(event.target.checked)}
-                      sx={{ color: "text.secondary" }}
-                    />
-                  </TableCell>
-                ) : null}
                 <TableCell sx={tableHeaderCellSx}>Request</TableCell>
-                <TableCell sx={tableHeaderCellSx}>Property � Unit</TableCell>
+                <TableCell sx={tableHeaderCellSx}>Property</TableCell>
+                <TableCell sx={tableHeaderCellSx}>Unit</TableCell>
                 <TableCell sx={tableHeaderCellSx}>Priority</TableCell>
                 <TableCell sx={tableHeaderCellSx}>Status</TableCell>
                 <TableCell sx={tableHeaderCellSx}>Assigned Vendor</TableCell>
@@ -958,42 +780,26 @@ function MaintenanceList() {
                 return (
                   <TableRow
                     key={request.id}
-                    sx={{
-                      cursor: "pointer",
-                      "&:hover": {
-                        backgroundColor: (theme) =>
-                          theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
-                      },
-                      "& td": {
-                        borderBottom: "1px solid",
-                        borderColor: "divider",
-                        color: "text.primary",
-                        verticalAlign: "top",
-                      },
-                    }}
-                    onClick={() => openDrawer(request)}
-                  >
-                    {role !== "tenant" ? (
-                      <TableCell
-                        padding="checkbox"
-                        onClick={(event) => event.stopPropagation()}
-                      >
-                        <Checkbox
-                          checked={selectedRequestIds.includes(request.id)}
-                          onChange={(event) =>
-                            toggleSelectRequest(request.id, event.target.checked)
-                          }
-                          sx={{ color: "text.secondary" }}
-                        />
-                      </TableCell>
-                    ) : null}
+                      sx={{
+                        cursor: "pointer",
+                        "& td": {
+                          borderBottom: "1px solid",
+                          borderColor: "divider",
+                          fontSize: "0.8125rem",
+                          color: "text.primary",
+                          py: 1.1,
+                          verticalAlign: "middle",
+                        },
+                      }}
+                      onClick={() => openDrawer(request)}
+                    >
                     <TableCell>
-                      <Typography sx={{ color: "text.primary", fontWeight: 700 }}>
+                      <Typography sx={{ color: "text.primary", fontWeight: 600, fontSize: "0.8125rem" }}>
                         {request.title || "Untitled"}
                       </Typography>
                       <Typography
-                        variant="caption"
                         sx={{
+                          fontSize: "0.72rem",
                           mt: 0.4,
                           color: "text.secondary",
                           display: "-webkit-box",
@@ -1006,8 +812,13 @@ function MaintenanceList() {
                       </Typography>
                     </TableCell>
                     <TableCell>
-                      <Typography sx={{ color: "text.primary" }}>
-                        {getPropertyUnit(request)}
+                      <Typography sx={{ fontSize: "0.8125rem", color: "text.primary", fontWeight: 500 }}>
+                        {getPropertyName(request) || "-"}
+                      </Typography>
+                    </TableCell>
+                    <TableCell>
+                      <Typography sx={{ fontSize: "0.8125rem", color: "text.secondary" }}>
+                        {getUnitNumber(request) ? `Unit ${getUnitNumber(request)}` : "-"}
                       </Typography>
                     </TableCell>
                     <TableCell>
@@ -1047,12 +858,12 @@ function MaintenanceList() {
                       </Typography>
                     </TableCell>
                     <TableCell sx={{ display: { xs: "none", md: "table-cell" } }}>
-                      <Typography sx={{ color: "text.primary" }}>
+                      <Typography sx={{ color: "text.primary", fontVariantNumeric: "tabular-nums" }}>
                         {formatCurrency(request.estimated_cost)}
                       </Typography>
                     </TableCell>
                     <TableCell sx={{ display: { xs: "none", md: "table-cell" } }}>
-                      <Typography sx={{ color: "text.primary" }}>
+                      <Typography sx={{ color: "text.primary", fontVariantNumeric: "tabular-nums" }}>
                         {formatCurrency(request.actual_cost)}
                       </Typography>
                     </TableCell>
@@ -1066,34 +877,34 @@ function MaintenanceList() {
                     </TableCell>
                     <TableCell align="right">
                       <Stack direction="row" spacing={0.5} justifyContent="flex-end">
-                        <IconButton
-                          size="small"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            openDrawer(request);
-                          }}
-                          sx={{
-                            color: "text.secondary",
-                            "&:hover": {
-                              color: theme.palette.primary.main,
-                              backgroundColor: "transparent",
-                            },
-                          }}
+                      <IconButton
+                        size="small"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          openDrawer(request);
+                        }}
+                        sx={{
+                          color: "text.disabled",
+                          "&:hover": {
+                            color: "text.primary",
+                            backgroundColor: "transparent",
+                          },
+                        }}
                         >
                           <VisibilityIcon sx={{ fontSize: 16 }} />
                         </IconButton>
                         <IconButton
                           size="small"
-                          component={Link}
-                          to={`/maintenance/${request.id}/edit`}
-                          onClick={(event) => event.stopPropagation()}
-                          sx={{
-                            color: "text.secondary",
-                            "&:hover": {
-                              color: theme.palette.primary.main,
-                              backgroundColor: "transparent",
-                            },
-                          }}
+                        component={Link}
+                        to={`/maintenance/${request.id}/edit`}
+                        onClick={(event) => event.stopPropagation()}
+                        sx={{
+                          color: "text.disabled",
+                          "&:hover": {
+                            color: "text.primary",
+                            backgroundColor: "transparent",
+                          },
+                        }}
                         >
                           <EditIcon sx={{ fontSize: 16 }} />
                         </IconButton>
@@ -1106,9 +917,14 @@ function MaintenanceList() {
                             }}
                             sx={{
                               textTransform: "none",
-                              color: theme.palette.primary.main,
+                              color: "text.secondary",
                               minWidth: "auto",
                               px: 1,
+                              fontSize: "0.75rem",
+                              "&:hover": {
+                                color: "text.primary",
+                                bgcolor: "transparent",
+                              },
                             }}
                           >
                             Assign Vendor
@@ -1122,9 +938,9 @@ function MaintenanceList() {
                               openStatusMenu(event, request);
                             }}
                             sx={{
-                              color: "text.secondary",
+                              color: "text.disabled",
                               "&:hover": {
-                                color: theme.palette.text.primary,
+                                color: "text.primary",
                                 backgroundColor: "transparent",
                               },
                             }}
@@ -1140,9 +956,9 @@ function MaintenanceList() {
                               handleDelete(request.id);
                             }}
                             sx={{
-                              color: "text.secondary",
+                              color: "text.disabled",
                               "&:hover": {
-                                color: theme.palette.error.main,
+                                color: "error.main",
                                 backgroundColor: "transparent",
                               },
                             }}
@@ -1250,10 +1066,11 @@ function MaintenanceList() {
                 {selectedRequest.description || "No description provided."}
               </Typography>
               <Typography variant="caption" sx={{ color: "text.secondary", display: "block", mb: 0.8 }}>
-                Property � Unit
+                Property
               </Typography>
               <Typography sx={{ mb: 2.2, color: "text.primary" }}>
-                {getPropertyUnit(selectedRequest)}
+                {getPropertyName(selectedRequest)}
+                {getUnitNumber(selectedRequest) ? ` \u00B7 Unit ${getUnitNumber(selectedRequest)}` : ""}
               </Typography>
               <Typography variant="caption" sx={{ color: "text.secondary", display: "block", mb: 0.8 }}>
                 Submitted by
@@ -1270,16 +1087,16 @@ function MaintenanceList() {
               <Typography variant="caption" sx={{ color: "text.secondary", display: "block", mb: 0.8 }}>
                 Date Completed
               </Typography>
-            <Typography sx={{ color: "text.primary" }}>
-              {selectedRequest.status === "completed"
-                ? formatDate(
-                    selectedRequest.completed_date ||
-                      selectedRequest.updated_at ||
-                      selectedRequest.created_at
-                  )
-                : "Pending"}
-            </Typography>
-          </Box>
+                <Typography sx={{ color: "text.primary" }}>
+                  {selectedRequest.status === "completed"
+                  ? formatDate(
+                      selectedRequest.completed_date ||
+                        selectedRequest.updated_at ||
+                        selectedRequest.created_at
+                    )
+                    : "Pending"}
+                </Typography>
+            </Box>
 
           <Divider />
           <Box sx={{ p: 3, borderTop: "1px solid", borderColor: "divider" }}>
@@ -1291,6 +1108,11 @@ function MaintenanceList() {
                   variant="contained"
                   onClick={openAssignWorkOrderDialog}
                   startIcon={<AddRoundedIcon sx={{ fontSize: 16 }} />}
+                  sx={{
+                    bgcolor: "#111118",
+                    textTransform: "none",
+                    "&:hover": { bgcolor: "#2a2a35" },
+                  }}
                 >
                   + Assign Vendor
                 </Button>
@@ -1361,9 +1183,9 @@ function MaintenanceList() {
                   <Typography sx={{ color: "text.secondary", fontSize: 12 }}>
                     Scheduled: {formatDate(order.scheduled_date)}
                   </Typography>
-                  <Typography sx={{ color: "text.secondary", fontSize: 12 }}>
-                    Estimated cost: {order.estimated_cost ? `$${order.estimated_cost}` : "�"}
-                  </Typography>
+                    <Typography sx={{ color: "text.secondary", fontSize: 12 }}>
+                      Estimated cost: {order.estimated_cost ? `$${order.estimated_cost}` : "-"}
+                    </Typography>
                 </Paper>
               );
             })}
@@ -1407,10 +1229,10 @@ function MaintenanceList() {
                           width: 12,
                           height: 12,
                           borderRadius: "50%",
-                          backgroundColor: completed ? "#8b5cf6" : "divider",
+                          backgroundColor: completed ? "#111118" : "divider",
                           border: "2px solid",
                           borderColor: "divider",
-                          boxShadow: completed ? "0 0 0 2px rgba(139,92,246,0.2)" : "none",
+                          boxShadow: completed ? "0 0 0 2px rgba(17,17,24,0.15)" : "none",
                         }}
                       />
                       <Box sx={{ minWidth: 0 }}>
@@ -1421,7 +1243,7 @@ function MaintenanceList() {
                         </Typography>
                         {entry.date ? (
                           <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                            {formatDate(entry.date)} � {formatRelativeDate(entry.date)}
+                            {formatDate(entry.date)} \u00B7 {formatRelativeDate(entry.date)}
                           </Typography>
                         ) : (
                           <Typography variant="caption" sx={{ color: "text.disabled" }}>
@@ -1534,13 +1356,14 @@ function MaintenanceList() {
                         updateRequestStatus(selectedRequest, "submitted", "Request updated")
                       }
                       disabled={isUpdating}
-                      sx={{
-                        borderColor: theme.palette.primary.main,
-                        color: theme.palette.primary.main,
-                      }}
-                    >
-                      Reopen
-                    </Button>
+                        sx={{
+                          borderColor: "divider",
+                          color: "text.primary",
+                          textTransform: "none",
+                        }}
+                      >
+                        Reopen
+                      </Button>
                   );
                 }
                 return null;
@@ -1550,7 +1373,20 @@ function MaintenanceList() {
         ) : null}
       </Drawer>
 
-      <Dialog open={assignDialogOpen} onClose={closeAssignWorkOrderDialog} maxWidth="sm" fullWidth>
+      <Dialog
+        open={assignDialogOpen}
+        onClose={closeAssignWorkOrderDialog}
+        maxWidth="sm"
+        fullWidth
+        PaperProps={{
+          sx: {
+            backgroundColor: "background.paper",
+            border: "1px solid",
+            borderColor: "divider",
+            borderRadius: 3,
+          },
+        }}
+      >
         <DialogTitle>Assign Vendor</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
@@ -1558,6 +1394,7 @@ function MaintenanceList() {
               select
               fullWidth
               label="Vendor"
+              sx={neutralInputSx}
               value={assignWorkOrderForm.vendor_id}
               onChange={(event) => setAssignWorkOrderForm((previous) => ({ ...previous, vendor_id: event.target.value }))}
             >
@@ -1572,6 +1409,7 @@ function MaintenanceList() {
               fullWidth
               type="date"
               label="Scheduled Date"
+              sx={neutralInputSx}
               value={assignWorkOrderForm.scheduled_date}
               onChange={(event) => setAssignWorkOrderForm((previous) => ({ ...previous, scheduled_date: event.target.value }))}
               InputLabelProps={{ shrink: true }}
@@ -1580,6 +1418,7 @@ function MaintenanceList() {
               fullWidth
               type="number"
               label="Estimated Cost"
+              sx={neutralInputSx}
               value={assignWorkOrderForm.estimated_cost}
               onChange={(event) => setAssignWorkOrderForm((previous) => ({ ...previous, estimated_cost: event.target.value }))}
               inputProps={{ min: 0, step: 0.01 }}
@@ -1588,7 +1427,12 @@ function MaintenanceList() {
         </DialogContent>
         <DialogActions>
           <Button onClick={closeAssignWorkOrderDialog}>Cancel</Button>
-          <Button onClick={handleAssignWorkOrder} variant="contained" disabled={assigningWorkOrder}>
+          <Button
+            onClick={handleAssignWorkOrder}
+            variant="contained"
+            disabled={assigningWorkOrder}
+            sx={{ bgcolor: "#111118", textTransform: "none", "&:hover": { bgcolor: "#2a2a35" } }}
+          >
             Assign
           </Button>
         </DialogActions>
@@ -1613,3 +1457,5 @@ function MaintenanceList() {
 }
 
 export default MaintenanceList;
+
+
