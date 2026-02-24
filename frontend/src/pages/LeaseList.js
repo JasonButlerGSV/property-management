@@ -1,4 +1,3 @@
-import AutorenewRoundedIcon from "@mui/icons-material/AutorenewRounded";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import CompareArrowsIcon from "@mui/icons-material/CompareArrows";
@@ -70,7 +69,6 @@ import {
 } from "../services/api";
 import api from "../services/api";
 import BulkActionBar from "../components/BulkActionBar";
-import KPIDashboard from "../components/KPIDashboard";
 import PageHeader from "../components/PageHeader";
 
 const ACCENT = "#7C5CFC";
@@ -358,7 +356,6 @@ function LeaseList() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [propertyFilter, setPropertyFilter] = useState("all");
   const [sortOption, setSortOption] = useState("newest");
-  const [showExpiringOnly, setShowExpiringOnly] = useState(false);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedId, setSelectedId] = useState(null);
@@ -492,13 +489,6 @@ function LeaseList() {
       result = result.filter((lease) => lease._propertyName === propertyFilter);
     }
 
-    if (showExpiringOnly) {
-      result = result.filter((lease) => {
-        const days = parseDaysUntil(lease.end_date);
-        return lease._status === "active" && Number.isFinite(days) && days <= 30;
-      });
-    }
-
     if (q) {
       result = result.filter((lease) => {
         const propertyText = `${lease._propertyName || ""}`.toLowerCase();
@@ -529,7 +519,7 @@ function LeaseList() {
     }
 
     return result;
-  }, [enriched, statusFilter, propertyFilter, showExpiringOnly, search, sortOption]);
+  }, [enriched, statusFilter, propertyFilter, search, sortOption]);
 
   const filteredLeaseIds = filtered.map((lease) => lease.id);
   const allFilteredSelected =
@@ -575,55 +565,6 @@ function LeaseList() {
       setActionLoading("");
     }
   };
-
-  const statCards = useMemo(() => {
-    const total = enriched.length;
-    const active = enriched.filter((lease) => lease._status === "active").length;
-    const expiring60 = enriched.filter((lease) => lease._expiring60).length;
-    const pending = enriched.filter((lease) => ["pending_signature", "draft"].includes(lease._status)).length;
-    const expired = enriched.filter((lease) => lease._status === "expired").length;
-    const monthlyRevenue = enriched
-      .filter((lease) => lease._status === "active")
-      .reduce((sum, lease) => sum + Number(lease.monthly_rent || 0), 0);
-
-    return [
-      { label: "Total Leases", value: total, icon: DescriptionRoundedIcon, filter: "all" },
-      { label: "Active", value: active, icon: CheckCircleIcon, color: "#4caf50", filter: "active" },
-      { label: "Expiring in 60 Days", value: expiring60, icon: WarningAmberRoundedIcon, color: "#ff9800", filter: "expiring60" },
-      { label: "Pending Signature", value: pending, icon: SearchIcon, color: "#ff9800", filter: "pending" },
-      { label: "Monthly Revenue", value: formatCurrency(monthlyRevenue), icon: AutorenewRoundedIcon, color: "#4caf50", filter: null },
-    ];
-  }, [enriched]);
-
-  const handleLeaseKPIClick = (filter) => {
-    if (!filter || filter === "all") {
-      setStatusFilter("all");
-      setShowExpiringOnly(false);
-      return;
-    }
-    if (filter === "active") {
-      setStatusFilter("active");
-      setShowExpiringOnly(false);
-      return;
-    }
-    if (filter === "pending") {
-      setStatusFilter("pending");
-      setShowExpiringOnly(false);
-      return;
-    }
-    if (filter === "expiring60") {
-      setStatusFilter("expiring60");
-      setShowExpiringOnly(false);
-      return;
-    }
-  };
-
-  const expiringCount = useMemo(() => {
-    return enriched.filter((lease) => {
-      const days = parseDaysUntil(lease.end_date);
-      return lease._status === "active" && Number.isFinite(days) && days <= 30 && days >= 0;
-    }).length;
-  }, [enriched]);
 
   const selectedLease = useMemo(() => {
     return enriched.find((lease) => lease.id === selectedId) || null;
@@ -1204,52 +1145,6 @@ function LeaseList() {
             {error}
           </Alert>
         ) : null}
-
-        <KPIDashboard
-          items={statCards.map((item) => ({
-            label: item.label,
-            value: item.value,
-            icon: item.icon,
-            color: item.color,
-            onClick: item.filter ? () => handleLeaseKPIClick(item.filter) : null,
-          }))}
-        />
-
-        {expiringCount > 0 && (
-          <Box
-            sx={{
-              mt: 3,
-              borderRadius: 2,
-              border: "1px solid",
-              borderColor: "warning.main",
-              backgroundColor: "rgba(251,191,36,0.08)",
-              color: "warning.main",
-              p: 2,
-              display: "flex",
-              alignItems: "center",
-              gap: 2,
-              justifyContent: "space-between",
-              flexWrap: "wrap",
-            }}
-          >
-            <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-              <WarningAmberRoundedIcon sx={{ color: "warning.main" }} />
-              <Typography variant="body2" sx={{ color: "warning.main" }}>
-                {expiringCount} lease(s) expiring within 30 days. Review and renew to avoid vacancies.
-              </Typography>
-            </Box>
-            <Button
-              size="small"
-              variant="outlined"
-              sx={{ borderColor: "warning.main", color: "warning.main" }}
-                onClick={() => {
-                  setShowExpiringOnly((value) => !value);
-                }}
-              >
-              View Expiring
-            </Button>
-          </Box>
-        )}
 
         <Paper
           sx={{ mt: 3, border: "1px solid", borderColor: "divider", p: 2, backgroundColor: "background.paper" }}
