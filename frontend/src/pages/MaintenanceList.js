@@ -9,7 +9,6 @@ import {
   DialogContent,
   DialogTitle,
   Divider,
-  Chip,
   CircularProgress,
   Drawer,
   IconButton,
@@ -44,6 +43,7 @@ import {
   extractList,
   getMaintenanceRequests,
   getTenants,
+  getProperties,
   getVendors,
   getWorkOrders,
   patchMaintenanceRequest,
@@ -52,45 +52,67 @@ import { useUser } from "../services/userContext";
 import PageHeader from "../components/PageHeader";
 import EmptyState from "../components/EmptyState";
 
-const priorityChipStyles = {
+const PRIORITY_CONFIG = {
   emergency: {
-    backgroundColor: "rgba(248,113,113,0.14)",
-    color: "#fca5a5",
+    color: "#DC2626",
+    bar: 3,
+    bold: true,
+    redText: true,
+    bgTint: "#FEFBFB",
   },
   high: {
-    backgroundColor: "rgba(251,191,36,0.13)",
-    color: "#fcd34d",
+    color: "#EA580C",
+    bar: 3,
+    bold: true,
+    redText: false,
+    bgTint: "transparent",
   },
   medium: {
-    backgroundColor: "rgba(196,181,253,0.14)",
-    color: "#c4b5fd",
+    color: "#CA8A04",
+    bar: 2,
+    bold: false,
+    redText: false,
+    bgTint: "transparent",
   },
   low: {
-    backgroundColor: "rgba(148,163,184,0.14)",
-    color: "#9ca3af",
+    color: "#6B7280",
+    bar: 0,
+    bold: false,
+    redText: false,
+    bgTint: "transparent",
   },
 };
 
-const statusChipStyles = {
+const STATUS_CONFIG = {
   submitted: {
-    backgroundColor: "rgba(125,211,252,0.12)",
-    color: "#bae6fd",
+    label: "Open",
+    color: "#2563EB",
+    bg: "rgba(37,99,235,0.08)",
   },
   open: {
-    backgroundColor: "rgba(125,211,252,0.12)",
-    color: "#bae6fd",
+    label: "Open",
+    color: "#2563EB",
+    bg: "rgba(37,99,235,0.08)",
+  },
+  pending: {
+    label: "Open",
+    color: "#2563EB",
+    bg: "rgba(37,99,235,0.08)",
   },
   in_progress: {
-    backgroundColor: "rgba(196,181,253,0.14)",
-    color: "#c4b5fd",
+    label: "In Progress",
+    color: "#EA580C",
+    bg: "rgba(234,88,12,0.08)",
   },
   completed: {
-    backgroundColor: "rgba(148,163,184,0.14)",
-    color: "#cbd5e1",
+    label: "Completed",
+    color: "#16A34A",
+    bg: "rgba(22,163,74,0.08)",
   },
   cancelled: {
-    backgroundColor: "rgba(148,163,184,0.12)",
-    color: "#9ca3af",
+    label: "Cancelled",
+    color: "#6B7280",
+    bg: "rgba(107,114,128,0.08)",
   },
 };
 
@@ -123,13 +145,6 @@ const formatDate = (value) => {
     day: "numeric",
     year: "numeric",
   }).format(parsed);
-};
-
-const formatCurrency = (value) => {
-  if (value === null || value === undefined || value === "") return "-";
-  const amount = Number(value);
-  if (!Number.isFinite(amount)) return "-";
-  return `$${amount.toFixed(2)}`;
 };
 
 const formatRelativeDate = (value) => {
@@ -182,9 +197,6 @@ const getUnitNumber = (request) => {
     ""
   );
 };
-
-const getStatusLabel = (status = "") =>
-  status === "submitted" ? "Open" : toTitle(status);
 
 const getLatestWorkOrderFromRequest = (request) => {
   const orders = Array.isArray(request?.work_orders) ? request.work_orders : [];
@@ -268,7 +280,9 @@ function MaintenanceList() {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [priorityFilter, setPriorityFilter] = useState("All");
-  const [sortValue, setSortValue] = useState("Newest first");
+  const [propertyFilter, setPropertyFilter] = useState("");
+  const [properties, setProperties] = useState([]);
+  const [sortValue, setSortValue] = useState("Priority (high to low)");
   const [snackbar, setSnackbar] = useState({ open: false, message: "", severity: "success" });
   const [selectedRequest, setSelectedRequest] = useState(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -327,6 +341,15 @@ function MaintenanceList() {
       });
     }
   }, [role]);
+
+  const loadProperties = useCallback(async () => {
+    try {
+      const propertiesRes = await getProperties();
+      setProperties(parseList(propertiesRes.data || []));
+    } catch {
+      setProperties([]);
+    }
+  }, []);
 
   const loadWorkOrdersForRequest = useCallback(async (requestId) => {
     if (!requestId || role === "tenant") {
@@ -431,11 +454,11 @@ function MaintenanceList() {
   const loadAndSetRequests = useCallback(async () => {
     const data = await loadRequests();
     if (role !== "tenant") {
-      await loadVendors();
+      await Promise.all([loadVendors(), loadProperties()]);
     }
     setRequests(data);
     return data;
-  }, [loadRequests, loadVendors, role]);
+  }, [loadProperties, loadRequests, loadVendors, role]);
 
   const handleDelete = async (requestId) => {
     try {
@@ -495,6 +518,21 @@ function MaintenanceList() {
   const filteredRequests = useMemo(() => {
     const search = searchTerm.toLowerCase();
     const list = requests.filter((request) => {
+      if (propertyFilter) {
+        const reqPropertyId = String(
+          request?.unit_detail?.property ||
+            request?.unit_detail?.property_id ||
+            request?.property ||
+            request?.property_id ||
+            ""
+        );
+        const reqPropertyName = getPropertyName(request);
+        const matchingProp = properties.find((property) => String(property.id) === propertyFilter);
+        if (reqPropertyId !== propertyFilter && reqPropertyName !== matchingProp?.name) {
+          return false;
+        }
+      }
+
       if (statusFilter !== "All") {
         if (statusFilter === "Open") {
           const isOpenStatus = ["submitted", "open", "pending"].includes(request.status);
@@ -537,7 +575,7 @@ function MaintenanceList() {
       }
       return right - left;
     });
-  }, [requests, searchTerm, statusFilter, priorityFilter, sortValue]);
+  }, [propertyFilter, properties, requests, searchTerm, statusFilter, priorityFilter, sortValue]);
 
   const menuActionItems = [
     {
@@ -635,6 +673,24 @@ function MaintenanceList() {
       />
 
       <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 1, mb: 1.5 }}>
+        <FormControl size="small" sx={{ minWidth: 200, ...neutralInputSx }}>
+          <Select
+            value={propertyFilter}
+            displayEmpty
+            renderValue={(v) =>
+              v ? properties.find((p) => String(p.id) === v)?.name || v : "All Properties"
+            }
+            onChange={(event) => setPropertyFilter(event.target.value)}
+            {...neutralSelectProps}
+          >
+            <MenuItem value="">All Properties</MenuItem>
+            {properties.map((p) => (
+              <MenuItem key={p.id} value={String(p.id)}>
+                {p.name}
+              </MenuItem>
+            ))}
+          </Select>
+        </FormControl>
         <FormControl size="small" sx={{ minWidth: 160, ...neutralInputSx }}>
           <Select
             value={statusFilter}
@@ -671,10 +727,10 @@ function MaintenanceList() {
             onChange={(event) => setSortValue(event.target.value)}
             {...neutralSelectProps}
           >
-          <MenuItem value="Newest first">Newest first</MenuItem>
-          <MenuItem value="Oldest first">Oldest first</MenuItem>
-          <MenuItem value="Priority (high to low)">Priority (high → low)</MenuItem>
-        </Select>
+            <MenuItem value="Newest first">Newest first</MenuItem>
+            <MenuItem value="Oldest first">Oldest first</MenuItem>
+            <MenuItem value="Priority (high to low)">Priority (high to low)</MenuItem>
+          </Select>
         </FormControl>
         <TextField
           size="small"
@@ -743,45 +799,31 @@ function MaintenanceList() {
 
       {!loading && !error && filteredRequests.length > 0 ? (
         <TableContainer component={Paper} sx={{ borderRadius: "12px", overflowX: "auto", border: "1px solid", borderColor: "divider", bgcolor: "background.paper" }}>
-          <Table>
-            <TableHead>
-              <TableRow>
-                <TableCell sx={tableHeaderCellSx}>Request</TableCell>
-                <TableCell sx={tableHeaderCellSx}>Property</TableCell>
-                <TableCell sx={tableHeaderCellSx}>Unit</TableCell>
-                <TableCell sx={tableHeaderCellSx}>Priority</TableCell>
-                <TableCell sx={tableHeaderCellSx}>Status</TableCell>
-                <TableCell sx={tableHeaderCellSx}>Assigned Vendor</TableCell>
-                <TableCell sx={tableHeaderCellSx}>Work Order</TableCell>
-                <TableCell sx={{ ...tableHeaderCellSx, display: { xs: "none", md: "table-cell" } }}>
-                  Est. Cost
-                </TableCell>
-                <TableCell sx={{ ...tableHeaderCellSx, display: { xs: "none", md: "table-cell" } }}>
-                  Actual Cost
-                </TableCell>
-                <TableCell sx={tableHeaderCellSx}>Submitted</TableCell>
-                <TableCell align="right" sx={tableHeaderCellSx}>Actions</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {filteredRequests.map((request) => {
-                const statusLabel = getStatusLabel(request.status);
-                const priorityStyles =
-                  priorityChipStyles[request.priority] || {
-                    backgroundColor: "rgba(148,163,184,0.16)",
-                    color: "#9ca3af",
-                  };
-                const statusStyles =
-                  statusChipStyles[request.status] || {
-                    backgroundColor: "rgba(148,163,184,0.16)",
-                    color: "#9ca3af",
-                  };
+            <Table>
+              <TableHead>
+                <TableRow>
+                  <TableCell sx={tableHeaderCellSx}>Request</TableCell>
+                  <TableCell sx={tableHeaderCellSx}>Property</TableCell>
+                  <TableCell sx={tableHeaderCellSx}>Unit</TableCell>
+                  <TableCell sx={tableHeaderCellSx}>Submitted By</TableCell>
+                  <TableCell sx={tableHeaderCellSx}>Status</TableCell>
+                  <TableCell sx={tableHeaderCellSx}>Assigned Vendor</TableCell>
+                  <TableCell sx={tableHeaderCellSx}>Work Order</TableCell>
+                  <TableCell sx={tableHeaderCellSx}>Submitted</TableCell>
+                  <TableCell align="right" sx={tableHeaderCellSx}>Actions</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {filteredRequests.map((request) => {
+                  const pConfig = PRIORITY_CONFIG[request.priority] || PRIORITY_CONFIG.low;
 
-                return (
-                  <TableRow
-                    key={request.id}
+                  return (
+                    <TableRow
+                      key={request.id}
                       sx={{
                         cursor: "pointer",
+                        borderLeft: pConfig.bar > 0 ? `${pConfig.bar}px solid ${pConfig.color}` : "none",
+                        backgroundColor: pConfig.bgTint,
                         "& td": {
                           borderBottom: "1px solid",
                           borderColor: "divider",
@@ -790,11 +832,21 @@ function MaintenanceList() {
                           py: 1.1,
                           verticalAlign: "middle",
                         },
+                        "&:hover": {
+                          backgroundColor: (t) =>
+                            t.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
+                        },
                       }}
                       onClick={() => openDrawer(request)}
                     >
                     <TableCell>
-                      <Typography sx={{ color: "text.primary", fontWeight: 600, fontSize: "0.8125rem" }}>
+                      <Typography
+                        sx={{
+                          fontSize: "0.8125rem",
+                          fontWeight: pConfig.bold ? 700 : 500,
+                          color: pConfig.redText ? pConfig.color : "text.primary",
+                        }}
+                      >
                         {request.title || "Untitled"}
                       </Typography>
                       <Typography
@@ -821,32 +873,49 @@ function MaintenanceList() {
                         {getUnitNumber(request) ? `Unit ${getUnitNumber(request)}` : "-"}
                       </Typography>
                     </TableCell>
-                    <TableCell>
-                      <Chip
-                        size="small"
-                        label={toTitle(request.priority)}
-                        sx={{
-                          ...priorityStyles,
-                          textTransform: "capitalize",
-                          fontWeight: 500,
-                          fontSize: "11px",
-                          height: 22,
-                        }}
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <Chip
-                        size="small"
-                        label={statusLabel}
-                        sx={{
-                          ...statusStyles,
-                          textTransform: "capitalize",
-                          fontWeight: 500,
-                          fontSize: "11px",
-                          height: 22,
-                        }}
-                      />
-                    </TableCell>
+                  <TableCell>
+                    <Typography sx={{ fontSize: "0.8125rem", color: "text.primary" }}>
+                      {getTenantName(request)}
+                    </Typography>
+                  </TableCell>
+                  <TableCell>
+                    {(() => {
+                      const resolvedStatusConfig = STATUS_CONFIG[request.status] || STATUS_CONFIG.submitted;
+                      return (
+                        <Box
+                          sx={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 0.75,
+                            px: 1,
+                            py: 0.3,
+                            borderRadius: 1,
+                            backgroundColor: resolvedStatusConfig.bg,
+                            border: `1px solid ${resolvedStatusConfig.color}18`,
+                          }}
+                        >
+                          <Box
+                            sx={{
+                              width: 6,
+                              height: 6,
+                              borderRadius: "50%",
+                              backgroundColor: resolvedStatusConfig.color,
+                              flexShrink: 0,
+                            }}
+                          />
+                          <Typography
+                            sx={{
+                              fontSize: "0.72rem",
+                              fontWeight: 600,
+                              color: resolvedStatusConfig.color,
+                            }}
+                          >
+                            {resolvedStatusConfig.label}
+                          </Typography>
+                        </Box>
+                      );
+                    })()}
+                  </TableCell>
                     <TableCell>
                       <Typography sx={{ color: "text.primary" }}>
                         {getAssignedVendorName(request)}
@@ -855,16 +924,6 @@ function MaintenanceList() {
                     <TableCell>
                       <Typography sx={{ color: "text.primary" }}>
                         {getRequestWorkOrderStatus(request)}
-                      </Typography>
-                    </TableCell>
-                    <TableCell sx={{ display: { xs: "none", md: "table-cell" } }}>
-                      <Typography sx={{ color: "text.primary", fontVariantNumeric: "tabular-nums" }}>
-                        {formatCurrency(request.estimated_cost)}
-                      </Typography>
-                    </TableCell>
-                    <TableCell sx={{ display: { xs: "none", md: "table-cell" } }}>
-                      <Typography sx={{ color: "text.primary", fontVariantNumeric: "tabular-nums" }}>
-                        {formatCurrency(request.actual_cost)}
                       </Typography>
                     </TableCell>
                     <TableCell>
@@ -908,28 +967,6 @@ function MaintenanceList() {
                         >
                           <EditIcon sx={{ fontSize: 16 }} />
                         </IconButton>
-                        {role !== "tenant" ? (
-                          <Button
-                            size="small"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              openAssignWorkOrderDialog(request);
-                            }}
-                            sx={{
-                              textTransform: "none",
-                              color: "text.secondary",
-                              minWidth: "auto",
-                              px: 1,
-                              fontSize: "0.75rem",
-                              "&:hover": {
-                                color: "text.primary",
-                                bgcolor: "transparent",
-                              },
-                            }}
-                          >
-                            Assign Vendor
-                          </Button>
-                        ) : null}
                         {role !== "tenant" ? (
                           <IconButton
                             size="small"
@@ -983,6 +1020,16 @@ function MaintenanceList() {
         anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
         transformOrigin={{ vertical: "top", horizontal: "right" }}
       >
+        {role !== "tenant" ? (
+          <MenuItem
+            onClick={() => {
+              if (menuRequest) openAssignWorkOrderDialog(menuRequest);
+              closeStatusMenu();
+            }}
+          >
+            Assign Vendor
+          </MenuItem>
+        ) : null}
         {menuActionItems.map((item) => (
           <MenuItem
             key={item.label}
@@ -1032,26 +1079,64 @@ function MaintenanceList() {
                 {selectedRequest.title || "Maintenance Request"}
               </Typography>
               <Stack direction="row" spacing={1} sx={{ mt: 1, flexWrap: "wrap" }}>
-                <Chip
-                  label={toTitle(selectedRequest.priority || "low")}
-                  size="small"
-                  sx={{
-                    ...priorityChipStyles[selectedRequest.priority],
-                    textTransform: "capitalize",
-                    fontSize: "12px",
-                    fontWeight: 500,
-                  }}
-                />
-                <Chip
-                  label={getStatusLabel(selectedRequest.status)}
-                  size="small"
-                  sx={{
-                    ...statusChipStyles[selectedRequest.status],
-                    textTransform: "capitalize",
-                    fontSize: "12px",
-                    fontWeight: 500,
-                  }}
-                />
+                {(() => {
+                  const pConfig = PRIORITY_CONFIG[selectedRequest.priority] || PRIORITY_CONFIG.low;
+                  return (
+                    <Box
+                      sx={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 0.5,
+                        px: 0.8,
+                        py: 0.2,
+                        borderRadius: 0.5,
+                        border: `1px solid ${pConfig.color}30`,
+                      }}
+                    >
+                      <Box
+                        sx={{
+                          width: 6,
+                          height: 6,
+                          borderRadius: "50%",
+                          bgcolor: pConfig.color,
+                        }}
+                      />
+                      <Typography sx={{ fontSize: "0.72rem", fontWeight: 600, color: pConfig.color }}>
+                        {toTitle(selectedRequest.priority || "low")}
+                      </Typography>
+                    </Box>
+                  );
+                })()}
+                {(() => {
+                  const sConfig = STATUS_CONFIG[selectedRequest.status] || STATUS_CONFIG.submitted;
+                  return (
+                    <Box
+                      sx={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 0.75,
+                        px: 1,
+                        py: 0.3,
+                        borderRadius: 1,
+                        backgroundColor: sConfig.bg,
+                        border: `1px solid ${sConfig.color}18`,
+                      }}
+                    >
+                      <Box
+                        sx={{
+                          width: 6,
+                          height: 6,
+                          borderRadius: "50%",
+                          backgroundColor: sConfig.color,
+                          flexShrink: 0,
+                        }}
+                      />
+                      <Typography sx={{ fontSize: "0.72rem", fontWeight: 600, color: sConfig.color }}>
+                        {sConfig.label}
+                      </Typography>
+                    </Box>
+                  );
+                })()}
               </Stack>
               <Typography variant="caption" sx={{ mt: 1.2, display: "block", color: "text.secondary" }}>
                 Submitted {formatDate(selectedRequest.created_at)}
@@ -1126,16 +1211,8 @@ function MaintenanceList() {
             ) : null}
 
             {requestWorkOrders.map((order) => {
-              const priorityStyles =
-                priorityChipStyles[order.priority] || {
-                  backgroundColor: "rgba(148,163,184,0.16)",
-                  color: "#9ca3af",
-                };
-              const statusStyles =
-                statusChipStyles[order.status] || {
-                  backgroundColor: "rgba(148,163,184,0.16)",
-                  color: "#9ca3af",
-                };
+              const pConfig = PRIORITY_CONFIG[order.priority] || PRIORITY_CONFIG.low;
+              const sConfig = STATUS_CONFIG[order.status] || STATUS_CONFIG.submitted;
 
               return (
                 <Paper
@@ -1151,28 +1228,47 @@ function MaintenanceList() {
                 >
                   <Stack direction="row" spacing={1} sx={{ mb: 0.8, alignItems: "center", flexWrap: "wrap" }}>
                     <Typography sx={{ color: "text.primary", fontWeight: 700 }}>{order.title || "Work Order"}</Typography>
-                    <Chip
-                      size="small"
-                      label={(order.priority || "low").toUpperCase()}
+                    <Box
                       sx={{
-                        ...priorityStyles,
-                        textTransform: "capitalize",
-                        fontWeight: 500,
-                        fontSize: "11px",
-                        height: 22,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 0.5,
+                        px: 0.7,
+                        py: 0.2,
+                        borderRadius: 0.5,
+                        border: `1px solid ${pConfig.color}30`,
                       }}
-                    />
-                    <Chip
-                      size="small"
-                      label={order.status || "Unknown"}
+                    >
+                      <Box sx={{ width: 6, height: 6, borderRadius: "50%", backgroundColor: pConfig.color, flexShrink: 0 }} />
+                      <Typography sx={{ fontSize: "0.72rem", fontWeight: 600, color: pConfig.color }}>
+                        {toTitle(order.priority || "low")}
+                      </Typography>
+                    </Box>
+                    <Box
                       sx={{
-                        ...statusStyles,
-                        textTransform: "capitalize",
-                        fontWeight: 500,
-                        fontSize: "11px",
-                        height: 22,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 0.5,
+                        px: 0.7,
+                        py: 0.2,
+                        borderRadius: 0.5,
+                        backgroundColor: sConfig.bg,
+                        border: `1px solid ${sConfig.color}18`,
                       }}
-                    />
+                    >
+                      <Box
+                        sx={{
+                          width: 6,
+                          height: 6,
+                          borderRadius: "50%",
+                          backgroundColor: sConfig.color,
+                          flexShrink: 0,
+                        }}
+                      />
+                      <Typography sx={{ fontSize: "0.72rem", fontWeight: 600, color: sConfig.color }}>
+                        {sConfig.label}
+                      </Typography>
+                    </Box>
                   </Stack>
                   <Typography sx={{ color: "text.primary", fontSize: 13 }}>
                     {order.description || "No description provided."}

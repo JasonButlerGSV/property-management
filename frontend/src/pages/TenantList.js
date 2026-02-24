@@ -529,15 +529,6 @@ export default function TenantList() {
     return mappedUnit?.unit_number ? String(mappedUnit.unit_number) : "";
   };
 
-  const getLeasePropertyUnitLabel = (lease) => {
-    const propertyName = getLeasePropertyName(lease);
-    const unitNumber = getLeaseUnitNumber(lease);
-    if (propertyName && unitNumber) return `${propertyName} Unit ${unitNumber}`;
-    if (propertyName) return propertyName;
-    if (unitNumber) return `Unit ${unitNumber}`;
-    return "";
-  };
-
   const filteredTenants = useMemo(() => {
     const q = search.trim().toLowerCase();
     return tenants.filter((tenant) => {
@@ -777,10 +768,11 @@ export default function TenantList() {
             <TableHead>
               <TableRow>
                 <TableCell sx={headerCellSx}>NAME</TableCell>
-                <TableCell sx={headerCellSx}>PROPERTY · UNIT</TableCell>
+                <TableCell sx={headerCellSx}>PROPERTY</TableCell>
+                <TableCell sx={headerCellSx}>UNIT</TableCell>
                 <TableCell sx={headerCellSx}>PHONE</TableCell>
                 <TableCell sx={headerCellSx}>LEASE STATUS</TableCell>
-                <TableCell align="right" sx={headerCellSx}>
+                <TableCell align="center" sx={headerCellSx}>
                   ACTIONS
                 </TableCell>
               </TableRow>
@@ -790,7 +782,8 @@ export default function TenantList() {
                 const lease = tenant.lease_detail || getTenantLease(tenant.id);
                 const isActiveLease =
                   Boolean(tenant.lease_detail || tenant.active_lease || lease?.is_active || lease?.status === "active");
-                const propertyUnit = getLeasePropertyUnitLabel(lease);
+                const propertyName = getLeasePropertyName(lease);
+                const unitNumber = getLeaseUnitNumber(lease);
                 const initials = getInitials(tenant);
 
                 return (
@@ -801,8 +794,9 @@ export default function TenantList() {
                       "& td": {
                         borderBottom: "1px solid",
                         borderColor: "divider",
-                        fontSize: 13,
+                        fontSize: "0.8125rem",
                         color: "text.primary",
+                        py: 1.1,
                       },
                       "&:hover": {
                         backgroundColor: (t) =>
@@ -830,20 +824,42 @@ export default function TenantList() {
                           {initials}
                         </Avatar>
                         <Box>
-                          <Typography sx={{ color: "text.primary", fontWeight: 600 }}>
+                          <Typography
+                            sx={{ color: "text.primary", fontWeight: 600, fontSize: "0.8125rem" }}
+                          >
                             {getTenantName(tenant)}
                           </Typography>
                           <Typography
-                            variant="caption"
-                            sx={{ color: "text.secondary", fontSize: "0.75rem" }}
+                            sx={{ color: "text.secondary", fontSize: "0.72rem" }}
                           >
                             {tenant.email}
                           </Typography>
                         </Box>
                       </Box>
                     </TableCell>
-                    <TableCell sx={{ color: "text.primary", fontWeight: 500 }}>{propertyUnit || "-"}</TableCell>
-                    <TableCell>{getTenantPhone(tenant)}</TableCell>
+                    <TableCell>
+                      <Typography
+                        sx={{ fontSize: "0.8125rem", fontWeight: 500, color: "text.primary" }}
+                      >
+                        {propertyName || "-"}
+                      </Typography>
+                    </TableCell>
+                    <TableCell>
+                      <Typography sx={{ fontSize: "0.8125rem", color: "text.secondary" }}>
+                        {unitNumber ? `Unit ${unitNumber}` : "-"}
+                      </Typography>
+                    </TableCell>
+                    <TableCell>
+                      <Typography
+                        sx={{
+                          fontSize: "0.8125rem",
+                          color: "text.primary",
+                          fontVariantNumeric: "tabular-nums",
+                        }}
+                      >
+                        {getTenantPhone(tenant)}
+                      </Typography>
+                    </TableCell>
                     <TableCell>
                       {isActiveLease ? (
                         <Chip
@@ -851,7 +867,7 @@ export default function TenantList() {
                           size="small"
                           sx={{
                             height: 20,
-                            fontSize: "0.75rem",
+                            fontSize: "0.7rem",
                             fontWeight: 600,
                             color: "#047857",
                             bgcolor: "rgba(16,185,129,0.15)",
@@ -863,12 +879,12 @@ export default function TenantList() {
                         </Typography>
                       )}
                     </TableCell>
-                    <TableCell align="right">
+                    <TableCell align="center">
                       <Box
                         sx={{
                           display: "inline-flex",
                           alignItems: "center",
-                          justifyContent: "flex-end",
+                          justifyContent: "center",
                           gap: 0.25,
                           whiteSpace: "nowrap",
                         }}
@@ -940,7 +956,7 @@ export default function TenantList() {
             backgroundColor: "background.paper",
             border: "1px solid",
             borderColor: "divider",
-            borderRadius: 16,
+            borderRadius: 3,
           },
         }}
       >
@@ -1020,7 +1036,7 @@ export default function TenantList() {
             backgroundColor: "background.paper",
             border: "1px solid",
             borderColor: "divider",
-            borderRadius: 16,
+            borderRadius: 3,
           },
         }}
       >
@@ -1097,12 +1113,14 @@ export default function TenantList() {
         fullScreen={isDialogMobile}
         open={openDialog}
         onClose={() => setOpenDialog(false)}
+        fullWidth
+        maxWidth="sm"
         PaperProps={{
           sx: {
             backgroundColor: "background.paper",
             border: "1px solid",
             borderColor: "divider",
-            borderRadius: 16,
+            borderRadius: 3,
             p: 1,
           },
         }}

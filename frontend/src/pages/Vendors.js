@@ -1,18 +1,20 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+﻿import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import {
   Alert,
   Box,
   Button,
-  Chip,
   CircularProgress,
   Collapse,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
+  FormControl,
   IconButton,
+  InputAdornment,
   MenuItem,
   Paper,
+  Select,
   Snackbar,
   Stack,
   Table,
@@ -32,6 +34,7 @@ import {
   ExpandLess,
   ExpandMore,
 } from "@mui/icons-material";
+import SearchIcon from "@mui/icons-material/Search";
 import {
   createVendor,
   deleteVendor,
@@ -87,6 +90,34 @@ const formatDate = (value) => {
   }).format(date);
 };
 
+const neutralInputSx = {
+  "& .MuiOutlinedInput-root": {
+    "&.Mui-focused .MuiOutlinedInput-notchedOutline": { borderColor: "#6B6B80" },
+    "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: "#6B6B80" },
+  },
+  "& .MuiInputLabel-root.Mui-focused": { color: "#6B6B80" },
+};
+
+const neutralSelectProps = {
+  MenuProps: {
+    PaperProps: {
+      sx: {
+        "& .MuiMenuItem-root": {
+          fontSize: "0.8125rem",
+          "&.Mui-selected": {
+            backgroundColor: (t) =>
+              t.palette.mode === "dark" ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)",
+            "&:hover": {
+              backgroundColor: (t) =>
+                t.palette.mode === "dark" ? "rgba(255,255,255,0.1)" : "rgba(0,0,0,0.08)",
+            },
+          },
+        },
+      },
+    },
+  },
+};
+
 const initialForm = {
   name: "",
   company: "",
@@ -98,47 +129,24 @@ const initialForm = {
   is_active: true,
 };
 
-const statusChipSx = (isActive) =>
-  isActive
-    ? {
-        backgroundColor: "rgba(34,197,94,0.18)",
-        color: "#22c55e",
-      }
-    : {
-        backgroundColor: "rgba(148,163,184,0.18)",
-        color: "#94a3b8",
-      };
-
-const workOrderStatusChipSx = (status) => {
-  const normalized = (status || "").toLowerCase();
-  if (normalized === "completed") {
-    return { backgroundColor: "rgba(76,175,80,0.16)", color: "#4caf50" };
-  }
-  if (normalized === "in_progress") {
-    return { backgroundColor: "rgba(255,152,0,0.16)", color: "#ff9800" };
-  }
-  if (normalized === "assigned") {
-    return { backgroundColor: "rgba(255,152,0,0.16)", color: "#ff9800" };
-  }
-  return { backgroundColor: "rgba(158,158,158,0.16)", color: "#9e9e9e" };
-};
-
 const tableHeaderCellSx = {
-  backgroundColor: (theme) =>
-    theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
+  backgroundColor: "transparent",
   color: "text.secondary",
-  textTransform: "uppercase",
-  letterSpacing: "0.06em",
-  fontSize: "11px",
-  fontWeight: 600,
+  textTransform: "none",
+  letterSpacing: "0",
+  fontSize: "0.75rem",
+  fontWeight: 500,
   borderBottom: "1px solid",
   borderColor: "divider",
+  py: 1.2,
 };
 
 function Vendors() {
   const [vendors, setVendors] = useState([]);
   const [workOrders, setWorkOrders] = useState([]);
   const [specialtyFilter, setSpecialtyFilter] = useState("all");
+  const [searchTerm, setSearchTerm] = useState("");
+  const [statusFilterValue, setStatusFilterValue] = useState("all");
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingVendor, setEditingVendor] = useState(null);
@@ -179,6 +187,22 @@ function Vendors() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  const filteredVendors = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return vendors.filter((vendor) => {
+      if (statusFilterValue === "active" && !vendor.is_active) return false;
+      if (statusFilterValue === "inactive" && vendor.is_active) return false;
+      if (q) {
+        const hay = [vendor.name, vendor.company, vendor.email, vendor.phone, vendor.specialty]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [vendors, searchTerm, statusFilterValue]);
 
   const workOrdersByVendor = useMemo(() => {
     const map = new Map();
@@ -305,43 +329,91 @@ function Vendors() {
   };
 
   return (
-    <Box sx={{ p: { xs: 2, md: 3 } }}>
+    <Box
+      sx={{
+        maxWidth: 1320,
+        mx: "auto",
+        px: { xs: 2, md: 3 },
+        pt: 3,
+        pb: 3,
+        color: "text.primary",
+      }}
+    >
       <PageHeader
         title="Vendors"
         subtitle="Manage vendor relationships and assignment history."
-        actions={(
-          <Stack direction={{ xs: "column", sm: "row" }} spacing={1.2}>
-            <TextField
-              select
-              size="small"
-              value={specialtyFilter}
-              onChange={(event) => setSpecialtyFilter(event.target.value)}
-              sx={{ minWidth: 220 }}
-              label="Specialty"
-            >
-              {SPECIALTY_OPTIONS.map((option) => (
-                <MenuItem key={option.value} value={option.value}>
-                  {option.label}
-                </MenuItem>
-              ))}
-            </TextField>
-            <Button
-              variant="contained"
-              startIcon={<Add />}
-              onClick={openCreateDialog}
-              sx={{ textTransform: "none" }}
-            >
-              Add Vendor
-            </Button>
-          </Stack>
-        )}
+        actions={
+          <Button
+            variant="contained"
+            size="small"
+            startIcon={<Add />}
+            onClick={openCreateDialog}
+            sx={{
+              bgcolor: "#111118",
+              textTransform: "none",
+              "&:hover": { bgcolor: "#2a2a35" },
+            }}
+          >
+            Add Vendor
+          </Button>
+        }
       />
+
+      <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 1, mb: 1.5 }}>
+        <FormControl size="small" sx={{ minWidth: 200, ...neutralInputSx }}>
+          <Select
+            value={specialtyFilter}
+            displayEmpty
+            renderValue={(v) => (v === "all" ? "All Specialties" : (specialtyLabelMap[v] || v))}
+            onChange={(event) => setSpecialtyFilter(event.target.value)}
+            {...neutralSelectProps}
+          >
+            {SPECIALTY_OPTIONS.map((option) => (
+              <MenuItem key={option.value} value={option.value}>
+                {option.label}
+              </MenuItem>
+            ))}
+          </Select>
+        </FormControl>
+
+        <FormControl size="small" sx={{ minWidth: 160, ...neutralInputSx }}>
+          <Select
+            value={statusFilterValue}
+            displayEmpty
+            renderValue={(v) =>
+              v === "all" ? "All Statuses" : v === "active" ? "Active" : "Inactive"
+            }
+            onChange={(event) => setStatusFilterValue(event.target.value)}
+            {...neutralSelectProps}
+          >
+            <MenuItem value="all">All Statuses</MenuItem>
+            <MenuItem value="active">Active</MenuItem>
+            <MenuItem value="inactive">Inactive</MenuItem>
+          </Select>
+        </FormControl>
+
+        <TextField
+          size="small"
+          placeholder="Search vendors..."
+          value={searchTerm}
+          onChange={(event) => setSearchTerm(event.target.value)}
+          inputProps={{ style: { fontSize: "0.8125rem" } }}
+          InputProps={{
+            startAdornment: (
+              <InputAdornment position="start">
+                <SearchIcon sx={{ color: "text.secondary", fontSize: 18 }} />
+              </InputAdornment>
+            ),
+          }}
+          sx={{ minWidth: 240, ...neutralInputSx }}
+        />
+      </Box>
 
       {loading ? (
         <Box sx={{ py: 10, display: "flex", justifyContent: "center" }}>
           <CircularProgress size={28} />
         </Box>
-      ) : vendors.length === 0 ? (
+      ) : filteredVendors.length === 0 ? (
         <Paper
           sx={{
             borderRadius: 2,
@@ -357,7 +429,10 @@ function Vendors() {
             actionLabel="Add Vendor"
             onAction={openCreateDialog}
             actionVariant="contained"
-            actionSx={{ backgroundColor: "#7c3aed" }}
+            actionSx={{
+              backgroundColor: "#111118",
+              "&:hover": { backgroundColor: "#2a2a35" },
+            }}
             minHeight={260}
           />
         </Paper>
@@ -366,11 +441,6 @@ function Vendors() {
           component={Paper}
           sx={{
             bgcolor: "background.paper",
-            "& .MuiTableBody-root .MuiTableCell-root": { color: "text.primary" },
-            "& .MuiTableBody-root .MuiTableRow-root:hover": {
-              backgroundColor: (theme) =>
-                theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
-            },
           }}
         >
           <Table>
@@ -378,54 +448,153 @@ function Vendors() {
               <TableRow>
                 <TableCell sx={tableHeaderCellSx} />
                 <TableCell sx={tableHeaderCellSx}>Name</TableCell>
-                <TableCell sx={tableHeaderCellSx}>Company</TableCell>
                 <TableCell sx={tableHeaderCellSx}>Specialty</TableCell>
                 <TableCell sx={tableHeaderCellSx}>Phone</TableCell>
                 <TableCell sx={tableHeaderCellSx}>Email</TableCell>
-                <TableCell sx={tableHeaderCellSx}>Hourly Rate</TableCell>
+                <TableCell sx={tableHeaderCellSx}>Work Orders</TableCell>
                 <TableCell sx={tableHeaderCellSx}>Status</TableCell>
-                <TableCell align="right" sx={tableHeaderCellSx}>Actions</TableCell>
+                <TableCell align="right" sx={tableHeaderCellSx}>
+                  Actions
+                </TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
-              {vendors.map((vendor) => {
+              {filteredVendors.map((vendor) => {
                 const history = workOrdersByVendor.get(vendor.id) || [];
                 const expanded = expandedVendorId === vendor.id;
 
                 return (
                   <Fragment key={vendor.id}>
-                    <TableRow hover>
+                    <TableRow
+                      hover={false}
+                      sx={{
+                        cursor: "pointer",
+                        "& td": {
+                          borderBottom: "1px solid",
+                          borderColor: "divider",
+                          fontSize: "0.8125rem",
+                          color: "text.primary",
+                          py: 1.1,
+                          verticalAlign: "middle",
+                        },
+                        "&:hover": {
+                          backgroundColor: (theme) =>
+                            theme.palette.mode === "dark"
+                              ? "rgba(255,255,255,0.05)"
+                              : "rgba(0,0,0,0.04)",
+                        },
+                      }}
+                    >
                       <TableCell width={32}>
-                        <IconButton size="small" onClick={() => toggleExpanded(vendor.id)}>
-                          {expanded ? <ExpandLess fontSize="small" /> : <ExpandMore fontSize="small" />}
+                        <IconButton
+                          size="small"
+                          onClick={() => toggleExpanded(vendor.id)}
+                          sx={{
+                            color: "text.disabled",
+                            "&:hover": { color: "text.primary", bgcolor: "transparent" },
+                          }}
+                        >
+                          {expanded ? <ExpandLess sx={{ fontSize: 16 }} /> : <ExpandMore sx={{ fontSize: 16 }} />}
                         </IconButton>
                       </TableCell>
+
                       <TableCell sx={{ fontWeight: 600 }}>{vendor.name || "-"}</TableCell>
-                      <TableCell>{vendor.company || "-"}</TableCell>
                       <TableCell>{specialtyLabelMap[vendor.specialty] || "-"}</TableCell>
                       <TableCell>{vendor.phone || "-"}</TableCell>
                       <TableCell>{vendor.email || "-"}</TableCell>
-                      <TableCell>{formatCurrency(vendor.hourly_rate)}</TableCell>
                       <TableCell>
-                        <Chip
-                          size="small"
-                          label={vendor.is_active ? "Active" : "Inactive"}
-                          sx={statusChipSx(vendor.is_active)}
-                        />
+                        {(() => {
+                          const orders = workOrdersByVendor.get(vendor.id) || [];
+                          const active = orders.filter((order) =>
+                            ["assigned", "in_progress", "scheduled"].includes((order.status || "").toLowerCase())
+                          ).length;
+                          const total = orders.length;
+                          if (total === 0) {
+                            return (
+                              <Typography sx={{ color: "text.disabled", fontSize: "0.8125rem" }}>-</Typography>
+                            );
+                          }
+                          return (
+                            <Typography sx={{ fontSize: "0.8125rem", color: "text.primary" }}>
+                              {active > 0 ? (
+                                <>
+                                  <Typography component="span" sx={{ fontWeight: 600, color: "text.primary" }}>
+                                    {active} active
+                                  </Typography>
+                                  {" / "}
+                                  {total} total
+                                </>
+                              ) : (
+                                `${total} total`
+                              )}
+                            </Typography>
+                          );
+                        })()}
+                      </TableCell>
+                      <TableCell>
+                        {(() => {
+                          const active = vendor.is_active;
+                          const color = active ? "#16A34A" : "#6B7280";
+                          const bg = active
+                            ? "rgba(22,163,74,0.08)"
+                            : "rgba(107,114,128,0.08)";
+                          const label = active ? "Active" : "Inactive";
+                          return (
+                            <Box
+                              sx={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 0.75,
+                                px: 1,
+                                py: 0.3,
+                                borderRadius: 1,
+                                backgroundColor: bg,
+                                border: `1px solid ${color}18`,
+                              }}
+                            >
+                              <Box
+                                sx={{
+                                  width: 6,
+                                  height: 6,
+                                  borderRadius: "50%",
+                                  backgroundColor: color,
+                                  flexShrink: 0,
+                                }}
+                              />
+                              <Typography sx={{ fontSize: "0.72rem", fontWeight: 600, color }}>
+                                {label}
+                              </Typography>
+                            </Box>
+                          );
+                        })()}
                       </TableCell>
                       <TableCell align="right">
                         <Stack direction="row" spacing={0.5} justifyContent="flex-end">
-                          <IconButton size="small" onClick={() => openEditDialog(vendor)}>
-                            <Edit fontSize="small" />
+                          <IconButton
+                            size="small"
+                            onClick={() => openEditDialog(vendor)}
+                            sx={{
+                              color: "text.disabled",
+                              "&:hover": { color: "text.primary", bgcolor: "transparent" },
+                            }}
+                          >
+                            <Edit sx={{ fontSize: 16 }} />
                           </IconButton>
-                          <IconButton size="small" onClick={() => removeVendor(vendor)}>
-                            <Delete fontSize="small" />
+                          <IconButton
+                            size="small"
+                            onClick={() => removeVendor(vendor)}
+                            sx={{
+                              color: "text.disabled",
+                              "&:hover": { color: "error.main", bgcolor: "transparent" },
+                            }}
+                          >
+                            <Delete sx={{ fontSize: 16 }} />
                           </IconButton>
                         </Stack>
                       </TableCell>
                     </TableRow>
                     <TableRow>
-                      <TableCell colSpan={9} sx={{ py: 0 }}>
+                      <TableCell colSpan={8} sx={{ py: 0 }}>
                         <Collapse in={expanded} timeout="auto" unmountOnExit>
                           <Box
                             sx={{
@@ -464,11 +633,74 @@ function Vendors() {
                                           Scheduled: {formatDate(order.scheduled_date)} | Est: {formatCurrency(order.estimated_cost)} | Actual: {formatCurrency(order.actual_cost)}
                                         </Typography>
                                       </Box>
-                                      <Chip
-                                        size="small"
-                                        label={(order.status || "unknown").replace("_", " ")}
-                                        sx={workOrderStatusChipSx(order.status)}
-                                      />
+                                      {(() => {
+                                        const s = (order.status || "").toLowerCase();
+                                        const config = {
+                                          completed: {
+                                            color: "#16A34A",
+                                            bg: "rgba(22,163,74,0.08)",
+                                            label: "Completed",
+                                          },
+                                          in_progress: {
+                                            color: "#EA580C",
+                                            bg: "rgba(234,88,12,0.08)",
+                                            label: "In Progress",
+                                          },
+                                          assigned: {
+                                            color: "#2563EB",
+                                            bg: "rgba(37,99,235,0.08)",
+                                            label: "Assigned",
+                                          },
+                                          scheduled: {
+                                            color: "#2563EB",
+                                            bg: "rgba(37,99,235,0.08)",
+                                            label: "Scheduled",
+                                          },
+                                          cancelled: {
+                                            color: "#6B7280",
+                                            bg: "rgba(107,114,128,0.08)",
+                                            label: "Cancelled",
+                                          },
+                                        };
+                                        const c =
+                                          config[s] || {
+                                            color: "#6B7280",
+                                            bg: "rgba(107,114,128,0.08)",
+                                            label: order.status || "Unknown",
+                                          };
+                                        return (
+                                          <Box
+                                            sx={{
+                                              display: "inline-flex",
+                                              alignItems: "center",
+                                              gap: 0.75,
+                                              px: 1,
+                                              py: 0.3,
+                                              borderRadius: 1,
+                                              backgroundColor: c.bg,
+                                              border: `1px solid ${c.color}18`,
+                                            }}
+                                          >
+                                            <Box
+                                              sx={{
+                                                width: 6,
+                                                height: 6,
+                                                borderRadius: "50%",
+                                                backgroundColor: c.color,
+                                              }}
+                                            />
+                                            <Typography
+                                              sx={{
+                                                fontSize: "0.72rem",
+                                                fontWeight: 600,
+                                                color: c.color,
+                                              }}
+                                            >
+                                              {c.label}
+                                            </Typography>
+                                          </Box>
+                                        );
+                                      })()}
                                     </Stack>
                                   </Paper>
                                 ))}
@@ -486,7 +718,20 @@ function Vendors() {
         </TableContainer>
       )}
 
-      <Dialog open={dialogOpen} onClose={closeDialog} maxWidth="sm" fullWidth>
+      <Dialog
+        open={dialogOpen}
+        onClose={closeDialog}
+        maxWidth="sm"
+        fullWidth
+        PaperProps={{
+          sx: {
+            backgroundColor: "background.paper",
+            border: "1px solid",
+            borderColor: "divider",
+            borderRadius: 3,
+          },
+        }}
+      >
         <DialogTitle>{editingVendor ? "Edit Vendor" : "Add Vendor"}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
@@ -496,12 +741,14 @@ function Vendors() {
               onChange={(event) => setVendorForm((prev) => ({ ...prev, name: event.target.value }))}
               fullWidth
               required
+              sx={neutralInputSx}
             />
             <TextField
               label="Company"
               value={vendorForm.company}
               onChange={(event) => setVendorForm((prev) => ({ ...prev, company: event.target.value }))}
               fullWidth
+              sx={neutralInputSx}
             />
             <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
               <TextField
@@ -510,12 +757,14 @@ function Vendors() {
                 value={vendorForm.email}
                 onChange={(event) => setVendorForm((prev) => ({ ...prev, email: event.target.value }))}
                 fullWidth
+                sx={neutralInputSx}
               />
               <TextField
                 label="Phone"
                 value={vendorForm.phone}
                 onChange={(event) => setVendorForm((prev) => ({ ...prev, phone: event.target.value }))}
                 fullWidth
+                sx={neutralInputSx}
               />
             </Stack>
             <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
@@ -523,8 +772,11 @@ function Vendors() {
                 select
                 label="Specialty"
                 value={vendorForm.specialty}
-                onChange={(event) => setVendorForm((prev) => ({ ...prev, specialty: event.target.value }))}
+                onChange={(event) =>
+                  setVendorForm((prev) => ({ ...prev, specialty: event.target.value }))
+                }
                 fullWidth
+                sx={neutralInputSx}
               >
                 <MenuItem value="">Not set</MenuItem>
                 {SPECIALTY_OPTIONS.filter((option) => option.value !== "all").map((option) => (
@@ -542,6 +794,7 @@ function Vendors() {
                 }
                 fullWidth
                 inputProps={{ min: 0, step: 0.01 }}
+                sx={neutralInputSx}
               />
             </Stack>
             <TextField
@@ -551,6 +804,7 @@ function Vendors() {
               fullWidth
               multiline
               minRows={3}
+              sx={neutralInputSx}
             />
             <TextField
               select
@@ -560,6 +814,7 @@ function Vendors() {
                 setVendorForm((prev) => ({ ...prev, is_active: event.target.value === "active" }))
               }
               fullWidth
+              sx={neutralInputSx}
             >
               <MenuItem value="active">Active</MenuItem>
               <MenuItem value="inactive">Inactive</MenuItem>
@@ -568,8 +823,23 @@ function Vendors() {
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={closeDialog} disabled={saving}>Cancel</Button>
-          <Button variant="contained" onClick={saveVendor} disabled={saving}>
+          <Button
+            onClick={closeDialog}
+            disabled={saving}
+            sx={{ color: "text.secondary", textTransform: "none" }}
+          >
+            Cancel
+          </Button>
+          <Button
+            variant="contained"
+            onClick={saveVendor}
+            disabled={saving}
+            sx={{
+              bgcolor: "#111118",
+              textTransform: "none",
+              "&:hover": { bgcolor: "#2a2a35" },
+            }}
+          >
             {saving ? "Saving..." : editingVendor ? "Update" : "Create"}
           </Button>
         </DialogActions>
