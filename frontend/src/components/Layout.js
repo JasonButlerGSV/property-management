@@ -9,7 +9,6 @@ import ChatBubbleOutlineOutlinedIcon from "@mui/icons-material/ChatBubbleOutline
 import DashboardOutlinedIcon from "@mui/icons-material/DashboardOutlined";
 import CampaignIcon from "@mui/icons-material/Campaign";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
-import DarkModeIcon from "@mui/icons-material/DarkMode";
 import DescriptionIcon from "@mui/icons-material/Description";
 import BuildOutlinedIcon from "@mui/icons-material/BuildOutlined";
 import BuildRoundedIcon from "@mui/icons-material/BuildRounded";
@@ -25,7 +24,6 @@ import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
 import HomeWorkOutlinedIcon from "@mui/icons-material/HomeWorkOutlined";
 import HomeWorkIcon from "@mui/icons-material/HomeWork";
 import SmartToyIcon from "@mui/icons-material/SmartToy";
-import LightModeIcon from "@mui/icons-material/LightMode";
 import LogoutOutlinedIcon from "@mui/icons-material/LogoutOutlined";
 import PaymentsOutlinedIcon from "@mui/icons-material/PaymentsOutlined";
 import GroupOutlinedIcon from "@mui/icons-material/GroupOutlined";
@@ -58,7 +56,6 @@ import {
   Typography,
   useTheme,
 } from "@mui/material";
-import MenuIcon from "@mui/icons-material/Menu";
 import { alpha } from "@mui/material/styles";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -72,6 +69,7 @@ import NotificationBell from "./NotificationBell";
 import CommandCenter from "./CommandCenter";
 import verticalConfig from "../services/verticalConfig";
 import FloatingStone from "./FloatingStone";
+import { getNeutral } from "../onyx-tokens";
 
 const drawerWidth = 190;
 const ACCOUNTING_FINANCE_LABELS = new Set([
@@ -291,7 +289,7 @@ const isPendingTaskStatus = (status) => {
 function Layout({ children }) {
   const location = useLocation();
   const navigate = useNavigate();
-  const { mode, toggleTheme } = useThemeMode();
+  const { mode } = useThemeMode();
   const {
     role,
     user,
@@ -304,6 +302,7 @@ function Layout({ children }) {
   } = useUser();
   const isDark = mode === "dark";
   const theme = useTheme();
+  const neutralColors = useMemo(() => getNeutral(mode), [mode]);
   const isMobile = useMediaQuery(theme.breakpoints.down("md"));
   const vertical = String(organization?.vertical || "property_management").toLowerCase();
   const verticalSettings = verticalConfig[vertical] || verticalConfig.property_management;
@@ -312,21 +311,16 @@ function Layout({ children }) {
     () => ({
       background: isDark ? "#0d0d14" : "#ffffff",
       textPrimary: isDark ? "#e8e8ec" : "#111118",
-      textSecondary: isDark ? "#888888" : "#444444",
-      sectionLabel: isDark ? "#666666" : "#888888",
+      textSecondary: neutralColors.textSecondary,
+      sectionLabel: neutralColors.textTertiary,
+      iconDefault: neutralColors.iconDefault,
       border: isDark ? "rgba(255,255,255,0.06)" : "#e0e0e4",
-      hover: isDark ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.02)",
-      activeBackground: isDark
-        ? isFS
-          ? alpha(navAccentColor, 0.12)
-          : "rgba(124,58,237,0.12)"
-        : isFS
-          ? alpha(navAccentColor, 0.06)
-          : "rgba(124,58,237,0.06)",
-      activeText: isFS ? navAccentColor : isDark ? "#c4b5fd" : "#7c3aed",
+      hover: neutralColors.surfaceHover,
+      activeBackground: neutralColors.surfaceActive,
+      activeText: neutralColors.textPrimary,
       muted: isDark ? "rgba(255,255,255,0.25)" : "rgba(17,17,24,0.45)",
     }),
-    [isDark, isFS, navAccentColor]
+    [isDark, neutralColors]
   );
   const isTenant = role === "tenant";
   const isOwner = role === "owner";
@@ -490,8 +484,6 @@ function Layout({ children }) {
     return location.pathname.startsWith(basePath);
   };
 
-  const pageTitle = getSectionTitle(location.pathname, isFS);
-
   const toggleGroup = (key) => {
     setExpandedGroups((current) => ({
       ...current,
@@ -499,7 +491,7 @@ function Layout({ children }) {
     }));
   };
 
-  const navItemSx = (active, accentColor = sidebarColors.activeText, useFSAccent = false) => ({
+  const navItemSx = (active) => ({
     borderRadius: "8px",
     minHeight: 34,
     pl: "12px",
@@ -507,31 +499,25 @@ function Layout({ children }) {
     py: "6px",
     mx: "6px",
     gap: "10px",
-  alignItems: "center",
-    backgroundColor: active
-      ? isDark
-        ? useFSAccent
-          ? alpha(navAccentColor, 0.12)
-          : sidebarColors.activeBackground
-        : "#f3f4f7"
-      : "transparent",
+    alignItems: "center",
+    backgroundColor: active ? sidebarColors.activeBackground : "transparent",
     boxShadow: "none",
     "&:hover": {
-      backgroundColor: isDark ? sidebarColors.hover : "rgba(124,58,237,0.08)",
+      backgroundColor: sidebarColors.hover,
       "& .MuiListItemIcon-root": {
-        color: isDark ? sidebarColors.textPrimary : "#7C3AED",
+        color: active ? sidebarColors.activeText : sidebarColors.iconDefault,
       },
       "& .MuiTypography-root": {
-        color: isDark ? sidebarColors.textPrimary : "#7C3AED",
+        color: active ? sidebarColors.activeText : sidebarColors.textSecondary,
       },
     },
     "&:active, &:focus-visible": {
-      backgroundColor: isDark ? sidebarColors.hover : "#f3f4f7",
+      backgroundColor: sidebarColors.hover,
       "& .MuiListItemIcon-root": {
-        color: isDark ? sidebarColors.textPrimary : "#7C3AED",
+        color: active ? sidebarColors.activeText : sidebarColors.iconDefault,
       },
       "& .MuiTypography-root": {
-        color: isDark ? sidebarColors.textPrimary : "#7C3AED",
+        color: active ? sidebarColors.activeText : sidebarColors.textSecondary,
       },
     },
     transition: "all 0.15s ease",
@@ -550,7 +536,7 @@ function Layout({ children }) {
     alignItems: "center",
     "&:hover": {
       backgroundColor: "transparent",
-      "& .MuiTypography-root": { color: isDark ? sidebarColors.sectionLabel : "#7C3AED" },
+      "& .MuiTypography-root": { color: sidebarColors.sectionLabel },
     },
   };
 
@@ -569,16 +555,16 @@ function Layout({ children }) {
   const groupHeaderTextSx = {
     fontSize: 10,
     fontWeight: 600,
-    color: isDark ? sidebarColors.sectionLabel : "#C4B5FD",
+    color: sidebarColors.sectionLabel,
     letterSpacing: "0.1em",
     textTransform: "uppercase",
     transition: "color 0.15s ease",
   };
 
-    const subItemTextTypographyProps = {
+  const subItemTextTypographyProps = {
     fontSize: 12,
     fontWeight: 400,
-    color: isDark ? sidebarColors.textSecondary : "#94A3B8",
+    color: neutralColors.textSecondary,
     lineHeight: 1.2,
   };
 
@@ -587,46 +573,44 @@ function Layout({ children }) {
     const hasCustomBadge = Boolean(item.badgeLabel);
     const disableComingSoonNav = isComingSoon && item.disableNavigation !== false;
     const active = isComingSoon && disableComingSoonNav ? false : isActive(item.path);
-    const activeColor = options.accentColor || sidebarColors.activeText;
+    const activeColor = sidebarColors.activeText;
     const mutedColor = options.mutedColor || sidebarColors.muted;
-    const chipColor = options.accentColor || sidebarColors.activeText;
+    const chipColor = sidebarColors.activeText;
 
     return (
       <ListItem key={item.path} disablePadding sx={{ px: 0, py: 0 }}>
         <ListItemButton
           onClick={options.onClick}
           disableRipple
-          {...(!disableComingSoonNav ? { component: Link, to: item.path } : { component: "div", disableRipple: true })}
-          sx={{
-            ...navItemSx(active, activeColor, isFS),
-            pl: "12px",
-            ...(disableComingSoonNav
-              ? {
-                  cursor: "default",
-                  "& .MuiListItemIcon-root": { color: mutedColor },
-                  "& .MuiTypography-root": { color: mutedColor },
-                  "&:hover": {
-                    backgroundColor: "transparent",
+           {...(!disableComingSoonNav ? { component: Link, to: item.path } : { component: "div", disableRipple: true })}
+            sx={{
+              ...navItemSx(active),
+              pl: "12px",
+              ...(disableComingSoonNav
+                ? {
+                    cursor: "default",
                     "& .MuiListItemIcon-root": { color: mutedColor },
                     "& .MuiTypography-root": { color: mutedColor },
-                  },
-                }
-              : {}),
-          }}
+                    "&:hover": {
+                      backgroundColor: "transparent",
+                      "& .MuiListItemIcon-root": { color: mutedColor },
+                      "& .MuiTypography-root": { color: mutedColor },
+                    },
+                  }
+                : {}),
+            }}
         >
           <ListItemIcon
             sx={{
-              color: active
-                ? isDark
-                  ? sidebarColors.activeText
-                  : "#7C3AED"
-                : disableComingSoonNav
-                ? mutedColor
-                : isComingSoon
-                ? chipColor
-                : isDark
-                ? sidebarColors.textSecondary
-                : "#94A3B8",
+                  color: active
+                    ? activeColor
+                    : disableComingSoonNav
+                    ? mutedColor
+                    : isComingSoon
+                    ? chipColor
+                    : isDark
+                    ? sidebarColors.textSecondary
+                    : neutralColors.iconDefault,
               opacity: active ? 1 : disableComingSoonNav ? 1 : isDark ? 1 : 0.55,
               minWidth: 24,
                "& svg": { fontSize: 18 },
@@ -640,17 +624,13 @@ function Layout({ children }) {
                 <Typography
                   sx={{
                   ...subItemTextTypographyProps,
-                color: disableComingSoonNav
-                  ? mutedColor
-                  : isComingSoon
-                  ? chipColor
-                  : active
-                  ? isDark
-                    ? sidebarColors.activeText
-                    : "#7C3AED"
-                  : isDark
-                  ? sidebarColors.textSecondary
-                  : "#94A3B8",
+                  color: disableComingSoonNav
+                    ? mutedColor
+                    : isComingSoon
+                    ? chipColor
+                    : active
+                    ? activeColor
+                    : neutralColors.textSecondary,
                 fontWeight: active ? 600 : 400,
                   }}
                 >
@@ -669,14 +649,8 @@ function Layout({ children }) {
                         fontSize: "0.55rem",
                         fontWeight: 500,
                       },
-                      backgroundColor: isDark
-                        ? isFS
-                          ? alpha(navAccentColor, 0.24)
-                          : "rgba(124,58,237,0.24)"
-                        : isFS
-                          ? alpha(navAccentColor, 0.12)
-                          : "rgba(124,58,237,0.12)",
-                      color: isFS ? navAccentColor : isDark ? "#c4b5fd" : "#7c3aed",
+                      backgroundColor: isDark ? "#1E1E26" : "#F3F3F8",
+                      color: activeColor,
                     }}
                   />
                 ) : null}
@@ -706,7 +680,7 @@ function Layout({ children }) {
 
   const renderNavItem = (item, options = {}) => {
     const active = isActive(item.path);
-    const activeColor = options.accentColor || sidebarColors.activeText;
+    const activeColor = sidebarColors.activeText;
     return (
       <ListItem disablePadding sx={{ px: 0, py: 0 }}>
         <ListItemButton
@@ -719,13 +693,7 @@ function Layout({ children }) {
           {item.icon ? (
             <ListItemIcon
               sx={{
-                color: active
-                  ? isDark
-                    ? activeColor
-                    : "#7C3AED"
-                  : isDark
-                ? sidebarColors.textSecondary
-                : "#94A3B8",
+                color: active ? activeColor : neutralColors.iconDefault,
                 opacity: active ? 1 : isDark ? 1 : 0.55,
                 minWidth: 24,
                "& svg": { fontSize: 18 },
@@ -738,13 +706,7 @@ function Layout({ children }) {
             primary={item.label}
             primaryTypographyProps={{
               ...navTextTypographyProps,
-              color: active
-                ? isDark
-                  ? activeColor
-                  : "#7C3AED"
-                : isDark
-                ? sidebarColors.textSecondary
-                : "#64748B",
+              color: active ? activeColor : neutralColors.textSecondary,
               fontWeight: active ? 600 : 400,
             }}
           />
@@ -765,7 +727,7 @@ function Layout({ children }) {
         }} sx={navItemSx(active)}>
           <ListItemIcon
             sx={{
-              color: active ? (isDark ? sidebarColors.activeText : "#7C3AED") : isDark ? sidebarColors.textSecondary : "#94A3B8",
+              color: active ? sidebarColors.activeText : neutralColors.iconDefault,
               opacity: active ? 1 : isDark ? 1 : 0.55,
               minWidth: 24,
               "& svg": { fontSize: 18 },
@@ -777,7 +739,7 @@ function Layout({ children }) {
             primary={label}
             primaryTypographyProps={{
               ...navTextTypographyProps,
-              color: active ? (isDark ? sidebarColors.activeText : "#7C3AED") : isDark ? sidebarColors.textSecondary : "#64748B",
+              color: active ? sidebarColors.activeText : neutralColors.textSecondary,
               fontWeight: active ? 600 : 400,
             }}
           />
@@ -897,7 +859,6 @@ function Layout({ children }) {
       setMobileOpen(false);
     }
   };
-  const handleMobileMenuOpen = () => setMobileOpen(true);
   const handleMobileMenuClose = () => setMobileOpen(false);
   const handleUserMenuOpen = (event) => setUserMenuAnchorEl(event.currentTarget);
   const handleUserMenuClose = () => setUserMenuAnchorEl(null);
@@ -1032,6 +993,10 @@ function Layout({ children }) {
           "& .MuiDrawer-paper": {
             width: drawerWidth,
             boxSizing: "border-box",
+            position: "fixed",
+            top: 0,
+            left: 0,
+            height: "100vh",
             backgroundColor: isDark ? sidebarColors.background : "#ffffff",
             backgroundImage: "none",
             borderRight: isDark ? "none" : "1px solid #e0e0e4",
@@ -1074,12 +1039,12 @@ function Layout({ children }) {
                   alignItems: "center",
                   justifyContent: "center",
                   border: "1px solid",
-                  borderColor:
-                    showCommandCenter && commandCenterOpen
-                      ? isFS
-                        ? alpha(navAccentColor, 0.5)
-                        : "rgba(124,58,237,0.5)"
-                      : "transparent",
+                    borderColor:
+                      showCommandCenter && commandCenterOpen
+                        ? isFS
+                          ? alpha(navAccentColor, 0.5)
+                          : alpha(sidebarColors.textPrimary, 0.45)
+                        : "transparent",
                   transition: "border-color 0.2s ease, background-color 0.2s ease",
                   "&:hover": {
                     backgroundColor: showCommandCenter ? sidebarColors.hover : "transparent",
@@ -1245,7 +1210,7 @@ function Layout({ children }) {
                           <ChevronRightIcon
                             sx={{
                               fontSize: 16,
-                              color: isDark ? sidebarColors.sectionLabel : "#A5B4FC",
+                              color: sidebarColors.sectionLabel,
                               transition: "transform 0.2s ease",
                               transform: isExpanded ? "rotate(90deg)" : "rotate(0deg)",
                             }}
@@ -1277,7 +1242,7 @@ function Layout({ children }) {
               px: 1.4,
               py: 1,
               mt: "auto",
-              borderTop: isDark ? "1px solid rgba(255,255,255,0.06)" : "1px solid rgba(124, 58, 237, 0.06)",
+              borderTop: isDark ? "1px solid rgba(255,255,255,0.06)" : `1px solid ${sidebarColors.border}`,
               color: sidebarColors.textSecondary,
             }}
           >
@@ -1305,7 +1270,7 @@ function Layout({ children }) {
                     fontSize: "0.75rem",
                     fontWeight: isDark ? 400 : 700,
                     bgcolor: isDark ? "divider" : "transparent",
-                    background: isDark ? undefined : "linear-gradient(135deg, #C4B5FD, #A78BFA)",
+                    background: isDark ? undefined : "linear-gradient(135deg, #F0F0F5, #EDEDF3)",
                     color: isDark ? sidebarColors.textSecondary : "#ffffff",
                   }}
                 >
@@ -1318,7 +1283,7 @@ function Layout({ children }) {
                   sx={{
                     fontSize: 12,
                     fontWeight: isDark ? 500 : 600,
-                    color: isDark ? sidebarColors.textPrimary : "#1E1B4B",
+                    color: sidebarColors.textPrimary,
                     lineHeight: 1.1,
                   }}
                 >
@@ -1329,7 +1294,7 @@ function Layout({ children }) {
             <Typography
               sx={{
                 fontSize: 10,
-                color: isDark ? sidebarColors.sectionLabel : "#A5B4FC",
+                color: sidebarColors.sectionLabel,
                 mt: 0.5,
                 pl: "calc(28px + 9.6px)",
                 textAlign: "left",
@@ -1426,75 +1391,33 @@ function Layout({ children }) {
             flexGrow: 1,
             display: "flex",
             flexDirection: "column",
+            position: "relative",
             minWidth: 0,
+            minHeight: "100vh",
             ml: { xs: 0, md: `${drawerWidth}px` },
             backgroundColor: isDark ? "#0a0a10" : "#f4f4f6",
           }}
         >
-        <Box
-          sx={{
-            minHeight: 40,
-            px: { xs: 1.5, md: 2 },
-            py: 0.75,
-            borderBottom: isDark ? "1px solid rgba(255,255,255,0.06)" : "1px solid #e0e0e4",
-            backgroundColor: isDark ? "#0d0d14" : "#ffffff",
-            color: isDark ? "#e8e8ec" : "#111118",
-            display: "flex",
-            alignItems: { xs: "flex-start", md: "center" },
-            justifyContent: "space-between",
-            flexWrap: "wrap",
-            gap: 1.2,
-          }}
-        >
-          <Typography
-            sx={{
-              fontSize: 15,
-              fontWeight: 600,
-              color: "inherit",
-              flex: 1,
-              minWidth: 0,
-            }}
-          >
-            {pageTitle}
-          </Typography>
           <Box
             sx={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: { xs: "flex-end", md: "flex-end" },
-              gap: 1,
-              flexWrap: "wrap",
-              width: { xs: "100%", md: "auto" },
+              position: "fixed",
+              top: 10,
+              right: 16,
+              zIndex: 50,
             }}
           >
-            {isMobile ? (
-              <IconButton
-                aria-label="Open navigation"
-                edge="start"
-                color="inherit"
-                onClick={handleMobileMenuOpen}
-                size="small"
-              >
-                <MenuIcon />
-              </IconButton>
-            ) : null}
-            <IconButton
-              aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
-              onClick={toggleTheme}
-              size="small"
-              sx={{
-                color: "text.secondary",
-                transition: "color 0.2s ease, background-color 0.2s ease",
+            <NotificationBell
+              iconButtonSx={{
+                color: "#6B6B80",
+                border: "none",
+                bgcolor: "transparent",
+                boxShadow: "none",
                 "&:hover": {
-                  color: "text.primary",
-                  backgroundColor: "action.hover",
+                  color: "#111118",
+                  backgroundColor: "transparent",
                 },
               }}
-            >
-              {isDark ? <LightModeIcon /> : <DarkModeIcon />}
-            </IconButton>
-            <NotificationBell />
-          </Box>
+            />
           </Box>
           <Box
             sx={{

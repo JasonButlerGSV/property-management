@@ -40,6 +40,7 @@ import {
   createAgentProfile,
   deleteAgentProfile,
   dismissAgentTask,
+  approveAgentTask,
   executeTaskAction,
   getAgentProfiles,
   getSkillsLibrary,
@@ -56,37 +57,17 @@ import {
 } from "../services/api";
 import { useUser } from "../services/userContext";
 import { useThemeMode } from "../services/themeContext";
+import {
+  getNeutral,
+  getProduct,
+  accentTint,
+  neutral,
+  priority,
+  status,
+  product,
+} from "../onyx-tokens";
 import "./Dashboard.css";
 
-const C = {
-  bg: "#09090b",
-  surface: "#111113",
-  border: "#222225",
-  borderSubtle: "#1f1f24",
-  text: "#e4e4e7",
-  textSub: "#71717a",
-  purple: "#7c3aed",
-  purpleDim: "rgba(124, 58, 237, 0.12)",
-  purpleBorder: "rgba(124, 58, 237, 0.4)",
-  green: "#10b981",
-  amber: "#f59e0b",
-  red: "#ef4444",
-  blue: "#60a5fa",
-};
-const AGENT_CHANNEL_COLORS = {
-  collections: "#f59e0b",
-  leasing: "#3b82f6",
-  maintenance: "#10b981",
-  bookkeeping: "#8b5cf6",
-  compliance: "#06b6d4",
-  marketing: "#ec4899",
-  sales: "#3b82f6",
-  operations: "#10b981",
-  finance: "#8b5cf6",
-  hr: "#f43f5e",
-  itsm: "#f59e0b",
-};
-const AGENT_CHANNEL_ICON_DEFAULT = "#9ca3af";
 const DASHBOARD_CHANNEL_ICON_MAP = {
   collections: AccountBalanceWalletOutlinedIcon,
   leasing: DescriptionRoundedIcon,
@@ -168,8 +149,8 @@ const CHANNEL_CODE_TO_VALUE = {
   IT: "itsm",
 };
 
-const DashboardChannelIcon = ({ icon, color = AGENT_CHANNEL_ICON_DEFAULT, size = 18 }) => {
-  const safeColor = color || AGENT_CHANNEL_ICON_DEFAULT;
+const DashboardChannelIcon = ({ icon, color = "var(--dashboard-panel-neutral-icon)", size = 18 }) => {
+  const safeColor = color || "var(--dashboard-panel-neutral-icon)";
   const IconComponent = typeof icon === "function" ? icon : SmartToyIcon;
   const iconSize = Math.max(10, Math.floor(size / 2));
 
@@ -194,7 +175,124 @@ const DashboardChannelIcon = ({ icon, color = AGENT_CHANNEL_ICON_DEFAULT, size =
     </Box>
   );
 };
-const FS_PRIMARY = "#14b8a6";
+
+const getTaskPriorityMeta = (raw) => {
+  const key = `${raw || "medium"}`.toLowerCase();
+  const normalizedKey = Object.prototype.hasOwnProperty.call(priority, key) ? key : "medium";
+  return {
+    ...priority[normalizedKey],
+    key: normalizedKey,
+    label: normalizedKey.toUpperCase(),
+  };
+};
+
+const getPriorityLabel = (raw) => `${`${raw || "medium"}`.toUpperCase()}`;
+
+const toHexAlpha = (hex = "", opacity = 0.1) => `${hex}${Math.round(opacity * 255).toString(16).padStart(2, "0")}`;
+
+const getDashboardTokenValues = (mode, isFS) => {
+  const isLightMode = `${mode}`.toLowerCase() === "light";
+  const neutralMode = getNeutral(mode);
+  const activeProduct = isFS ? getProduct("sp") : getProduct("pm");
+  const accent = activeProduct.hex;
+  const accentStrong = activeProduct.hover || accent;
+
+  return {
+    "--dashboard-bg-start": neutralMode.page,
+    "--dashboard-bg-end": neutralMode.page,
+    "--dashboard-surface-strong": neutralMode.surface,
+    "--dashboard-surface-soft": neutralMode.surfaceHover,
+    "--dashboard-surface-muted": neutralMode.surfaceActive,
+    "--dashboard-panel-bg": neutralMode.muted,
+    "--dashboard-panel-bg-hover": neutralMode.surfaceHover,
+    "--dashboard-panel-bg-faint": neutralMode.borderSubtle,
+    "--dashboard-panel-bg-quiet": neutralMode.border,
+    "--dashboard-panel-bg-quieter": neutralMode.borderSubtle,
+    "--dashboard-border-soft": neutralMode.border,
+    "--dashboard-border-faint": neutralMode.borderSubtle,
+    "--dashboard-border-subtle": neutralMode.borderSubtle,
+    "--dashboard-border-ghost": neutralMode.borderSubtle,
+    "--dashboard-text-primary": neutralMode.textPrimary,
+    "--dashboard-text-strong": neutralMode.textPrimary,
+    "--dashboard-text-base": neutralMode.textSecondary,
+    "--dashboard-text-muted": neutralMode.textSecondary,
+    "--dashboard-text-secondary": neutralMode.textSecondary,
+    "--dashboard-text-tertiary": neutralMode.textTertiary,
+    "--dashboard-text-faint": neutralMode.textDisabled,
+    "--dashboard-text-dim": neutralMode.textTertiary,
+    "--dashboard-text-quiet": neutralMode.textDisabled,
+    "--dashboard-command-center-bg": isLightMode ? "#FFFFFF" : "#111114",
+    "--dashboard-command-center-border": isLightMode ? "#E2E2EA" : "#222228",
+    "--dashboard-command-center-shadow": isLightMode ? "0 1px 3px rgba(0,0,0,0.04)" : "none",
+    "--dashboard-chat-input-bg": isLightMode ? "#FFFFFF" : "#18181D",
+    "--dashboard-chat-input-border": isLightMode ? "#D4D4DC" : "#2E2E38",
+    "--dashboard-chat-input-shadow": isLightMode ? "0 2px 8px rgba(0,0,0,0.06)" : "none",
+    "--dashboard-chat-input-focus-shadow": "0 0 0 2px rgba(17,17,24,0.08)",
+    "--dashboard-chat-input-focus-border": "#111118",
+    "--dashboard-run-all-hover-bg": isLightMode ? "#111118" : "#E8E8EC",
+    "--dashboard-run-all-hover-color": isLightMode ? "#FFFFFF" : "#111118",
+    "--dashboard-run-all-hover-border": isLightMode ? "#111118" : "#E8E8EC",
+    "--dashboard-input-placeholder": neutralMode.textDisabled,
+    "--dashboard-toggle-off": toHexAlpha(neutralMode.textDisabled, 0.24),
+    "--dashboard-toggle-on": activeProduct.hex,
+    "--dashboard-knob": neutralMode.surface,
+    "--dashboard-context-bg": toHexAlpha(accent, 0.05),
+    "--dashboard-accent-primary": accent,
+    "--dashboard-accent-foreground": accent,
+    "--dashboard-accent-border-soft": accentTint(accent, 76),
+    "--dashboard-accent-border-mid": accentTint(accent, 102),
+    "--dashboard-accent-bg-soft": accentTint(accent, 20),
+    "--dashboard-accent-bg-muted": accentTint(accent, 30),
+    "--dashboard-accent-bg-subtle": accentTint(accent, 10),
+    "--dashboard-accent-border-faint": accentTint(accent, 89),
+    "--dashboard-accent-strong": accentStrong,
+    "--dashboard-accent-fs-primary": product.sp.hex,
+    "--dashboard-accent-fs-foreground": product.sp.hex,
+    "--dashboard-accent-hover": accentStrong,
+    "--dashboard-accent-foreground-muted": accentTint(accent, 80),
+    "--dashboard-accent-bg-quiet": accentTint(accent, 4),
+    "--dashboard-priority-urgent-bg-light": status.error.bg,
+    "--dashboard-priority-urgent-bg-dark": `${status.error.color}0A`,
+    "--dashboard-status-success": status.success.color,
+    "--dashboard-status-warning": status.warning.color,
+    "--dashboard-status-error": status.error.color,
+    "--dashboard-status-info": status.info.color,
+    "--dashboard-panel-neutral-icon": neutralMode.iconDefault,
+    "--dashboard-panel-muted-icon": neutralMode.iconMuted,
+    "--dashboard-analytics-neutral": neutralMode.textDisabled,
+    "--dashboard-accent-status-completed": status.success.color,
+    "--dashboard-accent-status-thinking": status.info.color,
+  };
+};
+
+const AGENT_CHANNEL_ICON_DEFAULT = "var(--dashboard-panel-neutral-icon)";
+const FS_PRIMARY = product.sp.hex;
+const PM_PRIMARY = product.pm.hex;
+const AGENT_CHANNEL_ICON_MUTED = "var(--dashboard-panel-muted-icon)";
+const AGENT_CHANNEL_COLORS = {
+  collections: AGENT_CHANNEL_ICON_DEFAULT,
+  leasing: AGENT_CHANNEL_ICON_DEFAULT,
+  maintenance: AGENT_CHANNEL_ICON_DEFAULT,
+  bookkeeping: AGENT_CHANNEL_ICON_DEFAULT,
+  compliance: AGENT_CHANNEL_ICON_DEFAULT,
+  marketing: AGENT_CHANNEL_ICON_DEFAULT,
+  sales: AGENT_CHANNEL_ICON_DEFAULT,
+  operations: AGENT_CHANNEL_ICON_DEFAULT,
+  finance: AGENT_CHANNEL_ICON_DEFAULT,
+  hr: AGENT_CHANNEL_ICON_DEFAULT,
+  itsm: AGENT_CHANNEL_ICON_DEFAULT,
+};
+
+const getAgentColorPresets = (neutralTokens, activeAccent) => [
+  activeAccent,
+  neutralTokens.iconDefault,
+  neutralTokens.iconMuted,
+  status.success.color,
+  status.warning.color,
+  status.error.color,
+  status.info.color,
+];
+
 const TASK_FEED_PAGE_SIZE = 15;
 const CHAT_FEED_TIMESTAMP_STYLE = {
   minWidth: "64px",
@@ -396,8 +494,8 @@ export const PM_AGENT_FEED_CONFIG = {
       badgeLabel: "COL",
       matchers: ["collections", "invoice", "payment", "col"],
       color: AGENT_CHANNEL_COLORS.collections,
-      badgeBg: "rgba(245,158,11,0.16)",
-      badgeBorder: "rgba(245,158,11,0.35)",
+      badgeBg: "transparent",
+      badgeBorder: "transparent",
     },
     {
       code: "LEA",
@@ -405,8 +503,8 @@ export const PM_AGENT_FEED_CONFIG = {
       badgeLabel: "LEA",
       matchers: ["leasing", "lease", "lea"],
       color: AGENT_CHANNEL_COLORS.leasing,
-      badgeBg: "rgba(59,130,246,0.16)",
-      badgeBorder: "rgba(59,130,246,0.35)",
+      badgeBg: "transparent",
+      badgeBorder: "transparent",
     },
     {
       code: "MNT",
@@ -414,8 +512,8 @@ export const PM_AGENT_FEED_CONFIG = {
       badgeLabel: "MNT",
       matchers: ["maintenance", "dispatch", "mnt"],
       color: AGENT_CHANNEL_COLORS.maintenance,
-      badgeBg: "rgba(74,222,128,0.16)",
-      badgeBorder: "rgba(74,222,128,0.35)",
+      badgeBg: "transparent",
+      badgeBorder: "transparent",
     },
     {
       code: "ACC",
@@ -423,8 +521,8 @@ export const PM_AGENT_FEED_CONFIG = {
       badgeLabel: "ACC",
       matchers: ["bookkeeping", "accounting", "acct"],
       color: AGENT_CHANNEL_COLORS.bookkeeping,
-      badgeBg: "rgba(139,92,246,0.16)",
-      badgeBorder: "rgba(139,92,246,0.35)",
+      badgeBg: "transparent",
+      badgeBorder: "transparent",
     },
     {
       code: "CMP",
@@ -432,8 +530,8 @@ export const PM_AGENT_FEED_CONFIG = {
       badgeLabel: "CMP",
       matchers: ["compliance", "license", "certificate"],
       color: AGENT_CHANNEL_COLORS.compliance,
-      badgeBg: "rgba(6,182,212,0.16)",
-      badgeBorder: "rgba(6,182,212,0.35)",
+      badgeBg: "transparent",
+      badgeBorder: "transparent",
     },
     {
       code: "MKT",
@@ -441,12 +539,12 @@ export const PM_AGENT_FEED_CONFIG = {
       badgeLabel: "MKT",
       matchers: ["marketing", "campaign", "promotion"],
       color: AGENT_CHANNEL_COLORS.marketing,
-      badgeBg: "rgba(236,72,153,0.16)",
-      badgeBorder: "rgba(236,72,153,0.35)",
+      badgeBg: "transparent",
+      badgeBorder: "transparent",
     },
   ],
   runOrder: ["COL", "LEA", "MNT", "ACC", "CMP"],
-  summaryCardAccentColor: C.purple,
+  summaryCardAccentColor: PM_PRIMARY,
 };
 
 export const FS_AGENT_FEED_CONFIG = {
@@ -456,9 +554,9 @@ export const FS_AGENT_FEED_CONFIG = {
       tabLabel: "Customer Follow-up",
       badgeLabel: "COL",
       matchers: ["collections", "invoice", "payment", "follow-up", "follow up"],
-      color: C.amber,
-      badgeBg: "rgba(251,191,36,0.1)",
-      badgeBorder: "rgba(251,191,36,0.15)",
+      color: AGENT_CHANNEL_COLORS.collections,
+      badgeBg: "transparent",
+      badgeBorder: "transparent",
       summary: "Track customer communications and follow-ups",
     },
     {
@@ -468,9 +566,9 @@ export const FS_AGENT_FEED_CONFIG = {
       matchers: ["bookkeeping", "expenses", "invoices", "financial", "report"],
       label: "Bookkeeping",
       summary: "Track expenses, invoices, and financial reports",
-      color: FS_PRIMARY,
-      badgeBg: "rgba(20, 184, 166, 0.1)",
-      badgeBorder: "rgba(20, 184, 166, 0.15)",
+      color: AGENT_CHANNEL_COLORS.bookkeeping,
+      badgeBg: "transparent",
+      badgeBorder: "transparent",
     },
     {
       code: "LEA",
@@ -479,18 +577,18 @@ export const FS_AGENT_FEED_CONFIG = {
       matchers: ["estimate", "estimates", "quote", "proposal"],
       label: "Estimates",
       summary: "Generate and manage customer estimates",
-      color: C.blue,
-      badgeBg: "rgba(96,165,250,0.1)",
-      badgeBorder: "rgba(96,165,250,0.15)",
+      color: AGENT_CHANNEL_COLORS.leasing,
+      badgeBg: "transparent",
+      badgeBorder: "transparent",
     },
     {
       code: "CMP",
       tabLabel: "Job Scheduling",
       badgeLabel: "CMP",
       matchers: ["scheduling", "dispatch", "job", "jobs", "technician", "route", "appointment"],
-      color: C.red,
-      badgeBg: "rgba(248,113,113,0.1)",
-      badgeBorder: "rgba(248,113,113,0.25)",
+      color: AGENT_CHANNEL_COLORS.operations,
+      badgeBg: "transparent",
+      badgeBorder: "transparent",
       summary: "Optimize scheduling and dispatch operations",
     },
     {
@@ -500,9 +598,9 @@ export const FS_AGENT_FEED_CONFIG = {
       matchers: ["reviews", "review", "rating", "feedback", "customer feedback"],
       label: "Reviews",
       summary: "Monitor and respond to customer reviews",
-      color: AGENT_CHANNEL_COLORS.maintenance,
-      badgeBg: "rgba(74,222,128,0.1)",
-      badgeBorder: "rgba(74,222,128,0.15)",
+      color: AGENT_CHANNEL_COLORS.finance,
+      badgeBg: "transparent",
+      badgeBorder: "transparent",
     },
     {
       code: "MKT",
@@ -511,13 +609,13 @@ export const FS_AGENT_FEED_CONFIG = {
       matchers: ["marketing", "campaign", "promotion", "social"],
       label: "Marketing",
       summary: "Plan and track marketing campaigns",
-      color: FS_PRIMARY,
-      badgeBg: "rgba(20, 184, 166, 0.16)",
-      badgeBorder: "rgba(20, 184, 166, 0.35)",
+      color: AGENT_CHANNEL_COLORS.itsm,
+      badgeBg: "transparent",
+      badgeBorder: "transparent",
     },
   ],
   runOrder: ["MKT", "LEA", "CMP", "MNT", "ACC", "COL"],
-  summaryCardAccentColor: C.amber,
+  summaryCardAccentColor: FS_PRIMARY,
 };
 
 const AGENT_LIBRARY = {
@@ -539,7 +637,7 @@ const AGENT_LIBRARY = {
     code: "MNT",
     label: "Maintenance",
     icon: DASHBOARD_CHANNEL_ICON_MAP.maintenance,
-    color: C.green,
+    color: AGENT_CHANNEL_COLORS.maintenance,
     summary: "Prioritize maintenance requests and repairs.",
   },
   ACC: {
@@ -763,16 +861,6 @@ const CHANNEL_DEFAULT_SKILLS = {
   custom: [],
 };
 
-const AGENT_COLOR_PRESETS = [
-  "#7c3aed",
-  "#10b981",
-  "#f59e0b",
-  "#ef4444",
-  "#3b82f6",
-  "#ec4899",
-  "#14b8a6",
-  "#f97316",
-];
 
 const normalizeAgentChannelValue = (value) => {
   const raw = `${value || ""}`.trim();
@@ -887,12 +975,13 @@ const normalizeAgentConfig = (agentFeedConfig = PM_AGENT_FEED_CONFIG) => {
 export const buildAgentDisplayConfig = (agentFeedConfig = PM_AGENT_FEED_CONFIG, isFS = false) => {
   const normalized = normalizeAgentConfig(agentFeedConfig);
   const library = getAgentLibraryForVertical(isFS);
+  const baseAccent = isFS ? FS_PRIMARY : PM_PRIMARY;
   return normalized.agentTypes.map((agentType) => {
     const base = library[agentType.code] || {
       code: agentType.code,
       label: agentType.tabLabel || agentType.badgeLabel || "Agent",
       icon: DASHBOARD_CHANNEL_ICON_MAP.bookkeeping,
-      color: C.blue,
+      color: baseAccent,
       summary: "Operational agent channel.",
     };
 
@@ -930,37 +1019,6 @@ const isPendingTaskStatus = (status) =>
 const isCompletedTask = (status) =>
   status === "completed" || status === "dismissed" || status === "failed";
 
-const PRIORITY_META = {
-  urgent: {
-    key: "urgent",
-    label: "URGENT",
-    color: "#9F1239",
-    backgroundLight: "#FFF1F2",
-    backgroundDark: "rgba(159,18,57,0.10)",
-  },
-  high: {
-    key: "high",
-    label: "HIGH",
-    color: "#B45309",
-    backgroundLight: "#FFFBEB",
-    backgroundDark: "rgba(180,83,9,0.10)",
-  },
-  medium: {
-    key: "medium",
-    label: "MED",
-    color: "#A16207",
-    backgroundLight: "#FEFCE8",
-    backgroundDark: "rgba(161,98,7,0.10)",
-  },
-  low: {
-    key: "low",
-    label: "LOW",
-    color: "#15803D",
-    backgroundLight: "#F0FDF4",
-    backgroundDark: "rgba(21,128,61,0.10)",
-  },
-};
-
 const resolveTaskProfileId = (task) => task?.agent_profile_id
   || task?.agentProfileId
   || task?.agent_profile?.id
@@ -982,10 +1040,63 @@ const resolveRecommendationTone = (label) => {
 };
 
 const isDismissActionLabel = (action) => /dismiss|ignore|skip|mark as done|mark done|resolve/i.test(resolveActionLabel(action));
+const INTERNAL_DATA_CHIP_FIELDS = new Set([
+  "id",
+  "lead_id",
+  "task_id",
+  "agent_id",
+  "profile_id",
+  "created_at",
+  "updated_at",
+]);
+
+const isInternalDataChipField = (label) => {
+  if (label === null || label === undefined) {
+    return true;
+  }
+  const normalizedLabel = `${label}`.trim().toLowerCase();
+  if (!normalizedLabel) {
+    return true;
+  }
+  if (INTERNAL_DATA_CHIP_FIELDS.has(normalizedLabel)) {
+    return true;
+  }
+  return /_id$/.test(normalizedLabel);
+};
+
+const formatDataChipLabel = (label) => {
+  const normalizedLabel = `${label ?? ""}`.replace(/_/g, " ").trim().toLowerCase();
+  if (!normalizedLabel) {
+    return "";
+  }
+  return normalizedLabel
+    .split(/\s+/)
+    .map((word) => `${word.charAt(0).toUpperCase()}${word.slice(1)}`)
+    .join(" ");
+};
+
+const resolveChipTarget = (target) => {
+  if (typeof target !== "string") {
+    return null;
+  }
+  const normalizedTarget = target.trim();
+  if (!normalizedTarget) {
+    return null;
+  }
+  if (
+    normalizedTarget.startsWith("http://")
+    || normalizedTarget.startsWith("https://")
+    || normalizedTarget.startsWith("/")
+  ) {
+    return normalizedTarget;
+  }
+  return null;
+};
+
+const isValidChipTarget = (target) => resolveChipTarget(target) !== null;
 
 const getActionLabel = (action) => resolveActionLabel(action) || "Action";
 
-const getPriorityMeta = (priority) => PRIORITY_META[`${priority || "medium"}`.toLowerCase()] || PRIORITY_META.medium;
 
 const formatToolResultLine = (toolResult) => {
   if (!toolResult || typeof toolResult !== "object") {
@@ -1412,7 +1523,8 @@ const TenantCardSkeleton = () => (
 
 function TenantDashboard({ isFS = false }) {
   const navigate = useNavigate();
-  const accentColor = isFS ? FS_PRIMARY : C.purple;
+  const activeProduct = isFS ? product.sp : product.pm;
+  const accentColor = activeProduct.hex;
   const [loading, setLoading] = useState(true);
   const [leaseState, setLeaseState] = useState({ data: null, error: false });
   const [paymentState, setPaymentState] = useState({ data: [], error: false });
@@ -1569,7 +1681,7 @@ function TenantDashboard({ isFS = false }) {
     px: 1.8,
     backgroundColor: accentColor,
     "&:hover": {
-      backgroundColor: isFS ? "#0f766e" : "#6d28d9",
+      backgroundColor: isFS ? activeProduct.hover : activeProduct.hover,
     },
   };
 
@@ -1626,11 +1738,11 @@ function TenantDashboard({ isFS = false }) {
                 <Typography sx={{ color: "text.secondary", fontSize: 14 }}>Unable to load.</Typography>
               ) : (
                 <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
-                  <Box sx={{ display: "flex", alignItems: "center", gap: 0.7 }}>
+                    <Box sx={{ display: "flex", alignItems: "center", gap: 0.7 }}>
                     {paymentMetrics.currentMonthPaid ? (
-                      <CheckCircleRoundedIcon sx={{ color: C.green, fontSize: 18 }} />
+                      <CheckCircleRoundedIcon sx={{ color: status.success.color, fontSize: 18 }} />
                     ) : (
-                      <WarningAmberRoundedIcon sx={{ color: C.amber, fontSize: 18 }} />
+                      <WarningAmberRoundedIcon sx={{ color: status.warning.color, fontSize: 18 }} />
                     )}
                     <Typography sx={{ color: "text.primary", fontSize: 13 }}>
                       {paymentMetrics.currentMonthPaid ? "Current month paid" : "Current month not paid"}
@@ -1716,21 +1828,29 @@ function TenantDashboard({ isFS = false }) {
   );
 }
 
+const getPriorityMeta = (p) => {
+  const key = (p || "medium").toLowerCase();
+  const map = {
+    urgent: { key: "urgent", label: "URGENT", color: priority.urgent.color, bar: priority.urgent.bar },
+    high: { key: "high", label: "HIGH", color: priority.high.color, bar: priority.high.bar },
+    medium: { key: "medium", label: "MED", color: priority.medium.color, bar: priority.medium.bar },
+    low: { key: "low", label: "LOW", color: priority.low.color, bar: priority.low.bar },
+  };
+  return map[key] || map.medium;
+};
+
 function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   const { mode } = useThemeMode();
   const { isFS, isLandlord, isTenant, role, user, organization, loading: userLoading } = useUser();
   const navigate = useNavigate();
   const isLight = mode === "light";
-  const dashboardTextColor = isLight ? "#111118" : C.text;
-  const dashboardMutedTextColor = isLight ? "#555566" : C.textSub;
-  const fsAccent = isFS ? FS_PRIMARY : C.purple;
-  const agentColorPresets = useMemo(
-    () =>
-      isFS
-        ? [fsAccent, ...AGENT_COLOR_PRESETS.filter((color) => color.toLowerCase() !== fsAccent.toLowerCase())]
-        : AGENT_COLOR_PRESETS,
-    [isFS, fsAccent]
-  );
+  const neutralTokens = getNeutral(mode);
+  const activeProduct = isFS ? product.sp : product.pm;
+  const fsAccent = activeProduct.hex;
+  const dashboardTextColor = isLight ? neutral.light.textPrimary : neutral.dark.textPrimary;
+  const dashboardMutedTextColor = neutralTokens.textTertiary;
+  const dashboardTokens = useMemo(() => getDashboardTokenValues(mode, isFS), [mode, isFS]);
+  const agentColorPresets = useMemo(() => getAgentColorPresets(neutralTokens, fsAccent), [neutralTokens, fsAccent]);
   const agentLibrary = useMemo(() => getAgentLibraryForVertical(isFS), [isFS]);
   const dashboardConfig = useMemo(() => {
     const normalized = normalizeAgentConfig(agentFeedConfig);
@@ -1801,7 +1921,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   const [agentForm, setAgentForm] = useState({
     name: "",
     channel: "collections",
-    icon_color: AGENT_COLOR_PRESETS[0],
+    icon_color: fsAccent,
     description: "",
     scan_interval: "1hour",
     ai_enhanced: false,
@@ -2358,6 +2478,49 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     }
   };
 
+  const executeFallbackPrimaryTaskAction = async (task) => {
+    if (!task?.id || task.isChat) {
+      return;
+    }
+    setBusy(task.id, true);
+    setExpandedTasks((prev) => ({ ...prev, [task.id]: false }));
+    setResolvingTaskId(task.id);
+    try {
+      let response = null;
+      try {
+        response = await approveAgentTask(task.id);
+      } catch (approveError) {
+        console.error("Failed to approve task, falling back to executeTaskAction", approveError);
+        response = await executeTaskAction(task.id, 0);
+      }
+      const actionMessage =
+        response?.data?.result?.result?.message ||
+        response?.data?.result?.message ||
+        response?.data?.message ||
+        "Task approved.";
+      markTaskDoneLocal(task.id, `? ${actionMessage}`);
+      setToastMessage(`? ${actionMessage}`);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      setSummary((prev) => ({
+        ...prev,
+        completed_today: Number(prev.completed_today || 0) + 1,
+      }));
+      setTasks((previous) => (Array.isArray(previous) ? previous.filter((entry) => entry.id !== task.id) : []));
+      await loadTasks();
+    } catch (error) {
+      console.error("Failed to execute task", error);
+      await loadTasks();
+      const detail =
+        error?.response?.data?.result?.error ||
+        error?.response?.data?.error ||
+        "Action failed. Please try again.";
+      setToastMessage(detail);
+    } finally {
+      setBusy(task.id, false);
+      setResolvingTaskId(null);
+    }
+  };
+
   const toggleTaskExpansion = (taskId) => {
     setExpandedTasks((prev) => ({ ...prev, [taskId]: !prev[taskId] }));
   };
@@ -2745,7 +2908,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
 
   const getPrimaryTaskActionIndex = useCallback((actions) => {
     if (!Array.isArray(actions) || actions.length === 0) return -1;
-    return 0;
+    return actions.findIndex((action) => !isDismissActionLabel(action));
   }, []);
 
   const getDismissTaskActionIndex = useCallback((actions) => {
@@ -2758,13 +2921,17 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   const getDataChips = useCallback((entry) => {
     const chips = [];
     const pushChip = (label, value, target, emphasized = false) => {
-      if (label == null || `${value ?? ""}` === "") {
+      if (isInternalDataChipField(label)) {
+        return;
+      }
+      const formattedLabel = formatDataChipLabel(label);
+      if (!formattedLabel || `${value ?? ""}` === "") {
         return;
       }
       chips.push({
-        label,
+        label: formattedLabel,
         value: `${value}`,
-        target: target || null,
+        target: resolveChipTarget(target),
         emphasized,
       });
     };
@@ -2827,7 +2994,10 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
     }
     const actions = getTaskActions(entry);
     const actionIndex = getPrimaryTaskActionIndex(actions);
-    if (actionIndex < 0) return;
+    if (actionIndex < 0) {
+      void executeFallbackPrimaryTaskAction(entry);
+      return;
+    }
     if (entry.isChat) {
       const action = actions[actionIndex];
       if (action) {
@@ -2836,7 +3006,13 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
       return;
     }
     void executeSuggestedAction(entry, actionIndex);
-  }, [executeChatFeedAction, executeSuggestedAction, getPrimaryTaskActionIndex, getTaskActions]);
+  }, [
+    executeChatFeedAction,
+    executeFallbackPrimaryTaskAction,
+    executeSuggestedAction,
+    getPrimaryTaskActionIndex,
+    getTaskActions,
+  ]);
 
   const dismissTaskAction = useCallback(
     async (entry) => {
@@ -2923,13 +3099,23 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
 
       if (isForward) {
         event.preventDefault();
-        setSelectedTaskIndex((previous) => Math.min(previous + 1, agentTaskRows.length - 1));
+        const nextIndex = Math.min(selectedTaskIndex + 1, agentTaskRows.length - 1);
+        setSelectedTaskIndex(nextIndex);
+        const el = document.querySelector(`[data-task-index="${nextIndex}"]`);
+        if (el) {
+          el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        }
         return;
       }
 
       if (isBackward) {
         event.preventDefault();
-        setSelectedTaskIndex((previous) => Math.max(previous - 1, 0));
+        const nextIndex = Math.max(selectedTaskIndex - 1, 0);
+        setSelectedTaskIndex(nextIndex);
+        const el = document.querySelector(`[data-task-index="${nextIndex}"]`);
+        if (el) {
+          el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        }
         return;
       }
 
@@ -3004,6 +3190,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   return (
     <Box
       className={`dashboard-page${isFS ? " dashboard-page-fs" : ""}${isLight ? " dashboard-page-light" : ""}`}
+      style={dashboardTokens}
       data-quick-action-count={quickActions.length}
     >
       <Box className="dashboard-command-center">
@@ -3070,12 +3257,18 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
         </Box>
         {aiBudgetExceeded && showAiBudgetPrompt ? (
           <Box className="dashboard-budget-alert">
-            <Typography component="div" sx={{ color: isFS ? fsAccent : C.purple, fontSize: "12px" }}>
+            <Typography component="div" sx={{ color: isFS ? fsAccent : activeProduct.hex, fontSize: "12px" }}>
               AI token budget exceeded for this month.{" "}
               <Button
                 size="small"
                 onClick={() => navigate("/settings?tab=billing")}
-                sx={{ minWidth: 0, p: 0, ml: 0.3, color: isFS ? fsAccent : C.purple, fontWeight: 600 }}
+                sx={{
+                  minWidth: 0,
+                  p: 0,
+                  ml: 0.3,
+                  color: isFS ? fsAccent : activeProduct.hex,
+                  fontWeight: 600,
+                }}
               >
                 Manage plan &rarr;
               </Button>
@@ -3223,6 +3416,17 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                 const dismissActionIndex = getDismissTaskActionIndex(suggestedActions);
                 const dataChips = getDataChips(entry);
                 const recommendationTone = resolveRecommendationTone(entry.suggestion || "consider");
+                const briefingSituationText = toSafeTaskText(
+                  entry.details && entry.details !== entry.summary
+                    ? entry.details
+                    : entry.content && entry.content !== entry.summary
+                      ? entry.content
+                      : entry.summary
+                );
+                const summaryTextSafe = toSafeTaskText(summaryText, "");
+                const subtitleTextSafe = toSafeTaskText(subtitleText, "");
+                const shouldRenderBriefingSituation = briefingSituationText
+                  && (dataChips.length === 0 || (briefingSituationText !== summaryTextSafe && briefingSituationText !== subtitleTextSafe));
                 const fallbackRecommendation = (() => {
                   const agentLabel = channelLabel || "Operations";
                   const priorityLabel = priorityMeta?.label || "MEDIUM";
@@ -3239,16 +3443,14 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                   : (entry.suggestion && entry.suggestion !== "Review this item and take the recommended action."
                       ? entry.suggestion
                       : fallbackRecommendation);
-                const priorityClass = priorityMeta?.key || "medium";
                 const isResolving = resolvingTaskId === entry.id;
                 const isDismissing = dismissingTaskId === entry.id;
                 const ChannelIcon = typeof channelIcon === "function" ? channelIcon : DASHBOARD_CHANNEL_ICON_MAP.bookkeeping;
-                const priorityStyle = {
-                  backgroundColor: isLight ? priorityMeta.backgroundLight : priorityMeta.backgroundDark,
-                  color: priorityMeta.color,
-                  borderColor: `${priorityMeta.color}55`,
-                };
+                const isUrgentPriority = priorityMeta?.key === "urgent";
+                const isHighPriority = priorityMeta?.key === "high";
+                const shouldPulsePriorityDot = isUrgentPriority || isHighPriority;
                 const primaryAction = taskActionIndex >= 0 ? suggestedActions[taskActionIndex] : null;
+                const hasSuggestedActions = Array.isArray(suggestedActions) && suggestedActions.length > 0;
                 const secondaryActionIndexes = suggestedActions
                   .map((action, actionIndex) => ({
                     action,
@@ -3259,7 +3461,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                       actionIndex !== taskActionIndex && actionIndex !== dismissActionIndex
                   )
                   .slice(0, 3);
-                const relatedContext = dataChips.some((chip) => Boolean(chip.target));
+                const relatedContext = dataChips.some((chip) => isValidChipTarget(chip.target));
 
                 return (
                   <Box
@@ -3267,20 +3469,29 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                     className="log-task-wrapper"
                     style={{ animationDelay: `${index * 45}ms` }}
                   >
-                      <Box
-                       className={`log-entry log-entry-task ${isDone ? "done" : "pending"}${isTaskSelected ? " task-row-selected" : ""}${isResolving ? " task-row-resolving" : ""}${isDismissing ? " task-row-dismissing" : ""}`}
-                       onClick={() => selectTaskRow(entry, taskRow)}
-                       sx={{ cursor: canToggle ? "pointer" : "default" }}
-                     >
+                    <Box
+                     data-task-index={taskRow}
+                      className={`log-entry log-entry-task ${isDone ? "done" : "pending"}${isTaskSelected ? " task-row-selected" : ""}${isResolving ? " task-row-resolving" : ""}${isDismissing ? " task-row-dismissing" : ""}`}
+                      onClick={() => selectTaskRow(entry, taskRow)}
+                      sx={{ cursor: canToggle ? "pointer" : "default" }}
+                      style={{
+                      backgroundColor: isUrgentPriority && !isTaskSelected
+                        ? isLight
+                          ? "#FEFBFB"
+                          : "rgba(220, 38, 38, 0.02)"
+                        : undefined,
+                    }}
+                  >
                       <Typography className="task-time" style={CHAT_FEED_TIMESTAMP_STYLE}>
                         {formatTime(entry.createdAt || entry.created_at)}
                       </Typography>
                     <Box className="task-channel-col">
                         <span
-                          className={`task-dot ${isPending || isAiEnhanced ? "pulse" : ""}`}
+                          className={`task-dot ${shouldPulsePriorityDot ? "pulse" : ""}`}
                           style={{
-                            backgroundColor: isDone ? "transparent" : isAiEnhanced ? `${channelColor}66` : "var(--dashboard-text-faint)",
-                            borderColor: isDone ? "transparent" : `${channelColor}aa`,
+                            backgroundColor: isDone
+                              ? "transparent"
+                              : priorityMeta?.color || "var(--dashboard-text-faint)",
                         }}
                           />
                         <Box className="task-agent-chip-wrap">
@@ -3302,7 +3513,15 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                       </Box>
                         <Box className="task-summary" title={summaryText}>
                           <Box sx={{ display: "flex", alignItems: "center", gap: "6px", minWidth: 0 }}>
-                            <Typography className="task-title">{summaryText}</Typography>
+                            <Typography
+                              className="task-title"
+                              style={{
+                                fontWeight: priorityMeta?.bar === 3 ? 700 : undefined,
+                                color: isUrgentPriority ? priorityMeta.color : undefined,
+                              }}
+                            >
+                              {summaryText}
+                            </Typography>
                             {isAiEnhanced ? <span className="task-ai-badge">✦ AI</span> : null}
                           </Box>
                           {subtitleText ? <Typography className="task-subtitle">{subtitleText}</Typography> : null}
@@ -3331,14 +3550,8 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                           {entry.actionTaken}
                         </Typography>
                       ) : (
-                        <Box
-                          className={`task-status-badge task-priority-${priorityClass}`}
-                          style={priorityStyle}
-                          title={priorityMeta.label}
-                        >
-                          {priorityMeta.label}
-                        </Box>
-                      )}
+                          null
+                       )}
                     </Box>
 
                         {expandedTasks[entry.id] && canToggle ? (
@@ -3386,46 +3599,50 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                                 <span><kbd>↵</kbd> Expand</span>
                                 </Box>
                               </>
-                            ) : (
+                             ) : (
                               <>
-                                <Typography className="task-briefing-situation" component="p">
-                                  {entry.details && entry.details !== entry.summary
-                                    ? entry.details
-                                    : entry.content && entry.content !== entry.summary
-                                      ? entry.content
-                                      : entry.summary}
-                                </Typography>
-                          {entry.metadata && typeof entry.metadata === "object" && Object.keys(entry.metadata).length > 0 && !dataChips.length ? (
-                            <Box className="task-data-chips" sx={{ mt: 1 }}>
-                              {Object.entries(entry.metadata).slice(0, 6).map(([metaKey, metaValue]) => {
-                                if (metaValue === null || metaValue === undefined || typeof metaValue === "object") return null;
-                                const isEmphasis = /amount|total|rent|balance|overdue|days/i.test(metaKey);
+                                {shouldRenderBriefingSituation ? (
+                                  <Typography className="task-briefing-situation" component="p">
+                                    {briefingSituationText}
+                                  </Typography>
+                                ) : null}
+                           {entry.metadata && typeof entry.metadata === "object" && Object.keys(entry.metadata).length > 0 && !dataChips.length ? (
+                              <Box className="task-data-chips" sx={{ mt: 1 }}>
+                                {Object.entries(entry.metadata).slice(0, 6).map(([metaKey, metaValue]) => {
+                                  if (isInternalDataChipField(metaKey)) {
+                                    return null;
+                                  }
+                                  if (metaValue === null || metaValue === undefined || typeof metaValue === "object") return null;
+                                  const isEmphasis = /amount|total|rent|balance|overdue|days/i.test(metaKey);
+                                  return (
+                                    <Box
+                                      key={`${entry.id}-meta-${metaKey}`}
+                                      className={`task-data-chip ${isEmphasis ? "task-data-chip-emphasis" : ""}`}
+                                    >
+                                      <span className="task-data-chip-label">
+                                      {formatDataChipLabel(metaKey)}
+                                      </span>
+                                      <span className="task-data-chip-value">{String(metaValue)}</span>
+                                    </Box>
+                                  );
+                                })}
+                              </Box>
+                            ) : null}
+                          {dataChips.length > 0 ? (
+                            <Box className="task-data-chips">
+                              {dataChips.map((chip) => {
+                                const hasChipTarget = isValidChipTarget(chip.target);
                                 return (
                                   <Box
-                                    key={`${entry.id}-meta-${metaKey}`}
-                                    className={`task-data-chip ${isEmphasis ? "task-data-chip-emphasis" : ""}`}
+                                    key={`${entry.id}-chip-${chip.label}`}
+                                    className={`task-data-chip ${chip.emphasized ? "task-data-chip-emphasis" : ""} ${hasChipTarget ? "task-data-chip-has-target" : ""}`}
                                   >
-                                    <span className="task-data-chip-label">
-                                      {metaKey.replace(/_/g, " ")}
-                                    </span>
-                                    <span className="task-data-chip-value">{String(metaValue)}</span>
+                                    <span className="task-data-chip-label">{chip.label}</span>
+                                    <span className="task-data-chip-value">{chip.value}</span>
+                                    {hasChipTarget ? <span className="task-data-chip-nav">↗</span> : null}
                                   </Box>
                                 );
                               })}
-                            </Box>
-                          ) : null}
-                          {dataChips.length > 0 ? (
-                            <Box className="task-data-chips">
-                              {dataChips.map((chip) => (
-                                <Box
-                                  key={`${entry.id}-chip-${chip.label}`}
-                                  className={`task-data-chip ${chip.emphasized ? "task-data-chip-emphasis" : ""} ${chip.target ? "task-data-chip-has-target" : ""}`}
-                                >
-                                  <span className="task-data-chip-label">{chip.label}</span>
-                                  <span className="task-data-chip-value">{chip.value}</span>
-                                  {chip.target ? <span className="task-data-chip-nav">↗</span> : null}
-                                </Box>
-                              ))}
                             </Box>
                           ) : null}
                            <Box className="task-recommendation-block">
@@ -3455,16 +3672,16 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                             </Box>
                           ) : null}
                           <Box className="task-briefing-actions">
-                            {primaryAction ? (
+                            {(!isDone && (primaryAction || !hasSuggestedActions)) ? (
                               <Button
                                 className="task-action-primary"
-                                disabled={Boolean(rowBusy[`${entry.id}-action-${taskActionIndex}`]) || taskBusy}
+                                disabled={taskBusy}
                                 onClick={(event) => {
                                   event.stopPropagation();
-                                  executeSuggestedAction(entry, taskActionIndex);
+                                  triggerPrimaryTaskAction(entry);
                                 }}
                               >
-                                {Boolean(rowBusy[`${entry.id}-action-${taskActionIndex}`]) || taskBusy ? "Running..." : getActionLabel(primaryAction)}
+                                {taskBusy ? "Running..." : (primaryAction ? getActionLabel(primaryAction) : "Run")}
                               </Button>
                             ) : null}
                              {secondaryActionIndexes.map(({ action, actionIndex }) => {
@@ -3485,7 +3702,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                             })}
                             {dismissActionIndex < 0 ? (
                               <Button
-                                className="task-action-secondary"
+                                className="task-action-dismiss"
                                 disabled={taskBusy}
                                 onClick={async (event) => {
                                 event.stopPropagation();
@@ -3498,16 +3715,6 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                                   console.error("Failed to dismiss task", err);
                                 }
                               }}
-                                sx={{
-                                  color: "#ef4444",
-                                  border: "1px solid rgba(239,68,68,0.3)",
-                                  textTransform: "none",
-                                  fontSize: "0.75rem",
-                                  minWidth: 0,
-                                  px: 1.5,
-                                  py: 0.4,
-                                  "&:hover": { borderColor: "#ef4444", backgroundColor: "rgba(239,68,68,0.08)" },
-                                }}
                               >
                                 Dismiss
                               </Button>
@@ -3540,19 +3747,17 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                 })}
             </>
           )}
-          <Box
-            sx={{
-              mt: 1,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 1,
-              borderTop: isFS
-                ? "1px solid rgba(20,184,166,0.18)"
-                : "1px solid rgba(124,58,237,0.18)",
-              paddingTop: 1,
-            }}
-          >
+            <Box
+              sx={{
+                mt: 1,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 1,
+                borderTop: "1px solid var(--dashboard-command-center-border, #E2E2EA)",
+                paddingTop: 1,
+              }}
+            >
             <Typography variant="body2" sx={{ color: dashboardMutedTextColor }}>
               {`Showing ${visibleTaskCount} of ${taskFeedTotal} tasks`}
             </Typography>
@@ -3572,15 +3777,14 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
 
         <Box className="dashboard-chat-box">
           <Box className="dashboard-chat-input-row">
-            <span className="dashboard-chat-icon">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  d="M12 2 L22 12 L12 22 L2 12 Z"
-                  fill="var(--dashboard-accent-foreground)"
-                  opacity="0.4"
-                />
-              </svg>
-            </span>
+                <span className="dashboard-chat-icon">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      d="M12 2 L22 12 L12 22 L2 12 Z"
+                      fill="#111118"
+                    />
+                  </svg>
+                </span>
             <span className="dashboard-chat-input-wrap">
               <input
                 ref={commandInputRef}

@@ -40,7 +40,7 @@ const toTimeAgo = (value) => {
   return `${days} day${days === 1 ? "" : "s"} ago`;
 };
 
-function NotificationBell() {
+function NotificationBell({ iconButtonSx = {} }) {
   const navigate = useNavigate();
   const [anchorEl, setAnchorEl] = useState(null);
   const [notifications, setNotifications] = useState([]);
@@ -126,6 +126,7 @@ function NotificationBell() {
             color: "text.primary",
             backgroundColor: "action.hover",
           },
+          ...iconButtonSx,
         }}
       >
         <Badge
