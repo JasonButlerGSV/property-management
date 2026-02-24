@@ -60,7 +60,7 @@ import {
 import { useUser } from "../services/userContext";
 import PageHeader from "../components/PageHeader";
 
-const ACCENT = "#7c3aed";
+const ACCENT = "#111118";
 const PIPELINE_STAGES = [
   { key: "new", label: "New" },
   { key: "contacted", label: "Contacted" },
@@ -348,8 +348,8 @@ function LeadCard({ lead, onClick }) {
         cursor: "pointer",
         transition: "all 0.12s ease",
         "&:hover": {
-          borderColor: "rgba(124,92,252,0.25)",
-          backgroundColor: "rgba(124,92,252,0.02)",
+          borderColor: "rgba(0,0,0,0.15)",
+          backgroundColor: "rgba(0,0,0,0.02)",
         },
       }}
     >
@@ -1064,9 +1064,9 @@ function Leads() {
             startIcon={<Add />}
             onClick={openAddLead}
             sx={{
-              backgroundColor: "#7C5CFC",
+              backgroundColor: "#111118",
               textTransform: "none",
-              "&:hover": { backgroundColor: "#6B4FD8" },
+              "&:hover": { backgroundColor: "#2a2a35" },
             }}
           >
             Add Lead
@@ -1076,70 +1076,85 @@ function Leads() {
 
       {loading ? (
         <Box sx={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: "45vh" }}>
-          <CircularProgress sx={{ color: "#7C5CFC" }} />
+          <CircularProgress size={24} />
         </Box>
       ) : (
         <>
-          
-          <Box sx={{ display: "flex", gap: 1.5, mb: 2, alignItems: "center", flexWrap: "wrap" }}>
+          <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 1, mb: 1.5 }}>
+            <FormControl size="small" sx={{ minWidth: 130 }}>
+              <Select
+                value={tempFilter}
+                displayEmpty
+                renderValue={(value) => {
+                  if (value === "all") return "All";
+                  const labels = { hot: "Hot", warm: "Warm", cold: "Cold" };
+                  return labels[value] || value;
+                }}
+                onChange={(event) => setTempFilter(event.target.value)}
+              >
+                <MenuItem value="all">All</MenuItem>
+                <MenuItem value="hot">Hot</MenuItem>
+                <MenuItem value="warm">Warm</MenuItem>
+                <MenuItem value="cold">Cold</MenuItem>
+              </Select>
+            </FormControl>
+
+            <FormControl size="small" sx={{ minWidth: 150 }}>
+              <Select
+                value={sourceFilter}
+                displayEmpty
+                renderValue={(value) => {
+                  if (value === "all") return "All Sources";
+                  return sourceLabel(value);
+                }}
+                onChange={(event) => setSourceFilter(event.target.value)}
+              >
+                <MenuItem value="all">All Sources</MenuItem>
+                {sources.map((source) => (
+                  <MenuItem key={source} value={source}>
+                    {sourceLabel(source)}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+
+            <FormControl size="small" sx={{ minWidth: 160 }}>
+              <Select
+                value={propertyFilter}
+                displayEmpty
+                renderValue={(value) => {
+                  if (value === "all") return "All Properties";
+                  const match = properties.find((p) => toId(p.id) === value);
+                  return match?.name || value;
+                }}
+                onChange={(event) => setPropertyFilter(event.target.value)}
+              >
+                <MenuItem value="all">All Properties</MenuItem>
+                {properties.map((property) => (
+                  <MenuItem key={property.id} value={toId(property.id)}>
+                    {property.name}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+
             <TextField
               size="small"
               placeholder="Search leads..."
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              sx={{ minWidth: 220 }}
+              inputProps={{ style: { fontSize: "0.8125rem" } }}
               InputProps={{
                 startAdornment: (
                   <InputAdornment position="start">
-                    <SearchOutlined sx={{ mr: 0.5, fontSize: 18, color: "text.secondary" }} />
+                    <SearchOutlined sx={{ color: "text.secondary", fontSize: 18 }} />
                   </InputAdornment>
                 ),
               }}
+              sx={{ minWidth: 220 }}
             />
-            <TextField
-              select
-              size="small"
-              label="Temperature"
-              value={tempFilter}
-              onChange={(event) => setTempFilter(event.target.value)}
-              sx={{ minWidth: 130 }}
-            >
-              <MenuItem value="all">All</MenuItem>
-              <MenuItem value="hot">Hot</MenuItem>
-              <MenuItem value="warm">Warm</MenuItem>
-              <MenuItem value="cold">Cold</MenuItem>
-            </TextField>
-            <TextField
-              select
-              size="small"
-              label="Source"
-              value={sourceFilter}
-              onChange={(event) => setSourceFilter(event.target.value)}
-              sx={{ minWidth: 130 }}
-            >
-              <MenuItem value="all">All Sources</MenuItem>
-              {sources.map((source) => (
-                <MenuItem key={source} value={source}>
-                  {sourceLabel(source)}
-                </MenuItem>
-              ))}
-            </TextField>
-            <TextField
-              select
-              size="small"
-              label="Property"
-              value={propertyFilter}
-              onChange={(event) => setPropertyFilter(event.target.value)}
-              sx={{ minWidth: 150 }}
-            >
-              <MenuItem value="all">All Properties</MenuItem>
-              {properties.map((property) => (
-                <MenuItem key={property.id} value={toId(property.id)}>
-                  {property.name}
-                </MenuItem>
-              ))}
-            </TextField>
-                        <Box
+
+            <Box
               sx={{
                 ml: "auto",
                 display: "flex",
@@ -1157,16 +1172,16 @@ function Leads() {
                   sx={{
                     px: 2,
                     py: 0.7,
-                    fontSize: "0.72rem",
-                    fontWeight: 650,
-                    letterSpacing: "0.03em",
-                    cursor: "pointer",
-                    backgroundColor: viewMode === m.value ? "#7C5CFC" : "background.paper",
-                    color: viewMode === m.value ? "#fff" : "text.secondary",
-                    transition: "all 0.1s",
-                    userSelect: "none",
-                  }}
-                >
+                fontSize: "0.72rem",
+                fontWeight: 650,
+                letterSpacing: "0.03em",
+                cursor: "pointer",
+                backgroundColor: viewMode === m.value ? "#111118" : "background.paper",
+                color: viewMode === m.value ? "#fff" : "text.secondary",
+                transition: "all 0.1s",
+                userSelect: "none",
+              }}
+            >
                   {m.label}
                 </Box>
               ))}
@@ -1271,18 +1286,18 @@ function Leads() {
                           <Box
                             ref={provided.innerRef}
                             {...provided.droppableProps}
-                            sx={{
-                              flex: 1,
-                              overflowY: "auto",
+                    sx={{
+                      flex: 1,
+                      overflowY: "auto",
                               p: 0.75,
                               display: "flex",
                               flexDirection: "column",
                               gap: 1,
-                              borderTop: "1px solid",
-                              borderColor: "divider",
-                              backgroundColor: snapshot.isDraggingOver ? "rgba(124,92,252,0.08)" : "transparent",
-                            }}
-                          >
+                      borderTop: "1px solid",
+                      borderColor: "divider",
+                      backgroundColor: snapshot.isDraggingOver ? "rgba(0,0,0,0.03)" : "transparent",
+                    }}
+                  >
                             {stageLeads.map((lead, index) => (
                               <Draggable key={lead.id} draggableId={String(lead.id)} index={index}>
                                 {(provided, snapshot) => (
@@ -1343,17 +1358,143 @@ function Leads() {
             >
               <Table size="small">
                 <TableHead>
-                  <TableRow sx={{ backgroundColor: (theme) => theme.palette.mode === "dark" ? "rgba(255,255,255,0.03)" : "#fafbfc" }}>
-                    <TableCell sx={{ color: "text.secondary", fontWeight: 650, fontSize: "0.66rem", textTransform: "uppercase", letterSpacing: "0.04em" }}>Lead</TableCell>
-                    <TableCell sx={{ color: "text.secondary", fontWeight: 650, fontSize: "0.66rem", textTransform: "uppercase", letterSpacing: "0.04em" }}>Source</TableCell>
-                    <TableCell sx={{ color: "text.secondary", fontWeight: 650, fontSize: "0.66rem", textTransform: "uppercase", letterSpacing: "0.04em" }}>Interested In</TableCell>
-                    <TableCell sx={{ color: "text.secondary", fontWeight: 650, fontSize: "0.66rem", textTransform: "uppercase", letterSpacing: "0.04em" }}>Stage</TableCell>
-                    <TableCell sx={{ color: "text.secondary", fontWeight: 650, fontSize: "0.66rem", textTransform: "uppercase", letterSpacing: "0.04em" }}>Priority</TableCell>
-                    <TableCell sx={{ color: "text.secondary", fontWeight: 650, fontSize: "0.66rem", textTransform: "uppercase", letterSpacing: "0.04em" }}>Tour Date</TableCell>
-                    <TableCell sx={{ color: "text.secondary", fontWeight: 650, fontSize: "0.66rem", textTransform: "uppercase", letterSpacing: "0.04em" }}>Follow-up</TableCell>
-                    <TableCell sx={{ color: "text.secondary", fontWeight: 650, fontSize: "0.66rem", textTransform: "uppercase", letterSpacing: "0.04em" }}>Days</TableCell>
-                    <TableCell sx={{ color: "text.secondary", fontWeight: 650, fontSize: "0.66rem", textTransform: "uppercase", letterSpacing: "0.04em" }}>Actions</TableCell>
-                  </TableRow>
+                <TableRow>
+                  <TableCell
+                    sx={{
+                      backgroundColor: "transparent",
+                      color: "text.secondary",
+                      textTransform: "none",
+                      letterSpacing: "0",
+                      fontSize: "0.75rem",
+                      fontWeight: 500,
+                      borderBottom: "1px solid",
+                      borderColor: "divider",
+                      py: 1.2,
+                    }}
+                  >
+                    Lead
+                  </TableCell>
+                  <TableCell
+                    sx={{
+                      backgroundColor: "transparent",
+                      color: "text.secondary",
+                      textTransform: "none",
+                      letterSpacing: "0",
+                      fontSize: "0.75rem",
+                      fontWeight: 500,
+                      borderBottom: "1px solid",
+                      borderColor: "divider",
+                      py: 1.2,
+                    }}
+                  >
+                    Source
+                  </TableCell>
+                  <TableCell
+                    sx={{
+                      backgroundColor: "transparent",
+                      color: "text.secondary",
+                      textTransform: "none",
+                      letterSpacing: "0",
+                      fontSize: "0.75rem",
+                      fontWeight: 500,
+                      borderBottom: "1px solid",
+                      borderColor: "divider",
+                      py: 1.2,
+                    }}
+                  >
+                    Interested In
+                  </TableCell>
+                  <TableCell
+                    sx={{
+                      backgroundColor: "transparent",
+                      color: "text.secondary",
+                      textTransform: "none",
+                      letterSpacing: "0",
+                      fontSize: "0.75rem",
+                      fontWeight: 500,
+                      borderBottom: "1px solid",
+                      borderColor: "divider",
+                      py: 1.2,
+                    }}
+                  >
+                    Stage
+                  </TableCell>
+                  <TableCell
+                    sx={{
+                      backgroundColor: "transparent",
+                      color: "text.secondary",
+                      textTransform: "none",
+                      letterSpacing: "0",
+                      fontSize: "0.75rem",
+                      fontWeight: 500,
+                      borderBottom: "1px solid",
+                      borderColor: "divider",
+                      py: 1.2,
+                    }}
+                  >
+                    Priority
+                  </TableCell>
+                  <TableCell
+                    sx={{
+                      backgroundColor: "transparent",
+                      color: "text.secondary",
+                      textTransform: "none",
+                      letterSpacing: "0",
+                      fontSize: "0.75rem",
+                      fontWeight: 500,
+                      borderBottom: "1px solid",
+                      borderColor: "divider",
+                      py: 1.2,
+                    }}
+                  >
+                    Tour Date
+                  </TableCell>
+                  <TableCell
+                    sx={{
+                      backgroundColor: "transparent",
+                      color: "text.secondary",
+                      textTransform: "none",
+                      letterSpacing: "0",
+                      fontSize: "0.75rem",
+                      fontWeight: 500,
+                      borderBottom: "1px solid",
+                      borderColor: "divider",
+                      py: 1.2,
+                    }}
+                  >
+                    Follow-up
+                  </TableCell>
+                  <TableCell
+                    sx={{
+                      backgroundColor: "transparent",
+                      color: "text.secondary",
+                      textTransform: "none",
+                      letterSpacing: "0",
+                      fontSize: "0.75rem",
+                      fontWeight: 500,
+                      borderBottom: "1px solid",
+                      borderColor: "divider",
+                      py: 1.2,
+                    }}
+                  >
+                    Days
+                  </TableCell>
+                  <TableCell
+                    sx={{
+                      backgroundColor: "transparent",
+                      color: "text.secondary",
+                      textTransform: "none",
+                      letterSpacing: "0",
+                      fontSize: "0.75rem",
+                      fontWeight: 500,
+                      borderBottom: "1px solid",
+                      borderColor: "divider",
+                      py: 1.2,
+                    }}
+                  >
+                    Actions
+                  </TableCell>
+                </TableRow>
                 </TableHead>
                 <TableBody>
                   {filtered.map((lead) => {
@@ -1367,12 +1508,24 @@ function Leads() {
                     const unitLabel = getLeadUnitName(lead);
                     const isFollowUpOverdue = Boolean(lead.is_overdue);
                     return (
-                      <TableRow
-                        hover
-                        key={lead.id}
-                        sx={{ cursor: "pointer", borderBottom: "1px solid", borderBottomColor: (theme) => theme.palette.mode === "dark" ? "rgba(255,255,255,0.04)" : "#f3f4f6" }}
-                        onClick={() => openLead(lead)}
-                      >
+                  <TableRow
+                    hover
+                    key={lead.id}
+                    sx={{
+                      cursor: "pointer",
+                      "& td": {
+                        borderBottom: "1px solid",
+                        borderColor: "divider",
+                        fontSize: 13,
+                        color: "text.primary",
+                      },
+                      "&:hover": {
+                        backgroundColor: (theme) =>
+                          theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
+                      },
+                    }}
+                    onClick={() => openLead(lead)}
+                  >
                         <TableCell>
                           <Box sx={{ display: "flex", alignItems: "center", gap: 1.2 }}>
                             <Avatar
@@ -1698,9 +1851,9 @@ function Leads() {
                         py: 1.1,
                         fontSize: "0.75rem",
                         fontWeight: activeTab === i ? 700 : 500,
-                        color: activeTab === i ? "#7C5CFC" : "text.secondary",
+                        color: activeTab === i ? "#4B4B5F" : "text.secondary",
                         borderBottom: "2px solid",
-                        borderBottomColor: activeTab === i ? "#7C5CFC" : "transparent",
+                        borderBottomColor: activeTab === i ? "#6B6B80" : "transparent",
                         cursor: "pointer",
                         mb: "-1px",
                         transition: "all 0.12s",
@@ -1724,8 +1877,8 @@ function Leads() {
                         fontSize: "0.78rem",
                         borderColor: activityMode === "note" ? "transparent" : "divider",
                         color: activityMode === "note" ? "#fff" : "text.primary",
-                        bgcolor: activityMode === "note" ? "#7c3aed" : "transparent",
-                        "&:hover": { bgcolor: activityMode === "note" ? "#6d28d9" : "action.hover" },
+                        bgcolor: activityMode === "note" ? "#111118" : "transparent",
+                        "&:hover": { bgcolor: activityMode === "note" ? "#2a2a35" : "action.hover" },
                       }}
                     >
                       Add Note
@@ -1740,8 +1893,8 @@ function Leads() {
                         fontSize: "0.78rem",
                         borderColor: activityMode === "call" ? "transparent" : "divider",
                         color: activityMode === "call" ? "#fff" : "text.primary",
-                        bgcolor: activityMode === "call" ? "#7c3aed" : "transparent",
-                        "&:hover": { bgcolor: activityMode === "call" ? "#6d28d9" : "action.hover" },
+                        bgcolor: activityMode === "call" ? "#111118" : "transparent",
+                        "&:hover": { bgcolor: activityMode === "call" ? "#2a2a35" : "action.hover" },
                       }}
                     >
                       Log Call
@@ -1755,10 +1908,10 @@ function Leads() {
                         textTransform: "none",
                         fontWeight: 600,
                         fontSize: "0.78rem",
-                        borderColor: activityMode === "email" ? "transparent" : "#7c3aed",
-                        color: activityMode === "email" ? "#fff" : "#7c3aed",
-                        bgcolor: activityMode === "email" ? "#7c3aed" : "transparent",
-                        "&:hover": { bgcolor: activityMode === "email" ? "#6d28d9" : "rgba(124,58,237,0.04)" },
+                        borderColor: activityMode === "email" ? "transparent" : "#111118",
+                        color: activityMode === "email" ? "#fff" : "#111118",
+                        bgcolor: activityMode === "email" ? "#111118" : "transparent",
+                        "&:hover": { bgcolor: activityMode === "email" ? "#2a2a35" : "rgba(17,17,24,0.04)" },
                       }}
                     >
                       Send Email
@@ -1773,7 +1926,7 @@ function Leads() {
                         mb: 2,
                         bgcolor: "background.paper",
                         border: 1,
-                        borderColor: activityMode === "email" ? "rgba(124,58,237,0.2)" : "divider",
+                        borderColor: activityMode === "email" ? "rgba(17,17,24,0.2)" : "divider",
                         borderRadius: 2,
                       }}
                     >
@@ -1854,12 +2007,12 @@ function Leads() {
                             (activityMode === "email" && !selectedLead?.email)
                           }
                           startIcon={activityMode === "email" ? <SendRounded sx={{ fontSize: 14 }} /> : null}
-                          sx={{
-                            bgcolor: "#7c3aed",
+                      sx={{
+                            bgcolor: "#111118",
                             textTransform: "none",
                             fontWeight: 600,
                             fontSize: "0.78rem",
-                            "&:hover": { bgcolor: "#6d28d9" },
+                            "&:hover": { bgcolor: "#2a2a35" },
                           }}
                         >
                           {activityMode === "email"

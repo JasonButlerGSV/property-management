@@ -32,7 +32,6 @@ import ReceiptOutlinedIcon from "@mui/icons-material/ReceiptOutlined";
 import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 import StorefrontOutlinedIcon from "@mui/icons-material/StorefrontOutlined";
 import VerifiedUserOutlinedIcon from "@mui/icons-material/VerifiedUserOutlined";
-import ContentCopyOutlinedIcon from "@mui/icons-material/ContentCopyOutlined";
 import {
   Alert,
   Avatar,
@@ -157,7 +156,6 @@ const PM_OPERATIONS_GROUP = {
     { label: "Maintenance", path: "/maintenance", icon: <BuildOutlinedIcon /> },
     { label: "Vendors", path: "/vendors", icon: <StorefrontOutlinedIcon /> },
     { label: "Documents", path: "/documents", icon: <FolderOutlinedIcon /> },
-    { label: "Templates", path: "/templates", icon: <ContentCopyOutlinedIcon /> },
     { label: "Messages", path: "/messages", icon: <ChatBubbleOutlineOutlinedIcon /> },
   ],
 };
