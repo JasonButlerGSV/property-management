@@ -1049,7 +1049,7 @@ function Leads() {
   }, [progressIndex, selectedLead]);
 
   return (
-    <Box sx={{ color: "text.primary" }}>
+    <Box sx={{ maxWidth: 1320, mx: "auto", px: { xs: 2, md: 3 }, pt: 3, pb: 3, color: "text.primary" }}>
       {error ? (
         <Alert severity="error" sx={{ mb: 2 }}>
           {error}
@@ -1199,10 +1199,8 @@ function Leads() {
               <Box
                 sx={{
                   display: "grid",
-                  gridTemplateColumns: "repeat(6, 1fr)",
+                  gridTemplateColumns: "repeat(5, 1fr)",
                   gap: 1.5,
-                  minHeight: 400,
-                  overflow: "hidden",
                 }}
               >
                 {PIPELINE_STAGES.map((stage) => {
@@ -1213,11 +1211,11 @@ function Leads() {
                       sx={{
                         display: "flex",
                         flexDirection: "column",
-                         backgroundColor: "background.paper",
-                         border: "1px solid",
-                         borderColor: (theme) =>
-                           theme.palette.mode === "dark" ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.05)",
-                         borderRadius: 2.5,
+                        backgroundColor: "background.paper",
+                        border: "1px solid",
+                        borderColor: (theme) =>
+                          theme.palette.mode === "dark" ? "rgba(255,255,255,0.14)" : "rgba(0,0,0,0.08)",
+                        borderRadius: 2.5,
                         minHeight: 300,
                         maxHeight: "calc(100vh - 280px)",
                         overflow: "hidden",
