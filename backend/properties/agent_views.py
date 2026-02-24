@@ -833,7 +833,7 @@ class AgentChatView(APIView):
                         organization,
                         user,
                     )
-                    actor = request.user.get_full_name() or request.user.username or "user"
+                    actor = self.request.user.get_full_name() or self.request.user.username or "user"
                     tool_name = tool_call["name"]
                     tool_params = tool_call.get("input", {})
                     try:
@@ -1007,7 +1007,7 @@ class AgentChatView(APIView):
                     organization,
                     user,
                 )
-                actor = request.user.get_full_name() or request.user.username or "user"
+                actor = self.request.user.get_full_name() or self.request.user.username or "user"
                 tool_name = tool_call["name"]
                 tool_params = tool_call.get("arguments", {})
                 try:
@@ -1373,7 +1373,7 @@ class AgentTaskDismissView(APIView):
         task.status = "dismissed"
         task.updated_at = timezone.now()
         task.save(update_fields=["status", "updated_at"])
-        actor = request.user.get_full_name() or request.user.username or "user"
+        actor = self.request.user.get_full_name() or self.request.user.username or "user"
         try:
             AgentActivityLog.objects.create(
                 organization=organization,
@@ -1433,7 +1433,7 @@ class AgentTaskExecuteView(APIView):
         task.save(update_fields=["status", "updated_at"])
 
         action_type = "execute_task"
-        actor = request.user.get_full_name() or request.user.username or "user"
+        actor = self.request.user.get_full_name() or self.request.user.username or "user"
         try:
             success, result = execute_task(task)
         except Exception as error:
@@ -1521,7 +1521,7 @@ class AgentTaskExecuteActionView(APIView):
         if not isinstance(action, dict):
             return Response({"error": "Selected action is invalid."}, status=status.HTTP_400_BAD_REQUEST)
 
-        actor = request.user.get_full_name() or request.user.username or "user"
+        actor = self.request.user.get_full_name() or self.request.user.username or "user"
         skill_name = action.get("skill") or action.get("action")
         params = action.get("params") if isinstance(action.get("params"), dict) else {}
         result = execute_skill(skill_name, params, organization, request.user)
@@ -1765,7 +1765,7 @@ class AgentSkillRunView(APIView):
             user=request.user,
         )
         created_tasks = _persist_scanned_tasks(organization, request.user, scanned_tasks, source="scan")
-        actor = request.user.get_full_name() or request.user.username or "user"
+        actor = self.request.user.get_full_name() or self.request.user.username or "user"
         try:
             AgentActivityLog.objects.create(
                 organization=organization,

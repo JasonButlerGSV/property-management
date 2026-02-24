@@ -851,6 +851,38 @@ def execute_assign_vendor(organization, user, request_id, vendor_id):
     }
 
 
+def execute_find_applications(organization, user, applicant_name=None, status=None):
+    """Search rental applications by applicant name and/or status."""
+    qs = RentalApplication.objects.filter(organization=organization)
+    if applicant_name:
+        parts = applicant_name.strip().split()
+        from django.db.models import Q
+        name_q = Q()
+        for part in parts:
+            name_q &= (Q(first_name__icontains=part) | Q(last_name__icontains=part))
+        qs = qs.filter(name_q)
+    if status:
+        qs = qs.filter(status__iexact=status)
+    apps = qs.order_by('-created_at')[:10]
+    results = []
+    for app in apps:
+        unit_label = ""
+        if app.unit:
+            prop_name = app.unit.property.name if app.unit.property else ""
+            unit_label = f"{prop_name} Unit {app.unit.unit_number}".strip()
+        results.append({
+            "application_id": app.id,
+            "name": f"{app.first_name} {app.last_name}",
+            "email": app.email,
+            "status": app.status,
+            "unit": unit_label,
+            "created_at": str(app.created_at),
+        })
+    if not results:
+        return {"message": "No applications found matching that criteria.", "results": []}
+    return {"message": f"Found {len(results)} application(s).", "results": results}
+
+
 def execute_approve_application(organization, user, application_id):
     app = RentalApplication.objects.filter(
         organization=organization, id=application_id
@@ -1953,8 +1985,16 @@ SKILL_REGISTRY = {
         },
         "handler": "execute_assign_vendor",
     },
+    "find_applications": {
+        "description": "Search for rental applications by applicant name and/or status. Use this to look up an application ID before approving or denying.",
+        "parameters": {
+            "applicant_name": {"type": "string", "required": False, "description": "Full or partial name of the applicant"},
+            "status": {"type": "string", "required": False, "description": "Filter by status", "options": ["submitted", "under_review", "approved", "denied", "withdrawn"]},
+        },
+        "handler": "execute_find_applications",
+    },
     "approve_application": {
-        "description": "Approve a rental application",
+        "description": "Approve a rental application by its ID. Use find_applications first to get the application_id if you only have a name.",
         "parameters": {
             "application_id": {"type": "integer", "required": True},
         },

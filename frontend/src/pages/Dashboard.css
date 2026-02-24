@@ -1306,9 +1306,9 @@
 }
 
 .dashboard-send-btn.active {
-  background: linear-gradient(130deg, #10b981, #059669) !important;
+  background: #111118 !important;
   color: var(--dashboard-knob) !important;
-  box-shadow: 0 8px 16px rgba(16, 185, 129, 0.3);
+  box-shadow: none;
 }
 
 .dashboard-suggestion-chips {
@@ -2698,13 +2698,13 @@ body:has(.dashboard-page-light) .agent-builder-dialog-actions .MuiButton-root:no
 }
 
 .dashboard-send-btn.active {
-  background: linear-gradient(135deg, #7C3AED, #6D28D9) !important;
+  background: #111118 !important;
   color: #FFFFFF !important;
   cursor: pointer;
 }
 
 .dashboard-page-fs .dashboard-send-btn.active {
-  background: linear-gradient(135deg, #14B8A6, #0D9488) !important;
+  background: #111118 !important;
 }
 
 .log-entry.log-entry-system {

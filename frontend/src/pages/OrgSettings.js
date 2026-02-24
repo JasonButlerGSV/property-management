@@ -26,6 +26,7 @@ import {
   TableHead,
   TableRow,
   Tabs,
+  Switch,
   TextField,
   ToggleButton,
   ToggleButtonGroup,
@@ -59,6 +60,7 @@ import {
   updateOrganization,
 } from "../services/api";
 import { useUser } from "../services/userContext";
+import { useThemeMode } from "../services/themeContext";
 
 const TAB_ITEMS = [
   "Organization",
@@ -310,6 +312,7 @@ function OrgSettings() {
   const navigate = useNavigate();
   const accent = "#7C5CFC";
   const { role, isOrgAdmin } = useUser();
+  const { mode, toggleTheme } = useThemeMode();
 
   const [activeTab, setActiveTab] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -349,6 +352,7 @@ function OrgSettings() {
   const [toast, setToast] = useState({ open: false, message: "", severity: "success" });
   const showBillingTab = role !== "manager";
   const canManageInvites = Boolean(isOrgAdmin) || role === "admin";
+  const isDarkMode = mode === "dark";
   const visibleTabs = useMemo(
     () =>
       TAB_ITEMS.map((label, index) => ({ label, index })).filter(
@@ -406,6 +410,12 @@ function OrgSettings() {
 
   const showToast = (message, severity = "success") => {
     setToast({ open: true, message, severity });
+  };
+
+  const handleThemeModeChange = (nextMode) => {
+    if (nextMode !== mode) {
+      toggleTheme();
+    }
   };
 
   const hydrateOrganizationForm = (orgData) => {
@@ -1199,6 +1209,27 @@ function OrgSettings() {
                     )
                   )}
                 </Stack>
+              </Paper>
+
+              <Paper sx={{ p: 1.6, border: "1px solid", borderColor: "divider", borderRadius: 2 }}>
+                <Typography sx={{ fontSize: 15, fontWeight: 700, mb: 1 }}>Appearance</Typography>
+                <Typography sx={{ fontSize: 12, color: "text.secondary", mb: 1 }}>
+                  Choose your preferred app theme for this session.
+                </Typography>
+                <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1, flexWrap: "wrap" }}>
+                  <Box sx={{ display: "grid", gap: 0.2 }}>
+                    <Typography sx={{ fontSize: 14, fontWeight: 600 }}>Theme mode</Typography>
+                    <Typography sx={{ fontSize: 12, color: "text.secondary" }}>
+                      {isDarkMode ? "Dark mode is enabled." : "Light mode is enabled."}
+                    </Typography>
+                  </Box>
+                  <Switch
+                    checked={isDarkMode}
+                    onChange={(event) => handleThemeModeChange(event.target.checked ? "dark" : "light")}
+                    color="primary"
+                    inputProps={{ "aria-label": "Theme mode" }}
+                  />
+                </Box>
               </Paper>
 
               <Paper sx={{ p: 1.6, border: "1px solid", borderColor: "divider", borderRadius: 2 }}>
