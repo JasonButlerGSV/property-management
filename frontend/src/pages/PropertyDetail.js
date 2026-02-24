@@ -109,7 +109,7 @@ function PropertyDetail() {
                 to={`/properties/${id}/edit`}
                 variant="outlined"
                 size="small"
-                sx={{ borderColor: "divider", color: "text.secondary", "&:hover": { borderColor: "primary.main", color: "primary.main", backgroundColor: "action.hover" } }}
+                sx={{ borderColor: "divider", color: "text.secondary", "&:hover": { borderColor: "text.primary", color: "text.primary", backgroundColor: "action.hover" } }}
               >
                 <EditIcon sx={{ mr: 0.6, fontSize: 16 }} />
                 Edit Property
@@ -118,7 +118,7 @@ function PropertyDetail() {
                 variant="outlined"
                 size="small"
                 onClick={handleAddUnitClick}
-                sx={{ borderColor: "divider", color: "text.secondary", "&:hover": { borderColor: "primary.main", color: "primary.main", backgroundColor: "action.hover" } }}
+                sx={{ borderColor: "divider", color: "text.secondary", "&:hover": { borderColor: "text.primary", color: "text.primary", backgroundColor: "action.hover" } }}
               >
                 <AddRoundedIcon sx={{ mr: 0.6, fontSize: 16 }} />
                 Add Unit
@@ -131,11 +131,11 @@ function PropertyDetail() {
               onClose={() => setShowUnitLimitPrompt(false)}
               sx={{
                 mb: 1.2,
-                bgcolor: (theme) => theme.palette.mode === "dark" ? "rgba(124,58,237,0.2)" : "rgba(124,58,237,0.1)",
-                color: "primary.main",
+                bgcolor: (theme) => theme.palette.mode === "dark" ? "rgba(0,0,0,0.15)" : "rgba(0,0,0,0.04)",
+                color: "text.secondary",
                 border: "1px solid",
-                borderColor: (theme) => theme.palette.mode === "dark" ? "rgba(124,58,237,0.35)" : "rgba(124,58,237,0.25)",
-                "& .MuiAlert-icon": { color: "primary.main" },
+                borderColor: "divider",
+                "& .MuiAlert-icon": { color: "text.secondary" },
               }}
             >
               You've reached the 10-unit limit on the Basic plan.{" "}
@@ -187,7 +187,7 @@ function PropertyDetail() {
                         to={`/properties/${id}/units/${unit.id}/edit`}
                         variant="text"
                         size="small"
-                        sx={{ color: "text.secondary", "&:hover": { color: "primary.main", backgroundColor: "transparent" } }}
+                        sx={{ color: "text.secondary", "&:hover": { color: "text.primary", backgroundColor: "transparent" } }}
                       >
                         Edit
                       </Button>
@@ -246,7 +246,7 @@ function PropertyDetail() {
                             a.remove();
                             URL.revokeObjectURL(url);
                           }}
-                          sx={{ color: "text.secondary", "&:hover": { color: "primary.main", backgroundColor: "transparent" } }}
+                          sx={{ color: "text.secondary", "&:hover": { color: "text.primary", backgroundColor: "transparent" } }}
                         >
                           <CloudDownloadIcon sx={{ mr: 0.4, fontSize: 15 }} />
                           Download

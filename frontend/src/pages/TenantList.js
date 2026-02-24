@@ -1,35 +1,44 @@
-import React, { useState, useEffect, useMemo } from 'react';
+﻿import React, { useState, useEffect, useMemo } from "react";
 import {
+  Alert,
+  Avatar,
   Box,
-  Typography,
   Button,
-  Checkbox,
+  Chip,
   CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControl,
+  IconButton,
+  InputAdornment,
+  InputLabel,
+  MenuItem,
+  Paper,
+  Select,
+  Snackbar,
   Table,
   TableBody,
   TableCell,
   TableContainer,
   TableHead,
   TableRow,
-  IconButton,
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
   TextField,
-  FormControl,
-  InputLabel,
-  MenuItem,
-  Select,
-  InputAdornment,
-  Snackbar,
-  Alert,
-  Chip,
+  Typography,
   useMediaQuery,
   useTheme,
-} from '@mui/material';
-import { Add, Edit, Delete, Search, People, Chat, Description } from '@mui/icons-material';
-import { useNavigate } from 'react-router-dom';
+} from "@mui/material";
+import {
+  Add as AddIcon,
+  Chat as MessageIcon,
+  Delete as DeleteIcon,
+  Description as DocumentsIcon,
+  Edit as EditIcon,
+  Search as SearchIcon,
+  People as PeopleIcon,
+} from "@mui/icons-material";
+import { useNavigate } from "react-router-dom";
 import {
   bulkEmailTenants,
   createTenant,
@@ -42,66 +51,68 @@ import {
   getTenants,
   getUnits,
   updateTenant,
-} from '../services/api';
-import BulkActionBar from '../components/BulkActionBar';
-import KPIDashboard from '../components/KPIDashboard';
-import PageHeader from '../components/PageHeader';
+} from "../services/api";
+import EmptyState from "../components/EmptyState";
+import PageHeader from "../components/PageHeader";
 
 const emailTemplateOptions = [
   {
-    value: 'rent_reminder',
-    label: 'Rent Reminder',
-    subject: 'Rent Reminder',
-    message: 'Dear tenant,\n\nThis is a reminder that your rent payment is due soon. Please submit payment on time to avoid late fees.\n\nThank you.',
+    value: "rent_reminder",
+    label: "Rent Reminder",
+    subject: "Rent Reminder",
+    message:
+      "Dear tenant,\n\nThis is a reminder that your rent payment is due soon. Please submit payment on time to avoid late fees.\n\nThank you.",
   },
   {
-    value: 'building_notice',
-    label: 'Building Notice',
-    subject: 'Building Notice',
-    message: 'Dear tenant,\n\nPlease review this important building update. Contact management if you have any questions.\n\nThank you.',
+    value: "building_notice",
+    label: "Building Notice",
+    subject: "Building Notice",
+    message:
+      "Dear tenant,\n\nPlease review this important building update. Contact management if you have any questions.\n\nThank you.",
   },
   {
-    value: 'lease_update',
-    label: 'Lease Update',
-    subject: 'Lease Update',
-    message: 'Dear tenant,\n\nThis is an update regarding your lease. Please reply if you need additional details.\n\nThank you.',
+    value: "lease_update",
+    label: "Lease Update",
+    subject: "Lease Update",
+    message:
+      "Dear tenant,\n\nThis is an update regarding your lease. Please reply if you need additional details.\n\nThank you.",
   },
   {
-    value: 'custom',
-    label: 'Custom',
-    subject: '',
-    message: '',
+    value: "custom",
+    label: "Custom",
+    subject: "",
+    message: "",
   },
 ];
 
 const NOTICE_TEMPLATE_TYPES = [
-  'notice_to_vacate',
-  'rent_increase_notice',
-  'late_rent_notice',
-  'lease_violation_notice',
-  'maintenance_entry_notice',
-  'security_deposit_return',
+  "notice_to_vacate",
+  "rent_increase_notice",
+  "late_rent_notice",
+  "lease_violation_notice",
+  "maintenance_entry_notice",
+  "security_deposit_return",
 ];
 
 const AUTO_FILLED_PLACEHOLDERS = new Set([
-  'tenant_name',
-  'tenant_first_name',
-  'tenant_last_name',
-  'tenant_email',
-  'tenant_phone',
-  'property_name',
-  'property_address',
-  'unit_number',
-  'organization_name',
-  'landlord_name',
-  'landlord_email',
-  'landlord_phone',
-  'date',
-  'lease_start_date',
-  'lease_end_date',
-  'current_rent',
-  'security_deposit',
-  'amount_due',
+  "tenant_name",
+  "tenant_first_name",
+  "tenant_last_name",
+  "tenant_email",
+  "tenant_phone",
+  "property_name",
+  "property_address",
+  "unit_number",
+  "organization_name",
+  "landlord_name",
+  "landlord_email",
+  "landlord_phone",
+  "date",
+  "lease_start_date",
+  "lease_end_date",
+  "current_rent",
+  "security_deposit",
+  "amount_due",
 ]);
 
 const parsePlaceholders = (content) => {
@@ -118,55 +129,99 @@ const parsePlaceholders = (content) => {
   return names;
 };
 
-const tableHeaderCellSx = {
-  backgroundColor: (theme) =>
-    theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
+const neutralInputSx = {
+  "& .MuiOutlinedInput-root": {
+    "&.Mui-focused .MuiOutlinedInput-notchedOutline": { borderColor: "#6B6B80" },
+    "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: "#6B6B80" },
+  },
+  "& .MuiInputLabel-root.Mui-focused": { color: "#6B6B80" },
+};
+
+const neutralSelectProps = {
+  MenuProps: {
+    PaperProps: {
+      sx: {
+        "& .MuiMenuItem-root": {
+          fontSize: "0.8125rem",
+          "&.Mui-selected": {
+            backgroundColor: (theme) =>
+              theme.palette.mode === "dark" ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)",
+            "&:hover": {
+              backgroundColor: (theme) =>
+                theme.palette.mode === "dark" ? "rgba(255,255,255,0.1)" : "rgba(0,0,0,0.08)",
+            },
+          },
+        },
+      },
+    },
+  },
+};
+
+const headerCellSx = {
+  backgroundColor: "transparent",
   color: "text.secondary",
-  fontWeight: 600,
-  textTransform: "uppercase",
+  textTransform: "none",
+  letterSpacing: "0",
   fontSize: "0.75rem",
-  letterSpacing: "0.05em",
+  fontWeight: 500,
   borderBottom: "1px solid",
   borderColor: "divider",
+  py: 1.2,
 };
+
+const getTenantIdFromLease = (lease) =>
+  String(lease?.tenant || lease?.tenant_id || lease?.tenant_detail?.id || "");
 
 export default function TenantList() {
   const theme = useTheme();
-  const isDialogMobile = useMediaQuery(theme.breakpoints.down('sm'));
+  const isDialogMobile = useMediaQuery(theme.breakpoints.down("sm"));
+
   const [tenants, setTenants] = useState([]);
   const [loading, setLoading] = useState(true);
   const [openDialog, setOpenDialog] = useState(false);
   const [editTenant, setEditTenant] = useState(null);
-  const [form, setForm] = useState({ first_name: '', last_name: '', email: '', phone: '' });
-  const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'success' });
-  const [searchTerm, setSearchTerm] = useState('');
-  const [tenantQuickFilter, setTenantQuickFilter] = useState('all');
+  const [form, setForm] = useState({ first_name: "", last_name: "", email: "", phone: "" });
+  const [search, setSearch] = useState("");
+  const [propertyFilter, setPropertyFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
   const [leases, setLeases] = useState([]);
   const [units, setUnits] = useState([]);
   const [properties, setProperties] = useState([]);
-  const [selectedTenantIds, setSelectedTenantIds] = useState([]);
+  const [snackbar, setSnackbar] = useState({ open: false, message: "", severity: "success" });
   const [bulkEmailDialogOpen, setBulkEmailDialogOpen] = useState(false);
-  const [bulkEmailTarget, setBulkEmailTarget] = useState({ tenant_ids: [], filter: '' });
+  const [bulkEmailTarget, setBulkEmailTarget] = useState({ tenant_ids: [], filter: "" });
   const [bulkEmailForm, setBulkEmailForm] = useState({
-    template: 'custom',
-    subject: '',
-    message: '',
+    template: "custom",
+    subject: "",
+    message: "",
   });
   const [sendingBulkEmail, setSendingBulkEmail] = useState(false);
   const [documentTemplates, setDocumentTemplates] = useState([]);
   const [sendNoticeOpen, setSendNoticeOpen] = useState(false);
   const [sendNoticeTenant, setSendNoticeTenant] = useState(null);
-  const [selectedNoticeTemplateId, setSelectedNoticeTemplateId] = useState('');
+  const [selectedNoticeTemplateId, setSelectedNoticeTemplateId] = useState("");
   const [noticeExtraFields, setNoticeExtraFields] = useState({});
   const [sendingNotice, setSendingNotice] = useState(false);
+
   const navigate = useNavigate();
+
+  const getTenantName = (tenant) =>
+    tenant.name || `${tenant.first_name || ""} ${tenant.last_name || ""}`.trim() || `Tenant #${tenant.id}`;
+
+  const getInitials = (tenant) => {
+    const first = tenant.first_name || tenant.name?.split(" ")[0] || "";
+    const last = tenant.last_name || tenant.name?.split(" ").slice(1).join(" ") || "";
+    return `${(first || "")[0] || ""}${(last || "")[0] || ""}`.toUpperCase();
+  };
+
+  const getTenantPhone = (tenant) => tenant.phone || tenant.phone_number || "";
 
   const fetchTenants = async () => {
     try {
       const res = await getTenants();
       setTenants(extractList(res.data));
     } catch (err) {
-      console.error('TENANT FETCH ERROR:', err);
+      console.error(err);
       setTenants([]);
     } finally {
       setLoading(false);
@@ -221,71 +276,67 @@ export default function TenantList() {
     fetchDocumentTemplates();
   }, []);
 
-  const openBulkEmailDialog = ({ tenantIds = [], filter = '' } = {}) => {
-    setBulkEmailTarget({
-      tenant_ids: tenantIds,
-      filter,
-    });
-    setBulkEmailForm({ template: 'custom', subject: '', message: '' });
+  const openBulkEmailDialog = ({ tenantIds = [], filter = "" } = {}) => {
+    setBulkEmailTarget({ tenant_ids: tenantIds, filter });
+    setBulkEmailForm({ template: "custom", subject: "", message: "" });
     setBulkEmailDialogOpen(true);
   };
 
   const closeBulkEmailDialog = () => {
     setBulkEmailDialogOpen(false);
-    setBulkEmailTarget({ tenant_ids: [], filter: '' });
-    setBulkEmailForm({ template: 'custom', subject: '', message: '' });
+    setBulkEmailTarget({ tenant_ids: [], filter: "" });
+    setBulkEmailForm({ template: "custom", subject: "", message: "" });
   };
 
   const handleSave = async () => {
     try {
       if (editTenant) {
         await updateTenant(editTenant.id, form);
-        setSnackbar({ open: true, message: 'Tenant updated', severity: 'success' });
+        setSnackbar({ open: true, message: "Tenant updated", severity: "success" });
       } else {
         await createTenant(form);
-        setSnackbar({ open: true, message: 'Tenant added', severity: 'success' });
+        setSnackbar({ open: true, message: "Tenant added", severity: "success" });
       }
       setOpenDialog(false);
       setEditTenant(null);
-      setForm({ first_name: '', last_name: '', email: '', phone: '' });
+      setForm({ first_name: "", last_name: "", email: "", phone: "" });
       fetchTenants();
     } catch (err) {
-      setSnackbar({ open: true, message: 'Error saving tenant', severity: 'error' });
+      setSnackbar({ open: true, message: "Error saving tenant", severity: "error" });
     }
   };
-
   const handleDelete = async (id) => {
-    if (!window.confirm('Delete this tenant?')) {
+    if (!window.confirm("Delete this tenant?")) {
       return;
     }
     try {
       await deleteTenant(id);
-      setSnackbar({ open: true, message: 'Tenant deleted', severity: 'success' });
+      setSnackbar({ open: true, message: "Tenant deleted", severity: "success" });
       fetchTenants();
     } catch (err) {
-      setSnackbar({ open: true, message: 'Error deleting tenant', severity: 'error' });
+      setSnackbar({ open: true, message: "Error deleting tenant", severity: "error" });
     }
   };
 
   const openEdit = (tenant) => {
     setEditTenant(tenant);
     setForm({
-      first_name: tenant.first_name || getTenantFirstName(tenant),
-      last_name: tenant.last_name || getTenantLastName(tenant),
-      email: tenant.email || '',
-      phone: tenant.phone || tenant.phone_number || '',
+      first_name: tenant.first_name || getTenantName(tenant).split(" ")[0] || "",
+      last_name: tenant.last_name || getTenantName(tenant).split(" ").slice(1).join(" ") || "",
+      email: tenant.email || "",
+      phone: tenant.phone || tenant.phone_number || "",
     });
     setOpenDialog(true);
   };
 
   const openAdd = () => {
     setEditTenant(null);
-    setForm({ first_name: '', last_name: '', email: '', phone: '' });
+    setForm({ first_name: "", last_name: "", email: "", phone: "" });
     setOpenDialog(true);
   };
 
   const handleOpenMessage = (tenant) => {
-    navigate('/messages', { state: { composeTo: tenant } });
+    navigate("/messages", { state: { composeTo: tenant } });
   };
 
   const noticeTemplates = documentTemplates.filter((template) =>
@@ -296,14 +347,14 @@ export default function TenantList() {
     (template) => String(template.id) === String(selectedNoticeTemplateId)
   );
 
-  const customNoticeFields = parsePlaceholders(selectedNoticeTemplate?.content || '').filter(
+  const customNoticeFields = parsePlaceholders(selectedNoticeTemplate?.content || "").filter(
     (fieldName) => !AUTO_FILLED_PLACEHOLDERS.has(fieldName)
   );
 
   const openSendNoticeDialog = (tenant) => {
     setSendNoticeTenant(tenant);
-    const firstTemplateId = noticeTemplates[0]?.id || '';
-    setSelectedNoticeTemplateId(firstTemplateId ? String(firstTemplateId) : '');
+    const firstTemplateId = noticeTemplates[0]?.id || "";
+    setSelectedNoticeTemplateId(firstTemplateId ? String(firstTemplateId) : "");
     setNoticeExtraFields({});
     setSendNoticeOpen(true);
   };
@@ -311,13 +362,17 @@ export default function TenantList() {
   const closeSendNoticeDialog = () => {
     setSendNoticeOpen(false);
     setSendNoticeTenant(null);
-    setSelectedNoticeTemplateId('');
+    setSelectedNoticeTemplateId("");
     setNoticeExtraFields({});
   };
 
   const handleSendNotice = async () => {
     if (!sendNoticeTenant || !selectedNoticeTemplateId) {
-      setSnackbar({ open: true, message: 'Select a template first.', severity: 'error' });
+      setSnackbar({
+        open: true,
+        message: "Select a template first.",
+        severity: "error",
+      });
       return;
     }
 
@@ -329,186 +384,19 @@ export default function TenantList() {
         tenant_id: sendNoticeTenant.id,
         lease_id: lease?.id,
         extra_fields: noticeExtraFields,
-        output_format: 'pdf',
+        output_format: "pdf",
       });
       const downloadUrl = response?.data?.download_url;
       if (downloadUrl) {
-        window.open(downloadUrl, '_blank', 'noopener,noreferrer');
+        window.open(downloadUrl, "_blank", "noopener,noreferrer");
       }
-      setSnackbar({ open: true, message: 'Notice generated.', severity: 'success' });
+      setSnackbar({ open: true, message: "Notice generated.", severity: "success" });
       closeSendNoticeDialog();
     } catch (err) {
-      setSnackbar({ open: true, message: 'Unable to generate notice.', severity: 'error' });
+      setSnackbar({ open: true, message: "Unable to generate notice.", severity: "error" });
     } finally {
       setSendingNotice(false);
     }
-  };
-
-  const getInitials = (first, last) => `${(first || '')[0] || ''}${(last || '')[0] || ''}`.toUpperCase();
-
-  const getTenantFirstName = (tenant) =>
-    tenant.first_name || (tenant.name ? tenant.name.split(' ').slice(0, 1)[0] : '');
-
-  const getTenantLastName = (tenant) =>
-    tenant.last_name || (tenant.name ? tenant.name.split(' ').slice(1).join(' ') : '');
-
-  const getTenantFullName = (tenant) =>
-    tenant.name || `${getTenantFirstName(tenant)} ${getTenantLastName(tenant)}`.trim();
-
-  const getTenantPhone = (tenant) => tenant.phone || tenant.phone_number || '';
-
-  const getTenantCreatedAt = (tenant) => tenant.created_at || tenant.date_joined || '';
-
-  const unitById = useMemo(() => {
-    const map = {};
-    units.forEach((unit) => {
-      map[String(unit.id)] = unit;
-    });
-    return map;
-  }, [units]);
-
-  const propertyById = useMemo(() => {
-    const map = {};
-    properties.forEach((property) => {
-      map[String(property.id)] = property;
-    });
-    return map;
-  }, [properties]);
-
-  const getTenantLease = (tenantId) =>
-    leases.find(
-      (lease) =>
-        String(lease.tenant || lease.tenant_id || lease.tenant_detail?.id || '') === String(tenantId) &&
-        (lease.status === 'active' || lease.is_active)
-    ) ||
-    leases.find(
-      (lease) => String(lease.tenant || lease.tenant_id || lease.tenant_detail?.id || '') === String(tenantId)
-    );
-
-  const getLeaseUnitNumber = (lease) => {
-    const directUnit = lease?.unit_detail?.unit_number || lease?.unit_number || lease?.unit?.unit_number;
-    if (directUnit) return String(directUnit);
-    const mappedUnit = lease?.unit ? unitById[String(lease.unit)] : null;
-    return mappedUnit?.unit_number ? String(mappedUnit.unit_number) : '';
-  };
-
-  const getLeasePropertyName = (lease) => {
-    if (!lease) return '';
-    const mappedUnit = lease?.unit ? unitById[String(lease.unit)] : null;
-    const propertyId =
-      lease?.property_id ||
-      lease?.property?.id ||
-      lease?.property ||
-      lease?.unit_detail?.property_id ||
-      lease?.unit_detail?.property?.id ||
-      lease?.unit_detail?.property ||
-      mappedUnit?.property_id ||
-      mappedUnit?.property?.id ||
-      mappedUnit?.property;
-    const mappedProperty = propertyId ? propertyById[String(propertyId)] : null;
-
-    return (
-      lease?.property_name ||
-      lease?.property_detail?.name ||
-      lease?.property?.name ||
-      lease?.unit_detail?.property_name ||
-      lease?.unit_detail?.property?.name ||
-      mappedUnit?.property_name ||
-      mappedProperty?.name ||
-      ''
-    );
-  };
-
-  const getLeasePropertyUnitLabel = (lease) => {
-    const propertyName = getLeasePropertyName(lease);
-    const unitNumber = getLeaseUnitNumber(lease);
-    if (propertyName && unitNumber) return `${propertyName} · Unit ${unitNumber}`;
-    if (propertyName) return propertyName;
-    if (unitNumber) return `Unit ${unitNumber}`;
-    return '';
-  };
-
-  const getAvatarColor = (name) => {
-    const colors = ['#7C5CFC', '#3b82f6', '#059669', '#d97706', '#dc2626', '#8b5cf6', '#06b6d4', '#ec4899'];
-    let hash = 0;
-    for (let i = 0; i < name.length; i++) hash = name.charCodeAt(i) + ((hash << 5) - hash);
-    return colors[Math.abs(hash) % colors.length];
-  };
-
-  const filteredTenants = tenants.filter((t) => {
-    if (tenantQuickFilter === 'added_this_month') {
-      const tenantDate = getTenantCreatedAt(t);
-      if (!tenantDate) return false;
-      const created = new Date(tenantDate);
-      if (Number.isNaN(created.getTime())) return false;
-      const now = new Date();
-      if (created.getMonth() !== now.getMonth() || created.getFullYear() !== now.getFullYear()) {
-        return false;
-      }
-    }
-
-    if (!searchTerm) return true;
-    const s = searchTerm.toLowerCase();
-    const fullName = `${getTenantFullName(t)} ${t.email || ''} ${getTenantPhone(t)}`.toLowerCase();
-    return (
-      fullName.includes(s) ||
-      ((t.email || '').toLowerCase().includes(s)) ||
-      ((getTenantPhone(t) || '').toLowerCase().includes(s))
-    );
-  });
-
-  const filteredTenantIds = filteredTenants.map((tenant) => tenant.id);
-  const allFilteredSelected =
-    filteredTenantIds.length > 0 &&
-    filteredTenantIds.every((tenantId) => selectedTenantIds.includes(tenantId));
-
-  const activeTenantIds = Array.from(
-    new Set(
-      leases
-        .filter((lease) => lease.is_active || lease.status === 'active')
-        .map((lease) => lease.tenant)
-        .filter(Boolean)
-    )
-  );
-
-  const toggleSelectAllFiltered = (checked) => {
-    if (checked) {
-      setSelectedTenantIds((previous) => Array.from(new Set([...previous, ...filteredTenantIds])));
-      return;
-    }
-    setSelectedTenantIds((previous) =>
-      previous.filter((tenantId) => !filteredTenantIds.includes(tenantId))
-    );
-  };
-
-  const toggleSelectTenant = (tenantId, checked) => {
-    setSelectedTenantIds((previous) => {
-      if (checked) {
-        return Array.from(new Set([...previous, tenantId]));
-      }
-      return previous.filter((id) => id !== tenantId);
-    });
-  };
-
-  const selectedTenantCount = selectedTenantIds.length;
-  const selectedTenantEmailCount = tenants.filter(
-    (tenant) => selectedTenantIds.includes(tenant.id) && (tenant.email || '').trim()
-  ).length;
-
-  const resolvePreviewCount = () => {
-    if (bulkEmailTarget.tenant_ids?.length) {
-      return tenants.filter(
-        (tenant) =>
-          bulkEmailTarget.tenant_ids.includes(tenant.id) &&
-          (tenant.email || '').trim()
-      ).length;
-    }
-    if (bulkEmailTarget.filter === 'all_active') {
-      return tenants.filter(
-        (tenant) => activeTenantIds.includes(tenant.id) && (tenant.email || '').trim()
-      ).length;
-    }
-    return null;
   };
 
   const handleTemplateChange = (templateValue) => {
@@ -517,7 +405,7 @@ export default function TenantList() {
       setBulkEmailForm((previous) => ({ ...previous, template: templateValue }));
       return;
     }
-    if (templateValue === 'custom') {
+    if (templateValue === "custom") {
       setBulkEmailForm((previous) => ({ ...previous, template: templateValue }));
       return;
     }
@@ -532,8 +420,8 @@ export default function TenantList() {
     if (!bulkEmailForm.subject.trim() || !bulkEmailForm.message.trim()) {
       setSnackbar({
         open: true,
-        message: 'Subject and message are required.',
-        severity: 'error',
+        message: "Subject and message are required.",
+        severity: "error",
       });
       return;
     }
@@ -555,316 +443,481 @@ export default function TenantList() {
       setSnackbar({
         open: true,
         message: `Sent: ${result.sent || 0}, Failed: ${result.failed || 0}, No Email: ${result.skipped_no_email || 0}`,
-        severity: 'success',
+        severity: "success",
       });
-      if (bulkEmailTarget.tenant_ids?.length) {
-        setSelectedTenantIds([]);
-      }
       closeBulkEmailDialog();
     } catch (error) {
       setSnackbar({
         open: true,
-        message: 'Failed to send bulk email.',
-        severity: 'error',
+        message: "Failed to send bulk email.",
+        severity: "error",
       });
     } finally {
       setSendingBulkEmail(false);
     }
   };
 
-  const now = new Date();
-  const totalTenants = tenants.length;
-  const withEmail = tenants.filter((t) => (t.email || '').trim() !== '').length;
-  const withPhone = tenants.filter((t) => (getTenantPhone(t) || '').trim() !== '').length;
-  const addedThisMonth = tenants.filter((t) => {
-    const tenantDate = getTenantCreatedAt(t);
-    if (!tenantDate) return false;
-    const created = new Date(tenantDate);
-    if (Number.isNaN(created.getTime())) return false;
-    return created.getMonth() === now.getMonth() && created.getFullYear() === now.getFullYear();
-  }).length;
-  const hasCreatedAtField = tenants.some((t) => Boolean(t.created_at));
-  const stats = [
-    { key: 'total', label: 'Total Tenants', value: totalTenants, icon: <People sx={{ fontSize: 18, color: 'text.secondary' }} /> },
-    { label: 'With Email', value: withEmail, icon: <Chat sx={{ fontSize: 18, color: 'text.secondary' }} /> },
-    { label: 'With Phone', value: withPhone, icon: <Description sx={{ fontSize: 18, color: 'text.secondary' }} /> },
-    {
-      key: 'added_this_month',
-      label: 'Added This Month',
-      value: hasCreatedAtField ? addedThisMonth : 0,
-      icon: <Add sx={{ fontSize: 18, color: 'text.secondary' }} />,
-    },
-  ];
-  const handleTenantKPIClick = (key) => {
-    if (key === 'total') {
-      setSearchTerm('');
-      setTenantQuickFilter('all');
-      return;
-    }
-    if (key === 'added_this_month') {
-      setTenantQuickFilter('added_this_month');
-    }
+  const handleEmailAllActive = () => {
+    openBulkEmailDialog({ filter: "all_active" });
   };
-  const previewRecipientCount = resolvePreviewCount();
+
+  const handleEmailOverdue = () => {
+    openBulkEmailDialog({ filter: "overdue" });
+  };
+
+  const handleAddTenant = () => {
+    openAdd();
+  };
+  const unitById = useMemo(() => {
+    const map = {};
+    units.forEach((unit) => {
+      map[String(unit.id)] = unit;
+    });
+    return map;
+  }, [units]);
+
+  const propertyById = useMemo(() => {
+    const map = {};
+    properties.forEach((property) => {
+      map[String(property.id)] = property;
+    });
+    return map;
+  }, [properties]);
+
+  const getTenantLease = (tenantId) =>
+    leases.find(
+      (lease) =>
+        String(lease.tenant || lease.tenant_id || lease.tenant_detail?.id || "") === String(tenantId) &&
+        (lease.status === "active" || lease.is_active)
+    ) ||
+    leases.find(
+      (lease) =>
+        String(lease.tenant || lease.tenant_id || lease.tenant_detail?.id || "") === String(tenantId)
+    );
+
+  const getLeasePropertyName = (lease) => {
+    if (!lease) return "";
+    const mappedUnit = lease?.unit ? unitById[String(lease.unit)] : null;
+    const propertyId =
+      lease?.property_id ||
+      lease?.property?.id ||
+      lease?.property ||
+      lease?.unit_detail?.property_id ||
+      lease?.unit_detail?.property?.id ||
+      lease?.unit_detail?.property ||
+      mappedUnit?.property_id ||
+      mappedUnit?.property?.id ||
+      mappedUnit?.property;
+    const mappedProperty = propertyId ? propertyById[String(propertyId)] : null;
+
+    return (
+      lease?.property_name ||
+      lease?.property_detail?.name ||
+      lease?.property?.name ||
+      lease?.unit_detail?.property_name ||
+      lease?.unit_detail?.property?.name ||
+      mappedUnit?.property_name ||
+      mappedProperty?.name ||
+      ""
+    );
+  };
+
+  const getLeaseUnitNumber = (lease) => {
+    const directUnit = lease?.unit_detail?.unit_number || lease?.unit_number || lease?.unit?.unit_number;
+    if (directUnit) return String(directUnit);
+    const mappedUnit = lease?.unit ? unitById[String(lease.unit)] : null;
+    return mappedUnit?.unit_number ? String(mappedUnit.unit_number) : "";
+  };
+
+  const getLeasePropertyUnitLabel = (lease) => {
+    const propertyName = getLeasePropertyName(lease);
+    const unitNumber = getLeaseUnitNumber(lease);
+    if (propertyName && unitNumber) return `${propertyName} Unit ${unitNumber}`;
+    if (propertyName) return propertyName;
+    if (unitNumber) return `Unit ${unitNumber}`;
+    return "";
+  };
+
+  const filteredTenants = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return tenants.filter((tenant) => {
+      if (propertyFilter) {
+        const tenantPropertyId = String(
+          tenant.lease_detail?.unit_detail?.property ||
+            tenant.lease_detail?.property ||
+            tenant.property_id ||
+            tenant.unit?.property ||
+            tenant.unit?.property_id ||
+            tenant.unit_detail?.property ||
+            tenant.unit_detail?.property_id ||
+            ""
+        );
+        if (tenantPropertyId !== propertyFilter) {
+          return false;
+        }
+      }
+      if (statusFilter === "active") {
+        if (!tenant.lease_detail && !tenant.active_lease) {
+          return false;
+        }
+      }
+      if (statusFilter === "no_lease") {
+        if (tenant.lease_detail || tenant.active_lease) {
+          return false;
+        }
+      }
+      if (q) {
+        const hay = [
+          tenant.first_name,
+          tenant.last_name,
+          tenant.email,
+          tenant.phone,
+          tenant.phone_number,
+          tenant.lease_detail?.unit_detail?.property_name,
+          tenant.lease_detail?.unit_detail?.unit_number,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(q)) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [tenants, search, propertyFilter, statusFilter]);
+
+  const activeTenantIds = useMemo(() => {
+    const ids = new Set();
+    tenants.forEach((tenant) => {
+      if (tenant.lease_detail || tenant.active_lease) {
+        ids.add(String(tenant.id));
+      }
+    });
+    leases.forEach((lease) => {
+      if (lease?.status === "active" || lease?.is_active) {
+        const tenantId = getTenantIdFromLease(lease);
+        if (tenantId) {
+          ids.add(tenantId);
+        }
+      }
+    });
+    return Array.from(ids);
+  }, [tenants, leases]);
+
+  const previewRecipientCount = () => {
+    if (bulkEmailTarget.tenant_ids?.length) {
+      return tenants.filter(
+        (tenant) =>
+          bulkEmailTarget.tenant_ids.includes(tenant.id) && (tenant.email || "").trim()
+      ).length;
+    }
+    if (bulkEmailTarget.filter === "all_active") {
+      return tenants.filter(
+        (tenant) => activeTenantIds.includes(String(tenant.id)) && (tenant.email || "").trim()
+      ).length;
+    }
+    return null;
+  };
+
+  const headerActions = (
+    <>
+      <Button
+        variant="outlined"
+        size="small"
+        onClick={handleEmailAllActive}
+        sx={{
+          borderColor: "divider",
+          color: "text.primary",
+          textTransform: "none",
+          "&:hover": { borderColor: "text.secondary", bgcolor: "transparent" },
+        }}
+      >
+        Email All Active Tenants
+      </Button>
+      <Button
+        variant="outlined"
+        size="small"
+        onClick={handleEmailOverdue}
+        sx={{
+          borderColor: "divider",
+          color: "text.primary",
+          textTransform: "none",
+          "&:hover": { borderColor: "text.secondary", bgcolor: "transparent" },
+        }}
+      >
+        Email Overdue Tenants
+      </Button>
+    </>
+  );
 
   return (
-    <Box sx={{ p: { xs: 2, md: 3 } }}>
+    <Box sx={{ maxWidth: 1320, mx: "auto", px: { xs: 2, md: 3 }, pt: 3, pb: 3, color: "text.primary" }}>
       <PageHeader
         title="Tenants"
         subtitle="Manage tenant profiles and contacts."
-        actions={(
-          <>
-            <Button
-              size="small"
-              variant="outlined"
-              onClick={() => openBulkEmailDialog({ filter: 'all_active' })}
-              sx={{ textTransform: 'none', borderColor: 'divider', color: 'text.secondary' }}
-            >
-              Email All Active Tenants
-            </Button>
-            <Button
-              size="small"
-              variant="outlined"
-              onClick={() => openBulkEmailDialog({ filter: 'overdue' })}
-              sx={{ textTransform: 'none', borderColor: 'divider', color: 'text.secondary' }}
-            >
-              Email Overdue Tenants
-            </Button>
-            <Button
-              variant="contained"
-              startIcon={<Add />}
-              onClick={openAdd}
-              sx={{
-                width: { xs: '100%', sm: 'auto' },
-                backgroundColor: '#7C5CFC',
-                textTransform: 'none',
-                '&:hover': { backgroundColor: '#6B4FD8' },
-              }}
-            >
-              Add Tenant
-            </Button>
-          </>
-        )}
+        actions={headerActions}
       />
 
-      <BulkActionBar
-        selectedCount={selectedTenantCount}
-        actions={[
-          {
-            label: 'Email Selected',
-            onClick: () => openBulkEmailDialog({ tenantIds: selectedTenantIds }),
-            disabled: selectedTenantEmailCount === 0,
-          },
-          {
-            label: 'Clear Selection',
-            onClick: () => setSelectedTenantIds([]),
-            variant: 'outlined',
-          },
-        ]}
-      />
+      <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 1, mb: 1.5 }}>
+        <FormControl size="small" sx={{ minWidth: 200, ...neutralInputSx }}>
+          <Select
+            value={propertyFilter}
+            displayEmpty
+            renderValue={(value) =>
+              value
+                ? properties.find((property) => String(property.id) === value)?.name || value
+                : "All Properties"
+            }
+            onChange={(event) => setPropertyFilter(event.target.value)}
+            sx={neutralInputSx}
+            {...neutralSelectProps}
+          >
+            <MenuItem value="">All Properties</MenuItem>
+            {properties.map((property) => (
+              <MenuItem key={property.id} value={String(property.id)}>
+                {property.name}
+              </MenuItem>
+            ))}
+          </Select>
+        </FormControl>
 
-      <KPIDashboard items={stats.map((stat) => ({ ...stat, onClick: stat.key ? () => handleTenantKPIClick(stat.key) : null }))} />
+        <FormControl size="small" sx={{ minWidth: 160, ...neutralInputSx }}>
+          <Select
+            value={statusFilter}
+            displayEmpty
+            renderValue={(value) =>
+              value
+                ? value === "active"
+                  ? "Active Lease"
+                  : value === "no_lease"
+                    ? "No Active Lease"
+                    : "All"
+                : "All Statuses"
+            }
+            onChange={(event) => setStatusFilter(event.target.value)}
+            sx={neutralInputSx}
+            {...neutralSelectProps}
+          >
+            <MenuItem value="">All Statuses</MenuItem>
+            <MenuItem value="active">Active Lease</MenuItem>
+            <MenuItem value="no_lease">No Active Lease</MenuItem>
+          </Select>
+        </FormControl>
 
-      <TextField
-        value={searchTerm}
-        onChange={(e) => setSearchTerm(e.target.value)}
-        placeholder="Search by name, email, or phone..."
-        size="small"
-        sx={{ maxWidth: { xs: "100%", sm: 400 }, mb: 2 }}
-        InputProps={{
-          startAdornment: (
-            <InputAdornment position="start">
-              <Search sx={{ color: 'text.secondary' }} />
-            </InputAdornment>
-          ),
-        }}
-      />
+        <TextField
+          size="small"
+          placeholder="Search by name, email, or phone..."
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          inputProps={{ style: { fontSize: "0.8125rem" } }}
+          InputProps={{
+            startAdornment: (
+              <InputAdornment position="start">
+                <SearchIcon sx={{ color: "text.secondary", fontSize: 18 }} />
+              </InputAdornment>
+            ),
+          }}
+          sx={{ minWidth: 260, ...neutralInputSx }}
+        />
 
+        <Button
+          variant="contained"
+          size="small"
+          startIcon={<AddIcon />}
+          onClick={handleAddTenant}
+          sx={{
+            bgcolor: "#111118",
+            textTransform: "none",
+            "&:hover": { bgcolor: "#2a2a35" },
+          }}
+        >
+          Add Tenant
+        </Button>
+      </Box>
       {loading ? (
-        <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', py: 8 }}>
-          <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1.2 }}>
-            <CircularProgress sx={{ color: '#7C5CFC' }} />
-            <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+        <Box
+          sx={{ display: "flex", justifyContent: "center", alignItems: "center", py: 8 }}
+        >
+          <Box sx={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 1.2 }}>
+            <CircularProgress sx={{ color: "text.secondary" }} />
+            <Typography variant="body2" sx={{ color: "text.secondary" }}>
               Loading...
             </Typography>
           </Box>
         </Box>
       ) : filteredTenants.length === 0 ? (
-        <Box sx={{ textAlign: 'center', py: 8 }}>
-          <People sx={{ fontSize: 64, color: 'text.disabled', mb: 2 }} />
-          <Typography variant="h6" sx={{ color: 'text.secondary' }}>
-            {searchTerm ? 'No tenants match your search' : 'No tenants yet'}
-          </Typography>
-          <Typography variant="body2" sx={{ color: 'text.secondary', mt: 1 }}>
-            {searchTerm ? 'Try a different search term' : 'Add your first tenant to get started'}
-          </Typography>
-        </Box>
+        tenants.length === 0 ? (
+          <EmptyState
+            icon={<PeopleIcon />}
+            title="No tenants yet"
+            description="Tenants will appear here once they're added to your properties."
+            actionLabel="Add Tenant"
+            onAction={handleAddTenant}
+            minHeight={300}
+          />
+        ) : (
+          <Box sx={{ textAlign: "center", py: 8 }}>
+            <Typography variant="h6" sx={{ color: "text.secondary" }}>
+              No tenants match your search or filter
+            </Typography>
+          </Box>
+        )
       ) : (
-        <TableContainer sx={{ overflowX: 'auto', bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider', borderRadius: 2 }}>
+        <TableContainer
+          component={Paper}
+          sx={{
+            borderRadius: 2,
+            border: "1px solid",
+            borderColor: "divider",
+            bgcolor: "background.paper",
+          }}
+        >
           <Table>
             <TableHead>
               <TableRow>
-                <TableCell padding="checkbox" sx={tableHeaderCellSx}>
-                  <Checkbox
-                    checked={allFilteredSelected}
-                    indeterminate={
-                      !allFilteredSelected &&
-                      selectedTenantIds.some((tenantId) => filteredTenantIds.includes(tenantId))
-                    }
-                    onChange={(event) => toggleSelectAllFiltered(event.target.checked)}
-                    sx={{ color: 'text.secondary' }}
-                  />
-                </TableCell>
-                <TableCell sx={tableHeaderCellSx}>
-                  Name
-                </TableCell>
-                <TableCell
-                  sx={{
-                    display: { xs: 'none', md: 'table-cell' },
-                    ...tableHeaderCellSx,
-                  }}
-                >
-                  Property · Unit
-                </TableCell>
-                <TableCell
-                  sx={{
-                    display: { xs: "none", md: "table-cell" },
-                    ...tableHeaderCellSx,
-                  }}
-                >
-                  Phone
-                </TableCell>
-                <TableCell align="right" sx={tableHeaderCellSx}>
-                  Actions
+                <TableCell sx={headerCellSx}>NAME</TableCell>
+                <TableCell sx={headerCellSx}>PROPERTY · UNIT</TableCell>
+                <TableCell sx={headerCellSx}>PHONE</TableCell>
+                <TableCell sx={headerCellSx}>LEASE STATUS</TableCell>
+                <TableCell align="right" sx={headerCellSx}>
+                  ACTIONS
                 </TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
               {filteredTenants.map((tenant) => {
-                const lease = getTenantLease(tenant.id);
+                const lease = tenant.lease_detail || getTenantLease(tenant.id);
+                const isActiveLease =
+                  Boolean(tenant.lease_detail || tenant.active_lease || lease?.is_active || lease?.status === "active");
+                const propertyUnit = getLeasePropertyUnitLabel(lease);
+                const initials = getInitials(tenant);
+
                 return (
                   <TableRow
                     key={tenant.id}
                     sx={{
-                      '&:hover': {
-                        backgroundColor: (theme) =>
-                          theme.palette.mode === 'dark' ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.04)',
+                      cursor: "pointer",
+                      "& td": {
+                        borderBottom: "1px solid",
+                        borderColor: "divider",
+                        fontSize: 13,
+                        color: "text.primary",
                       },
-                      borderBottom: '1px solid',
-                      borderColor: 'divider',
+                      "&:hover": {
+                        backgroundColor: (t) =>
+                          t.palette.mode === "dark"
+                            ? "rgba(255,255,255,0.05)"
+                            : "rgba(0,0,0,0.04)",
+                      },
                     }}
                   >
-                    <TableCell padding="checkbox" onClick={(event) => event.stopPropagation()}>
-                      <Checkbox
-                        checked={selectedTenantIds.includes(tenant.id)}
-                        onChange={(event) => toggleSelectTenant(tenant.id, event.target.checked)}
-                        sx={{ color: 'text.secondary' }}
-                      />
-                    </TableCell>
                     <TableCell>
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                        <Box
+                      <Box sx={{ display: "flex", alignItems: "center", gap: 1.2 }}>
+                        <Avatar
                           sx={{
-                            width: 36,
-                            height: 36,
-                            borderRadius: '50%',
-                            backgroundColor: getAvatarColor(getTenantFullName(tenant)),
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            fontSize: '0.75rem',
-                            fontWeight: 700,
-                            color: 'common.white',
-                            flexShrink: 0,
+                            width: 32,
+                            height: 32,
+                            bgcolor: (t) =>
+                              t.palette.mode === "dark"
+                                ? "rgba(255,255,255,0.08)"
+                                : "rgba(0,0,0,0.06)",
+                            color: "text.secondary",
+                            fontSize: "0.7rem",
+                            fontWeight: 600,
                           }}
                         >
-                          {getInitials(getTenantFirstName(tenant), getTenantLastName(tenant))}
-                        </Box>
+                          {initials}
+                        </Avatar>
                         <Box>
-                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                            <Typography variant="body2" sx={{ color: 'text.primary', fontWeight: 600 }}>
-                              {getTenantFullName(tenant)}
-                            </Typography>
-                            {tenant.auto_pay_enabled ? (
-                              <Chip
-                                size="small"
-                                label="Auto-Pay"
-                                color="success"
-                                sx={{ height: 20, fontSize: '0.65rem', fontWeight: 700 }}
-                              />
-                            ) : null}
-                          </Box>
+                          <Typography sx={{ color: "text.primary", fontWeight: 600 }}>
+                            {getTenantName(tenant)}
+                          </Typography>
                           <Typography
                             variant="caption"
-                            sx={{ color: 'text.secondary', display: { xs: 'none', md: 'block' } }}
+                            sx={{ color: "text.secondary", fontSize: "0.75rem" }}
                           >
                             {tenant.email}
                           </Typography>
                         </Box>
                       </Box>
                     </TableCell>
-                    <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>
-                      {lease ? (
-                        <Box>
-                          <Typography variant="body2" sx={{ color: 'text.primary' }}>
-                            {getLeasePropertyUnitLabel(lease) || '-'}
-                          </Typography>
-                        </Box>
+                    <TableCell sx={{ color: "text.primary", fontWeight: 500 }}>{propertyUnit || "-"}</TableCell>
+                    <TableCell>{getTenantPhone(tenant)}</TableCell>
+                    <TableCell>
+                      {isActiveLease ? (
+                        <Chip
+                          label="Active"
+                          size="small"
+                          sx={{
+                            height: 20,
+                            fontSize: "0.75rem",
+                            fontWeight: 600,
+                            color: "#047857",
+                            bgcolor: "rgba(16,185,129,0.15)",
+                          }}
+                        />
                       ) : (
-                        <Typography
-                          variant="body2"
-                          sx={{ color: 'text.secondary', fontStyle: 'italic' }}
-                        >
+                        <Typography sx={{ fontStyle: "italic", color: "text.disabled", fontSize: "0.75rem" }}>
                           No active lease
                         </Typography>
                       )}
                     </TableCell>
-                    <TableCell sx={{ color: 'text.primary', display: { xs: "none", md: "table-cell" } }}>
-                      {getTenantPhone(tenant)}
-                    </TableCell>
                     <TableCell align="right">
                       <Box
                         sx={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'flex-end',
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "flex-end",
                           gap: 0.25,
-                          whiteSpace: 'nowrap',
+                          whiteSpace: "nowrap",
                         }}
                       >
                         <IconButton
                           size="small"
-                          onClick={(e) => {
-                            e.stopPropagation();
+                          onClick={(event) => {
+                            event.stopPropagation();
                             handleOpenMessage(tenant);
                           }}
-                          sx={{ color: 'text.secondary', '&:hover': { color: '#7C5CFC' } }}
+                          sx={{
+                            color: "text.disabled",
+                            "&:hover": { color: "text.primary", bgcolor: "transparent" },
+                          }}
                         >
-                          <Chat fontSize="small" />
+                          <MessageIcon sx={{ fontSize: 18 }} />
                         </IconButton>
                         <IconButton
                           size="small"
-                          onClick={(e) => {
-                            e.stopPropagation();
+                          onClick={(event) => {
+                            event.stopPropagation();
                             openSendNoticeDialog(tenant);
                           }}
-                          sx={{ color: 'text.secondary', '&:hover': { color: '#7C5CFC' } }}
+                          sx={{
+                            color: "text.disabled",
+                            "&:hover": { color: "text.primary", bgcolor: "transparent" },
+                          }}
                         >
-                          <Description fontSize="small" />
+                          <DocumentsIcon sx={{ fontSize: 18 }} />
                         </IconButton>
                         <IconButton
                           size="small"
                           onClick={() => openEdit(tenant)}
-                          sx={{ color: 'text.secondary' }}
+                          sx={{
+                            color: "text.disabled",
+                            "&:hover": { color: "text.primary", bgcolor: "transparent" },
+                          }}
                         >
-                          <Edit fontSize="small" />
+                          <EditIcon sx={{ fontSize: 18 }} />
                         </IconButton>
                         <IconButton
                           size="small"
                           onClick={() => handleDelete(tenant.id)}
-                          sx={{ color: 'text.secondary' }}
+                          sx={{
+                            color: "text.disabled",
+                            "&:hover": { color: "error.main", bgcolor: "transparent" },
+                          }}
                         >
-                          <Delete fontSize="small" />
+                          <DeleteIcon sx={{ fontSize: 18 }} />
                         </IconButton>
                       </Box>
                     </TableCell>
@@ -884,20 +937,20 @@ export default function TenantList() {
         maxWidth="sm"
         PaperProps={{
           sx: {
-            backgroundColor: 'background.paper',
-            border: '1px solid',
-            borderColor: 'divider',
-            borderRadius: '16px',
+            backgroundColor: "background.paper",
+            border: "1px solid",
+            borderColor: "divider",
+            borderRadius: 16,
           },
         }}
       >
-        <DialogTitle sx={{ color: 'text.primary' }}>
+        <DialogTitle sx={{ color: "text.primary" }}>
           Send Notice
-          <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.5 }}>
-            {sendNoticeTenant ? `Tenant: ${getTenantFullName(sendNoticeTenant)}` : ''}
+          <Typography variant="body2" sx={{ color: "text.secondary", mt: 0.5 }}>
+            {sendNoticeTenant ? `Tenant: ${getTenantName(sendNoticeTenant)}` : ""}
           </Typography>
         </DialogTitle>
-        <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '16px !important' }}>
+        <DialogContent sx={{ display: "flex", flexDirection: "column", gap: 2, pt: "16px !important" }}>
           <FormControl size="small" fullWidth>
             <InputLabel>Notice Template</InputLabel>
             <Select
@@ -907,6 +960,8 @@ export default function TenantList() {
                 setSelectedNoticeTemplateId(event.target.value);
                 setNoticeExtraFields({});
               }}
+              sx={neutralInputSx}
+              {...neutralSelectProps}
             >
               {noticeTemplates.map((template) => (
                 <MenuItem key={template.id} value={String(template.id)}>
@@ -921,7 +976,7 @@ export default function TenantList() {
               key={fieldName}
               size="small"
               label={fieldName}
-              value={noticeExtraFields[fieldName] || ''}
+              value={noticeExtraFields[fieldName] || ""}
               onChange={(event) =>
                 setNoticeExtraFields((previous) => ({
                   ...previous,
@@ -929,11 +984,15 @@ export default function TenantList() {
                 }))
               }
               fullWidth
+              sx={neutralInputSx}
             />
           ))}
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={closeSendNoticeDialog} sx={{ color: 'text.secondary', textTransform: 'none' }}>
+          <Button
+            onClick={closeSendNoticeDialog}
+            sx={{ color: "text.secondary", textTransform: "none" }}
+          >
             Cancel
           </Button>
           <Button
@@ -941,16 +1000,15 @@ export default function TenantList() {
             variant="contained"
             disabled={sendingNotice || !selectedNoticeTemplateId}
             sx={{
-              backgroundColor: '#7C5CFC',
-              textTransform: 'none',
-              '&:hover': { backgroundColor: '#6B4FD8' },
+              bgcolor: "#111118",
+              textTransform: "none",
+              "&:hover": { bgcolor: "#2a2a35" },
             }}
           >
-            {sendingNotice ? 'Generating...' : 'Generate Notice PDF'}
+            {sendingNotice ? "Generating..." : "Generate Notice PDF"}
           </Button>
         </DialogActions>
       </Dialog>
-
       <Dialog
         fullScreen={isDialogMobile}
         open={bulkEmailDialogOpen}
@@ -959,21 +1017,23 @@ export default function TenantList() {
         maxWidth="sm"
         PaperProps={{
           sx: {
-            backgroundColor: 'background.paper',
-            border: '1px solid',
-            borderColor: 'divider',
-            borderRadius: '16px',
+            backgroundColor: "background.paper",
+            border: "1px solid",
+            borderColor: "divider",
+            borderRadius: 16,
           },
         }}
       >
-        <DialogTitle sx={{ color: 'text.primary' }}>Email Tenants</DialogTitle>
-        <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '16px !important' }}>
+        <DialogTitle sx={{ color: "text.primary" }}>Email Tenants</DialogTitle>
+        <DialogContent sx={{ display: "flex", flexDirection: "column", gap: 2, pt: "16px !important" }}>
           <FormControl size="small">
             <InputLabel>Quick Template</InputLabel>
             <Select
               value={bulkEmailForm.template}
               label="Quick Template"
               onChange={(event) => handleTemplateChange(event.target.value)}
+              sx={neutralInputSx}
+              {...neutralSelectProps}
             >
               {emailTemplateOptions.map((template) => (
                 <MenuItem key={template.value} value={template.value}>
@@ -990,6 +1050,7 @@ export default function TenantList() {
               setBulkEmailForm((previous) => ({ ...previous, subject: event.target.value }))
             }
             fullWidth
+            sx={neutralInputSx}
           />
           <TextField
             label="Message"
@@ -1000,17 +1061,21 @@ export default function TenantList() {
             multiline
             minRows={6}
             fullWidth
+            sx={neutralInputSx}
           />
-          <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-            {previewRecipientCount !== null
-              ? `This will be sent to ${previewRecipientCount} tenants.`
-              : bulkEmailTarget.filter === 'overdue'
-                ? 'This will be sent to tenants in the overdue group.'
-                : 'This will be sent to tenants matching the selected filter.'}
+          <Typography variant="body2" sx={{ color: "text.secondary" }}>
+            {previewRecipientCount() !== null
+              ? `This will be sent to ${previewRecipientCount()} tenants.`
+              : bulkEmailTarget.filter === "overdue"
+                ? "This will be sent to tenants in the overdue group."
+                : "This will be sent to tenants matching the selected filter."}
           </Typography>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={closeBulkEmailDialog} sx={{ color: 'text.secondary', textTransform: 'none' }}>
+          <Button
+            onClick={closeBulkEmailDialog}
+            sx={{ color: "text.secondary", textTransform: "none" }}
+          >
             Cancel
           </Button>
           <Button
@@ -1018,12 +1083,12 @@ export default function TenantList() {
             variant="contained"
             disabled={sendingBulkEmail}
             sx={{
-              backgroundColor: '#7C5CFC',
-              textTransform: 'none',
-              '&:hover': { backgroundColor: '#6B4FD8' },
+              bgcolor: "#111118",
+              textTransform: "none",
+              "&:hover": { bgcolor: "#2a2a35" },
             }}
           >
-            {sendingBulkEmail ? 'Sending...' : 'Send'}
+            {sendingBulkEmail ? "Sending..." : "Send"}
           </Button>
         </DialogActions>
       </Dialog>
@@ -1034,59 +1099,68 @@ export default function TenantList() {
         onClose={() => setOpenDialog(false)}
         PaperProps={{
           sx: {
-            backgroundColor: 'background.paper',
-            border: '1px solid',
-            borderColor: 'divider',
-            borderRadius: '16px',
+            backgroundColor: "background.paper",
+            border: "1px solid",
+            borderColor: "divider",
+            borderRadius: 16,
             p: 1,
           },
         }}
       >
-        <DialogTitle sx={{ color: 'text.primary' }}>{editTenant ? 'Edit Tenant' : 'Add Tenant'}</DialogTitle>
-        <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '16px !important' }}>
+        <DialogTitle sx={{ color: "text.primary" }}>
+          {editTenant ? "Edit Tenant" : "Add Tenant"}
+        </DialogTitle>
+        <DialogContent sx={{ display: "flex", flexDirection: "column", gap: 2, pt: "16px !important" }}>
           <TextField
             label="First Name"
             value={form.first_name}
-            onChange={(e) => setForm({ ...form, first_name: e.target.value })}
+            onChange={(event) => setForm({ ...form, first_name: event.target.value })}
             fullWidth
             size="small"
+            sx={neutralInputSx}
           />
           <TextField
             label="Last Name"
             value={form.last_name}
-            onChange={(e) => setForm({ ...form, last_name: e.target.value })}
+            onChange={(event) => setForm({ ...form, last_name: event.target.value })}
             fullWidth
             size="small"
+            sx={neutralInputSx}
           />
           <TextField
             label="Email"
             value={form.email}
-            onChange={(e) => setForm({ ...form, email: e.target.value })}
+            onChange={(event) => setForm({ ...form, email: event.target.value })}
             fullWidth
             size="small"
+            sx={neutralInputSx}
           />
           <TextField
             label="Phone"
             value={form.phone}
-            onChange={(e) => setForm({ ...form, phone: e.target.value })}
+            onChange={(event) => setForm({ ...form, phone: event.target.value })}
             fullWidth
             size="small"
+            sx={neutralInputSx}
           />
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => setOpenDialog(false)} sx={{ color: 'text.secondary', textTransform: 'none' }}>
+          <Button
+            onClick={() => setOpenDialog(false)}
+            sx={{ color: "text.secondary", textTransform: "none" }}
+          >
             Cancel
           </Button>
           <Button
             onClick={handleSave}
             variant="contained"
             sx={{
-              backgroundColor: '#7C5CFC',
-              textTransform: 'none',
-              '&:hover': { backgroundColor: '#6B4FD8' },
+              bgcolor: "#111118",
+              textTransform: "none",
+              "&:hover": { bgcolor: "#2a2a35" },
             }}
           >
-            {editTenant ? 'Update' : 'Add'}
+            {editTenant ? "Update" : "Add"}
           </Button>
         </DialogActions>
       </Dialog>
@@ -1096,10 +1170,7 @@ export default function TenantList() {
         autoHideDuration={3000}
         onClose={() => setSnackbar({ ...snackbar, open: false })}
       >
-        <Alert
-          severity={snackbar.severity}
-          onClose={() => setSnackbar({ ...snackbar, open: false })}
-        >
+        <Alert severity={snackbar.severity} onClose={() => setSnackbar({ ...snackbar, open: false })}>
           {snackbar.message}
         </Alert>
       </Snackbar>

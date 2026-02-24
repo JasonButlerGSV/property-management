@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Alert,
@@ -61,7 +61,7 @@ import {
   updateUnit,
 } from "../services/api";
 
-const ACCENT = "#7C5CFC";
+const ACCENT = "#111118";
 
 const PROPERTY_TYPE_OPTIONS = [
   "Single Family",
@@ -1759,10 +1759,14 @@ function PropertyDialog({ open, onClose, mode, property, onSaved }) {
                   size="small"
                   label={typeLabel}
                   sx={{
-                    color: "common.white",
-                    backgroundColor: TYPE_BADGE_COLORS[typeLabel] || "primary.main",
-                    textTransform: "none",
-                    fontWeight: 700,
+                    bgcolor: "#111118",
+                    color: "#fff",
+                    fontWeight: 600,
+                    fontSize: "0.7rem",
+                    height: 24,
+                    textTransform: "capitalize",
+                    borderRadius: "6px",
+                    px: 1.2,
                   }}
                 />
               </Stack>
@@ -1788,11 +1792,11 @@ function PropertyDialog({ open, onClose, mode, property, onSaved }) {
               onChange={(event, nextValue) => setActiveTab(nextValue)}
               variant="scrollable"
               scrollButtons="auto"
+              TabIndicatorProps={{ sx: { backgroundColor: "#111118" } }}
               sx={{
                 minHeight: 0,
-                "& .MuiTabs-indicator": {
-                  backgroundColor: ACCENT,
-                },
+                "& .MuiTab-root": { textTransform: "none", fontWeight: 600, fontSize: "0.85rem", color: "text.secondary" },
+                "& .Mui-selected": { color: "text.primary" },
               }}
             >
               <Tab label="Overview" />
@@ -1828,7 +1832,30 @@ function PropertyDialog({ open, onClose, mode, property, onSaved }) {
         PaperProps={{ sx: { minHeight: "70vh", backgroundColor: "background.default" } }}
         BackdropProps={{ sx: { backdropFilter: "blur(4px)" } }}
       >
-        <DialogContent sx={{ p: 0 }}>
+        <DialogContent
+          sx={{
+            p: 0,
+            "& .MuiOutlinedInput-root": {
+              "&.Mui-focused .MuiOutlinedInput-notchedOutline": {
+                borderColor: "#6B6B80",
+              },
+              "&:hover .MuiOutlinedInput-notchedOutline": {
+                borderColor: "#6B6B80",
+              },
+            },
+            "& .MuiInputLabel-root.Mui-focused": { color: "#6B6B80" },
+            "& .MuiButton-contained": {
+              bgcolor: "#111118",
+              color: "#fff",
+              "&:hover": { bgcolor: "#2a2a35" },
+            },
+            "& .MuiButton-outlined": {
+              borderColor: "divider",
+              color: "text.primary",
+              "&:hover": { borderColor: "text.secondary", bgcolor: "transparent" },
+            },
+          }}
+        >
           {dialogMode === "view" ? (
             renderViewMode()
           ) : (

@@ -1,4 +1,4 @@
-﻿import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useEffect, useMemo, useState } from "react";
 import {
   Alert,
@@ -157,9 +157,9 @@ const PropertyCard = ({ property, onOpen }) => {
         display: "flex",
         flexDirection: "column",
         "&:hover": {
-          borderColor: "rgba(124,92,252,0.25)",
+          borderColor: "rgba(0,0,0,0.15)",
           transform: "translateY(-2px)",
-          boxShadow: "0 8px 24px rgba(124,92,252,0.07)",
+          boxShadow: "0 8px 24px rgba(0,0,0,0.06)",
         },
       }}
     >
@@ -176,7 +176,7 @@ const PropertyCard = ({ property, onOpen }) => {
               sx={{
                 width: "100%",
                 height: "100%",
-                background: "linear-gradient(135deg, #667eea 0%, #764ba2 100%)",
+                background: "linear-gradient(135deg, #4B4B5F 0%, #2a2a35 100%)",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
@@ -486,7 +486,7 @@ function PropertyList() {
             Properties
           </Typography>
           <Typography variant="body2" sx={{ color: "text.secondary", mt: 0.25, fontSize: "0.78rem" }}>
-            {properties.length} properties {"·"} {totalUnits} units {"·"}{" "}
+            {properties.length} properties {"\u00B7"} {totalUnits} units {"\u00B7"}{" "}
             {totalVacant > 0 ? (
               <Box component="span" sx={{ color: "#f59e0b", fontWeight: 600 }}>
                 {totalVacant} vacant
@@ -503,7 +503,7 @@ function PropertyList() {
           startIcon={<AddIcon />}
           onClick={openCreatePropertyDialog}
           sx={{
-            bgcolor: "#7C5CFC",
+            bgcolor: "#111118",
             color: "common.white",
             fontWeight: 600,
             textTransform: "none",
@@ -512,7 +512,7 @@ function PropertyList() {
             py: 1.2,
             fontSize: "0.85rem",
             boxShadow: "none",
-              "&:hover": { bgcolor: "#6a4de0", boxShadow: "none" },
+              "&:hover": { bgcolor: "#2a2a35", boxShadow: "none" },
           }}
         >
           Add Property
@@ -536,7 +536,7 @@ function PropertyList() {
             flexWrap: "wrap",
           }}
         >
-          <Typography sx={{ color: "primary.main", fontSize: 12.5 }}>
+          <Typography sx={{ color: "text.secondary", fontSize: 12.5 }}>
             You're using {totalUnits} of {BASIC_UNIT_LIMIT} units on the Basic plan. Upgrade to Pro for unlimited
             units.
           </Typography>
@@ -545,7 +545,7 @@ function PropertyList() {
               size="small"
               onClick={() => navigate("/settings?tab=billing")}
               sx={{
-                color: "primary.main",
+                color: "text.secondary",
                 fontWeight: 600,
                 textTransform: "none",
                 minWidth: "auto",
@@ -557,7 +557,7 @@ function PropertyList() {
             <IconButton
               size="small"
               onClick={dismissBasicUnitsBanner}
-              sx={{ color: "primary.main", p: 0.4 }}
+              sx={{ color: "text.secondary", p: 0.4 }}
               aria-label="Dismiss unit plan banner"
             >
               <CloseIcon sx={{ fontSize: 16 }} />
@@ -583,6 +583,12 @@ function PropertyList() {
             "& .MuiOutlinedInput-root": {
               borderRadius: "8px",
               fontSize: "0.82rem",
+                "&.Mui-focused .MuiOutlinedInput-notchedOutline": {
+                  borderColor: "#6B6B80",
+                },
+                "&:hover .MuiOutlinedInput-notchedOutline": {
+                  borderColor: "#6B6B80",
+                },
             },
           }}
           InputProps={{
@@ -599,6 +605,12 @@ function PropertyList() {
             "& .MuiOutlinedInput-root": {
               borderRadius: "8px",
               fontSize: "0.82rem",
+                "&.Mui-focused .MuiOutlinedInput-notchedOutline": {
+                  borderColor: "#6B6B80",
+                },
+                "&:hover .MuiOutlinedInput-notchedOutline": {
+                  borderColor: "#6B6B80",
+                },
             },
           }}
         >
@@ -650,7 +662,7 @@ function PropertyList() {
             startIcon={<AddIcon />}
             onClick={openCreatePropertyDialog}
             sx={{
-              bgcolor: "#7C5CFC",
+              bgcolor: "#111118",
               color: "common.white",
               fontWeight: 600,
               textTransform: "none",
@@ -659,7 +671,7 @@ function PropertyList() {
               py: 1.2,
             fontSize: "0.85rem",
             boxShadow: "none",
-            "&:hover": { bgcolor: "#6a4de0", boxShadow: "none" },
+            "&:hover": { bgcolor: "#2a2a35", boxShadow: "none" },
           }}
         >
             Add Property
@@ -691,13 +703,14 @@ function PropertyList() {
               flexDirection: "column",
               alignItems: "center",
               justifyContent: "center",
-                minHeight: 260,
+                minHeight: 0,
+                height: "100%",
                 cursor: "pointer",
               transition: "all 0.2s",
               gap: 1,
               "&:hover": {
-                borderColor: "rgba(124,92,252,0.3)",
-                bgcolor: "rgba(124,92,252,0.03)",
+                borderColor: "rgba(0,0,0,0.2)",
+                bgcolor: "rgba(0,0,0,0.02)",
               },
             }}
           >
@@ -706,13 +719,13 @@ function PropertyList() {
                 width: 40,
                 height: 40,
                 borderRadius: "50%",
-                bgcolor: "rgba(124,92,252,0.08)",
+                bgcolor: "rgba(0,0,0,0.06)",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
               }}
             >
-              <AddIcon sx={{ color: "#7C5CFC", fontSize: 20 }} />
+              <AddIcon sx={{ color: "#6B6B80", fontSize: 20 }} />
             </Box>
             <Typography sx={{ fontSize: "0.82rem", fontWeight: 600, color: "text.secondary" }}>
               Add Property
@@ -747,5 +760,6 @@ function PropertyList() {
 }
 
 export default PropertyList;
+
 
 

@@ -77,18 +77,66 @@ import {
 } from "../services/api";
 import { useUser } from "../services/userContext";
 
+/* ─── Design tokens (no purple anywhere) ─── */
+
+const ONYX = "#111118";
+const ONYX_HOVER = "#2a2a35";
+
+/* MUI override sx applied to all TextField / Select to kill purple focus rings */
+const neutralInputSx = {
+  "& .MuiOutlinedInput-root": {
+    "&.Mui-focused .MuiOutlinedInput-notchedOutline": {
+      borderColor: "#6B6B80",
+    },
+    "&:hover .MuiOutlinedInput-notchedOutline": {
+      borderColor: "#6B6B80",
+    },
+  },
+  "& .MuiInputLabel-root.Mui-focused": {
+    color: "#6B6B80",
+  },
+};
+
+/* MUI override for Select dropdowns */
+const neutralSelectProps = {
+  MenuProps: {
+    PaperProps: {
+      sx: {
+        bgcolor: "background.paper",
+        border: "1px solid",
+        borderColor: "divider",
+        "& .MuiMenuItem-root": {
+          fontSize: "0.8125rem",
+          textTransform: "capitalize",
+          "&:hover": {
+            backgroundColor: (t) =>
+              t.palette.mode === "dark"
+                ? "rgba(255,255,255,0.06)"
+                : "rgba(0,0,0,0.04)",
+          },
+          "&.Mui-selected": {
+            backgroundColor: (t) =>
+              t.palette.mode === "dark"
+                ? "rgba(255,255,255,0.08)"
+                : "rgba(0,0,0,0.06)",
+            "&:hover": {
+              backgroundColor: (t) =>
+                t.palette.mode === "dark"
+                  ? "rgba(255,255,255,0.1)"
+                  : "rgba(0,0,0,0.08)",
+            },
+          },
+        },
+      },
+    },
+  },
+};
+
 /* ─── Constants ─── */
 
 const documentTypes = [
-  "all",
-  "lease_agreement",
-  "inspection_report",
-  "insurance",
-  "tax_document",
-  "notice",
-  "receipt",
-  "photo",
-  "other",
+  "all", "lease_agreement", "inspection_report", "insurance",
+  "tax_document", "notice", "receipt", "photo", "other",
 ];
 
 const TEMPLATE_TYPE_OPTIONS = [
@@ -119,7 +167,7 @@ const AUTO_FILLED_PLACEHOLDERS = new Set(PLACEHOLDER_LIBRARY);
 const TEMPLATE_CATEGORY_ORDER = ["Notices", "Agreements", "Checklists", "Letters"];
 
 const TEMPLATE_METADATA = {
-  lease_agreement: { category: "Agreements", description: "Full residential lease agreement with Tennessee-specific legal clauses. Customize terms, add sections, or replace entirely." },
+  lease_agreement: { category: "Agreements", description: "Full residential lease agreement with Tennessee-specific legal clauses." },
   late_rent_notice: { category: "Notices", description: "Reminder for overdue rent with due-date and payment expectations." },
   lease_violation_notice: { category: "Notices", description: "Formal notice for lease violations and required corrective action." },
   notice_to_vacate: { category: "Notices", description: "Move-out notice covering deadlines and next steps." },
@@ -152,19 +200,20 @@ const templateTypeIcons = {
 /* ─── Helpers ─── */
 
 const headerCellSx = {
-  backgroundColor: "transparent",
-  color: "text.secondary",
-  textTransform: "none",
-  letterSpacing: "0",
-  fontSize: "0.75rem",
-  fontWeight: 500,
+  backgroundColor: (theme) =>
+    theme.palette.mode === "dark" ? "rgba(255,255,255,0.02)" : "rgba(0,0,0,0.02)",
+  color: "text.disabled",
+  textTransform: "uppercase",
+  letterSpacing: "0.04em",
+  fontSize: "0.6875rem",
+  fontWeight: 600,
   borderBottom: "1px solid",
   borderColor: "divider",
-  py: 1.2,
+  py: 1,
 };
 
-const formatDate = (value) =>
-  value ? new Date(value).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "-";
+const formatDate = (v) =>
+  v ? new Date(v).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "-";
 
 const formatBytes = (bytes) => {
   if (!bytes && bytes !== 0) return "-";
@@ -173,26 +222,34 @@ const formatBytes = (bytes) => {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 };
 
-const docTypeChip = (type, theme) => {
-  const colors = {
-    lease_agreement: theme.palette.info.main, inspection_report: theme.palette.warning.main,
-    insurance: theme.palette.success.main, tax_document: theme.palette.secondary.main,
-    notice: theme.palette.error.main, receipt: theme.palette.text.secondary,
-    photo: theme.palette.info.main, other: theme.palette.text.secondary,
-  };
+/* Neutral gray type chip — no color per type, all use the same muted style */
+const docTypeChip = (type) => {
   const IconByType = docTypeIcons[type] || FolderIcon;
-  const color = colors[type] || colors.other;
   return (
-    <Chip icon={<IconByType sx={{ fontSize: 14 }} />} label={String(type || "other").replaceAll("_", " ")}
-      size="small" sx={{ bgcolor: `${color}22`, color, fontSize: 11, height: 22, textTransform: "capitalize" }} />
+    <Chip
+      icon={<IconByType sx={{ fontSize: 13, color: "text.disabled" }} />}
+      label={String(type || "other").replaceAll("_", " ")}
+      size="small"
+      sx={{
+        bgcolor: (t) =>
+          t.palette.mode === "dark" ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.05)",
+        color: "text.secondary",
+        fontSize: "0.6875rem",
+        height: 22,
+        textTransform: "capitalize",
+        border: "1px solid",
+        borderColor: "divider",
+        "& .MuiChip-icon": { color: "text.disabled" },
+      }}
+    />
   );
 };
 
-function associatedWith(document) {
-  if (document.property_detail?.name) return document.property_detail.name;
-  if (document.unit_detail?.unit_number) return `Unit ${document.unit_detail.unit_number}`;
-  if (document.tenant_detail) return `${document.tenant_detail.first_name} ${document.tenant_detail.last_name}`;
-  if (document.lease) return `Lease #${document.lease}`;
+function associatedWith(doc) {
+  if (doc.property_detail?.name) return doc.property_detail.name;
+  if (doc.unit_detail?.unit_number) return `Unit ${doc.unit_detail.unit_number}`;
+  if (doc.tenant_detail) return `${doc.tenant_detail.first_name} ${doc.tenant_detail.last_name}`;
+  if (doc.lease) return `Lease #${doc.lease}`;
   return "-";
 }
 
@@ -200,45 +257,66 @@ const parsePlaceholders = (content) => {
   if (!content) return [];
   const pattern = /{{\s*([a-zA-Z0-9_]+)\s*}}/g;
   const names = [];
-  let match = pattern.exec(content);
-  while (match) { const key = match[1]; if (key && !names.includes(key)) names.push(key); match = pattern.exec(content); }
+  let m = pattern.exec(content);
+  while (m) { if (m[1] && !names.includes(m[1])) names.push(m[1]); m = pattern.exec(content); }
   return names;
 };
 
-const renderContent = (content, context) =>
-  String(content || "").replace(/{{\s*([a-zA-Z0-9_]+)\s*}}/g, (_, key) =>
-    context[key] !== undefined && context[key] !== null ? String(context[key]) : "");
+const renderContent = (content, ctx) =>
+  String(content || "").replace(/{{\s*([a-zA-Z0-9_]+)\s*}}/g, (_, k) =>
+    ctx[k] !== undefined && ctx[k] !== null ? String(ctx[k]) : "");
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
 /* ─── Tab: Documents ─── */
 
-function DocumentsTab({ documents, loading, search, setSearch, typeFilter, setTypeFilter, onUploadOpen, onDownload, onDelete, canDelete, role, theme }) {
+function DocumentsTab({ documents, loading, search, setSearch, typeFilter, setTypeFilter, onUploadOpen, onDownload, onDelete, canDelete, role }) {
   const filteredDocuments = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return documents;
     return documents.filter((doc) => {
-      const haystack = [doc.name, doc.description, doc.document_type, doc.uploaded_by_detail?.username, doc.property_detail?.name, doc.unit_detail?.unit_number, doc.tenant_detail?.first_name, doc.tenant_detail?.last_name].filter(Boolean).join(" ").toLowerCase();
-      return haystack.includes(q);
+      const hay = [doc.name, doc.description, doc.document_type, doc.uploaded_by_detail?.username, doc.property_detail?.name, doc.unit_detail?.unit_number, doc.tenant_detail?.first_name, doc.tenant_detail?.last_name].filter(Boolean).join(" ").toLowerCase();
+      return hay.includes(q);
     });
   }, [documents, search]);
 
   return (
     <>
       <Box sx={{ display: "flex", gap: 1, alignItems: "center", flexWrap: "wrap", mb: 1.5 }}>
-        <TextField size="small" placeholder="Search documents" value={search} onChange={(e) => setSearch(e.target.value)} sx={{ minWidth: 240, flexGrow: 1 }}
-          InputProps={{ startAdornment: <InputAdornment position="start"><SearchIcon sx={{ fontSize: 18, color: "text.secondary" }} /></InputAdornment> }} />
-        <FormControl size="small" sx={{ minWidth: 170 }}>
-          <Select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
-            {documentTypes.map((type) => <MenuItem key={type} value={type}>{type === "all" ? "All Types" : type.replaceAll("_", " ")}</MenuItem>)}
+        <TextField
+          size="small"
+          placeholder="Search documents"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          sx={{ minWidth: 240, flexGrow: 1, ...neutralInputSx }}
+          InputProps={{
+            startAdornment: (
+              <InputAdornment position="start">
+                <SearchIcon sx={{ fontSize: 18, color: "text.disabled" }} />
+              </InputAdornment>
+            ),
+          }}
+        />
+        <FormControl size="small" sx={{ minWidth: 170, ...neutralInputSx }}>
+          <Select
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value)}
+            {...neutralSelectProps}
+            sx={{ textTransform: "capitalize" }}
+          >
+            {documentTypes.map((type) => (
+              <MenuItem key={type} value={type} sx={{ textTransform: "capitalize" }}>
+                {type === "all" ? "All Types" : type.replaceAll("_", " ")}
+              </MenuItem>
+            ))}
           </Select>
         </FormControl>
-        {role === "admin" ? (
-          <Button variant="outlined" size="small" onClick={onUploadOpen} sx={{ borderColor: "divider", color: "text.primary", textTransform: "none", "&:hover": { borderColor: "text.secondary" } }}>Upload Document</Button>
-        ) : null}
       </Box>
 
-      <TableContainer component={Paper} sx={{ borderRadius: 2, border: "1px solid", borderColor: "divider", bgcolor: "background.paper", "& .MuiTableBody-root .MuiTableCell-root": { color: "text.primary" } }}>
+      <TableContainer
+        component={Paper}
+        sx={{ borderRadius: 2, border: "1px solid", borderColor: "divider", bgcolor: "background.paper" }}
+      >
         <Table>
           <TableHead>
             <TableRow>
@@ -253,21 +331,31 @@ function DocumentsTab({ documents, loading, search, setSearch, typeFilter, setTy
           </TableHead>
           <TableBody>
             {filteredDocuments.map((doc) => (
-              <TableRow key={doc.id} sx={{ "& td": { borderBottom: "1px solid", borderColor: "divider", fontSize: 13 }, "&:hover": { backgroundColor: (t) => t.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)" } }}>
-                <TableCell><Button variant="text" size="small" onClick={() => onDownload(doc)} sx={{ p: 0, minWidth: "auto", color: "primary.main", textTransform: "none" }}>{doc.name}</Button></TableCell>
-                <TableCell>{docTypeChip(doc.document_type, theme)}</TableCell>
-                <TableCell>{associatedWith(doc)}</TableCell>
-                <TableCell>{doc.uploaded_by_detail ? (doc.uploaded_by_detail.first_name || doc.uploaded_by_detail.last_name ? `${doc.uploaded_by_detail.first_name || ""} ${doc.uploaded_by_detail.last_name || ""}`.trim() : doc.uploaded_by_detail.username) : "-"}</TableCell>
-                <TableCell>{formatDate(doc.created_at)}</TableCell>
-                <TableCell>{formatBytes(doc.file_size)}</TableCell>
-                <TableCell align="right">
-                  <IconButton size="small" onClick={() => onDownload(doc)} sx={{ color: "text.secondary", "&:hover": { color: "text.primary", backgroundColor: "transparent" } }}><CloudDownloadIcon sx={{ fontSize: 16 }} /></IconButton>
-                  {canDelete ? <IconButton size="small" onClick={() => onDelete(doc.id)} sx={{ color: "text.secondary", "&:hover": { color: "error.main", backgroundColor: "transparent" } }}><DeleteIcon sx={{ fontSize: 16 }} /></IconButton> : null}
+              <TableRow
+                key={doc.id}
+                onClick={() => onDownload(doc)}
+                sx={{
+                  cursor: "pointer",
+                  "& td": { borderBottom: "1px solid", borderColor: "divider", fontSize: "0.8125rem", py: 1.1 },
+                  "&:hover": { backgroundColor: (t) => t.palette.mode === "dark" ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.02)" },
+                }}
+              >
+                <TableCell>
+                  <Typography sx={{ fontSize: "0.8125rem", fontWeight: 500, color: "text.primary" }}>{doc.name}</Typography>
+                </TableCell>
+                <TableCell>{docTypeChip(doc.document_type)}</TableCell>
+                <TableCell><Typography sx={{ fontSize: "0.8125rem", color: "text.secondary" }}>{associatedWith(doc)}</Typography></TableCell>
+                <TableCell><Typography sx={{ fontSize: "0.8125rem", color: "text.secondary" }}>{doc.uploaded_by_detail ? (doc.uploaded_by_detail.first_name || doc.uploaded_by_detail.last_name ? `${doc.uploaded_by_detail.first_name || ""} ${doc.uploaded_by_detail.last_name || ""}`.trim() : doc.uploaded_by_detail.username) : "-"}</Typography></TableCell>
+                <TableCell><Typography sx={{ fontSize: "0.8125rem", color: "text.disabled" }}>{formatDate(doc.created_at)}</Typography></TableCell>
+                <TableCell><Typography sx={{ fontSize: "0.8125rem", color: "text.disabled", fontVariantNumeric: "tabular-nums" }}>{formatBytes(doc.file_size)}</Typography></TableCell>
+                <TableCell align="right" onClick={(e) => e.stopPropagation()}>
+                  <IconButton size="small" onClick={() => onDownload(doc)} sx={{ color: "text.disabled", "&:hover": { color: "text.primary", bgcolor: "transparent" } }}><CloudDownloadIcon sx={{ fontSize: 18 }} /></IconButton>
+                  {canDelete ? <IconButton size="small" onClick={() => onDelete(doc.id)} sx={{ color: "text.disabled", "&:hover": { color: "error.main", bgcolor: "transparent" } }}><DeleteIcon sx={{ fontSize: 18 }} /></IconButton> : null}
                 </TableCell>
               </TableRow>
             ))}
             {!loading && filteredDocuments.length === 0 ? (
-              <TableRow><TableCell colSpan={7}><EmptyState icon={<FolderIcon />} title="No documents yet" description="Upload lease agreements, inspection reports, and other files. Documents from generated templates will also appear here." actionLabel={role === "admin" ? "Upload Document" : ""} onAction={role === "admin" ? onUploadOpen : null} minHeight={220} /></TableCell></TableRow>
+              <TableRow><TableCell colSpan={7}><EmptyState icon={<FolderIcon />} title="No documents yet" description="Upload lease agreements, inspection reports, and other files." actionLabel={role === "admin" ? "Upload Document" : ""} onAction={role === "admin" ? onUploadOpen : null} minHeight={220} /></TableCell></TableRow>
             ) : null}
           </TableBody>
         </Table>
@@ -279,27 +367,32 @@ function DocumentsTab({ documents, loading, search, setSearch, typeFilter, setTy
 /* ─── Tab: Templates ─── */
 
 function TemplatesTab({ templates, loading, templateSearch, setTemplateSearch, onGenerate, onEdit, onDelete }) {
-  const templateCards = useMemo(() => templates.map((template) => {
-    const typeValue = template.template_type || "custom";
-    const typeLabel = TEMPLATE_TYPE_OPTIONS.find((o) => o.value === typeValue)?.label || typeValue;
-    const metadata = TEMPLATE_METADATA[typeValue] || { category: "Agreements", description: "Reusable template for communication and documentation." };
-    return { template, typeLabel, category: metadata.category, description: metadata.description, Icon: templateTypeIcons[typeValue] || DescriptionIcon, searchText: `${template.name || ""} ${typeLabel} ${metadata.category} ${metadata.description}`.toLowerCase() };
+  const templateCards = useMemo(() => templates.map((tpl) => {
+    const tv = tpl.template_type || "custom";
+    const tl = TEMPLATE_TYPE_OPTIONS.find((o) => o.value === tv)?.label || tv;
+    const meta = TEMPLATE_METADATA[tv] || { category: "Agreements", description: "Reusable template." };
+    return { template: tpl, typeLabel: tl, category: meta.category, description: meta.description, Icon: templateTypeIcons[tv] || DescriptionIcon, searchText: `${tpl.name || ""} ${tl} ${meta.category} ${meta.description}`.toLowerCase() };
   }), [templates]);
 
   const filteredCards = useMemo(() => {
-    const query = templateSearch.trim().toLowerCase();
-    if (!query) return templateCards;
-    return templateCards.filter((item) => item.searchText.includes(query));
+    const q = templateSearch.trim().toLowerCase();
+    return q ? templateCards.filter((i) => i.searchText.includes(q)) : templateCards;
   }, [templateCards, templateSearch]);
 
   const groupedCards = useMemo(() =>
-    TEMPLATE_CATEGORY_ORDER.map((category) => ({ category, items: filteredCards.filter((item) => item.category === category) })).filter((section) => section.items.length > 0),
+    TEMPLATE_CATEGORY_ORDER.map((cat) => ({ category: cat, items: filteredCards.filter((i) => i.category === cat) })).filter((s) => s.items.length > 0),
   [filteredCards]);
 
   return (
     <>
-      <TextField value={templateSearch} onChange={(e) => setTemplateSearch(e.target.value)} placeholder="Search templates..." size="small" sx={{ maxWidth: 420, mb: 2 }}
-        InputProps={{ startAdornment: <InputAdornment position="start"><SearchIcon sx={{ fontSize: 18, color: "text.secondary" }} /></InputAdornment> }} />
+      <TextField
+        value={templateSearch}
+        onChange={(e) => setTemplateSearch(e.target.value)}
+        placeholder="Search templates..."
+        size="small"
+        sx={{ maxWidth: 420, mb: 2, ...neutralInputSx }}
+        InputProps={{ startAdornment: <InputAdornment position="start"><SearchIcon sx={{ fontSize: 18, color: "text.disabled" }} /></InputAdornment> }}
+      />
 
       {loading ? <Typography sx={{ color: "text.secondary" }}>Loading templates...</Typography>
       : groupedCards.length === 0 ? <Paper sx={{ p: 3, bgcolor: "background.paper", border: "1px solid", borderColor: "divider", borderRadius: 2 }}><Typography sx={{ color: "text.secondary" }}>No templates match your search.</Typography></Paper>
@@ -313,15 +406,15 @@ function TemplatesTab({ templates, loading, templateSearch, setTemplateSearch, o
               </Box>
               <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: 2 }}>
                 {section.items.map(({ template, typeLabel, description, Icon }) => (
-                  <Card key={template.id} sx={{ height: 248, backgroundColor: "background.paper", border: "1px solid", borderColor: "divider", borderRadius: 2 }}>
+                  <Card key={template.id} sx={{ height: 248, bgcolor: "background.paper", border: "1px solid", borderColor: "divider", borderRadius: 2 }}>
                     <CardContent sx={{ p: 2, display: "flex", flexDirection: "column", height: "100%" }}>
                       <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1}>
-                        <Box sx={{ width: 32, height: 32, borderRadius: 1, backgroundColor: (t) => t.palette.mode === "dark" ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.05)", display: "grid", placeItems: "center", color: "text.secondary", flexShrink: 0 }}>
+                        <Box sx={{ width: 32, height: 32, borderRadius: 1, bgcolor: (t) => t.palette.mode === "dark" ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.05)", display: "grid", placeItems: "center", color: "text.secondary", flexShrink: 0 }}>
                           <Icon sx={{ fontSize: 17 }} />
                         </Box>
                         <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1} sx={{ flex: 1, minWidth: 0 }}>
                           <Box>
-                            <Typography noWrap sx={{ fontWeight: 700, color: "text.primary", lineHeight: 1.2, maxWidth: "100%" }}>{template.name}</Typography>
+                            <Typography noWrap sx={{ fontWeight: 700, color: "text.primary", lineHeight: 1.2 }}>{template.name}</Typography>
                             <Chip size="small" label={typeLabel} sx={{ mt: 0.4, bgcolor: (t) => t.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)", color: "text.secondary", fontSize: 10, height: 18, border: "1px solid", borderColor: "divider" }} />
                           </Box>
                           {template.is_default ? <Chip label="Default" size="small" sx={{ bgcolor: (t) => t.palette.mode === "dark" ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)", color: "text.secondary", height: 18, fontSize: 10, fontWeight: 600 }} /> : null}
@@ -329,7 +422,7 @@ function TemplatesTab({ templates, loading, templateSearch, setTemplateSearch, o
                       </Stack>
                       <Typography sx={{ mt: 1.2, color: "text.secondary", fontSize: 12, lineHeight: 1.35, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", minHeight: "3.9em" }}>{description}</Typography>
                       <Box sx={{ mt: "auto", pt: 1.2, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                        <Button size="small" variant="contained" onClick={() => onGenerate(template)} sx={{ backgroundColor: "#111118", textTransform: "none", minHeight: 30, py: 0.4, px: 1.4, "&:hover": { backgroundColor: "#2a2a35" } }}>Generate</Button>
+                        <Button size="small" variant="contained" onClick={() => onGenerate(template)} sx={{ bgcolor: ONYX, textTransform: "none", minHeight: 30, py: 0.4, px: 1.4, "&:hover": { bgcolor: ONYX_HOVER } }}>Generate</Button>
                         <Stack direction="row" spacing={0.5}>
                           <Tooltip title="Edit template"><IconButton size="small" onClick={() => onEdit(template)} sx={{ color: "text.secondary" }}><EditIcon fontSize="small" /></IconButton></Tooltip>
                           {!template.is_default ? <Tooltip title="Delete template"><IconButton size="small" onClick={() => onDelete(template)} sx={{ color: "text.secondary", "&:hover": { color: "error.main" } }}><DeleteOutlineIcon fontSize="small" /></IconButton></Tooltip> : null}
@@ -401,14 +494,14 @@ function Documents({ initialTab = 0 }) {
   /* ── Data loaders ── */
 
   const loadDocuments = useCallback(async () => {
-    try { setDocLoading(true); const params = {}; if (typeFilter !== "all") params.document_type = typeFilter; const response = await getDocuments(params); setDocuments(extractList(response.data)); } catch { setError("Unable to load documents."); } finally { setDocLoading(false); }
+    try { setDocLoading(true); const params = {}; if (typeFilter !== "all") params.document_type = typeFilter; const res = await getDocuments(params); setDocuments(extractList(res.data)); } catch { setError("Unable to load documents."); } finally { setDocLoading(false); }
   }, [typeFilter]);
 
   const loadTemplates = useCallback(async () => {
     try {
       setTemplateLoading(true);
-      const [templateRes, leaseRes, tenantRes, unitRes, propertyRes] = await Promise.all([getDocumentTemplates(), getLeases(), getTenants(), getUnits(), getProperties()]);
-      setTemplates(extractList(templateRes.data)); setLeases(extractList(leaseRes.data)); setTenants(extractList(tenantRes.data)); setUnits(extractList(unitRes.data)); setProperties(extractList(propertyRes.data));
+      const [tplR, lR, tnR, uR, pR] = await Promise.all([getDocumentTemplates(), getLeases(), getTenants(), getUnits(), getProperties()]);
+      setTemplates(extractList(tplR.data)); setLeases(extractList(lR.data)); setTenants(extractList(tnR.data)); setUnits(extractList(uR.data)); setProperties(extractList(pR.data));
     } catch { setError("Unable to load templates."); } finally { setTemplateLoading(false); }
   }, []);
 
@@ -422,7 +515,7 @@ function Documents({ initialTab = 0 }) {
   const tenantById = useMemo(() => { const m = {}; tenants.forEach((t) => (m[t.id] = t)); return m; }, [tenants]);
   const leaseById = useMemo(() => { const m = {}; leases.forEach((l) => (m[l.id] = l)); return m; }, [leases]);
 
-  /* ── Generate dialog helpers ── */
+  /* ── Generate helpers ── */
 
   const selectedLease = selectedLeaseId ? leaseById[Number(selectedLeaseId)] : null;
   const selectedTenant = selectedTenantId ? tenantById[Number(selectedTenantId)] : null;
@@ -432,12 +525,12 @@ function Documents({ initialTab = 0 }) {
     const lease = selectedLease || null;
     const unit = lease?.unit_detail || (lease?.unit ? unitById[lease.unit] : null) || null;
     const property = unit?.property ? propertyById[unit.property] : null;
-    const tenantName = tenant ? `${tenant.first_name || ""} ${tenant.last_name || ""}`.trim() : "";
-    const propertyAddress = property ? [property.address_line1, property.address_line2, property.city, property.state, property.zip_code].filter(Boolean).join(", ") : "";
+    const tn = tenant ? `${tenant.first_name || ""} ${tenant.last_name || ""}`.trim() : "";
+    const pa = property ? [property.address_line1, property.address_line2, property.city, property.state, property.zip_code].filter(Boolean).join(", ") : "";
     return {
-      tenant_name: tenantName, tenant_first_name: tenant?.first_name || "", tenant_last_name: tenant?.last_name || "",
+      tenant_name: tn, tenant_first_name: tenant?.first_name || "", tenant_last_name: tenant?.last_name || "",
       tenant_email: tenant?.email || "", tenant_phone: tenant?.phone || tenant?.phone_number || "",
-      property_name: property?.name || "", property_address: propertyAddress, unit_number: unit?.unit_number || "",
+      property_name: property?.name || "", property_address: pa, unit_number: unit?.unit_number || "",
       organization_name: "", landlord_name: "", landlord_email: "", landlord_phone: "",
       date: todayIso(), lease_start_date: lease?.start_date || "", lease_end_date: lease?.end_date || "",
       current_rent: lease?.monthly_rent ? `$${Number(lease.monthly_rent).toFixed(2)}` : "", today_date: todayIso(),
@@ -450,13 +543,13 @@ function Documents({ initialTab = 0 }) {
 
   const mergedContext = useMemo(() => ({ ...autoContext, ...extraFields }), [autoContext, extraFields]);
   const selectedTemplatePlaceholders = useMemo(() => parsePlaceholders(selectedTemplate?.content || ""), [selectedTemplate]);
-  const customPlaceholderFields = useMemo(() => selectedTemplatePlaceholders.filter((name) => !AUTO_FILLED_PLACEHOLDERS.has(name)), [selectedTemplatePlaceholders]);
-  const previewHtml = useMemo(() => { if (!selectedTemplate) return ""; return renderContent(selectedTemplate.content, mergedContext); }, [selectedTemplate, mergedContext]);
+  const customPlaceholderFields = useMemo(() => selectedTemplatePlaceholders.filter((n) => !AUTO_FILLED_PLACEHOLDERS.has(n)), [selectedTemplatePlaceholders]);
+  const previewHtml = useMemo(() => selectedTemplate ? renderContent(selectedTemplate.content, mergedContext) : "", [selectedTemplate, mergedContext]);
 
   /* ── Handlers: Documents ── */
 
-  const handleDownload = async (document) => {
-    try { const response = await downloadDocument(document.id); const url = URL.createObjectURL(response.data); const a = window.document.createElement("a"); a.href = url; a.download = document.name || "document"; window.document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url); } catch { setError("Unable to download file."); }
+  const handleDownload = async (doc) => {
+    try { const r = await downloadDocument(doc.id); const url = URL.createObjectURL(r.data); const a = window.document.createElement("a"); a.href = url; a.download = doc.name || "document"; window.document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url); } catch { setError("Unable to download file."); }
   };
 
   const handleDeleteDocument = async (id) => {
@@ -466,23 +559,22 @@ function Documents({ initialTab = 0 }) {
   /* ── Handlers: Templates ── */
 
   const handleSeedDefaults = async () => {
-    try { await seedDefaultTemplates(); await loadTemplates(); setSnackbar({ open: true, severity: "success", message: "Default templates have been seeded." }); } catch { setSnackbar({ open: true, severity: "error", message: "Unable to seed default templates." }); }
+    try { await seedDefaultTemplates(); await loadTemplates(); setSnackbar({ open: true, severity: "success", message: "Default templates seeded." }); } catch { setSnackbar({ open: true, severity: "error", message: "Unable to seed templates." }); }
   };
 
-  const handleOpenGenerate = (template) => { setSelectedTemplate(template); setSelectedLeaseId(""); setSelectedTenantId(""); setExtraFields({}); setGenerateOpen(true); };
+  const handleOpenGenerate = (tpl) => { setSelectedTemplate(tpl); setSelectedLeaseId(""); setSelectedTenantId(""); setExtraFields({}); setGenerateOpen(true); };
 
-  const handleGenerate = async (mode = "pdf", sendMode = false) => {
+  const handleGenerate = async (mode = "pdf", send = false) => {
     if (!selectedTemplate) return;
     try {
       setGenerateBusy(true);
       const payload = { template_id: selectedTemplate.id, lease_id: selectedLeaseId ? Number(selectedLeaseId) : undefined, tenant_id: selectedTenantId ? Number(selectedTenantId) : undefined, extra_fields: extraFields, output_format: mode };
-      const response = await generateFromTemplate(payload);
-      const downloadUrl = response?.data?.download_url;
-      if (downloadUrl) window.open(downloadUrl, "_blank", "noopener,noreferrer");
-      if (sendMode) { if (selectedTenant) navigate("/messages", { state: { composeTo: selectedTenant } }); setSnackbar({ open: true, severity: "success", message: "Document generated. Continue in Messages to send notice." }); }
-      else setSnackbar({ open: true, severity: "success", message: "Document generated." });
+      const r = await generateFromTemplate(payload);
+      if (r?.data?.download_url) window.open(r.data.download_url, "_blank", "noopener,noreferrer");
+      if (send && selectedTenant) navigate("/messages", { state: { composeTo: selectedTenant } });
+      setSnackbar({ open: true, severity: "success", message: send ? "Document generated. Continue in Messages to send." : "Document generated." });
       setGenerateOpen(false);
-    } catch { setSnackbar({ open: true, severity: "error", message: "Unable to generate document from template." }); } finally { setGenerateBusy(false); }
+    } catch { setSnackbar({ open: true, severity: "error", message: "Unable to generate document." }); } finally { setGenerateBusy(false); }
   };
 
   const openCreateEditor = () => {
@@ -491,43 +583,54 @@ function Documents({ initialTab = 0 }) {
     setEditorOpen(true);
   };
 
-  const openEditEditor = (template) => { setEditingTemplate(template); setEditorForm({ name: template.name || "", template_type: template.template_type || "custom", content: template.content || "" }); setEditorOpen(true); };
+  const openEditEditor = (tpl) => { setEditingTemplate(tpl); setEditorForm({ name: tpl.name || "", template_type: tpl.template_type || "custom", content: tpl.content || "" }); setEditorOpen(true); };
 
   const handleSaveTemplate = async () => {
-    if (!editorForm.name.trim() || !editorForm.content.trim()) { setSnackbar({ open: true, severity: "error", message: "Template name and content are required." }); return; }
+    if (!editorForm.name.trim() || !editorForm.content.trim()) { setSnackbar({ open: true, severity: "error", message: "Name and content required." }); return; }
     try {
       setEditorBusy(true);
-      const payload = { name: editorForm.name.trim(), template_type: editorForm.template_type, content: editorForm.content };
-      if (editingTemplate) await updateDocumentTemplate(editingTemplate.id, payload); else await createDocumentTemplate(payload);
+      const p = { name: editorForm.name.trim(), template_type: editorForm.template_type, content: editorForm.content };
+      if (editingTemplate) await updateDocumentTemplate(editingTemplate.id, p); else await createDocumentTemplate(p);
       setEditorOpen(false); await loadTemplates(); setSnackbar({ open: true, severity: "success", message: editingTemplate ? "Template updated." : "Template created." });
     } catch { setSnackbar({ open: true, severity: "error", message: "Unable to save template." }); } finally { setEditorBusy(false); }
   };
 
-  const handleDeleteTemplate = async (template) => {
-    if (template.is_default) { setSnackbar({ open: true, severity: "error", message: "Default templates cannot be deleted." }); return; }
-    if (!window.confirm(`Delete "${template.name}"?`)) return;
-    try { await deleteDocumentTemplate(template.id); await loadTemplates(); setSnackbar({ open: true, severity: "success", message: "Template deleted." }); } catch { setSnackbar({ open: true, severity: "error", message: "Unable to delete template." }); }
+  const handleDeleteTemplate = async (tpl) => {
+    if (tpl.is_default) { setSnackbar({ open: true, severity: "error", message: "Default templates cannot be deleted." }); return; }
+    if (!window.confirm(`Delete "${tpl.name}"?`)) return;
+    try { await deleteDocumentTemplate(tpl.id); await loadTemplates(); setSnackbar({ open: true, severity: "success", message: "Template deleted." }); } catch { setSnackbar({ open: true, severity: "error", message: "Unable to delete template." }); }
   };
 
   /* ── Drag & drop ── */
 
   const handleDragOver = (e) => { e.preventDefault(); setDragging(true); };
   const handleDragLeave = (e) => { e.preventDefault(); if (e.currentTarget.contains(e.relatedTarget)) return; setDragging(false); };
-  const handleDrop = (e) => { e.preventDefault(); setDragging(false); const file = e.dataTransfer.files?.[0]; if (!file) return; setDroppedFile(file); setUploadOpen(true); };
+  const handleDrop = (e) => { e.preventDefault(); setDragging(false); const f = e.dataTransfer.files?.[0]; if (!f) return; setDroppedFile(f); setUploadOpen(true); };
 
-  /* ── Tab-specific header actions ── */
+  /* ── Header actions (tab-specific) ── */
 
   const headerActions = useMemo(() => {
     if (activeTab === 0) {
       return role === "admin" ? (
-        <Button variant="outlined" size="small" onClick={() => setUploadOpen(true)} sx={{ borderColor: "divider", color: "text.primary", textTransform: "none", "&:hover": { borderColor: "text.secondary" } }}>Upload Document</Button>
+        <Button variant="outlined" size="small" onClick={() => setUploadOpen(true)}
+          sx={{ borderColor: "divider", color: "text.primary", textTransform: "none", "&:hover": { borderColor: "text.secondary", bgcolor: "transparent" } }}>
+          Upload Document
+        </Button>
       ) : null;
     }
     if (activeTab === 1) {
       return (
         <>
-          <Button variant="contained" startIcon={<SaveIcon />} onClick={openCreateEditor} sx={{ backgroundColor: "#111118", textTransform: "none", "&:hover": { backgroundColor: "#2a2a35" } }}>Create Custom Template</Button>
-          {isOrgAdmin ? <Button variant="outlined" onClick={handleSeedDefaults} sx={{ borderColor: "divider", color: "text.primary", textTransform: "none", "&:hover": { borderColor: "text.secondary" } }}>Seed Default Templates</Button> : null}
+          <Button variant="contained" startIcon={<SaveIcon />} onClick={openCreateEditor}
+            sx={{ bgcolor: ONYX, textTransform: "none", "&:hover": { bgcolor: ONYX_HOVER } }}>
+            Create Custom Template
+          </Button>
+          {isOrgAdmin ? (
+            <Button variant="outlined" onClick={handleSeedDefaults}
+              sx={{ borderColor: "divider", color: "text.primary", textTransform: "none", "&:hover": { borderColor: "text.secondary", bgcolor: "transparent" } }}>
+              Seed Default Templates
+            </Button>
+          ) : null}
         </>
       );
     }
@@ -542,8 +645,8 @@ function Documents({ initialTab = 0 }) {
       sx={{ position: "relative", maxWidth: 1320, mx: "auto", px: { xs: 2, md: 3 }, pt: 3, pb: 3, color: "text.primary" }}>
 
       {dragging ? (
-        <Box sx={{ position: "absolute", inset: 0, zIndex: 10, border: `1px dashed ${alpha(theme.palette.primary.main, 0.6)}`, borderRadius: 1, bgcolor: alpha(theme.palette.primary.main, 0.08), display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none" }}>
-          <Typography sx={{ fontSize: 14, color: "primary.main" }}>Drop file to upload</Typography>
+        <Box sx={{ position: "absolute", inset: 0, zIndex: 10, border: "1px dashed", borderColor: "text.disabled", borderRadius: 1, bgcolor: (t) => t.palette.mode === "dark" ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.03)", display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none" }}>
+          <Typography sx={{ fontSize: 14, color: "text.secondary" }}>Drop file to upload</Typography>
         </Box>
       ) : null}
 
@@ -553,35 +656,40 @@ function Documents({ initialTab = 0 }) {
 
       <Box sx={{ borderBottom: "1px solid", borderColor: "divider", mb: 1.5 }}>
         <Tabs value={activeTab} onChange={(_, v) => setActiveTab(v)}
-          TabIndicatorProps={{ sx: { backgroundColor: "#6B6B80" } }}
-          sx={{ "& .MuiTab-root": { textTransform: "none", fontWeight: 600, fontSize: "0.85rem", color: "text.secondary" }, "& .Mui-selected": { color: "#4B4B5F" } }}>
+          TabIndicatorProps={{ sx: { backgroundColor: ONYX } }}
+          sx={{
+            "& .MuiTab-root": { textTransform: "none", fontWeight: 600, fontSize: "0.85rem", color: "text.secondary", minHeight: 40 },
+            "& .Mui-selected": { color: "text.primary" },
+          }}>
           <Tab label="Documents" />
           <Tab label="Templates" />
           <Tab label="Template Marketplace" />
         </Tabs>
       </Box>
 
-      {activeTab === 0 ? <DocumentsTab documents={documents} loading={docLoading} search={docSearch} setSearch={setDocSearch} typeFilter={typeFilter} setTypeFilter={setTypeFilter} onUploadOpen={() => setUploadOpen(true)} onDownload={handleDownload} onDelete={handleDeleteDocument} canDelete={canDelete} role={role} theme={theme} /> : null}
+      {activeTab === 0 ? <DocumentsTab documents={documents} loading={docLoading} search={docSearch} setSearch={setDocSearch} typeFilter={typeFilter} setTypeFilter={setTypeFilter} onUploadOpen={() => setUploadOpen(true)} onDownload={handleDownload} onDelete={handleDeleteDocument} canDelete={canDelete} role={role} /> : null}
       {activeTab === 1 ? <TemplatesTab templates={templates} loading={templateLoading} templateSearch={templateSearch} setTemplateSearch={setTemplateSearch} onGenerate={handleOpenGenerate} onEdit={openEditEditor} onDelete={handleDeleteTemplate} /> : null}
       {activeTab === 2 ? <MarketplaceTab /> : null}
 
       <DocumentUpload open={uploadOpen} onClose={() => { setUploadOpen(false); setDroppedFile(null); }} initialFile={droppedFile} defaultIsTemplate={false} onUploaded={loadDocuments} />
 
       {/* Generate dialog */}
-      <Dialog open={generateOpen} onClose={() => setGenerateOpen(false)} fullWidth maxWidth="md" PaperProps={{ sx: { backgroundColor: "background.paper", border: "1px solid", borderColor: "divider" } }}>
+      <Dialog open={generateOpen} onClose={() => setGenerateOpen(false)} fullWidth maxWidth="md" PaperProps={{ sx: { bgcolor: "background.paper", border: "1px solid", borderColor: "divider" } }}>
         <DialogTitle sx={{ color: "text.primary" }}>Generate from Template<Typography variant="body2" sx={{ color: "text.secondary", mt: 0.5 }}>{selectedTemplate?.name || ""}</Typography></DialogTitle>
         <DialogContent sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
           <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
-            <FormControl fullWidth size="small">
-              <InputLabel sx={{ color: "text.secondary" }}>Lease (optional)</InputLabel>
-              <Select value={selectedLeaseId} label="Lease (optional)" onChange={(e) => { const v = e.target.value; setSelectedLeaseId(v); const l = v ? leaseById[Number(v)] : null; const lt = l?.tenant || l?.tenant_detail?.id || ""; if (lt) setSelectedTenantId(String(lt)); }} sx={{ color: "text.primary" }}>
+            <FormControl fullWidth size="small" sx={neutralInputSx}>
+              <InputLabel sx={{ "&.Mui-focused": { color: "#6B6B80" } }}>Lease (optional)</InputLabel>
+              <Select value={selectedLeaseId} label="Lease (optional)" {...neutralSelectProps}
+                onChange={(e) => { const v = e.target.value; setSelectedLeaseId(v); const l = v ? leaseById[Number(v)] : null; const lt = l?.tenant || l?.tenant_detail?.id || ""; if (lt) setSelectedTenantId(String(lt)); }}>
                 <MenuItem value=""><em>None</em></MenuItem>
                 {leases.map((l) => { const tn = l.tenant_detail ? `${l.tenant_detail.first_name || ""} ${l.tenant_detail.last_name || ""}`.trim() : `Tenant #${l.tenant}`; return <MenuItem key={l.id} value={String(l.id)}>Lease #{l.id} - {tn} - Unit {l.unit_detail?.unit_number || l.unit || "-"}</MenuItem>; })}
               </Select>
             </FormControl>
-            <FormControl fullWidth size="small">
-              <InputLabel sx={{ color: "text.secondary" }}>Tenant (optional)</InputLabel>
-              <Select value={selectedTenantId} label="Tenant (optional)" onChange={(e) => setSelectedTenantId(e.target.value)} sx={{ color: "text.primary" }}>
+            <FormControl fullWidth size="small" sx={neutralInputSx}>
+              <InputLabel sx={{ "&.Mui-focused": { color: "#6B6B80" } }}>Tenant (optional)</InputLabel>
+              <Select value={selectedTenantId} label="Tenant (optional)" {...neutralSelectProps}
+                onChange={(e) => setSelectedTenantId(e.target.value)}>
                 <MenuItem value=""><em>None</em></MenuItem>
                 {tenants.map((t) => <MenuItem key={t.id} value={String(t.id)}>{(t.first_name || "") + " " + (t.last_name || "")} ({t.email || "No email"})</MenuItem>)}
               </Select>
@@ -590,41 +698,42 @@ function Documents({ initialTab = 0 }) {
           {customPlaceholderFields.length > 0 ? (
             <Box>
               <Typography sx={{ color: "text.primary", fontWeight: 600, mb: 1 }}>Custom Fields</Typography>
-              <Grid container spacing={1.2}>{customPlaceholderFields.map((f) => <Grid item xs={12} md={6} key={f}><TextField fullWidth size="small" label={f} value={extraFields[f] || ""} onChange={(e) => setExtraFields((prev) => ({ ...prev, [f]: e.target.value }))} /></Grid>)}</Grid>
+              <Grid container spacing={1.2}>{customPlaceholderFields.map((f) => <Grid item xs={12} md={6} key={f}><TextField fullWidth size="small" label={f} value={extraFields[f] || ""} onChange={(e) => setExtraFields((p) => ({ ...p, [f]: e.target.value }))} sx={neutralInputSx} /></Grid>)}</Grid>
             </Box>
           ) : null}
           <Divider sx={{ borderColor: "divider" }} />
           <Typography sx={{ color: "text.primary", fontWeight: 600 }}>Preview</Typography>
-          <Box sx={{ maxHeight: 320, overflowY: "auto", backgroundColor: "background.paper", border: "1px solid", borderColor: "divider", borderRadius: 1, p: 2, color: "text.primary" }} dangerouslySetInnerHTML={{ __html: previewHtml }} />
+          <Box sx={{ maxHeight: 320, overflowY: "auto", bgcolor: "background.paper", border: "1px solid", borderColor: "divider", borderRadius: 1, p: 2, color: "text.primary" }} dangerouslySetInnerHTML={{ __html: previewHtml }} />
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
           <Button onClick={() => setGenerateOpen(false)} sx={{ color: "text.secondary", textTransform: "none" }}>Cancel</Button>
-          <Button onClick={() => handleGenerate("pdf", false)} disabled={generateBusy || !selectedTemplate} variant="contained" sx={{ backgroundColor: "#111118", textTransform: "none", "&:hover": { backgroundColor: "#2a2a35" } }}>Generate PDF</Button>
-          <Button onClick={() => handleGenerate("pdf", true)} disabled={generateBusy || !selectedTemplate} variant="outlined" sx={{ borderColor: "divider", color: "text.primary", textTransform: "none", "&:hover": { borderColor: "text.secondary" } }}>Generate &amp; Send to Tenant</Button>
+          <Button onClick={() => handleGenerate("pdf", false)} disabled={generateBusy || !selectedTemplate} variant="contained" sx={{ bgcolor: ONYX, textTransform: "none", "&:hover": { bgcolor: ONYX_HOVER } }}>Generate PDF</Button>
+          <Button onClick={() => handleGenerate("pdf", true)} disabled={generateBusy || !selectedTemplate} variant="outlined" sx={{ borderColor: "divider", color: "text.primary", textTransform: "none", "&:hover": { borderColor: "text.secondary", bgcolor: "transparent" } }}>Generate &amp; Send</Button>
         </DialogActions>
       </Dialog>
 
       {/* Editor dialog */}
-      <Dialog open={editorOpen} onClose={() => setEditorOpen(false)} fullWidth maxWidth="lg" PaperProps={{ sx: { backgroundColor: "background.paper", border: "1px solid", borderColor: "divider" } }}>
+      <Dialog open={editorOpen} onClose={() => setEditorOpen(false)} fullWidth maxWidth="lg" PaperProps={{ sx: { bgcolor: "background.paper", border: "1px solid", borderColor: "divider" } }}>
         <DialogTitle sx={{ color: "text.primary" }}>{editingTemplate ? "Edit Template" : "Create Custom Template"}</DialogTitle>
         <DialogContent sx={{ pt: "16px !important" }}>
           <Grid container spacing={2}>
             <Grid item xs={12} md={8}>
               <Stack spacing={2}>
-                <TextField label="Template Name" value={editorForm.name} onChange={(e) => setEditorForm((p) => ({ ...p, name: e.target.value }))} fullWidth size="small" />
-                <FormControl size="small" fullWidth>
-                  <InputLabel>Template Type</InputLabel>
-                  <Select label="Template Type" value={editorForm.template_type} onChange={(e) => setEditorForm((p) => ({ ...p, template_type: e.target.value }))}>
+                <TextField label="Template Name" value={editorForm.name} onChange={(e) => setEditorForm((p) => ({ ...p, name: e.target.value }))} fullWidth size="small" sx={neutralInputSx} />
+                <FormControl size="small" fullWidth sx={neutralInputSx}>
+                  <InputLabel sx={{ "&.Mui-focused": { color: "#6B6B80" } }}>Template Type</InputLabel>
+                  <Select label="Template Type" value={editorForm.template_type} {...neutralSelectProps}
+                    onChange={(e) => setEditorForm((p) => ({ ...p, template_type: e.target.value }))}>
                     {TEMPLATE_TYPE_OPTIONS.map((o) => <MenuItem key={o.value} value={o.value}>{o.label}</MenuItem>)}
                   </Select>
                 </FormControl>
-                <TextField label="HTML Content" value={editorForm.content} onChange={(e) => setEditorForm((p) => ({ ...p, content: e.target.value }))} fullWidth multiline minRows={16} sx={{ "& textarea": { fontFamily: "Consolas, monospace", fontSize: 13 } }} />
+                <TextField label="HTML Content" value={editorForm.content} onChange={(e) => setEditorForm((p) => ({ ...p, content: e.target.value }))} fullWidth multiline minRows={16} sx={{ "& textarea": { fontFamily: "Consolas, monospace", fontSize: 13 }, ...neutralInputSx }} />
               </Stack>
             </Grid>
             <Grid item xs={12} md={4}>
-              <Box sx={{ p: 2, backgroundColor: "background.paper", border: "1px solid", borderColor: "divider", borderRadius: 1 }}>
+              <Box sx={{ p: 2, bgcolor: "background.paper", border: "1px solid", borderColor: "divider", borderRadius: 1 }}>
                 <Typography sx={{ color: "text.primary", fontWeight: 700, mb: 1 }}>Available Placeholders</Typography>
-                <Typography variant="body2" sx={{ color: "text.secondary", mb: 1.5 }}>Insert placeholders exactly as <code>{"{{placeholder_name}}"}</code>.</Typography>
+                <Typography variant="body2" sx={{ color: "text.secondary", mb: 1.5 }}>Insert as <code>{"{{placeholder_name}}"}</code>.</Typography>
                 <Stack direction="row" spacing={0.8} useFlexGap flexWrap="wrap">
                   {PLACEHOLDER_LIBRARY.map((ph) => (
                     <Chip key={ph} label={`{{${ph}}}`} size="small"
@@ -638,7 +747,7 @@ function Documents({ initialTab = 0 }) {
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
           <Button onClick={() => setEditorOpen(false)} sx={{ color: "text.secondary", textTransform: "none" }}>Cancel</Button>
-          <Button onClick={handleSaveTemplate} disabled={editorBusy} variant="contained" sx={{ backgroundColor: "#111118", textTransform: "none", "&:hover": { backgroundColor: "#2a2a35" } }}>Save</Button>
+          <Button onClick={handleSaveTemplate} disabled={editorBusy} variant="contained" sx={{ bgcolor: ONYX, textTransform: "none", "&:hover": { bgcolor: ONYX_HOVER } }}>Save</Button>
         </DialogActions>
       </Dialog>
 

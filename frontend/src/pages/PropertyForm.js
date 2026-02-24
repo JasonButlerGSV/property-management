@@ -347,7 +347,7 @@ function PropertyForm() {
                     color: "text.secondary",
                     textTransform: "none",
                     fontSize: "0.8rem",
-                    "&:hover": { borderColor: "primary.main", color: "primary.main" },
+                    "&:hover": { borderColor: "text.primary", color: "text.primary" },
                   }}
                 >
                   {photoUploading ? "Uploading..." : "Add Photos"}
@@ -399,20 +399,20 @@ function PropertyForm() {
                         <CloseIcon sx={{ fontSize: 14 }} />
                       </IconButton>
                       {photo.is_primary ? (
-                        <Box
-                          sx={{
-                            position: "absolute",
-                            bottom: 4,
-                            left: 4,
-                            bgcolor: "primary.main",
-                            color: "#fff",
-                            fontSize: "0.65rem",
-                            fontWeight: 700,
-                            px: 0.8,
-                            py: 0.2,
-                            borderRadius: 0.5,
-                          }}
-                        >
+                          <Box
+                            sx={{
+                              position: "absolute",
+                              bottom: 4,
+                              left: 4,
+                              bgcolor: "#111118",
+                              color: "#fff",
+                              fontSize: "0.65rem",
+                              fontWeight: 700,
+                              px: 0.8,
+                              py: 0.2,
+                              borderRadius: 0.5,
+                            }}
+                          >
                           Primary
                         </Box>
                       ) : null}
