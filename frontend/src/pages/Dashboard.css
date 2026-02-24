@@ -187,15 +187,9 @@
 }
 
 .dashboard-command-pill-resolved {
-  color: #16A34A;
-  border: 1px solid rgba(22, 163, 74, 0.25);
-  background: #F0FDF4;
 }
 
 .dashboard-command-pill-pending {
-  color: var(--dashboard-text-secondary);
-  border: 1px solid var(--dashboard-border);
-  background: var(--dashboard-surface-active);
 }
 
 .dashboard-command-pill-count {
@@ -682,8 +676,6 @@
 
 .task-row-selected {
   background-color: #1E1E26 !important;
-  border-left: 3px solid rgba(17, 17, 24, 0.5) !important;
-  box-shadow: inset 3px 0 0 rgba(17, 17, 24, 0.5) !important;
 }
 
 .task-row-resolving {
@@ -980,10 +972,16 @@
 
 .task-briefing-card {
   margin: 0;
+  border-radius: 0 0 8px 8px;
   padding: 10px 12px 12px;
+  margin-left: 0;
+  margin-right: 0;
+  transform-origin: top center;
   overflow: hidden;
-  animation: expandIn 0.22s cubic-bezier(0.2, 1, 0.3, 1) both;
+  animation: taskCardExpand 200ms ease-out;
   background: var(--dashboard-panel-bg-faint);
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .task-briefing-situation {
@@ -1004,22 +1002,23 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 7px;
-  border-radius: 999px;
+  padding: 4px 8px;
+  border-radius: 6px;
   border: 1px solid var(--dashboard-border-soft);
   background: var(--dashboard-panel-bg);
   max-width: 100%;
+  min-width: auto;
 }
 
 .task-data-chip-label {
-  font-size: 0.6rem;
+  font-size: 0.52rem;
   font-family: "JetBrains Mono", monospace;
   letter-spacing: 0.02em;
   color: var(--dashboard-text-dim);
 }
 
 .task-data-chip-value {
-  font-size: 0.74rem;
+  font-size: 0.72rem;
   color: var(--dashboard-text-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -1116,10 +1115,11 @@
 .task-briefing-actions {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
   flex-wrap: wrap;
-  justify-content: flex-end;
-  margin-bottom: 0;
+  margin-top: 0;
+  padding-top: 0;
 }
 
 .task-action-primary {
@@ -1163,11 +1163,9 @@
 
 .task-briefing-hints {
   display: flex;
-  gap: 14px;
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px solid var(--dashboard-border-faint, #F3F4F6);
-  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 10px;
+  justify-content: center;
 }
 
 .task-briefing-hints kbd {
@@ -1886,8 +1884,6 @@ body:has(.dashboard-page-light) .agent-builder-dialog-actions .MuiButton-root:no
 .dashboard-page-light .log-entry.log-entry-task.task-row-selected,
 .dashboard-page-light .task-row-selected {
   background-color: #F3F3F8 !important;
-  border-left: 3px solid #111118 !important;
-  box-shadow: inset 3px 0 0 #111118 !important;
 }
 
 .dashboard-page-light .task-summary {
@@ -2360,8 +2356,6 @@ body:has(.dashboard-page-light) .agent-builder-dialog-actions .MuiButton-root:no
 
 .log-entry.log-entry-task.task-row-selected {
   background-color: #1E1E26 !important;
-  border-left: 3px solid rgba(17, 17, 24, 0.5) !important;
-  box-shadow: inset 3px 0 0 rgba(17, 17, 24, 0.5) !important;
 }
 
 .dashboard-page-fs .log-entry.log-entry-task:hover,
@@ -2371,8 +2365,6 @@ body:has(.dashboard-page-light) .agent-builder-dialog-actions .MuiButton-root:no
 
 .dashboard-page-fs .log-entry.log-entry-task.task-row-selected {
   background-color: #1E1E26 !important;
-  border-left: 3px solid rgba(17, 17, 24, 0.5) !important;
-  box-shadow: inset 3px 0 0 rgba(17, 17, 24, 0.5) !important;
 }
 
 .task-time {
@@ -2575,15 +2567,9 @@ body:has(.dashboard-page-light) .agent-builder-dialog-actions .MuiButton-root:no
 }
 
 .dashboard-command-pill-resolved {
-  background: #F0FDF4;
-  border: 1px solid rgba(22, 163, 74, 0.25);
-  color: #16A34A;
 }
 
 .dashboard-command-pill-pending {
-  background: var(--dashboard-surface-active);
-  border: 1px solid var(--dashboard-border);
-  color: var(--dashboard-text-secondary);
 }
 
 .dashboard-run-all {
@@ -2789,11 +2775,9 @@ body:has(.dashboard-page-light) .agent-builder-dialog-actions .MuiButton-root:no
 
 .task-briefing-hints {
   display: flex;
-  gap: 14px;
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--dashboard-border-faint, #F3F4F6);
-  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 10px;
+  justify-content: center;
 }
 
 .task-briefing-hints span {
@@ -2824,16 +2808,22 @@ body:has(.dashboard-page-light) .agent-builder-dialog-actions .MuiButton-root:no
 
 .task-briefing-card {
   background: var(--dashboard-surface, #FFFFFF);
-  border-radius: 0 0 10px 10px;
+  border-radius: 0 0 8px 8px;
   padding: 14px 20px 16px;
-  margin: 0 4px 2px;
+  margin: 0;
+  margin-left: 0;
+  margin-right: 0;
+  transform-origin: top center;
+  overflow: hidden;
   border: 1px solid var(--dashboard-border-faint, #F0F0F5);
   border-top: none;
-  animation: slideDown 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  animation: taskCardExpand 200ms ease-out;
+  width: 100%;
+  box-sizing: border-box;
 }
 
-@keyframes slideDown {
-  from { opacity: 0; max-height: 0; transform: translateY(-8px); }
+@keyframes taskCardExpand {
+  from { opacity: 0; max-height: 0; transform: translateY(-4px); }
   to { opacity: 1; max-height: 600px; transform: translateY(0); }
 }
 
@@ -2893,7 +2883,7 @@ body:has(.dashboard-page-light) .agent-builder-dialog-actions .MuiButton-root:no
 
 .task-data-chips {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
   margin-bottom: 14px;
 }
@@ -2901,9 +2891,9 @@ body:has(.dashboard-page-light) .agent-builder-dialog-actions .MuiButton-root:no
 .task-data-chip {
   background: #F9FAFB;
   border: 1px solid #F3F4F6;
-  border-radius: 8px;
-  padding: 7px 13px;
-  min-width: 90px;
+  border-radius: 6px;
+  padding: 4px 8px;
+  min-width: auto;
   transition: all 0.15s ease;
 }
 
@@ -2913,7 +2903,7 @@ body:has(.dashboard-page-light) .agent-builder-dialog-actions .MuiButton-root:no
 }
 
 .task-data-chip-label {
-  font-size: 0.58rem;
+  font-size: 0.52rem;
   color: #9CA3AF;
   letter-spacing: 0.06em;
   font-family: 'JetBrains Mono', monospace;
@@ -2924,7 +2914,7 @@ body:has(.dashboard-page-light) .agent-builder-dialog-actions .MuiButton-root:no
 }
 
 .task-data-chip-value {
-  font-size: 0.82rem;
+  font-size: 0.72rem;
   font-weight: 500;
   color: #374151;
 }

@@ -27,6 +27,7 @@ import {
   Typography,
 } from "@mui/material";
 import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
+import DoneRoundedIcon from "@mui/icons-material/DoneRounded";
 import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
 import SmartToyIcon from "@mui/icons-material/SmartToy";
 import CampaignRoundedIcon from "@mui/icons-material/CampaignRounded";
@@ -3201,11 +3202,26 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
               <Typography className="dashboard-command-heading">Command Center</Typography>
             </Box>
             <Box className="dashboard-command-pill-group">
-              <Box className="dashboard-command-pill dashboard-command-pill-resolved">
-                <span className="dashboard-command-pill-count">✔ {Number(summary.completed_today || 0)}</span>
+              <Box
+                className="dashboard-command-pill dashboard-command-pill-resolved"
+                sx={{
+                  background: Number(summary.completed_today || 0) > 0 ? "#F0FDF4" : "#F3F3F8",
+                  border: Number(summary.completed_today || 0) > 0 ? "1px solid #BBF7D0" : "1px solid #E2E2EA",
+                  color: Number(summary.completed_today || 0) > 0 ? "#16A34A" : "#7B7B90",
+                }}
+              >
+                <span className="dashboard-command-pill-count">{Number(summary.completed_today || 0)}</span>
                 <span className="dashboard-command-pill-label">resolved today</span>
               </Box>
-              <Box className="dashboard-command-pill dashboard-command-pill-pending">
+              <Box
+                className="dashboard-command-pill dashboard-command-pill-pending"
+                sx={{
+                  background: pendingCount > 0 ? "#FEF2F2" : "#F3F3F8",
+                  border: pendingCount > 0 ? "1px solid #FECACA" : "1px solid #E2E2EA",
+                  color: pendingCount > 0 ? "#DC2626" : "#7B7B90",
+                  fontWeight: pendingCount > 0 ? 700 : 400,
+                }}
+              >
                 <span className="dashboard-command-pill-count">{pendingCount}</span>
                 <span className="dashboard-command-pill-label">pending</span>
               </Box>
@@ -3415,7 +3431,6 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                 const taskActionIndex = getPrimaryTaskActionIndex(suggestedActions);
                 const dismissActionIndex = getDismissTaskActionIndex(suggestedActions);
                 const dataChips = getDataChips(entry);
-                const recommendationTone = resolveRecommendationTone(entry.suggestion || "consider");
                 const briefingSituationText = toSafeTaskText(
                   entry.details && entry.details !== entry.summary
                     ? entry.details
@@ -3423,34 +3438,61 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                       ? entry.content
                       : entry.summary
                 );
-                const summaryTextSafe = toSafeTaskText(summaryText, "");
-                const subtitleTextSafe = toSafeTaskText(subtitleText, "");
-                const shouldRenderBriefingSituation = briefingSituationText
-                  && (dataChips.length === 0 || (briefingSituationText !== summaryTextSafe && briefingSituationText !== subtitleTextSafe));
-                const fallbackRecommendation = (() => {
-                  const agentLabel = channelLabel || "Operations";
-                  const priorityLabel = priorityMeta?.label || "MEDIUM";
-                  if (entry.priority === "urgent") {
-                    return `This is a ${priorityLabel} priority ${agentLabel.toLowerCase()} item that requires immediate attention. Review the details and take the recommended action promptly.`;
-                  }
-                  if (entry.priority === "high") {
-                    return `This ${agentLabel.toLowerCase()} task is marked ${priorityLabel} priority. Review and address at your earliest convenience.`;
-                  }
-                  return `Review this ${agentLabel.toLowerCase()} item and take the recommended action when ready.`;
-                })();
+                const summaryTextSafe = toSafeTaskText(summaryText, "").trim();
+                const subtitleTextSafe = toSafeTaskText(subtitleText, "").trim();
+                const briefingSituationTextSafe = briefingSituationText.trim();
+                const primaryAction = taskActionIndex >= 0 ? suggestedActions[taskActionIndex] : null;
+                const primaryActionLabel = primaryAction ? getActionLabel(primaryAction) : "";
+                const recommendationTone = primaryAction ? "recommended" : "consider";
+                const fallbackSuggestionText = toSafeTaskText(
+                  entry?.result?.suggestion || entry?.suggestion,
+                  ""
+                );
+                const recommendationContext = toSafeTaskText(
+                  [entry.details, entry.content, entry.summary, entry.description, entry.suggestion].find((value) => `${value ?? ""}`.trim()) || summaryTextSafe,
+                  ""
+                );
+                const fallbackSuggestionTextSafe = fallbackSuggestionText.trim();
+                const fallbackSuggestionAvailable = fallbackSuggestionTextSafe
+                  && !/review this item and take the recommended action\\.?/i.test(fallbackSuggestionTextSafe);
                 const recommendationText = isDone
                   ? (entry.actionTaken || entry.suggestion || "--")
-                  : (entry.suggestion && entry.suggestion !== "Review this item and take the recommended action."
-                      ? entry.suggestion
-                      : fallbackRecommendation);
+                  : primaryAction
+                    ? `${primaryActionLabel}. ${recommendationContext}`
+                    : (fallbackSuggestionAvailable
+                      ? fallbackSuggestionTextSafe
+                      : `Consider ${summaryTextSafe || "this task".toLowerCase()}.`);
+                const normalizedBriefingSituationText = briefingSituationTextSafe
+                  .replace(/\s+/g, " ")
+                  .trim()
+                  .toLowerCase();
+                const normalizedSubtitleText = subtitleTextSafe
+                  .replace(/\s+/g, " ")
+                  .trim()
+                  .toLowerCase();
+                const normalizedSummaryText = summaryTextSafe
+                  .replace(/\s+/g, " ")
+                  .trim()
+                  .toLowerCase();
+                const shouldRenderBriefingSituation = Boolean(
+                  briefingSituationTextSafe &&
+                    normalizedBriefingSituationText !== normalizedSubtitleText &&
+                    normalizedBriefingSituationText !== normalizedSummaryText
+                );
                 const isResolving = resolvingTaskId === entry.id;
                 const isDismissing = dismissingTaskId === entry.id;
                 const ChannelIcon = typeof channelIcon === "function" ? channelIcon : DASHBOARD_CHANNEL_ICON_MAP.bookkeeping;
                 const isUrgentPriority = priorityMeta?.key === "urgent";
                 const isHighPriority = priorityMeta?.key === "high";
                 const shouldPulsePriorityDot = isUrgentPriority || isHighPriority;
-                const primaryAction = taskActionIndex >= 0 ? suggestedActions[taskActionIndex] : null;
                 const hasSuggestedActions = Array.isArray(suggestedActions) && suggestedActions.length > 0;
+                const allSuggestedActionsAreDismiss = hasSuggestedActions
+                  ? suggestedActions.every((action) => isDismissActionLabel(action))
+                  : false;
+                const hasFallbackPrimaryAction = !isDone
+                  && !primaryAction
+                  && (!hasSuggestedActions || allSuggestedActionsAreDismiss);
+                const fallbackPrimaryActionLabel = hasFallbackPrimaryAction ? "Approve & Execute" : "Run";
                 const secondaryActionIndexes = suggestedActions
                   .map((action, actionIndex) => ({
                     action,
@@ -3521,8 +3563,8 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                               }}
                             >
                               {summaryText}
-                            </Typography>
-                            {isAiEnhanced ? <span className="task-ai-badge">✦ AI</span> : null}
+                          </Typography>
+                            {isAiEnhanced ? <span className="task-ai-badge">âœ¦ AI</span> : null}
                           </Box>
                           {subtitleText ? <Typography className="task-subtitle">{subtitleText}</Typography> : null}
                         </Box>
@@ -3591,155 +3633,145 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                                     </Box>
                                   ) : null}
                                 </>
-                              )}
-                              <Box className="task-briefing-hints">
-                                <span><kbd>R</kbd> Run</span>
-                                <span><kbd>D</kbd> Dismiss</span>
-                                <span><kbd>↑↓</kbd> Navigate</span>
-                                <span><kbd>↵</kbd> Expand</span>
-                                </Box>
-                              </>
+                               )}
+
+                               </>
                              ) : (
-                              <>
-                                {shouldRenderBriefingSituation ? (
-                                  <Typography className="task-briefing-situation" component="p">
-                                    {briefingSituationText}
-                                  </Typography>
-                                ) : null}
-                           {entry.metadata && typeof entry.metadata === "object" && Object.keys(entry.metadata).length > 0 && !dataChips.length ? (
-                              <Box className="task-data-chips" sx={{ mt: 1 }}>
-                                {Object.entries(entry.metadata).slice(0, 6).map(([metaKey, metaValue]) => {
-                                  if (isInternalDataChipField(metaKey)) {
-                                    return null;
-                                  }
-                                  if (metaValue === null || metaValue === undefined || typeof metaValue === "object") return null;
-                                  const isEmphasis = /amount|total|rent|balance|overdue|days/i.test(metaKey);
-                                  return (
-                                    <Box
-                                      key={`${entry.id}-meta-${metaKey}`}
-                                      className={`task-data-chip ${isEmphasis ? "task-data-chip-emphasis" : ""}`}
-                                    >
-                                      <span className="task-data-chip-label">
-                                      {formatDataChipLabel(metaKey)}
-                                      </span>
-                                      <span className="task-data-chip-value">{String(metaValue)}</span>
-                                    </Box>
-                                  );
-                                })}
-                              </Box>
-                            ) : null}
-                          {dataChips.length > 0 ? (
-                            <Box className="task-data-chips">
-                              {dataChips.map((chip) => {
-                                const hasChipTarget = isValidChipTarget(chip.target);
-                                return (
-                                  <Box
-                                    key={`${entry.id}-chip-${chip.label}`}
-                                    className={`task-data-chip ${chip.emphasized ? "task-data-chip-emphasis" : ""} ${hasChipTarget ? "task-data-chip-has-target" : ""}`}
-                                  >
-                                    <span className="task-data-chip-label">{chip.label}</span>
-                                    <span className="task-data-chip-value">{chip.value}</span>
-                                    {hasChipTarget ? <span className="task-data-chip-nav">↗</span> : null}
-                                  </Box>
-                                );
-                              })}
-                            </Box>
-                          ) : null}
-                           <Box className="task-recommendation-block">
-                             <svg className="task-recommendation-diamond" viewBox="0 0 24 24" aria-hidden="true">
-                              <defs>
-                                <linearGradient id={`command-recommendation-gradient-${entry.id}`} x1="0%" y1="0%" x2="100%" y2="100%">
-                                  <stop offset="0%" stopColor="var(--dashboard-accent-foreground)" />
-                                  <stop offset="100%" stopColor="var(--dashboard-accent-primary)" />
-                                </linearGradient>
-                              </defs>
-                              <path
-                                d="M12 2 L22 12 L12 22 L2 12 Z"
-                                fill={`url(#command-recommendation-gradient-${entry.id})`}
-                              />
-                            </svg>
-                            <Box className="task-recommendation-text-block">
-                              <span className={`task-recommendation-confidence confidence-${recommendationTone}`}>
-                                {recommendationTone === "recommended" ? "Recommended" : recommendationTone === "suggested" ? "Suggested" : "Consider"}
-                              </span>
-                              <Typography className="task-recommendation-content">{recommendationText}</Typography>
-                            </Box>
-                          </Box>
-                          {relatedContext ? (
-                            <Box className="task-related-context">
-                              <span className="task-related-context-icon">🔗</span>
-                              <Typography variant="caption">Cross-referenced context available</Typography>
-                            </Box>
-                          ) : null}
-                          <Box className="task-briefing-actions">
-                            {(!isDone && (primaryAction || !hasSuggestedActions)) ? (
-                              <Button
-                                className="task-action-primary"
-                                disabled={taskBusy}
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  triggerPrimaryTaskAction(entry);
-                                }}
-                              >
-                                {taskBusy ? "Running..." : (primaryAction ? getActionLabel(primaryAction) : "Run")}
-                              </Button>
-                            ) : null}
-                             {secondaryActionIndexes.map(({ action, actionIndex }) => {
-                               const secondaryBusy = Boolean(rowBusy[`${entry.id}-action-${actionIndex}`]) || taskBusy;
-                               return (
-                                 <Button
-                                   key={`${entry.id}-action-${actionIndex}`}
-                                   className="task-action-secondary"
-                                   disabled={secondaryBusy}
-                                   onClick={(event) => {
-                                     event.stopPropagation();
-                                     executeSuggestedAction(entry, actionIndex);
-                                   }}
-                                 >
-                                  {secondaryBusy ? "Running..." : getActionLabel(action)}
-                                </Button>
-                              );
-                            })}
-                            {dismissActionIndex < 0 ? (
-                              <Button
-                                className="task-action-dismiss"
-                                disabled={taskBusy}
-                                onClick={async (event) => {
-                                event.stopPropagation();
-                                setDismissingTaskId(entry.id);
-                                try {
-                                  await dismissAgentTask(entry.id);
-                                  markTaskDismissedLocal(entry.id);
-                                  loadTasks();
-                                } catch (err) {
-                                  console.error("Failed to dismiss task", err);
-                                }
-                              }}
-                              >
-                                Dismiss
-                              </Button>
-                            ) : null}
-                            {dismissActionIndex >= 0 ? (
-                              <Button
-                                className="task-action-dismiss"
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  executeSuggestedAction(entry, dismissActionIndex);
-                                }}
-                                disabled={taskBusy}
-                              >
-                                {taskBusy ? "Running..." : "Dismiss"}
-                              </Button>
-                            ) : null}
-                          </Box>
-                              <Box className="task-briefing-hints">
-                                <span><kbd>R</kbd> Run</span>
-                                <span><kbd>D</kbd> Dismiss</span>
-                                <span><kbd>↑↓</kbd> Navigate</span>
-                                <span><kbd>↵</kbd> Expand</span>
-                              </Box>
-                            </>
-                          )}
+                             <>
+                               {dataChips.length > 0 ? (
+                                 <Box className="task-data-chips">
+                                   {dataChips.map((chip) => {
+                                     const hasChipTarget = isValidChipTarget(chip.target);
+                                     return (
+                                       <Box
+                                         key={`${entry.id}-chip-${chip.label}`}
+                                         className={`task-data-chip ${chip.emphasized ? "task-data-chip-emphasis" : ""} ${hasChipTarget ? "task-data-chip-has-target" : ""}`}
+                                       >
+                                         <span className="task-data-chip-label">{chip.label}</span>
+                                         <span className="task-data-chip-value">{chip.value}</span>
+                                         {hasChipTarget ? <span className="task-data-chip-nav">â†—</span> : null}
+                                       </Box>
+                                     );
+                                   })}
+                                 </Box>
+                               ) : entry.metadata && typeof entry.metadata === "object" && Object.keys(entry.metadata).length > 0 ? (
+                                 <Box className="task-data-chips" sx={{ mt: 1 }}>
+                                   {Object.entries(entry.metadata).slice(0, 6).map(([metaKey, metaValue]) => {
+                                     if (isInternalDataChipField(metaKey)) {
+                                       return null;
+                                     }
+                                     if (metaValue === null || metaValue === undefined || typeof metaValue === "object") return null;
+                                     const isEmphasis = /amount|total|rent|balance|overdue|days/i.test(metaKey);
+                                     return (
+                                       <Box
+                                         key={`${entry.id}-meta-${metaKey}`}
+                                         className={`task-data-chip ${isEmphasis ? "task-data-chip-emphasis" : ""}`}
+                                       >
+                                         <span className="task-data-chip-label">
+                                         {formatDataChipLabel(metaKey)}
+                                         </span>
+                                         <span className="task-data-chip-value">{String(metaValue)}</span>
+                                       </Box>
+                                     );
+                                   })}
+                                 </Box>
+                               ) : null}
+
+                               <Box className="task-recommendation-block">
+                                 <svg className="task-recommendation-diamond" viewBox="0 0 24 24" aria-hidden="true">
+                                   <defs>
+                                     <linearGradient id={`command-recommendation-gradient-${entry.id}`} x1="0%" y1="0%" x2="100%" y2="100%">
+                                       <stop offset="0%" stopColor="var(--dashboard-accent-foreground)" />
+                                       <stop offset="100%" stopColor="var(--dashboard-accent-primary)" />
+                                     </linearGradient>
+                                   </defs>
+                                   <path
+                                     d="M12 2 L22 12 L12 22 L2 12 Z"
+                                     fill={`url(#command-recommendation-gradient-${entry.id})`}
+                                   />
+                                 </svg>
+                                 <Box className="task-recommendation-text-block">
+                                   <span className={`task-recommendation-confidence confidence-${recommendationTone}`}>
+                                     {recommendationTone === "recommended" ? "Recommended" : recommendationTone === "suggested" ? "Suggested" : "Consider"}
+                                   </span>
+                                   <Typography className="task-recommendation-content">{recommendationText}</Typography>
+                                 </Box>
+                               </Box>
+
+                               {relatedContext ? (
+                                 <Box className="task-related-context">
+                                   <span className="task-related-context-icon">ðŸ”—</span>
+                                   <Typography variant="caption">Cross-referenced context available</Typography>
+                                 </Box>
+                               ) : null}
+
+                               <Box className="task-briefing-actions">
+                                 {(!isDone && (primaryAction || !hasSuggestedActions || allSuggestedActionsAreDismiss)) ? (
+                                   <Button
+                                     className="task-action-primary"
+                                     disabled={taskBusy}
+                                     onClick={(event) => {
+                                       event.stopPropagation();
+                                       if (hasFallbackPrimaryAction) {
+                                         void executeFallbackPrimaryTaskAction(entry);
+                                       } else {
+                                         triggerPrimaryTaskAction(entry);
+                                       }
+                                     }}
+                                   >
+                                     {taskBusy ? "Running..." : (primaryAction ? getActionLabel(primaryAction) : fallbackPrimaryActionLabel)}
+                                   </Button>
+                                 ) : null}
+                                 {secondaryActionIndexes.map(({ action, actionIndex }) => {
+                                   const secondaryBusy = Boolean(rowBusy[`${entry.id}-action-${actionIndex}`]) || taskBusy;
+                                   return (
+                                     <Button
+                                       key={`${entry.id}-action-${actionIndex}`}
+                                       className="task-action-secondary"
+                                       disabled={secondaryBusy}
+                                       onClick={(event) => {
+                                         event.stopPropagation();
+                                         executeSuggestedAction(entry, actionIndex);
+                                       }}
+                                     >
+                                       {secondaryBusy ? "Running..." : getActionLabel(action)}
+                                     </Button>
+                                   );
+                                 })}
+                                 {dismissActionIndex < 0 ? (
+                                   <Button
+                                     className="task-action-dismiss"
+                                     disabled={taskBusy}
+                                     onClick={async (event) => {
+                                       event.stopPropagation();
+                                       setDismissingTaskId(entry.id);
+                                       try {
+                                         await dismissAgentTask(entry.id);
+                                         markTaskDismissedLocal(entry.id);
+                                         loadTasks();
+                                       } catch (err) {
+                                         console.error("Failed to dismiss task", err);
+                                       }
+                                     }}
+                                   >
+                                     Dismiss
+                                   </Button>
+                                 ) : null}
+                                 {dismissActionIndex >= 0 ? (
+                                   <Button
+                                     className="task-action-dismiss"
+                                     onClick={(event) => {
+                                       event.stopPropagation();
+                                       executeSuggestedAction(entry, dismissActionIndex);
+                                     }}
+                                     disabled={taskBusy}
+                                   >
+                                     {taskBusy ? "Running..." : "Dismiss"}
+                                   </Button>
+                                 ) : null}
+                               </Box>
+                             </>
+)}
                         </Box>
                       ) : null}
                     </Box>
@@ -3820,6 +3852,13 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                 {suggestion}
               </button>
             ))}
+          </Box>
+          <Box className="task-briefing-hints">
+            <span><kbd>/</kbd> Focus command bar</span>
+            <span><kbd>&uarr;</kbd><kbd>&darr;</kbd> Navigate</span>
+            <span><kbd>Enter</kbd> Expand</span>
+            <span><kbd>R</kbd> Run</span>
+            <span><kbd>D</kbd> Dismiss</span>
           </Box>
         </Box>
       </Box>
@@ -4005,4 +4044,5 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
 }
 
 export default Dashboard;
+
 
