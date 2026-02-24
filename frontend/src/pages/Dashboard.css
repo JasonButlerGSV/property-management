@@ -129,6 +129,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  border-radius: 14px;
   background: #FFFFFF;
   border: 1px solid #E2E2EA;
   box-shadow: 0 1px 3px rgba(0,0,0,0.04);
@@ -992,7 +993,7 @@
 }
 
 .task-data-chips {
-  margin-top: 8px;
+  margin-bottom: 10px;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
@@ -1050,13 +1051,15 @@
 }
 
 .task-recommendation-block {
-  margin-top: 8px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--dashboard-accent-bg-soft);
   display: flex;
-  gap: 8px;
   align-items: flex-start;
+  gap: 10px;
+  padding: 14px 0 0 0;
+  border-top: 1px solid #E2E2EA;
+  border-radius: 0;
+  background: transparent;
+  margin-top: 10px;
+  margin-bottom: 10px;
 }
 
 .task-recommendation-diamond {
@@ -1073,25 +1076,28 @@
 }
 
 .task-recommendation-confidence {
-  font-size: 0.65rem;
-  font-weight: 500;
+  font-size: 0.6rem;
+  font-weight: 700;
   line-height: 1;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #111118;
 }
 
 .task-recommendation-confidence.confidence-recommended {
-  color: #16a34a;
+  color: #111118;
 }
 
 .task-recommendation-confidence.confidence-suggested {
-  color: #ca8a04;
+  color: #111118;
 }
 
 .task-recommendation-confidence.confidence-consider {
-  color: var(--dashboard-text-dim);
+  color: #111118;
 }
 
 .task-recommendation-content {
-  color: var(--dashboard-accent-foreground);
+  color: #4B4B5F;
   font-size: 0.78rem;
   line-height: 1.5;
 }
@@ -1118,16 +1124,16 @@
   justify-content: flex-end;
   gap: 8px;
   flex-wrap: wrap;
-  margin-top: 0;
+  margin-top: 4px;
   padding-top: 0;
 }
 
 .task-action-primary {
-  background: linear-gradient(135deg, #10B981, #059669) !important;
+  background: #16A34A !important;
   color: #FFFFFF !important;
   border: none !important;
-  border-radius: 7px !important;
-  padding: 6px 14px !important;
+  border-radius: 8px !important;
+  padding: 8px 18px !important;
   font-size: 0.74rem !important;
   font-weight: 600 !important;
   cursor: pointer;
@@ -1139,6 +1145,7 @@
 }
 
 .task-action-primary:hover {
+  background: #15803D !important;
   transform: translateY(-1px);
   box-shadow: 0 3px 10px rgba(16, 185, 129, 0.25);
 }
@@ -2228,6 +2235,8 @@ body:has(.dashboard-page-light) .agent-builder-dialog-actions .MuiButton-root:no
   flex-direction: column;
   min-height: 0;
   max-height: none;
+  border-radius: 14px;
+  overflow: hidden;
   background: var(--dashboard-command-center-bg, #FFFFFF);
   border: 1px solid var(--dashboard-command-center-border, #E2E2EA);
   box-shadow: var(--dashboard-command-center-shadow, 0 1px 3px rgba(0,0,0,0.04));
@@ -2713,11 +2722,11 @@ body:has(.dashboard-page-light) .agent-builder-dialog-actions .MuiButton-root:no
 }
 
 .task-action-primary {
-  background: linear-gradient(135deg, #10B981, #059669) !important;
+  background: #16A34A !important;
   color: #FFFFFF !important;
   border: none !important;
-  border-radius: 7px !important;
-  padding: 6px 14px !important;
+  border-radius: 8px !important;
+  padding: 8px 18px !important;
   font-size: 0.74rem !important;
   font-weight: 600 !important;
   cursor: pointer;
@@ -2729,6 +2738,7 @@ body:has(.dashboard-page-light) .agent-builder-dialog-actions .MuiButton-root:no
 }
 
 .task-action-primary:hover {
+  background: #15803D !important;
   transform: translateY(-1px);
   box-shadow: 0 3px 10px rgba(16, 185, 129, 0.25);
 }
@@ -2836,14 +2846,15 @@ body:has(.dashboard-page-light) .agent-builder-dialog-actions .MuiButton-root:no
 }
 
 .task-recommendation-block {
-  background: var(--dashboard-accent-bg-subtle, #FAFAFF);
-  border: 1px solid var(--dashboard-accent-border-subtle, #F0EEFF);
-  border-radius: 8px;
-  padding: 10px 12px;
-  margin-bottom: 14px;
   display: flex;
-  gap: 8px;
   align-items: flex-start;
+  gap: 10px;
+  padding: 14px 0 0 0;
+  border-top: 1px solid #E2E2EA;
+  border-radius: 0;
+  background: transparent;
+  margin-top: 10px;
+  margin-bottom: 10px;
 }
 
 .task-recommendation-diamond {
@@ -2856,36 +2867,52 @@ body:has(.dashboard-page-light) .agent-builder-dialog-actions .MuiButton-root:no
 .task-recommendation-content {
   font-size: 0.76rem !important;
   line-height: 1.55;
-  color: var(--dashboard-accent-recommendation-text, #5B21B6);
+  color: #4B4B5F;
   font-weight: 400;
 }
 
 .task-recommendation-confidence {
-  font-size: 0.62rem;
-  font-weight: 500;
-  letter-spacing: 0.02em;
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
   display: block;
   margin-bottom: 2px;
+  color: #111118;
+  text-transform: uppercase;
 }
 
-.dashboard-page-fs .task-recommendation-content {
-  color: #0F766E;
+.dashboard-page:not(.dashboard-page-light) .task-recommendation-content {
+  color: #9B9BAF;
 }
 
-.dashboard-page-fs .task-recommendation-block {
-  background: rgba(20, 184, 166, 0.04);
-  border-color: rgba(20, 184, 166, 0.12);
+.dashboard-page:not(.dashboard-page-light) .task-recommendation-block {
+  border-top-color: #222228;
 }
 
-.confidence-recommended { color: #059669; }
-.confidence-suggested { color: #D97706; }
-.confidence-consider { color: #6B7280; }
+.confidence-recommended { color: #111118; }
+.confidence-suggested { color: #111118; }
+.confidence-consider { color: #111118; }
+
+.dashboard-page:not(.dashboard-page-light) .task-recommendation-confidence,
+.dashboard-page:not(.dashboard-page-light) .confidence-recommended,
+.dashboard-page:not(.dashboard-page-light) .confidence-suggested,
+.dashboard-page:not(.dashboard-page-light) .confidence-consider {
+  color: #E8E8EC;
+}
 
 .task-data-chips {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
-  margin-bottom: 14px;
+  margin-bottom: 10px;
+}
+
+.task-recommendation-diamond path {
+  fill: #111118;
+}
+
+.dashboard-page:not(.dashboard-page-light) .task-recommendation-diamond path {
+  fill: #E8E8EC;
 }
 
 .task-data-chip {

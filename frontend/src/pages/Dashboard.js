@@ -3677,19 +3677,13 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                                  </Box>
                                ) : null}
 
-                               <Box className="task-recommendation-block">
-                                 <svg className="task-recommendation-diamond" viewBox="0 0 24 24" aria-hidden="true">
-                                   <defs>
-                                     <linearGradient id={`command-recommendation-gradient-${entry.id}`} x1="0%" y1="0%" x2="100%" y2="100%">
-                                       <stop offset="0%" stopColor="var(--dashboard-accent-foreground)" />
-                                       <stop offset="100%" stopColor="var(--dashboard-accent-primary)" />
-                                     </linearGradient>
-                                   </defs>
-                                   <path
-                                     d="M12 2 L22 12 L12 22 L2 12 Z"
-                                     fill={`url(#command-recommendation-gradient-${entry.id})`}
-                                   />
-                                 </svg>
+                                <Box className="task-recommendation-block">
+                                  <svg className="task-recommendation-diamond" viewBox="0 0 24 24" aria-hidden="true">
+                                    <path
+                                      d="M12 2 L22 12 L12 22 L2 12 Z"
+                                      fill="#111118"
+                                    />
+                                  </svg>
                                  <Box className="task-recommendation-text-block">
                                    <span className={`task-recommendation-confidence confidence-${recommendationTone}`}>
                                      {recommendationTone === "recommended" ? "Recommended" : recommendationTone === "suggested" ? "Suggested" : "Consider"}
@@ -3831,8 +3825,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                   }
                 }}
               />
-              {!chatInput.trim() ? <span className="dashboard-chat-shortcut"><kbd>/</kbd></span> : null}
-            </span>
+              </span>
             <Button
               className={`dashboard-send-btn ${chatInput.trim() && !chatThinking ? "active" : ""}`}
               onClick={() => submitChatMessage()}
