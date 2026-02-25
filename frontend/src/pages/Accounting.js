@@ -751,8 +751,18 @@ const detectImportMapping = (headers = []) => {
 };
 
 function Accounting() {
-  const { role } = useUser();
+  const { role, organization, user, loading: userLoading } = useUser();
   const canAccessAccounting = role === "admin" || role === "manager" || role === "accountant";
+  const organizationPlanName = String(
+    organization?.plan_name ||
+      organization?.plan?.name ||
+      organization?.plan ||
+      user?.organization?.plan_name ||
+      user?.organization?.plan?.name ||
+      user?.organization?.plan ||
+      ""
+  ).trim().toLowerCase();
+  const isEnterprisePlan = organizationPlanName === "enterprise";
   const theme = useTheme();
   const isDialogMobile = useMediaQuery(theme.breakpoints.down("sm"));
   const navigate = useNavigate();
@@ -1228,6 +1238,10 @@ const nonHeaderCategoryAccounts = useMemo(
     try {
       setLoading(true);
       setError("");
+      if (!isEnterprisePlan) {
+        setError("Full accounting suite requires Enterprise plan. Upgrade in Settings.");
+        return;
+      }
       const propertiesRes = await getProperties();
       setProperties(parseList(propertiesRes.data));
       await loadAccounts();
@@ -1252,7 +1266,14 @@ const nonHeaderCategoryAccounts = useMemo(
       await refreshRecurringTemplates();
       await loadJournalTemplates();
     } catch (err) {
-      setError("Unable to load accounting dashboard.");
+      const data = err?.response?.data || {};
+      const upgradeError = data?.upgrade_required === true;
+      const detailError = data?.error || data?.detail || data?.message;
+      if (upgradeError) {
+        setError(typeof detailError === "string" ? detailError : "Full accounting suite requires Enterprise plan. Upgrade in Settings.");
+      } else {
+        setError(detailError || "Unable to load accounting dashboard.");
+      }
     } finally {
       setLoading(false);
     }
@@ -3677,16 +3698,21 @@ const nonHeaderCategoryAccounts = useMemo(
   );
 
   useEffect(() => {
-    if (canAccessAccounting) {
+    if (!userLoading && canAccessAccounting && !isEnterprisePlan) {
+      setLoading(false);
+      setError("Full accounting suite requires Enterprise plan. Upgrade in Settings.");
+      return;
+    }
+    if (canAccessAccounting && isEnterprisePlan) {
       loadAll();
     }
-  }, [canAccessAccounting]);
+  }, [canAccessAccounting, isEnterprisePlan, userLoading]);
 
   useEffect(() => {
-    if (canAccessAccounting) {
+    if (canAccessAccounting && isEnterprisePlan) {
       loadTransactions();
     }
-  }, [canAccessAccounting, txFilters]);
+  }, [canAccessAccounting, isEnterprisePlan, txFilters]);
 
   const renderAccountRows = (nodes, depth = 0) => {
     return nodes.flatMap((account) => {
@@ -3820,6 +3846,15 @@ const nonHeaderCategoryAccounts = useMemo(
       <Paper sx={{ p: 2 }}>
         <Typography variant="body2" color="text.secondary">
           Accounting is available to admin and accountant accounts only.
+        </Typography>
+      </Paper>
+    );
+  }
+  if (!isEnterprisePlan) {
+    return (
+      <Paper sx={{ p: 2 }}>
+        <Typography variant="body2" color="text.secondary">
+          This module requires the Enterprise plan. Upgrade your account to access the accounting dashboard.
         </Typography>
       </Paper>
     );

@@ -5,7 +5,7 @@
 `onyx` is a full-stack property-management and service-pro application with a Django REST Framework backend and a React SPA frontend.  
 The code base is organized around tenant-facing flows, landlord operations, accounting, document/signature workflows, and field-service operations across two verticals (Property Management and Service Pro).
 
-**Last Context Refresh:** February 22, 2026
+**Last Context Refresh:** February 25, 2026
 
 Primary references for onboarding and planning:
 
@@ -29,7 +29,7 @@ Primary references for onboarding and planning:
 
 ## Production infrastructure status
 
-> **Last audited: February 22, 2026**
+> **Last audited: February 25, 2026**
 
 | Item | Status | Notes |
 |------|--------|-------|
@@ -155,7 +155,14 @@ Protected/admin endpoints are under `/api/` (JWT required unless noted), served 
   - `/api/accounting/categories`, `/api/accounting/transactions`
   - `/api/expenses/`, `/api/accounting/late-fee-rules/`, `/api/accounting/dashboard/`
   - `/api/accounting/pnl/`, `/api/accounting/cashflow/`, `/api/accounting/rent-roll/`
-  - `/api/accounting/tax-report/`, `/api/accounting/owner-statements/`, `/api/accounting/generate-charges/`
+  - `/api/accounting/budgets`, `/api/accounting/reports/budget-vs-actual/`, `/api/accounting/generate-charges/`, `/api/accounting/bulk-late-fees/`
+  - `/api/accounting/management-fees/generate/`, `/api/accounting/management-fees/history/`
+  - `/api/accounting/record-income/`, `/api/accounting/record-expense/`, `/api/accounting/record-transfer/`, `/api/accounting/record-distribution/`
+  - `/api/accounting/reports/ar-aging/`, `/api/accounting/reports/1099-summary/`, `/api/accounting/owner-statements/generate/`
+  - `/api/accounting/tax-report/`, `/api/accounting/owner-statements/`, `/api/accounting/owner-statements/generate/`
+  - `/api/accounting/distributions`, `/api/accounting/security-deposits`, `/api/dispositions`
+  - `/api/accounting/periods`, `/api/accounting/periods/{id}/lock/`, `/api/accounting/periods/{id}/unlock/`
+  - `/leases/<int:lease_pk>/escalation-rules/`
 - **Bank import + reconciliation**
   - `/api/accounting/imports/`, `/api/accounting/imports/<id>/confirm-mapping/`, `/api/accounting/imports/<id>/book/`
   - `/api/accounting/imported-transactions/`, `/api/accounting/imported-transactions/bulk-approve/`
@@ -208,7 +215,9 @@ Protected/admin endpoints are under `/api/` (JWT required unless noted), served 
 | Chart of accounts | `/api/accounting/categories/`, `/api/accounting/categories/{id}/ledger/` | GET / POST / PATCH / DELETE | Landlord | COA hierarchy + account ledger |
 | Journal entries | `/api/accounting/journal-entries/`, `/api/accounting/journal-entries/{id}/post/`, `/api/accounting/journal-entries/{id}/reverse/`, `/api/accounting/journal-entries/{id}/void/` | GET / POST | Landlord | Double-entry write surface |
 | Quick entry endpoints | `/api/accounting/record-income/`, `/api/accounting/record-expense/`, `/api/accounting/record-transfer/` | POST | Landlord | Validated balanced entry creation |
-| Reports | `/api/accounting/dashboard/`, `/api/accounting/pnl/`, `/api/accounting/cashflow/`, `/api/accounting/rent-roll/`, `/api/accounting/tax-report/`, `/api/accounting/reports/trial-balance/`, `/api/accounting/reports/balance-sheet/`, `/api/accounting/reports/general-ledger/` | GET | Landlord | Some current logic still reads `Transaction` aggregates |
+| Reports | `/api/accounting/dashboard/`, `/api/accounting/pnl/`, `/api/accounting/cashflow/`, `/api/accounting/rent-roll/`, `/api/accounting/tax-report/`, `/api/accounting/reports/trial-balance/`, `/api/accounting/reports/balance-sheet/`, `/api/accounting/reports/general-ledger/` | GET | Landlord | All values are sourced from posted journal lines |
+| Trust, distribution, and close | `/api/accounting/security-deposits`, `/api/dispositions`, `/api/accounting/distributions`, `/api/accounting/distributions/{id}/post/`, `/api/accounting/distributions/{id}/cancel/`, `/api/accounting/periods/{id}/lock/`, `/api/accounting/periods/{id}/unlock/` | GET / POST | Landlord | Security deposits, owner distributions, and close controls are GL-backed |
+| Advanced finance automation | `/api/accounting/budgets`, `/api/accounting/reports/budget-vs-actual/`, `/api/accounting/management-fees/generate/`, `/api/accounting/management-fees/history/`, `/api/leases/{lease_pk}/escalation-rules/`, `/api/accounting/reports/ar-aging/`, `/api/accounting/reports/1099-summary/` | GET / POST | Landlord | Lease, fee, aging, and tax automation endpoints |
 | Bank import | `/api/accounting/imports/`, `/api/accounting/imports/{id}/confirm-mapping/`, `/api/accounting/imported-transactions/`, `/api/accounting/imported-transactions/bulk-approve/`, `/api/accounting/imports/{id}/book/` | GET / POST / PATCH | Landlord | Upload, map, classify, and stage bank rows before booking |
 | Reconciliation | `/api/accounting/reconciliations/`, `/api/accounting/reconciliations/{id}/complete/`, `/api/accounting/reconciliations/{id}/add-match/`, `/api/accounting/reconciliations/{id}/exclude/` | GET / POST | Landlord | Match bank rows to posted lines and reconcile balances |
 | Classification rules | `/api/accounting/classification-rules/`, `/api/accounting/classification-rules/create-from-transaction/`, `/api/accounting/classification-rules/test/` | GET / POST / PATCH | Landlord | Rule-based auto-tagging for imported transactions |
@@ -252,9 +261,9 @@ Protected/admin endpoints are under `/api/` (JWT required unless noted), served 
 - Frontend COA display now handles both nested and flat chart payloads, sorts by account code, indents hierarchy, and exposes account code + header/balance rendering behavior.
 - Rent roll API and UI now include/read explicit `property_name` and `unit_number` fields.
 - Recurring accounting automation is live via `/api/accounting/recurring/*`, `run_recurring_transactions.py`, and rent charge/late-fee generators.
-- PDF payment receipts and template-based PDF document generation are live; dedicated financial PDF report views exist in `report_pdf_views.py` but are not yet wired into `urls.py`.
 - Bank import and reconciliation endpoints are now live.
-- Some accounting report paths still read legacy `Transaction` totals in selected legacy views while journal-line-backed endpoints are now primary for new reporting flows.
+- GL-sourced and PDF-capable reporting endpoints are live, including `/api/accounting/reports/*`.
+- Accounting reporting is no longer Transaction-aggregate dependent for shipped flows.
 
 ## Frontend architecture
 
@@ -719,3 +728,52 @@ npm start
 - Check "Production infrastructure status" and "Known production issues" sections above before making changes
 - Review `ROADMAP.md` for current priorities and planned work
 - Review `SKILLS_AUDIT.md` for agent skill status tracking
+
+## Finance / Accounting Status (Phases 1-4 complete)
+
+- Backend finance is fully GL-first: all financial posts use `JournalEntry` and `JournalEntryLine`, and transactions are always balanced (debits == credits).
+- Idempotent posting patterns are enforced across charges, payments, bills, fees, deposits, and distributions to prevent duplicate entries.
+- Write paths are guarded by period rules (`ensure_period_open`), including charges, payments, bills, fees, escalations, and distributions.
+- 80+ accounting-specific tests across 8 test classes cover the finance module.
+
+### Backend finance API map
+
+| Domain | Endpoints | Notes |
+|---|---|---|
+| Accounting core | `/api/accounting/dashboard/`, `/api/accounting/pnl/`, `/api/accounting/cashflow/`, `/api/accounting/tax-report/`, `/api/accounting/rent-roll/` | Standard financial outputs sourced from posted journal lines |
+| Charge & payment posting | `/api/accounting/generate-charges/`, `/api/accounting/record-income/`, `/api/accounting/record-expense/`, `/api/accounting/record-transfer/`, `/api/accounting/record-distribution/`, `/api/payments/confirm/` | Unified posting behavior across Stripe, ACH, manual flows |
+| Aging, fees, and collections | `/api/accounting/reports/ar-aging/`, `/api/accounting/bulk-late-fees/`, `/api/accounting/late-fee-rules/` | AR FIFO behavior and automated fee flow |
+| Escalations | `/api/leases/{lease_pk}/escalation-rules/`, `/api/accounting/management-fees/generate/`, `/api/accounting/management-fees/history/`, `/api/accounting/reports/1099-summary/` | Lease rent bumps, management fees, tax summary outputs |
+| AP & trust accounting | `/api/vendors/`, `/api/bills/`, `/api/accounting/security-deposits`, `/api/dispositions`, `/api/accounting/periods/` | AP posting, deposits/overages, and settlement guardrails |
+| Distribution & period close | `/api/accounting/distributions`, `/api/accounting/distributions/{id}/post/`, `/api/accounting/distributions/{id}/cancel/`, `/api/accounting/periods/{id}/lock/`, `/api/accounting/periods/{id}/unlock/` | Owner payouts and period lock control |
+| Reports & statements | `/api/accounting/reports/trial-balance/`, `/api/accounting/reports/balance-sheet/`, `/api/accounting/reports/general-ledger/`, `/api/accounting/reports/budget-vs-actual/`, `/api/accounting/reports/pnl/pdf/`, `/api/accounting/tax-report/`, `/api/accounting/tax-report/pdf/`, `/api/accounting/owner-statements/`, `/api/accounting/owner-statements/generate/`, `/api/owner/statements/pdf/` | GL-backed reporting and owner-facing statement output |
+
+### Phase 1 — Core accounting engine
+- Rent charge generation with pro-rated mid-month move-in/move-out handling.
+- AR aging report with FIFO payment application.
+- Dashboard reconciliation for GL vs ledger consistency checks.
+
+### Phase 2 — AP, trust, and bank
+- AP-to-GL bill posting with automatic journal entries for bills.
+- Trust accounting with `SecurityDepositLedger` for receive, return, and deductions.
+- Bank reconciliation hardening.
+
+### Phase 3 — Management, reporting, and tax
+- Management fee engine with flat, percentage-of-collected, and percentage-of-gross calculations plus minimums.
+- Report suite migrated to GL-based reporting (`P&L`, `Balance Sheet`, `Trial Balance`, `Cash Flow`, `GL Detail`, `Tax Summary`, `Owner Statements`, `Rent Roll`).
+- Lease-level financial tracking and deposit integration in the rent ledger.
+- Budget management lifecycle: draft/approved/locked, clone-to-next-year, and monthly variance.
+- Vendor enhancements (payment terms, default expense accounts, insurance fields).
+- Tax integration for GL-based 1099-NEC and Schedule E with IRS mapping.
+- Unified payment posting service with idempotent behavior across Stripe, ACH, and manual entry paths.
+- Stripe webhook handling (`payment_intent.succeeded` / `failed`) and payment-state robustness.
+
+### Phase 4 — Period control, escalations, dispositions, distributions
+- Year-end close and period locking with validation snapshot and admin-only controls.
+- Lease escalation engine (fixed, percentage, CPI) with history and batch processing + notifications.
+- Move-in/move-out accounting with itemized `SecurityDepositDisposition` and GL posting.
+- Owner distributions with draft/post/cancel lifecycle, GL reversals, and YTD cumulative tracking.
+
+### Current status
+- Residential backend finance is complete for this feature scope.
+- Next phase: frontend finance UI buildout across all accounting capabilities.

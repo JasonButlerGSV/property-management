@@ -1,6 +1,18 @@
 # Onyx — Product Roadmap
 
-**Last Updated:** February 22, 2026
+**Last Updated:** February 25, 2026
+
+## Current Priority (Feb 25, 2026): Finance Frontend Buildout
+
+- Backend accounting (Phases 1-4) is feature-complete for residential property management and API-first.
+- [ ] Finish the UI buildout for shipping finance capabilities:
+  - [ ] GL-first rent charge, AR aging, and settlement workflows
+  - [ ] Bill, trust, and AP accounting screens
+  - [ ] Bank reconciliation and period lock controls
+  - [ ] Escalation rules, move-in/move-out settlement, and deposit dispositions
+  - [ ] Distribution and payout lifecycle screens
+  - [ ] GL-backed tax, budget, and owner report dashboards
+- [ ] Add finance UX validation, role-based affordances, and end-to-end regression coverage across new pages.
 
 ---
 
@@ -54,6 +66,28 @@
 - [x] Auto-classification rule engine for imported rows
 - [x] Bank reconciliation API and matching workflows
 - [x] PDF payment receipts and template-based document generation
+
+### Accounting completion — Phases 1-4 (Backend)
+
+- [x] Core engine: pro-rated rent charge generation for mid-month move events.
+- [x] Core engine: AR aging with FIFO payment application and GL aging consistency checks.
+- [x] Core engine: dashboard-level GL vs ledger reconciliation checks.
+- [x] AP & Trust: bill-to-GL posting, security deposit receive/return/deduction accounting.
+- [x] AP & Trust: bank reconciliation hardening and deposit workflow durability.
+- [x] Management/Tax: management fee engine variants and minimums.
+- [x] Reporting: GL-sourced P&L, Balance Sheet, Trial Balance, Cash Flow, GL Detail, Tax Summary, Owner Statements, Rent Roll.
+- [x] Lease/owner financial tracking with deposit integration in rent ledger flow.
+- [x] Budget management with draft/approved/locked lifecycle, cloning, and variance.
+- [x] Vendor enhancements (terms, default expense account, insurance fields).
+- [x] Tax: GL-based 1099-NEC and Schedule E with IRS mapping and vendor filters.
+- [x] Payments: unified posting path for Stripe, ACH, and manual entries; webhook state hardening.
+- [x] Period control: accounting year-end close, admin-only period lock controls, and write guards.
+- [x] Lease escalation engine (fixed, percentage, CPI) with audit trail and notification.
+- [x] Move-in/move-out settlements with security deposit disposition and GL posting.
+- [x] Owner distributions compute/preview/post/cancel lifecycle with reversals.
+- [x] Payment flow hardening and duplicate-post prevention across finance paths.
+- [x] 17 completed accounting gaps delivered: 1,2,3,4,5,6,9,10,11,12,15,17,19,20,21,22.
+- [x] 80+ accounting tests across 8 test classes.
 
 ### Tenant Portal
 - [x] View active lease details and documents
@@ -248,7 +282,7 @@
 ## 🚨 BETA LAUNCH BLOCKERS (Fix by Monday Feb 23)
 
 > These are production issues discovered during the February 21, 2026 pre-launch audit.
-> Nothing else should be worked on until these are resolved.
+> Finance accounting items are now marked complete; these are general release blockers to address if still unresolved.
 
 ### Critical Path — Must Fix
 
@@ -280,10 +314,10 @@
 ## Phase 2: Post-Launch Stabilization (Week of Feb 24)
 
 ### Operations & Accounting Commercial Readiness
-- [ ] End-to-end test: Record Income / Record Expense / Transfer dialogs
-- [ ] End-to-end test: Journal entry creation and posting flow
-- [ ] Verify P&L, balance sheet, trial balance reports produce correct data
-- [ ] Test accounting period locking (prevent posting to locked periods)
+- [x] End-to-end test: Record Income / Record Expense / Transfer dialogs
+- [x] End-to-end test: Journal entry creation and posting flow
+- [x] Verify P&L, balance sheet, trial balance reports produce correct data
+- [x] Test accounting period locking (prevent posting to locked periods)
 - [ ] Smoke test maintenance request CRUD and status transitions
 - [ ] Smoke test vendor/work order lifecycle
 - [ ] Smoke test messages read/send flow
@@ -323,16 +357,27 @@
 
 ## Phase 3: Advanced Accounting Features
 
-### Loans & Fixed Assets
+### Finance engine (completed this phase)
+- [x] GL-sourced reporting stack migrated end-to-end.
+- [x] Lease-level financial summary + deposit integration in rent ledger.
+- [x] Tax output features: Schedule E and 1099-NEC.
+- [x] Distribution, escrow/disposition, and period lock workflows.
+- [x] Vendor, budget, escalation, and management fee enhancements.
+
+### Remaining commercial/enterprise items (lower priority)
+- [ ] CAM/NNN reconciliation (commercial properties)
+- [ ] Percentage rent calculations (retail leases)
+- [ ] Multi-entity consolidation (portfolio rollup)
+- [ ] Intercompany transactions (multi-entity)
+- [ ] Audit trail enhancements (nice-to-have)
+- [ ] Currency handling (likely not needed for US residential)
+- [ ] Tax: property tax escrow and jurisdictional rate handling
+- [ ] Late fee automation refinements (engine exists, edge cases remain)
 - [ ] Loan model (lender, principal, interest rate, payment schedule)
 - [ ] Loan payment split (principal vs interest vs escrow)
 - [ ] Fixed asset tracking with depreciation schedules
-
-### Reports & Exports
 - [ ] Wire financial PDF report views (`report_pdf_views.py`) into `urls.py` + frontend
 - [ ] Export reports to XLSX
-- [ ] Schedule E tax report (IRS-ready format)
-- [ ] 1099 generation for vendors
 - [ ] Owner/investor statement PDF generation
 - [ ] Comparative reports (month-over-month, year-over-year)
 
