@@ -201,12 +201,14 @@ from .emails import (
 )
 from .email_utils import (
     generate_verification_token,
+    get_org_sender_from_identity,
     send_bulk_tenant_message,
     send_lease_welcome_email,
     send_maintenance_update_email,
     send_verification_email,
     send_welcome_email,
 )
+from .skills_catalog import get_skills_catalog
 
 try:
     from plaid import ApiClient, Configuration, Environment
@@ -3337,6 +3339,7 @@ class PublicListingApplicationView(APIView):
                 applicant_name=f"{application.first_name} {application.last_name}".strip(),
                 property_name=unit.property.name if unit.property else "",
                 unit_number=unit.unit_number,
+                organization=unit.organization if unit else None,
             )
         except Exception:
             logger.exception("Failed to send application received email for application=%s", application.id)
@@ -3443,6 +3446,7 @@ class RentalApplicationViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet)
                     applicant_name=f"{application.first_name} {application.last_name}".strip(),
                     property_name=f"{property_name} Unit {unit_number}",
                     status=status_value,
+                    organization=application.organization,
                 )
             except Exception:
                 logger.exception(
@@ -3483,6 +3487,7 @@ class RentalApplicationViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet)
                 applicant_name=f"{application.first_name} {application.last_name}".strip(),
                 property_name=f"{property_name} Unit {unit_number}" if property_name else unit_number,
                 status=application.status,
+                organization=application.organization,
             )
         except Exception:
             logger.exception("Failed to send application status email for application=%s", application.id)
@@ -3587,6 +3592,7 @@ class RentalApplicationViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet)
                 applicant_name=f"{application.first_name} {application.last_name}".strip(),
                 property_name=f"{property_name} Unit {unit_number}" if property_name else unit_number,
                 status=application.status,
+                organization=application.organization,
             )
         except Exception:
             logger.exception("Failed to send application status email for application=%s", application.id)
@@ -3909,15 +3915,19 @@ class LeaseViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
         )
 
     @staticmethod
-    def _send_email(subject, message, recipients):
+    def _send_email(subject, message, recipients, organization=None):
         recipient_list = [email for email in (recipients or []) if email]
         if not recipient_list:
             return
+        from_email = get_org_sender_from_identity(
+            organization,
+            fallback=getattr(settings, "DEFAULT_FROM_EMAIL", None),
+        )
         try:
             send_mail(
                 subject=subject,
                 message=message,
-                from_email=getattr(settings, "DEFAULT_FROM_EMAIL", None),
+                from_email=from_email,
                 recipient_list=recipient_list,
                 fail_silently=False,
             )
@@ -4186,6 +4196,7 @@ class LeaseViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
                 property_name=property_name,
                 landlord_name=(lease.organization.name if lease.organization else request.user.get_full_name() or request.user.username),
                 signing_link=signing_link,
+                organization=lease.organization,
             )
         except Exception:
             logger.exception("Failed to send lease signing request for lease=%s", lease.id)
@@ -4242,11 +4253,12 @@ class LeaseViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
                     property_name=property_name,
                     landlord_email=landlord_email,
                     landlord_name=landlord_name,
+                    organization=lease.organization,
                 )
         except Exception:
             logger.exception("Failed to send fully executed lease emails for lease=%s", lease.id)
         try:
-            send_lease_welcome_email(tenant=lease.tenant, lease=lease)
+            send_lease_welcome_email(tenant=lease.tenant, lease=lease, organization=lease.organization)
         except Exception:
             logger.exception("Failed to send lease welcome email for lease=%s", lease.id)
         return Response(
@@ -4305,6 +4317,7 @@ class LeaseViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
                 "Review the lease list to send a renewal offer."
             ),
             recipients=[user.email for user in self._landlord_users_for_organization(lease.organization)],
+            organization=lease.organization,
         )
 
         return Response(LeaseSerializer(lease).data, status=status.HTTP_200_OK)
@@ -4372,6 +4385,7 @@ class LeaseViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
                     "Sign in to your tenant portal to accept or decline."
                 ),
                 recipients=[tenant_user.email],
+                organization=lease.organization,
             )
 
         return Response(LeaseSerializer(lease).data, status=status.HTTP_200_OK)
@@ -4428,6 +4442,7 @@ class LeaseViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
                     subject=f"Renewal accepted for {property_name} Unit {unit_number}",
                     message=f"{tenant_name} accepted the renewal offer. A new lease draft (ID {new_lease.id}) was created.",
                     recipients=[landlord_user.email],
+                    organization=lease.organization,
                 )
 
         self._notify_user(
@@ -4702,6 +4717,7 @@ class LeaseSigningPublicView(APIView):
                     tenant_email=lease.tenant.email if lease.tenant else "",
                     tenant_name=tenant_name,
                     property_name=property_name,
+                    organization=lease.organization,
                 )
             if agreed and lease.landlord_signature and lease.signature_status == Lease.SIGNATURE_SIGNED:
                 send_lease_fully_executed(
@@ -4720,6 +4736,7 @@ class LeaseSigningPublicView(APIView):
                         if lease.organization
                         else "Property Management"
                     ),
+                    organization=lease.organization,
                 )
         except Exception:
             logger.exception("Failed to send lease notification after tenant signature for lease=%s", lease.id)
@@ -4728,10 +4745,10 @@ class LeaseSigningPublicView(APIView):
                 previous_signature_status != Lease.SIGNATURE_SIGNED
                 and lease.signature_status == Lease.SIGNATURE_SIGNED
             ):
-                send_lease_welcome_email(tenant=lease.tenant, lease=lease)
+                send_lease_welcome_email(tenant=lease.tenant, lease=lease, organization=lease.organization)
+                send_lease_welcome_email(tenant=lease.tenant, lease=lease, organization=lease.organization)
         except Exception:
             logger.exception("Failed to send lease welcome email for lease=%s", lease.id)
-        payload = self._build_payload(lease, self._lease_content(lease))
         payload["detail"] = "Tenant signature recorded."
         return Response(payload, status=status.HTTP_200_OK)
 
@@ -4939,6 +4956,7 @@ class MaintenanceRequestViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet
                         tenant=updated_instance.tenant,
                         maintenance_request=updated_instance,
                         new_status=updated_instance.status,
+                        organization=updated_instance.organization,
                     )
             except Exception:
                 logger.exception(
@@ -5050,21 +5068,24 @@ class MaintenanceRequestViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet
             schedule_label = scheduled_date_value.isoformat() if scheduled_date_value else "Not scheduled"
             cost_label = f"${estimated_cost_value}" if estimated_cost_value is not None else "Not provided"
             try:
-                send_mail(
-                    subject=f"New Work Order Assigned: {maintenance_request.title}",
-                    message=(
-                        "You have been assigned a new work order.\n\n"
-                        f"Request: {maintenance_request.title}\n"
-                        f"Property: {property_name}\n"
-                        f"Unit: {unit_number}\n"
-                        f"Scheduled Date: {schedule_label}\n"
-                        f"Estimated Cost: {cost_label}\n"
-                        f"Details: {maintenance_request.description}\n"
-                    ),
-                    from_email=getattr(settings, "DEFAULT_FROM_EMAIL", None),
-                    recipient_list=[vendor.email],
-                    fail_silently=True,
-                )
+                    send_mail(
+                        subject=f"New Work Order Assigned: {maintenance_request.title}",
+                        message=(
+                            "You have been assigned a new work order.\n\n"
+                            f"Request: {maintenance_request.title}\n"
+                            f"Property: {property_name}\n"
+                            f"Unit: {unit_number}\n"
+                            f"Scheduled Date: {schedule_label}\n"
+                            f"Estimated Cost: {cost_label}\n"
+                            f"Details: {maintenance_request.description}\n"
+                        ),
+                        from_email=get_org_sender_from_identity(
+                            organization,
+                            fallback=getattr(settings, "DEFAULT_FROM_EMAIL", None),
+                        ),
+                        recipient_list=[vendor.email],
+                        fail_silently=True,
+                    )
             except Exception:
                 logger.exception("Failed to send work-order assignment email to vendor=%s", vendor.id)
 
@@ -5465,6 +5486,7 @@ class ScreeningRequestViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
                     request.user.get_full_name() or request.user.username
                 ),
                 consent_link=link,
+                organization=organization,
             )
         except Exception:
             logger.exception("Failed to send screening consent email for screening=%s", screening.id)
@@ -5688,10 +5710,9 @@ class LeadSendEmailView(APIView):
         user = request.user
         from_name = (f"{user.first_name} {user.last_name}".strip() or user.username)
         organization_name = organization.name if organization else ""
-        from_email = (
-            settings.DEFAULT_FROM_EMAIL
-            or getattr(settings, "EMAIL_HOST_USER", "")
-            or "noreply@onyx-pm.com"
+        from_email = get_org_sender_from_identity(
+            organization,
+            fallback=getattr(settings, "DEFAULT_FROM_EMAIL", ""),
         )
 
         html_body = (
@@ -10868,7 +10889,12 @@ class BulkEmailTenantsView(APIView):
                 skipped_no_email += 1
                 continue
             try:
-                if send_bulk_tenant_message(tenant=tenant, subject=subject, message=message):
+                if send_bulk_tenant_message(
+                    tenant=tenant,
+                    subject=subject,
+                    message=message,
+                    organization=organization,
+                ):
                     sent += 1
                 else:
                     failed += 1
@@ -11202,6 +11228,7 @@ class BulkMaintenanceUpdateView(APIView):
                         tenant=maintenance_request.tenant,
                         maintenance_request=maintenance_request,
                         new_status=next_status,
+                        organization=organization,
                     )
             except Exception:
                 logger.exception(
@@ -11317,6 +11344,7 @@ class BulkLeaseActionView(APIView):
                         tenant=lease.tenant,
                         subject=renewal_subject,
                         message=renewal_message,
+                        organization=organization,
                     ):
                         succeeded += 1
                         details.append({"lease_id": lease.id, "status": "sent"})
@@ -11416,6 +11444,9 @@ class MeView(APIView):
                 "convenience_fee_flat": str(organization.convenience_fee_flat),
                 "screening_fee_amount": str(organization.screening_fee_amount),
                 "onboarding_completed": organization.onboarding_completed,
+                "default_from_name": organization.default_from_name,
+                "default_from_email": organization.default_from_email,
+                "default_reply_to_email": organization.default_reply_to_email,
             }
 
         return Response(
@@ -11774,6 +11805,9 @@ class RegisterView(APIView):
                 "ai_token_budget": profile.organization.ai_token_budget,
                 "ai_tokens_used": profile.organization.ai_tokens_used,
                 "ai_token_reset_date": profile.organization.ai_token_reset_date,
+                "default_from_name": profile.organization.default_from_name,
+                "default_from_email": profile.organization.default_from_email,
+                "default_reply_to_email": profile.organization.default_reply_to_email,
             }
 
         return Response(
@@ -11911,759 +11945,14 @@ class CustomSkillViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
         serializer.save(organization=organization, created_by=created_by, key=key)
 
 
-PRIMITIVE_SKILLS = [
-    {
-        "id": "send_message",
-        "name": "Send Message",
-        "description": "Send an in-app message to a tenant or team member.",
-        "category": "Communication",
-        "type": "primitive",
-        "channels": [],
-        "status": "active",
-        "requires_ai": False,
-        "icon": "Chat",
-    },
-    {
-        "id": "email_send",
-        "name": "Send Email",
-        "description": "Send an email using a template with dynamic variables.",
-        "category": "Communication",
-        "type": "primitive",
-        "channels": [],
-        "status": "coming_soon",
-        "requires_ai": False,
-        "icon": "Email",
-    },
-    {
-        "id": "create_notification",
-        "name": "Create Notification",
-        "description": "Create an in-app notification for a user.",
-        "category": "Communication",
-        "type": "primitive",
-        "channels": [],
-        "status": "active",
-        "requires_ai": False,
-        "icon": "Notifications",
-    },
-    {
-        "id": "send_notice",
-        "name": "Send Notice",
-        "description": "Generate and send notices for tenant updates and compliance events.",
-        "category": "Communication",
-        "type": "primitive",
-        "channels": [],
-        "status": "active",
-        "requires_ai": False,
-        "icon": "Gavel",
-    },
-    {
-        "id": "email_tenants",
-        "name": "Email Tenants",
-        "description": "Send bulk email to selected tenants.",
-        "category": "Communication",
-        "type": "primitive",
-        "channels": [],
-        "status": "active",
-        "requires_ai": False,
-        "icon": "Email",
-    },
-    {
-        "id": "reason",
-        "name": "Reason",
-        "description": "Run multi-step reasoning over provided context.",
-        "category": "Reasoning",
-        "type": "primitive",
-        "channels": [],
-        "status": "coming_soon",
-        "requires_ai": True,
-        "icon": "AutoAwesome",
-    },
-    {
-        "id": "summarize",
-        "name": "Summarize",
-        "description": "Condense information into a concise summary.",
-        "category": "Reasoning",
-        "type": "primitive",
-        "channels": [],
-        "status": "coming_soon",
-        "requires_ai": True,
-        "icon": "Summarize",
-    },
-    {
-        "id": "generate_document",
-        "name": "Generate Document",
-        "description": "Create a document from a template with dynamic data (leases, notices, letters).",
-        "category": "Document",
-        "type": "primitive",
-        "channels": [],
-        "status": "coming_soon",
-        "requires_ai": False,
-        "icon": "NoteAdd",
-    },
-    {
-        "id": "extract_data",
-        "name": "Extract Data",
-        "description": "Parse and extract data from uploaded files.",
-        "category": "Data",
-        "type": "primitive",
-        "channels": [],
-        "status": "coming_soon",
-        "requires_ai": True,
-        "icon": "Description",
-    },
-    {
-        "id": "classify",
-        "name": "Classify",
-        "description": "Assign a category or label to input data.",
-        "category": "Reasoning",
-        "type": "primitive",
-        "channels": [],
-        "status": "coming_soon",
-        "requires_ai": True,
-        "icon": "Category",
-    },
-    {
-        "id": "query_records",
-        "name": "Query Records",
-        "description": "Look up and filter records across available models.",
-        "category": "Data",
-        "type": "primitive",
-        "channels": [],
-        "status": "coming_soon",
-        "requires_ai": False,
-        "icon": "Storage",
-    },
-    {
-        "id": "calculate",
-        "name": "Calculate",
-        "description": "Run arithmetic and formula calculations.",
-        "category": "Data",
-        "type": "primitive",
-        "channels": [],
-        "status": "coming_soon",
-        "requires_ai": False,
-        "icon": "Functions",
-    },
-]
-
-ERP_SKILLS = [
-    {
-        "id": "record_payment",
-        "name": "Record Payment",
-        "description": "Record a rent payment for a tenant lease account.",
-        "category": "Finance",
-        "type": "erp",
-        "channels": ["finance"],
-        "status": "active",
-        "requires_ai": False,
-        "icon": "Receipt",
-    },
-    {
-        "id": "apply_late_fee",
-        "name": "Apply Late Fee",
-        "description": "Apply a late fee to a lease.",
-        "category": "Finance",
-        "type": "erp",
-        "channels": ["finance"],
-        "status": "active",
-        "requires_ai": False,
-        "icon": "Warning",
-    },
-    {
-        "id": "generate_rent_charges",
-        "name": "Generate Rent Charges",
-        "description": "Generate monthly rent charges for all active leases.",
-        "category": "Finance",
-        "type": "erp",
-        "channels": ["finance"],
-        "status": "active",
-        "requires_ai": False,
-        "icon": "Receipt",
-    },
-    {
-        "id": "get_revenue_summary",
-        "name": "Get Revenue Summary",
-        "description": "Get summary of current or selected-period revenue.",
-        "category": "Finance",
-        "type": "erp",
-        "channels": ["finance"],
-        "status": "active",
-        "requires_ai": False,
-        "icon": "Analytics",
-    },
-    {
-        "id": "expense_categorizer",
-        "name": "Expense Categorizer",
-        "description": "Suggest category for expense and transaction items.",
-        "category": "Finance",
-        "type": "erp",
-        "channels": ["finance"],
-        "status": "active",
-        "requires_ai": True,
-        "icon": "AccountTree",
-    },
-    {
-        "id": "reconciliation_helper",
-        "name": "Reconciliation Helper",
-        "description": "Assist with reconciliation of bank and ledger flows.",
-        "category": "Finance",
-        "type": "erp",
-        "channels": ["finance"],
-        "status": "coming_soon",
-        "requires_ai": False,
-        "icon": "RequestQuote",
-    },
-    {
-        "id": "owner_report_narrator",
-        "name": "Owner Report Narrator",
-        "description": "Narrate owner reporting insights from accounting data.",
-        "category": "Finance",
-        "type": "erp",
-        "channels": ["finance"],
-        "status": "coming_soon",
-        "requires_ai": False,
-        "icon": "AutoStories",
-    },
-    {
-        "id": "collection_drafter",
-        "name": "Collection Drafter",
-        "description": "Draft collection-focused communication drafts.",
-        "category": "Finance",
-        "type": "erp",
-        "channels": ["finance"],
-        "status": "coming_soon",
-        "requires_ai": False,
-        "icon": "MarkEmailRead",
-    },
-    {
-        "id": "payment_risk_predictor",
-        "name": "Payment Risk Predictor",
-        "description": "Predict payment risk for delinquent tenants.",
-        "category": "Finance",
-        "type": "erp",
-        "channels": ["finance"],
-        "status": "coming_soon",
-        "requires_ai": True,
-        "icon": "WarningAmber",
-    },
-    {
-        "id": "assign_vendor",
-        "name": "Assign Vendor",
-        "description": "Assign a vendor to a maintenance request.",
-        "category": "Operations",
-        "type": "erp",
-        "channels": ["operations"],
-        "status": "active",
-        "requires_ai": False,
-        "icon": "Build",
-    },
-    {
-        "id": "create_journal_entry",
-        "name": "Create Journal Entry",
-        "description": "Create a balanced double-entry journal entry.",
-        "category": "Finance",
-        "type": "erp",
-        "channels": ["finance"],
-        "status": "active",
-        "requires_ai": False,
-        "icon": "Receipt",
-    },
-    {
-        "id": "update_maintenance_status",
-        "name": "Update Maintenance Status",
-        "description": "Update the status of a maintenance request.",
-        "category": "Operations",
-        "type": "erp",
-        "channels": ["operations"],
-        "status": "active",
-        "requires_ai": False,
-        "icon": "Build",
-    },
-    {
-        "id": "update_maintenance_priority",
-        "name": "Update Maintenance Priority",
-        "description": "Update the priority of a maintenance request.",
-        "category": "Operations",
-        "type": "erp",
-        "channels": ["operations"],
-        "status": "active",
-        "requires_ai": False,
-        "icon": "Build",
-    },
-    {
-        "id": "create_work_order",
-        "name": "Create Work Order",
-        "description": "Create a work order from a maintenance request and assign a vendor.",
-        "category": "Operations",
-        "type": "erp",
-        "channels": ["operations"],
-        "status": "active",
-        "requires_ai": False,
-        "icon": "Checklist",
-    },
-    {
-        "id": "send_rent_reminder_bulk",
-        "name": "Send Rent Reminders",
-        "description": "Send payment reminders to all tenants with outstanding balances.",
-        "category": "Finance",
-        "type": "erp",
-        "channels": ["finance"],
-        "status": "active",
-        "requires_ai": False,
-        "icon": "MarkEmailRead",
-    },
-    {
-        "id": "work_order_triage",
-        "name": "Work Order Triage",
-        "description": "Triages maintenance requests for priority and dispatch.",
-        "category": "Operations",
-        "type": "erp",
-        "channels": ["operations"],
-        "status": "coming_soon",
-        "requires_ai": False,
-        "icon": "Checklist",
-    },
-    {
-        "id": "schedule_optimizer",
-        "name": "Schedule Optimizer",
-        "description": "Optimize maintenance and operations schedules.",
-        "category": "Operations",
-        "type": "erp",
-        "channels": ["operations"],
-        "status": "coming_soon",
-        "requires_ai": False,
-        "icon": "Build",
-    },
-    {
-        "id": "document_expiry_check",
-        "name": "Document Expiry Check",
-        "description": "Detect when operational documents are nearing expiry.",
-        "category": "Operations",
-        "type": "erp",
-        "channels": ["operations"],
-        "status": "coming_soon",
-        "requires_ai": False,
-        "icon": "EventBusy",
-    },
-    {
-        "id": "lead_scoring",
-        "name": "Lead Scoring",
-        "description": "Score leads by conversion likelihood.",
-        "category": "Sales",
-        "type": "erp",
-        "channels": ["sales"],
-        "status": "coming_soon",
-        "requires_ai": True,
-        "icon": "Score",
-    },
-    {
-        "id": "pipeline_insights",
-        "name": "Pipeline Insights",
-        "description": "Surface insights for the current leasing pipeline.",
-        "category": "Sales",
-        "type": "erp",
-        "channels": ["sales"],
-        "status": "active",
-        "requires_ai": False,
-        "icon": "Leaderboard",
-    },
-    {
-        "id": "followup_scheduler",
-        "name": "Follow-up Scheduler",
-        "description": "Create follow-up tasks tied to lead lifecycle events.",
-        "category": "Sales",
-        "type": "erp",
-        "channels": ["sales"],
-        "status": "coming_soon",
-        "requires_ai": False,
-        "icon": "CalendarMonth",
-    },
-    {
-        "id": "campaign_analytics",
-        "name": "Campaign Analytics",
-        "description": "Review campaign metrics and performance signals.",
-        "category": "Marketing",
-        "type": "erp",
-        "channels": ["marketing"],
-        "status": "coming_soon",
-        "requires_ai": False,
-        "icon": "Campaign",
-    },
-    {
-        "id": "audience_segmentation",
-        "name": "Audience Segmentation",
-        "description": "Segment contact audiences for messaging or campaigns.",
-        "category": "Marketing",
-        "type": "erp",
-        "channels": ["marketing"],
-        "status": "coming_soon",
-        "requires_ai": False,
-        "icon": "CompareArrows",
-    },
-    {
-        "id": "draft_campaign",
-        "name": "Draft Campaign",
-        "description": "Draft campaign copy for listings and outreach.",
-        "category": "Marketing",
-        "type": "erp",
-        "channels": ["marketing"],
-        "status": "coming_soon",
-        "requires_ai": True,
-        "icon": "AutoFixHigh",
-    },
-    {
-        "id": "compliance_monitor",
-        "name": "Compliance Monitor",
-        "description": "Monitor ongoing compliance requirements and statuses.",
-        "category": "HR",
-        "type": "erp",
-        "channels": ["hr"],
-        "status": "coming_soon",
-        "requires_ai": True,
-        "icon": "HowToReg",
-    },
-]
-
-INDUSTRY_SKILLS = [
-    {
-        "id": "approve_application",
-        "name": "Approve Application",
-        "description": "Review and approve rental applications with recommendation context.",
-        "category": "Leasing",
-        "type": "industry",
-        "channels": ["sales"],
-        "vertical": "pm",
-        "status": "active",
-        "requires_ai": True,
-        "icon": "HowToReg",
-    },
-    {
-        "id": "send_renewal_offer",
-        "name": "Send Renewal Offer",
-        "description": "Generate and send renewal offer messaging to qualifying tenants.",
-        "category": "Leasing",
-        "type": "industry",
-        "channels": ["sales"],
-        "vertical": "pm",
-        "status": "active",
-        "requires_ai": True,
-        "icon": "EventRepeat",
-    },
-    {
-        "id": "lease_renewal_scanner",
-        "name": "Lease Renewal Scanner",
-        "description": "Scan leases and renewals for upcoming expiration windows.",
-        "category": "Leasing",
-        "type": "industry",
-        "channels": ["sales"],
-        "vertical": "pm",
-        "status": "coming_soon",
-        "requires_ai": True,
-        "icon": "Description",
-    },
-    {
-        "id": "screening_workflow",
-        "name": "Screening Workflow",
-        "description": "Automate tenant screening steps from application intake to approval queue.",
-        "category": "Leasing",
-        "type": "industry",
-        "channels": ["sales"],
-        "vertical": "pm",
-        "status": "coming_soon",
-        "requires_ai": True,
-        "icon": "AutoFixHigh",
-    },
-    {
-        "id": "vacancy_alert",
-        "name": "Vacancy Alert",
-        "description": "Monitor vacancy events and flag renewals, marketing and re-rental action.",
-        "category": "Leasing",
-        "type": "industry",
-        "channels": ["sales"],
-        "vertical": "pm",
-        "status": "coming_soon",
-        "requires_ai": False,
-        "icon": "Leaderboard",
-    },
-    {
-        "id": "maintenance_prioritizer",
-        "name": "Maintenance Prioritizer",
-        "description": "Use AI to automatically assess and prioritize maintenance requests based on severity and impact.",
-        "category": "Maintenance",
-        "type": "industry",
-        "channels": ["operations"],
-        "vertical": "pm",
-        "status": "coming_soon",
-        "requires_ai": True,
-        "icon": "Checklist",
-    },
-    {
-        "id": "property_inspection",
-        "name": "Property Inspection",
-        "description": "Create inspection summaries and action items from notes or photos.",
-        "category": "Maintenance",
-        "type": "industry",
-        "channels": ["operations"],
-        "vertical": "pm",
-        "status": "coming_soon",
-        "requires_ai": True,
-        "icon": "Checklist",
-    },
-    {
-        "id": "get_property_summary",
-        "name": "Get Property Summary",
-        "description": "Summarize key metrics and status for a property portfolio.",
-        "category": "Portfolio",
-        "type": "industry",
-        "channels": ["operations"],
-        "vertical": "pm",
-        "status": "active",
-        "requires_ai": True,
-        "icon": "Storage",
-    },
-    {
-        "id": "get_vacancy_rate",
-        "name": "Get Vacancy Rate",
-        "description": "Return occupancy and vacancy rate insights from unit status.",
-        "category": "Portfolio",
-        "type": "industry",
-        "channels": ["operations"],
-        "vertical": "pm",
-        "status": "active",
-        "requires_ai": False,
-        "icon": "TrendingUp",
-    },
-    {
-        "id": "get_overdue_tenants",
-        "name": "Get Overdue Tenants",
-        "description": "List tenants with outstanding balances and delinquency patterns.",
-        "category": "Collections",
-        "type": "industry",
-        "channels": ["finance"],
-        "vertical": "pm",
-        "status": "active",
-        "requires_ai": False,
-        "icon": "Warning",
-    },
-    {
-        "id": "late_payment_detector",
-        "name": "Late Payment Detector",
-        "description": "Detect late payment behavior and identify at-risk accounts.",
-        "category": "Collections",
-        "type": "industry",
-        "channels": ["finance"],
-        "vertical": "pm",
-        "status": "coming_soon",
-        "requires_ai": True,
-        "icon": "WarningAmber",
-    },
-    {
-        "id": "rent_roll_reconciliation",
-        "name": "Rent Roll Reconciliation",
-        "description": "Review and reconcile rent roll against payment history.",
-        "category": "Accounting",
-        "type": "industry",
-        "channels": ["finance"],
-        "vertical": "pm",
-        "status": "coming_soon",
-        "requires_ai": False,
-        "icon": "RequestQuote",
-    },
-    {
-        "id": "listing_optimizer",
-        "name": "Listing Optimizer",
-        "description": "Improve listing quality and conversion signals for current inventory.",
-        "category": "Listings",
-        "type": "industry",
-        "channels": ["marketing"],
-        "vertical": "pm",
-        "status": "coming_soon",
-        "requires_ai": True,
-        "icon": "Campaign",
-    },
-    {
-        "id": "create_listing",
-        "name": "Create Listing",
-        "description": "Create a public listing for a vacant unit.",
-        "category": "Listings",
-        "type": "industry",
-        "channels": ["marketing"],
-        "vertical": "pm",
-        "status": "active",
-        "requires_ai": False,
-        "icon": "Campaign",
-    },
-    {
-        "id": "create_listings_bulk",
-        "name": "Create Listings (Bulk)",
-        "description": "Bulk-create listings for all vacant unlisted units.",
-        "category": "Listings",
-        "type": "industry",
-        "channels": ["marketing"],
-        "vertical": "pm",
-        "status": "active",
-        "requires_ai": False,
-        "icon": "Campaign",
-    },
-    {
-        "id": "send_screening_consent",
-        "name": "Send Screening Consent",
-        "description": "Send screening consent email to a tenant for background check.",
-        "category": "Leasing",
-        "type": "industry",
-        "channels": ["sales"],
-        "vertical": "pm",
-        "status": "active",
-        "requires_ai": False,
-        "icon": "HowToReg",
-    },
-    {
-        "id": "send_screening_consent_bulk",
-        "name": "Send Screening Consent (Bulk)",
-        "description": "Send screening consent to all approved applicants who need screening.",
-        "category": "Leasing",
-        "type": "industry",
-        "channels": ["sales"],
-        "vertical": "pm",
-        "status": "active",
-        "requires_ai": False,
-        "icon": "HowToReg",
-    },
-    {
-        "id": "send_lease_document",
-        "name": "Send Lease Document",
-        "description": "Generate a lease document and send it to the tenant for signing.",
-        "category": "Leasing",
-        "type": "industry",
-        "channels": ["sales"],
-        "vertical": "pm",
-        "status": "active",
-        "requires_ai": False,
-        "icon": "Description",
-    },
-    {
-        "id": "flag_for_review",
-        "name": "Flag for Review",
-        "description": "Flag an item for manual landlord review via notification.",
-        "category": "Operations",
-        "type": "industry",
-        "channels": ["operations"],
-        "vertical": "pm",
-        "status": "active",
-        "requires_ai": False,
-        "icon": "Flag",
-    },
-    {
-        "id": "syndication_monitor",
-        "name": "Syndication Monitor",
-        "description": "Track syndication postings and engagement across platforms.",
-        "category": "Listings",
-        "type": "industry",
-        "channels": ["marketing"],
-        "vertical": "pm",
-        "status": "coming_soon",
-        "requires_ai": True,
-        "icon": "CompareArrows",
-    },
-    {
-        "id": "lease_compliance_audit",
-        "name": "Lease Compliance Audit",
-        "description": "Run lease compliance checks and audits on active lease obligations.",
-        "category": "Compliance",
-        "type": "industry",
-        "channels": ["hr"],
-        "vertical": "pm",
-        "status": "coming_soon",
-        "requires_ai": True,
-        "icon": "HowToReg",
-    },
-]
-
-CHANNEL_SKILL_MAP = {
-    "marketing": [
-        "campaign_analytics",
-        "audience_segmentation",
-        "draft_campaign",
-        "listing_optimizer",
-        "syndication_monitor",
-        "create_listing",
-        "create_listings_bulk",
-    ],
-    "sales": [
-        "lead_scoring",
-        "pipeline_insights",
-        "followup_scheduler",
-        "lease_renewal_scanner",
-        "approve_application",
-        "send_renewal_offer",
-        "screening_workflow",
-        "vacancy_alert",
-        "send_screening_consent",
-        "send_screening_consent_bulk",
-        "send_lease_document",
-    ],
-    "operations": [
-        "work_order_triage",
-        "assign_vendor",
-        "schedule_optimizer",
-        "document_expiry_check",
-        "maintenance_prioritizer",
-        "property_inspection",
-        "get_property_summary",
-        "get_vacancy_rate",
-        "update_maintenance_status",
-        "update_maintenance_priority",
-        "create_work_order",
-        "flag_for_review",
-    ],
-    "finance": [
-        "record_payment",
-        "expense_categorizer",
-        "get_revenue_summary",
-        "apply_late_fee",
-        "generate_rent_charges",
-        "reconciliation_helper",
-        "owner_report_narrator",
-        "collection_drafter",
-        "payment_risk_predictor",
-        "get_overdue_tenants",
-        "late_payment_detector",
-        "rent_roll_reconciliation",
-        "create_journal_entry",
-        "send_rent_reminder_bulk",
-    ],
-    "hr": [
-        "compliance_monitor",
-        "lease_compliance_audit",
-    ],
-    "itsm": [],
-}
-
-CHANNELS = [
-    {"value": "marketing", "label": "Marketing", "icon": "Campaign", "color": "#ec4899"},
-    {"value": "sales", "label": "Sales", "icon": "Handshake", "color": "#3b82f6"},
-    {"value": "operations", "label": "Operations", "icon": "Build", "color": "#10b981"},
-    {"value": "finance", "label": "Finance", "icon": "AccountBalance", "color": "#8b5cf6"},
-    {"value": "hr", "label": "HR", "icon": "HowToReg", "color": "#f43f5e"},
-    {"value": "itsm", "label": "ITSM", "icon": "Handyman", "color": "#f59e0b"},
-]
 
 
 class SkillsLibraryView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        all_skills = PRIMITIVE_SKILLS + ERP_SKILLS + INDUSTRY_SKILLS
-        channel_skill_map = CHANNEL_SKILL_MAP
-
         return Response(
-            {
-                "primitives": PRIMITIVE_SKILLS,
-                "erp_skills": ERP_SKILLS,
-                "industry_skills": INDUSTRY_SKILLS,
-                "channel_skill_map": channel_skill_map,
-                "channels": CHANNELS,
-            }
+            get_skills_catalog()
         )
 
 

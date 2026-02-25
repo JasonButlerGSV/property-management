@@ -80,6 +80,7 @@ from .models import (
 )
 from .mixins import resolve_request_organization
 from .utils import extract_template_placeholders
+from .skills_catalog import normalize_agent_profile_skills
 
 
 class UserSummarySerializer(serializers.ModelSerializer):
@@ -91,6 +92,9 @@ class UserSummarySerializer(serializers.ModelSerializer):
 class OrganizationSerializer(serializers.ModelSerializer):
     owner_detail = UserSummarySerializer(source="owner", read_only=True)
     member_count = serializers.SerializerMethodField()
+    default_from_name = serializers.CharField(required=False, allow_blank=True, max_length=120)
+    default_from_email = serializers.EmailField(required=False, allow_blank=True)
+    default_reply_to_email = serializers.EmailField(required=False, allow_blank=True)
 
     class Meta:
         model = Organization
@@ -124,6 +128,9 @@ class OrganizationSerializer(serializers.ModelSerializer):
             "onboarding_completed",
             "property_count_range",
             "property_types",
+            "default_from_name",
+            "default_from_email",
+            "default_reply_to_email",
             "member_count",
             "created_at",
             "updated_at",
@@ -2854,6 +2861,32 @@ class AgentProfileSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
         read_only_fields = ["id", "last_scanned_at", "is_default", "created_at", "updated_at"]
+
+    def _normalized_skills(self, skills, channel=None):
+        if not isinstance(skills, list):
+            skills = []
+        return normalize_agent_profile_skills(skills, channel=channel)
+
+    def create(self, validated_data):
+        validated_data["skills"] = self._normalized_skills(
+            validated_data.get("skills"),
+            channel=validated_data.get("channel"),
+        )
+        return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        next_channel = validated_data.get("channel", instance.channel)
+        if "skills" in validated_data:
+            validated_data["skills"] = self._normalized_skills(
+                validated_data.get("skills"),
+                channel=next_channel,
+            )
+        else:
+            validated_data["skills"] = self._normalized_skills(
+                instance.skills if hasattr(instance, "skills") else [],
+                channel=next_channel,
+            )
+        return super().update(instance, validated_data)
 
 
 class AgentTaskSerializer(serializers.ModelSerializer):

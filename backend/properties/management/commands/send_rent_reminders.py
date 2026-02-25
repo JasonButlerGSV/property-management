@@ -81,6 +81,7 @@ class Command(BaseCommand):
                 tenant=tenant,
                 lease=lease,
                 days_until_due=days_until_due,
+                organization=lease.organization,
             )
             if not email_sent:
                 skipped_email_failures += 1

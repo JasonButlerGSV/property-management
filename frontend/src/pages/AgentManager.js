@@ -21,6 +21,7 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
+import { alpha } from "@mui/material/styles";
 import AddRoundedIcon from "@mui/icons-material/AddRounded";
 import SmartToyIcon from "@mui/icons-material/SmartToy";
 import AccountBalanceWalletOutlinedIcon from "@mui/icons-material/AccountBalanceWalletOutlined";
@@ -236,8 +237,10 @@ const resolveChannelOptions = (channels) => {
   return Array.from(deduped.values());
 };
 
-const ChannelIconBox = ({ channel, size = 34 }) => {
-  const color = CHANNEL_COLORS[channel] || "#9ca3af";
+const ChannelIconBox = ({ channel, size = 34, variant = "channel" }) => {
+  const isNeutral = variant === "neutral";
+  const color = isNeutral ? "text.disabled" : CHANNEL_COLORS[channel] || "#9ca3af";
+  const boxBg = isNeutral ? "action.hover" : `${CHANNEL_COLORS[channel] || "#9ca3af"}12`;
   const IconComponent = CHANNEL_ICON_MAP[channel];
   return (
     <Box
@@ -246,7 +249,7 @@ const ChannelIconBox = ({ channel, size = 34 }) => {
         height: size,
         borderRadius: 1.5,
         flexShrink: 0,
-        bgcolor: `${color}12`,
+        bgcolor: boxBg,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -276,6 +279,28 @@ const getSkillKey = (skill) => {
   return `${skill.id || skill.slug || skill.code || skill.key || skill.name || ""}`.trim();
 };
 
+const getCanonicalSkillKey = (skill) => {
+  const canonicalKey = getSkillKey(skill?.canonical_key);
+  return canonicalKey || getSkillKey(skill);
+};
+
+const dedupeSkillsByCanonical = (skills = []) => {
+  if (!Array.isArray(skills)) {
+    return [];
+  }
+  const deduped = [];
+  const seen = new Set();
+  for (const skill of skills) {
+    const key = getCanonicalSkillKey(skill);
+    if (!key || seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    deduped.push(skill);
+  }
+  return deduped;
+};
+
 const getSkillName = (skill) => {
   if (skill === null || skill === undefined) return "Skill";
   if (typeof skill === "string" || typeof skill === "number") {
@@ -288,6 +313,31 @@ const getSkillDescription = (skill) => {
   if (!skill || typeof skill !== "object") return "";
   return `${skill.description || skill.summary || skill.help_text || ""}`;
 };
+
+const getSkillLayer = (skill) => {
+  const layer = `${skill?.layer || ""}`.trim().toLowerCase();
+  if (layer) {
+    return layer;
+  }
+  const type = `${skill?.type || ""}`.trim().toLowerCase();
+  if (type === "primitive") {
+    return "reasoning";
+  }
+  if (type === "industry") {
+    return "industry";
+  }
+  return "tool_use";
+};
+
+const isCatalogSkillAvailable = (skill) => {
+  if (!skill) return false;
+  if (typeof skill.available === "boolean") {
+    return skill.available;
+  }
+  return `${skill.status || ""}` === "active";
+};
+
+const isReasoningSkill = (skill) => getSkillLayer(skill) === "reasoning";
 
 const extractList = (responseLike) => {
   const payload = responseLike?.data ?? responseLike;
@@ -407,18 +457,60 @@ function AgentManager() {
   }, [channelOptions]);
 
   const allSkills = useMemo(() => {
-    return [
+    return dedupeSkillsByCanonical([
       ...(Array.isArray(skillsData.primitives) ? skillsData.primitives : []),
       ...(Array.isArray(skillsData.erp_skills) ? skillsData.erp_skills : []),
       ...(Array.isArray(skillsData.industry_skills) ? skillsData.industry_skills : []),
-    ];
+    ]);
   }, [skillsData]);
+
+  const allSkillsByKey = useMemo(() => {
+    const map = {};
+    for (const skill of allSkills) {
+      const key = getSkillKey(skill);
+      if (key && !map[key]) {
+        map[key] = skill;
+      }
+      const canonicalKey = getSkillKey(skill?.canonical_key);
+      if (canonicalKey && !map[canonicalKey]) {
+        map[canonicalKey] = skill;
+      }
+    }
+    return map;
+  }, [allSkills]);
 
   const getDefaultSkillsForChannel = (channel) => {
     const normalized = normalizeAgentChannelValue(channel);
-    return allSkills
-      .filter((skill) => Array.isArray(skill?.channels) && skill.channels.includes(normalized) && skill.status === "active")
-      .map((skill) => getSkillKey(skill));
+    const defaults = [];
+    const seen = new Set();
+
+    for (const skill of allSkills) {
+      const isReasoning = isReasoningSkill(skill);
+      const key = getCanonicalSkillKey(skill);
+      if (!key) {
+        continue;
+      }
+
+      if (seen.has(key)) {
+        continue;
+      }
+
+      const isAvailable = isReasoning
+        ? true
+        : isCatalogSkillAvailable(skill)
+        && ( !Array.isArray(skill?.channels)
+          || skill.channels.length === 0
+          || skill.channels.includes(normalized));
+
+      if (!isAvailable) {
+        continue;
+      }
+
+      seen.add(key);
+      defaults.push(key);
+    }
+
+    return defaults;
   };
 
   const getProfileTaskCount = (profile) => {
@@ -460,18 +552,31 @@ function AgentManager() {
     }
 
     const nextCounts = {};
+    const fetchStatusCount = async (channel, status) => {
+      try {
+        const response = await getAgentTasks({
+          status,
+          channel,
+          page_size: 1,
+        });
+        const payload = response?.data ?? response;
+        const rawCount = payload?.count;
+        const parsed = Number(rawCount);
+        return Number.isFinite(parsed) ? Math.max(0, parsed) : 0;
+      } catch (error) {
+        console.error(`Failed to load ${status} task count for agent channel`, { channel, error });
+        return 0;
+      }
+    };
+
     await Promise.all(
       channels.map(async (channel) => {
         try {
-          const response = await getAgentTasks({
-            status: "pending",
-            channel,
-            page_size: 1,
-          });
-          const payload = response?.data ?? response;
-          const rawCount = payload?.count;
-          const parsed = Number(rawCount);
-          nextCounts[channel] = Number.isFinite(parsed) ? Math.max(0, parsed) : 0;
+          const [pendingCount, awaitingInputCount] = await Promise.all([
+            fetchStatusCount(channel, "pending"),
+            fetchStatusCount(channel, "awaiting_input"),
+          ]);
+          nextCounts[channel] = Math.max(0, pendingCount + awaitingInputCount);
         } catch (error) {
           console.error("Failed to load pending task count for agent channel", { channel, error });
           nextCounts[channel] = 0;
@@ -486,29 +591,37 @@ function AgentManager() {
     if (!Array.isArray(allSkills) || allSkills.length === 0) return [];
     const channel = normalizeAgentChannelValue(agentForm.channel);
     if (!channel || channel === "custom") return allSkills;
+    const seen = new Set();
     return allSkills.filter((skill) => {
-      const type = `${skill?.type || ""}`.trim();
-      if (type === "primitive") return true;
+      const key = getCanonicalSkillKey(skill);
+      if (!key || seen.has(key)) return false;
+      const layer = getSkillLayer(skill);
+      if (layer === "reasoning") {
+        seen.add(key);
+        return true;
+      }
       const channels = Array.isArray(skill?.channels) ? skill.channels : [];
-      return channels.length === 0 || channels.includes(channel);
+      const isMatch = channels.length === 0 || channels.includes(channel);
+      if (isMatch) seen.add(key);
+      return isMatch;
     });
   }, [allSkills, agentForm.channel]);
 
   const dialogPrimitiveSkills = useMemo(() => {
-    return filteredSkillsLibrary.filter((skill) => `${skill?.type || ""}`.trim() === "primitive");
+    return filteredSkillsLibrary.filter((skill) => getSkillLayer(skill) === "reasoning");
   }, [filteredSkillsLibrary]);
 
   const dialogErpSkills = useMemo(() => {
-    return filteredSkillsLibrary.filter((skill) => `${skill?.type || ""}`.trim() === "erp");
+    return filteredSkillsLibrary.filter((skill) => getSkillLayer(skill) === "tool_use");
   }, [filteredSkillsLibrary]);
 
   const dialogIndustrySkills = useMemo(() => {
-    return filteredSkillsLibrary.filter((skill) => `${skill?.type || ""}`.trim() === "industry");
+    return filteredSkillsLibrary.filter((skill) => getSkillLayer(skill) === "industry");
   }, [filteredSkillsLibrary]);
 
   const activeCount = (agentForm.skills || []).filter((key) => {
-    const skill = filteredSkillsLibrary.find((s) => getSkillKey(s) === key);
-    return skill?.status === "active";
+    const skill = allSkillsByKey[`${key || ""}`.trim()] || filteredSkillsLibrary.find((s) => getSkillKey(s) === key);
+    return isCatalogSkillAvailable(skill);
   }).length;
   const totalSelected = (agentForm.skills || []).length;
   const totalAvailable = filteredSkillsLibrary.length;
@@ -682,30 +795,51 @@ function AgentManager() {
   };
 
   const onToggleSkill = (skillKey, checked) => {
+    const nextSkillKey = `${skillKey || ""}`.trim();
     setAgentForm((previous) => {
-      const current = Array.isArray(previous.skills) ? previous.skills : [];
-      if (checked) {
-        if (current.includes(skillKey)) {
-          return previous;
-        }
-        return { ...previous, skills: [...current, skillKey] };
+      const current = Array.isArray(previous.skills)
+        ? previous.skills
+            .map((value) => `${value || ""}`.trim())
+            .filter(Boolean)
+        : [];
+    if (checked) {
+      if (current.includes(nextSkillKey)) {
+        return previous;
       }
-      return { ...previous, skills: current.filter((skill) => skill !== skillKey) };
+        return { ...previous, skills: [...new Set([...current, nextSkillKey])] };
+      }
+      return { ...previous, skills: current.filter((skill) => skill !== nextSkillKey) };
     });
   };
 
   const handleAgentChannelChange = (event) => {
     const nextChannel = normalizeAgentChannelValue(event.target.value);
     const allowedSkills = Array.isArray(skillsData.channel_skill_map?.[nextChannel]) ? skillsData.channel_skill_map[nextChannel] : null;
+    const isAllowedForChannel = (skillKey) => {
+      const catalogSkill = allSkillsByKey[`${skillKey || ""}`.trim()];
+      if (!catalogSkill) {
+        return false;
+      }
+      if (isReasoningSkill(catalogSkill)) {
+        return true;
+      }
+      if (!isCatalogSkillAvailable(catalogSkill)) {
+        return false;
+      }
+      if (allowedSkills && allowedSkills.length > 0) {
+        const canonical = getCanonicalSkillKey(catalogSkill);
+        return allowedSkills.includes(skillKey) || (canonical && allowedSkills.includes(canonical));
+      }
+      const channels = Array.isArray(catalogSkill?.channels) ? catalogSkill.channels : [];
+      return channels.length === 0 || channels.includes(nextChannel);
+    };
     const defaults = getDefaultSkillsForChannel(nextChannel);
     const nextColor = CHANNEL_COLORS[nextChannel] || CHANNEL_COLORS.finance;
     setAgentForm((previous) => {
       const current = Array.isArray(previous.skills) ? previous.skills : [];
       const normalizedCurrent = current.map((item) => `${item}`.trim()).filter(Boolean);
-      const filtered = Array.isArray(allowedSkills)
-        ? normalizedCurrent.filter((skill) => allowedSkills.includes(skill))
-        : normalizedCurrent;
-      const nextSkills = editingAgent ? filtered : defaults.filter((skill) => !allowedSkills || allowedSkills.includes(skill));
+      const filtered = normalizedCurrent.filter(isAllowedForChannel);
+      const nextSkills = editingAgent ? filtered : defaults;
       const nextDescription = editingAgent
         ? previous.description
         : CHANNEL_DESCRIPTIONS[nextChannel] || "";
@@ -1005,7 +1139,7 @@ function AgentManager() {
               sx={{
                 textTransform: "none", fontWeight: 600, fontSize: "0.82rem",
                 borderColor: "divider", color: "text.primary", borderRadius: "8px", px: 2,
-                "&:hover": { borderColor: "text.secondary" },
+                "&:hover": { borderColor: "text.secondary", bgcolor: "action.hover", color: "text.primary" },
               }}
             >
               {runAllLoading ? "Scanning..." : "Scan All"}
@@ -1062,6 +1196,7 @@ function AgentManager() {
                     ? Math.max(0, Number(channelTaskCount))
                     : profileTaskCount;
                   const skillCount = getProfileSkillCount(agent);
+                  const channelLabel = getChannelLabel(channel, channelOptions);
                   const hasPendingTasks = pendingTasks > 0;
                   const hasSkills = skillCount > 0;
                   const hasLastScan = Boolean(lastScan);
@@ -1091,18 +1226,24 @@ function AgentManager() {
                         "72%": { transform: "translateX(1px)" },
                         "100%": { transform: "translateX(0)" },
                       },
-                      "&:hover": { borderColor: "rgba(124,92,252,0.25)", boxShadow: "0 0 0 1px rgba(124,92,252,0.08)" },
+                      "&:hover": {
+                        borderColor: "text.secondary",
+                        boxShadow: (theme) => `0 0 0 1px ${alpha(theme.palette.text.secondary, theme.palette.mode === "dark" ? 0.32 : 0.14)}`,
+                      },
                     }}
                     >
                     <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", mb: 1 }}>
                           <Box sx={{ display: "flex", alignItems: "center", gap: 1.2 }}>
-                            <ChannelIconBox channel={channel} />
+                            <ChannelIconBox channel={channel} variant="neutral" />
                             <Box>
                               <Box sx={{ display: "flex", alignItems: "center", gap: 0.6 }}>
                                 <Typography sx={{ fontSize: "0.85rem", fontWeight: 700, color: "text.primary" }}>
                                   {agent.name}
                                 </Typography>
                               </Box>
+                              <Typography sx={{ fontSize: "0.65rem", mt: 0.2, color: "text.disabled" }}>
+                                {channelLabel} channel
+                              </Typography>
                             </Box>
                           </Box>
                       <Switch
@@ -1122,6 +1263,18 @@ function AgentManager() {
                               color: "#fff",
                               "& + .MuiSwitch-track": { backgroundColor: "#22c55e", opacity: 1 },
                             },
+                            "&.Mui-checked.Mui-disabled": {
+                              color: "text.disabled",
+                              "& + .MuiSwitch-track": {
+                                backgroundColor: (theme) => (theme.palette.mode === "dark" ? "rgba(255,255,255,0.15)" : "#d1d5db"),
+                              },
+                            },
+                            "&.Mui-disabled": {
+                              color: "text.disabled",
+                              "& + .MuiSwitch-track": {
+                                backgroundColor: (theme) => (theme.palette.mode === "dark" ? "rgba(255,255,255,0.15)" : "#d1d5db"),
+                              },
+                            },
                           },
                           "& .MuiSwitch-thumb": { width: 14, height: 14, boxShadow: "none" },
                           "& .MuiSwitch-track": {
@@ -1140,7 +1293,7 @@ function AgentManager() {
                     <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                       <Box sx={{ display: "flex", gap: 1.5 }}>
                         <Typography sx={{ fontSize: "0.7rem", color: hasPendingTasks ? "text.primary" : "text.secondary" }}>
-                          <Box component="span" sx={{ fontWeight: 700, color: hasPendingTasks ? "#7C5CFC" : "text.secondary" }}>
+                          <Box component="span" sx={{ fontWeight: 700, color: hasPendingTasks ? "text.primary" : "text.secondary" }}>
                             {pendingTasks}
                           </Box> tasks
                         </Typography>
@@ -1460,10 +1613,19 @@ function AgentManager() {
               <Box sx={{ display: "flex", gap: 1, mb: 0.5 }}>
                 <Typography
                   onClick={() => {
-                    const activeKeys = filteredSkillsLibrary
-                      .filter((s) => `${s?.status || ""}`.trim() === "active")
-                      .map((s) => getSkillKey(s))
-                      .filter(Boolean);
+                    const activeKeys = [];
+                    const seenActive = new Set();
+                    filteredSkillsLibrary.forEach((s) => {
+                      if (!isCatalogSkillAvailable(s)) {
+                        return;
+                      }
+                      const key = getCanonicalSkillKey(s);
+                      if (!key || seenActive.has(key)) {
+                        return;
+                      }
+                      seenActive.add(key);
+                      activeKeys.push(key);
+                    });
                     setAgentForm((prev) => ({ ...prev, skills: [...new Set([...(prev.skills || []), ...activeKeys])] }));
                   }}
                   sx={{ fontSize: "0.68rem", color: "#7C5CFC", cursor: "pointer", fontWeight: 600, "&:hover": { textDecoration: "underline" } }}
@@ -1483,15 +1645,20 @@ function AgentManager() {
                 {dialogPrimitiveSkills.length > 0 && (
                   <Box>
                     <Typography sx={{ fontSize: "0.68rem", fontWeight: 700, color: "text.secondary", mb: 0.6, px: 0.2 }}>
-                      Primitive · {dialogPrimitiveSkills.length}
+                      Reasoning · {dialogPrimitiveSkills.length}
                     </Typography>
-                    <FormGroup>
+                      <FormGroup>
                       {dialogPrimitiveSkills.map((skill, index) => {
-                          const key = getSkillKey(skill);
-                          if (!key) return null;
-                          const checked = (agentForm.skills || []).includes(key);
-                          const isActiveSkill = `${skill?.status || ""}`.trim() === "active";
-                          return (
+                           const key = getSkillKey(skill);
+                           const canonicalKey = getCanonicalSkillKey(skill);
+                           if (!key) return null;
+                           const checked = (agentForm.skills || []).some((skillId) => {
+                             const normalized = `${skillId || ""}`.trim();
+                             return Boolean(normalized) && (normalized === key || normalized === canonicalKey);
+                           });
+                           const storageKey = canonicalKey || key;
+                           const isActiveSkill = isCatalogSkillAvailable(skill);
+                            return (
                           <Box
                             key={key}
                             sx={{
@@ -1505,14 +1672,14 @@ function AgentManager() {
                           >
                             <FormControlLabel
                               control={
-                                  <Checkbox
-                                    size="small"
-                                    checked={checked}
-                                    onChange={(event) => onToggleSkill(key, event.target.checked)}
-                                    sx={{
-                                      color: "text.disabled",
-                                      "&.Mui-checked": { color: "#7C5CFC" },
-                                    }}
+                                    <Checkbox
+                                      size="small"
+                                      checked={checked}
+                                      onChange={(event) => onToggleSkill(storageKey, event.target.checked)}
+                                      sx={{
+                                        color: "text.disabled",
+                                        "&.Mui-checked": { color: "#7C5CFC" },
+                                      }}
                                   />
                               }
                               label={
@@ -1521,7 +1688,7 @@ function AgentManager() {
                                     <Typography sx={{ fontSize: "0.82rem", fontWeight: checked ? 600 : 400 }}>
                                       {getSkillName(skill)}
                                     </Typography>
-                                    {skill.status !== "active" && (
+                                    {!isActiveSkill && (
                                       <Chip
                                         label="Soon"
                                         size="small"
@@ -1543,7 +1710,7 @@ function AgentManager() {
                                       {getSkillDescription(skill)}
                                     </Typography>
                                   )}
-                                  {skill.status !== "active" && (
+                                  {!isActiveSkill && (
                                     <Typography sx={{ mt: 0.3, fontSize: "0.68rem", color: "text.disabled" }}>Not yet implemented</Typography>
                                   )}
                                 </Box>
@@ -1561,14 +1728,19 @@ function AgentManager() {
                 {dialogErpSkills.length > 0 && (
                   <Box>
                     <Typography sx={{ fontSize: "0.68rem", fontWeight: 700, color: "text.secondary", mb: 0.6, px: 0.2 }}>
-                      ERP · {dialogErpSkills.length}
+                      Tool Use · {dialogErpSkills.length}
                     </Typography>
                     <FormGroup>
                         {dialogErpSkills.map((skill, index) => {
                           const key = getSkillKey(skill);
+                          const canonicalKey = getCanonicalSkillKey(skill);
                           if (!key) return null;
-                          const checked = (agentForm.skills || []).includes(key);
-                          const isActiveSkill = `${skill?.status || ""}`.trim() === "active";
+                          const checked = (agentForm.skills || []).some((skillId) => {
+                            const normalized = `${skillId || ""}`.trim();
+                            return Boolean(normalized) && (normalized === key || normalized === canonicalKey);
+                          });
+                          const storageKey = canonicalKey || key;
+                          const isActiveSkill = isCatalogSkillAvailable(skill);
                           return (
                           <Box
                             key={key}
@@ -1583,14 +1755,14 @@ function AgentManager() {
                           >
                             <FormControlLabel
                               control={
-                                  <Checkbox
-                                    size="small"
-                                    checked={checked}
-                                    onChange={(event) => onToggleSkill(key, event.target.checked)}
-                                    sx={{
-                                      color: "text.disabled",
-                                      "&.Mui-checked": { color: "#7C5CFC" },
-                                    }}
+                                    <Checkbox
+                                      size="small"
+                                      checked={checked}
+                                      onChange={(event) => onToggleSkill(storageKey, event.target.checked)}
+                                      sx={{
+                                        color: "text.disabled",
+                                        "&.Mui-checked": { color: "#7C5CFC" },
+                                      }}
                                   />
                               }
                               label={
@@ -1599,7 +1771,7 @@ function AgentManager() {
                                     <Typography sx={{ fontSize: "0.82rem", fontWeight: checked ? 600 : 400 }}>
                                       {getSkillName(skill)}
                                     </Typography>
-                                    {skill.status !== "active" && (
+                                    {!isActiveSkill && (
                                       <Chip
                                         label="Soon"
                                         size="small"
@@ -1621,9 +1793,9 @@ function AgentManager() {
                                       {getSkillDescription(skill)}
                                     </Typography>
                                   )}
-                                  {skill.status !== "active" && (
-                                    <Typography sx={{ mt: 0.3, fontSize: "0.68rem", color: "text.disabled" }}>Not yet implemented</Typography>
-                                  )}
+                                   {!isActiveSkill && (
+                                     <Typography sx={{ mt: 0.3, fontSize: "0.68rem", color: "text.disabled" }}>Not yet implemented</Typography>
+                                   )}
                                 </Box>
                               }
                               sx={{ m: 0, alignItems: "flex-start", "& .MuiFormControlLabel-label": { pt: 0.3 } }}
@@ -1644,9 +1816,14 @@ function AgentManager() {
                     <FormGroup>
                         {dialogIndustrySkills.map((skill, index) => {
                           const key = getSkillKey(skill);
-                          if (!key) return null;
-                          const checked = (agentForm.skills || []).includes(key);
-                          const isActiveSkill = `${skill?.status || ""}`.trim() === "active";
+                          const canonicalKey = getCanonicalSkillKey(skill);
+                           if (!key) return null;
+                          const checked = (agentForm.skills || []).some((skillId) => {
+                            const normalized = `${skillId || ""}`.trim();
+                            return Boolean(normalized) && (normalized === key || normalized === canonicalKey);
+                          });
+                          const storageKey = canonicalKey || key;
+                           const isActiveSkill = isCatalogSkillAvailable(skill);
                           return (
                           <Box
                             key={key}
@@ -1661,14 +1838,14 @@ function AgentManager() {
                           >
                             <FormControlLabel
                               control={
-                                  <Checkbox
-                                    size="small"
-                                    checked={checked}
-                                    onChange={(event) => onToggleSkill(key, event.target.checked)}
-                                    sx={{
-                                      color: "text.disabled",
-                                      "&.Mui-checked": { color: "#7C5CFC" },
-                                    }}
+                                    <Checkbox
+                                      size="small"
+                                      checked={checked}
+                                      onChange={(event) => onToggleSkill(storageKey, event.target.checked)}
+                                      sx={{
+                                        color: "text.disabled",
+                                        "&.Mui-checked": { color: "#7C5CFC" },
+                                      }}
                                   />
                               }
                               label={
@@ -1677,7 +1854,7 @@ function AgentManager() {
                                     <Typography sx={{ fontSize: "0.82rem", fontWeight: checked ? 600 : 400 }}>
                                       {getSkillName(skill)}
                                     </Typography>
-                                    {skill.status !== "active" && (
+                                    {!isActiveSkill && (
                                       <Chip
                                         label="Soon"
                                         size="small"
@@ -1699,9 +1876,9 @@ function AgentManager() {
                                       {getSkillDescription(skill)}
                                     </Typography>
                                   )}
-                                  {skill.status !== "active" && (
-                                    <Typography sx={{ mt: 0.3, fontSize: "0.68rem", color: "text.disabled" }}>Not yet implemented</Typography>
-                                  )}
+                                   {!isActiveSkill && (
+                                     <Typography sx={{ mt: 0.3, fontSize: "0.68rem", color: "text.disabled" }}>Not yet implemented</Typography>
+                                   )}
                                 </Box>
                               }
                               sx={{ m: 0, alignItems: "flex-start", "& .MuiFormControlLabel-label": { pt: 0.3 } }}

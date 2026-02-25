@@ -360,6 +360,7 @@ class ConfirmStripePaymentView(APIView):
                 property_name=property_obj.name if property_obj else "",
                 unit_number=unit.unit_number if unit else "",
                 confirmation_id=payment.id,
+                organization=organization,
             )
             organization = payment.organization
             landlord_email = organization.owner.email if organization and organization.owner else None
@@ -371,6 +372,7 @@ class ConfirmStripePaymentView(APIView):
                 amount=payment.amount,
                 property_name=property_obj.name if property_obj else "",
                 unit_number=unit.unit_number if unit else "",
+                organization=organization,
             )
         except Exception:
             logging.getLogger(__name__).exception(

@@ -18,6 +18,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .mixins import resolve_request_organization
+from .email_utils import get_org_sender_from_identity
 from .models import AutoPayEnrollment, Lease, MaintenanceRequest, Notification, Payment, RentLedgerEntry, Tenant, UserProfile
 from .permissions import IsLandlord, IsTenant
 from .serializers import (
@@ -265,13 +266,17 @@ class LeaseRequestRenewalView(APIView):
         )
         if landlord_user and landlord_user.email:
             try:
+                organization = lease.organization
                 send_mail(
                     subject="Lease renewal requested",
                     message=(
                         f"Tenant {tenant_name} requested lease renewal for Unit {unit_name}. "
                         "Review the lease in your dashboard to respond."
                     ),
-                    from_email=settings.DEFAULT_FROM_EMAIL,
+                    from_email=get_org_sender_from_identity(
+                        organization,
+                        fallback=getattr(settings, "DEFAULT_FROM_EMAIL", None),
+                    ),
                     recipient_list=[landlord_user.email],
                     fail_silently=False,
                 )
@@ -339,6 +344,7 @@ class LeaseOfferRenewalView(APIView):
         )
         if tenant_user and tenant_user.email:
             try:
+                organization = lease.organization
                 send_mail(
                     subject="Your lease renewal offer is ready",
                     message=(
@@ -348,7 +354,10 @@ class LeaseOfferRenewalView(APIView):
                         f"Notes: {renewal_notes or 'None'}\n\n"
                         "Log in to your tenant portal to review and respond."
                     ),
-                    from_email=settings.DEFAULT_FROM_EMAIL,
+                    from_email=get_org_sender_from_identity(
+                        organization,
+                        fallback=getattr(settings, "DEFAULT_FROM_EMAIL", None),
+                    ),
                     recipient_list=[tenant_user.email],
                     fail_silently=False,
                 )

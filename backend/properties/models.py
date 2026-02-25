@@ -113,6 +113,9 @@ class Organization(models.Model):
         blank=True,
         help_text="List of property types managed, e.g. ['multifamily', 'single_family']",
     )
+    default_from_name = models.CharField(max_length=120, default="Onyx PM", blank=True)
+    default_from_email = models.EmailField(blank=True, null=True)
+    default_reply_to_email = models.EmailField(blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

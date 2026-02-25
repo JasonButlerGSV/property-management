@@ -80,21 +80,21 @@ export const ERP_CHANNEL_COLORS = Object.fromEntries(
 // ─── Skill Type Config ───
 const TYPE_CONFIG = {
   primitive: {
-    label: "Primitive",
+    label: "Reasoning",
     shortLabel: "PRM",
     color: "#6b7280",
     bg: "rgba(107,114,128,0.08)",
-    description: "Base LLM capability",
+    description: "Model capability",
   },
   erp: {
-    label: "ERP",
+    label: "Tool Use",
     shortLabel: "ERP",
     color: "#7C5CFC",
     bg: "rgba(124,92,252,0.08)",
-    description: "Cross-vertical business skill",
+    description: "Tool-integrated capability",
   },
   industry: {
-    label: "Industry",
+    label: "Industry Workflows",
     shortLabel: "IND",
     color: "#f59e0b",
     bg: "rgba(245,158,11,0.08)",
@@ -147,9 +147,9 @@ const SKILL_ICON_MAP = {
 
 const TIER_FILTER_OPTIONS = [
   { value: "all", label: "All Tiers" },
-  { value: "primitive", label: "Primitive" },
-  { value: "erp", label: "ERP" },
-  { value: "industry", label: "Industry Cloud" },
+  { value: "primitive", label: "Reasoning" },
+  { value: "erp", label: "Tool Use" },
+  { value: "industry", label: "Industry Workflows" },
   { value: "custom", label: "Custom" },
 ];
 
@@ -175,6 +175,54 @@ const getCategoryBucket = (category = "") => {
   return "default";
 };
 
+const getCanonicalSkillKey = (skill) => {
+  if (!skill || typeof skill !== "object") {
+    return `${skill || ""}`.trim();
+  }
+  const canonical = `${skill?.canonical_key || ""}`.trim();
+  return canonical || `${skill?.id || ""}`.trim();
+};
+
+const getSkillLayer = (skill) => {
+  const layer = `${skill?.layer || ""}`.trim().toLowerCase();
+  if (layer) {
+    return layer;
+  }
+
+  const type = `${skill?.type || ""}`.trim().toLowerCase();
+  if (type === "primitive") {
+    return "reasoning";
+  }
+  if (type === "industry") {
+    return "industry";
+  }
+  return "tool_use";
+};
+
+const getDisplaySkillTier = (skill) => {
+  const layer = getSkillLayer(skill);
+  if (layer === "reasoning") return "primitive";
+  if (layer === "tool_use") return "erp";
+  return layer;
+};
+
+const dedupeSkillsByCanonical = (skills = []) => {
+  if (!Array.isArray(skills)) {
+    return [];
+  }
+  const deduped = [];
+  const seen = new Set();
+  for (const skill of skills) {
+    const key = getCanonicalSkillKey(skill);
+    if (!key || seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    deduped.push(skill);
+  }
+  return deduped;
+};
+
 const getCapabilities = (skill) => {
   const items = [];
 
@@ -190,9 +238,11 @@ const getCapabilities = (skill) => {
     items.push(`Industry vertical: ${String(skill.vertical).toUpperCase()}`);
   }
 
-  if (skill?.status === "active") {
+  const isAvailable = typeof skill?.available === "boolean" ? skill.available : `${skill?.status}` === "active";
+
+  if (isAvailable) {
     items.push("Status: Live — fully functional");
-  } else if (skill?.status === "coming_soon") {
+  } else {
     items.push("Status: Coming Soon — not yet implemented");
   }
 
@@ -200,8 +250,8 @@ const getCapabilities = (skill) => {
 };
 
 const getDependencyItems = (skill) => {
-  const skillType = String(skill?.type || "erp").toLowerCase();
-  if (skillType === "primitive") {
+  const skillLayer = getSkillLayer(skill);
+  if (skillLayer === "reasoning") {
     return ["No dependencies — base capability"];
   }
 
@@ -209,19 +259,19 @@ const getDependencyItems = (skill) => {
   const dependencies = [];
 
   if (categoryBucket === "communication") {
-    dependencies.push("Primitives used: send_message, create_notification (communication layer)");
+    dependencies.push("Reasoning used: summarize, query_records (reasoning)");
   } else if (categoryBucket === "finance") {
-    dependencies.push("Primitives used: query_records, calculate (data layer)");
+    dependencies.push("Reasoning used: query_records, calculate (data)");
   } else if (categoryBucket === "operations") {
-    dependencies.push("Primitives used: query_records, calculate (data layer)");
+    dependencies.push("Reasoning used: query_records, calculate (data)");
   } else if (categoryBucket === "sales") {
-    dependencies.push("Primitives used: send_message, create_notification (communication layer)");
-    dependencies.push("Primitives used: query_records, calculate (data layer)");
+    dependencies.push("Reasoning used: summarize, classify (reasoning)");
+    dependencies.push("Reasoning used: query_records, calculate (data)");
   } else {
-    dependencies.push("Primitives used: query_records, calculate (data layer)");
+    dependencies.push("Reasoning used: query_records, calculate (data)");
   }
 
-  if (skillType === "industry") {
+  if (skillLayer === "industry") {
     const extendsLabel =
       categoryBucket === "communication"
         ? "send_message, create_notification"
@@ -254,7 +304,7 @@ const getExternalServiceText = (skill) => {
   if (["email", "notice", "reminder", "screening_consent", "lease_document", "renewal"].some((token) =>
     skillId.includes(token)
   )) {
-    return "Requires: Email service (SMTP/Resend) for delivery";
+    return "Uses backend email delivery; messages are sent from Django email sender (DEFAULT_FROM_EMAIL).";
   }
 
   if (skillId.includes("payment")) {
@@ -265,11 +315,21 @@ const getExternalServiceText = (skill) => {
     return "No external services — runs entirely within Onyx";
   }
 
-  if (skill?.status === "coming_soon") {
+  if (!isSkillAvailable(skill)) {
     return "Dependencies will be determined during implementation";
   }
 
   return "Dependencies will be determined during implementation";
+};
+
+const isSkillAvailable = (skill) => {
+  if (!skill) {
+    return false;
+  }
+  if (typeof skill.available === "boolean") {
+    return skill.available;
+  }
+  return `${skill.status}` === "active";
 };
 
 const getSkillIcon = (iconName) => SKILL_ICON_MAP[iconName] || SmartToyIcon;
@@ -366,17 +426,20 @@ export default function SkillsTab({
   const [detailOpen, setDetailOpen] = useState(false);
 
   const primitives = useMemo(
-    () => (Array.isArray(skillsData?.primitives) ? skillsData.primitives : []),
+    () => dedupeSkillsByCanonical(Array.isArray(skillsData?.primitives) ? skillsData.primitives : []),
     [skillsData]
   );
 
   const erpSkills = useMemo(
-    () => (Array.isArray(skillsData?.erp_skills) ? skillsData.erp_skills : []),
+    () => dedupeSkillsByCanonical(Array.isArray(skillsData?.erp_skills) ? skillsData.erp_skills : []),
     [skillsData]
   );
 
   const industrySkills = useMemo(
-    () => (Array.isArray(skillsData?.industry_skills) ? skillsData.industry_skills : []),
+    () =>
+      dedupeSkillsByCanonical(
+        Array.isArray(skillsData?.industry_skills) ? skillsData.industry_skills : []
+      ),
     [skillsData]
   );
 
@@ -439,8 +502,9 @@ export default function SkillsTab({
   const renderSkillCard = (skill) => {
     const Icon = getSkillIcon(skill?.icon);
     const channels = Array.isArray(skill?.channels) ? skill.channels : [];
-    const isComingSoon = `${skill?.status}` === "coming_soon";
-    const type = skill?.type || "erp";
+    const isAvailable = isSkillAvailable(skill);
+    const isComingSoon = !isAvailable;
+    const type = getDisplaySkillTier(skill);
     const typeConfig = TYPE_CONFIG[type] || TYPE_CONFIG.erp;
 
     return (
@@ -598,57 +662,71 @@ export default function SkillsTab({
         }}
       >
         <FormControl size="small" sx={{ minWidth: 170 }}>
-          <InputLabel
-            id="skill-tier-filter-label"
-            sx={{
-              color: "text.secondary",
-              fontSize: "0.68rem",
-              "&.Mui-focused": {
-                color: "#7C5CFC",
-              },
-            }}
-          >
-            Skill Tier
-          </InputLabel>
-          <Select
-            value={tierFilter}
-            label="Skill Tier"
-            labelId="skill-tier-filter-label"
-            onChange={(event) => setTierFilter(event.target.value)}
-            sx={{ color: "text.primary", fontSize: "0.72rem" }}
-          >
-            {TIER_FILTER_OPTIONS.map((option) => (
-              <MenuItem key={option.value} value={option.value}>
-                {option.label}
-              </MenuItem>
+            <InputLabel
+              id="skill-tier-filter-label"
+              sx={{
+                color: "text.secondary",
+                fontSize: "0.68rem",
+                "&.Mui-focused": {
+                  color: "text.secondary",
+                },
+              }}
+            >
+              Skill Tier
+            </InputLabel>
+            <Select
+              value={tierFilter}
+              label="Skill Tier"
+              labelId="skill-tier-filter-label"
+              onChange={(event) => setTierFilter(event.target.value)}
+              sx={{
+                color: "text.primary",
+                fontSize: "0.72rem",
+                "& .MuiOutlinedInput-notchedOutline": { borderColor: "divider" },
+                "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: "text.secondary" },
+                "&.Mui-focused .MuiOutlinedInput-notchedOutline": { borderColor: "text.secondary" },
+                "& .MuiSelect-icon": { color: "text.secondary" },
+              }}
+            >
+              {TIER_FILTER_OPTIONS.map((option) => (
+                <MenuItem key={option.value} value={option.value}>
+                  {option.label}
+                </MenuItem>
             ))}
           </Select>
         </FormControl>
 
         <FormControl size="small" sx={{ minWidth: 190 }}>
-          <InputLabel
-            id="skill-channel-filter-label"
-            sx={{
-              color: "text.secondary",
-              fontSize: "0.68rem",
-              "&.Mui-focused": {
-                color: "#7C5CFC",
-              },
-            }}
-          >
-            Agent Channel
-          </InputLabel>
-          <Select
-            value={channelFilter}
-            label="Agent Channel"
-            labelId="skill-channel-filter-label"
-            onChange={(event) => setChannelFilter(event.target.value)}
-            sx={{ color: "text.primary", fontSize: "0.72rem" }}
-          >
-            {CHANNEL_FILTER_OPTIONS.map((option) => (
-              <MenuItem key={option.value} value={option.value}>
-                {option.label}
-              </MenuItem>
+            <InputLabel
+              id="skill-channel-filter-label"
+              sx={{
+                color: "text.secondary",
+                fontSize: "0.68rem",
+                "&.Mui-focused": {
+                  color: "text.secondary",
+                },
+              }}
+            >
+              Agent Channel
+            </InputLabel>
+            <Select
+              value={channelFilter}
+              label="Agent Channel"
+              labelId="skill-channel-filter-label"
+              onChange={(event) => setChannelFilter(event.target.value)}
+              sx={{
+                color: "text.primary",
+                fontSize: "0.72rem",
+                "& .MuiOutlinedInput-notchedOutline": { borderColor: "divider" },
+                "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: "text.secondary" },
+                "&.Mui-focused .MuiOutlinedInput-notchedOutline": { borderColor: "text.secondary" },
+                "& .MuiSelect-icon": { color: "text.secondary" },
+              }}
+            >
+              {CHANNEL_FILTER_OPTIONS.map((option) => (
+                <MenuItem key={option.value} value={option.value}>
+                  {option.label}
+                </MenuItem>
             ))}
           </Select>
         </FormControl>
@@ -656,9 +734,9 @@ export default function SkillsTab({
 
       <Typography sx={{ fontSize: "0.72rem", color: "text.disabled", mb: 2 }}>
         {`Showing ${summaryVisible} of ${summaryTotal} skills`}
-        {` · ${filteredSkills.primitives.length} primitive`}
-        {` · ${filteredSkills.erp.length} ERP`}
-        {` · ${filteredSkills.industry.length} industry`}
+        {` · ${filteredSkills.primitives.length} reasoning`}
+        {` · ${filteredSkills.erp.length} tool use`}
+        {` · ${filteredSkills.industry.length} industry workflows`}
         {showCustomSkills ? ` · ${customSkillsCount} custom` : ""}
       </Typography>
 
@@ -735,8 +813,8 @@ export default function SkillsTab({
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
-                  bgcolor: `${TYPE_CONFIG[selectedSkill?.type || "erp"].color}10`,
-                  color: TYPE_CONFIG[selectedSkill?.type || "erp"].color,
+                  bgcolor: `${TYPE_CONFIG[getDisplaySkillTier(selectedSkill)].color}10`,
+                  color: TYPE_CONFIG[getDisplaySkillTier(selectedSkill)].color,
                   flexShrink: 0,
                 }}
               >
@@ -750,16 +828,16 @@ export default function SkillsTab({
                   {selectedSkill.name}
                 </Typography>
                 <Box sx={{ display: "flex", alignItems: "center", gap: 0.7, mt: 0.35 }}>
-                  <TypeBadge type={selectedSkill?.type || "erp"} />
+                   <TypeBadge type={getDisplaySkillTier(selectedSkill)} />
                   <Box sx={{ display: "flex", alignItems: "center", gap: 0.3 }}>
                     <FiberManualRecordIcon
                       sx={{
-                        color: selectedSkill?.status === "active" ? "#22c55e" : "#9ca3af",
+                        color: isSkillAvailable(selectedSkill) ? "#22c55e" : "#9ca3af",
                         fontSize: 10,
                       }}
                     />
                     <Typography sx={{ fontSize: "0.68rem", color: "text.secondary", fontWeight: 600 }}>
-                      {selectedSkill?.status === "active" ? "Active" : "Coming Soon"}
+                      {isSkillAvailable(selectedSkill) ? "Active" : "Coming Soon"}
                     </Typography>
                   </Box>
                 </Box>
@@ -874,22 +952,22 @@ export default function SkillsTab({
             </Box>
           </DialogContent>
 
-          <DialogActions sx={{ px: 2.2, py: 1.6, gap: 1 }}>
-            <Button onClick={closeSkillDetail} size="small" variant="text">
-              Close
-            </Button>
-            {selectedSkill?.status === "active" && (
-              <Tooltip title="Coming soon — run skills from the Command Center" arrow>
-                <span>
-                  <Button size="small" variant="outlined" disabled>
-                    Run Skill
-                  </Button>
-                </span>
-              </Tooltip>
-            )}
-          </DialogActions>
-        </Dialog>
-      )}
+            <DialogActions sx={{ px: 2.2, py: 1.6, gap: 1 }}>
+              <Button onClick={closeSkillDetail} size="small" variant="text">
+                Close
+              </Button>
+              {!isSkillAvailable(selectedSkill) && (
+                <Tooltip title="Coming soon — run skills from the Command Center" arrow>
+                  <span>
+                    <Button size="small" variant="outlined" disabled>
+                      Run Skill
+                    </Button>
+                  </span>
+                </Tooltip>
+              )}
+            </DialogActions>
+          </Dialog>
+        )}
 
       {/* Custom Skills Section */}
       {showCustomSkills && (

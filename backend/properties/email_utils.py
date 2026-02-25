@@ -4,6 +4,8 @@ from decimal import Decimal, InvalidOperation
 from html import escape
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
 from django.core.mail import send_mail
 from django.utils import timezone
 
@@ -138,7 +140,42 @@ def _build_onyx_html(heading, paragraphs, cta_text, cta_url, footer_text, extra_
     """
 
 
-def _send_templated_email(subject, recipient_email, heading, paragraphs, cta_text, cta_url, footer_text, plain_message, extra_html=""):
+def _coerce_sender_email(raw_email, fallback=None):
+    fallback_value = _clean_text(fallback, _clean_text(settings.DEFAULT_FROM_EMAIL, ""))
+    candidate = _clean_text(raw_email, fallback_value)
+    if not candidate:
+        return fallback_value
+    try:
+        validate_email(candidate)
+        return candidate
+    except ValidationError:
+        return fallback_value
+
+
+def get_org_sender_from_identity(organization, *, fallback=settings.DEFAULT_FROM_EMAIL):
+    org_name = _clean_text(
+        getattr(organization, "default_from_name", ""),
+        fallback=_clean_text(getattr(organization, "name", ""), "Onyx PM"),
+    )
+    org_email = _clean_text(getattr(organization, "default_from_email", ""))
+    sender_email = _coerce_sender_email(org_email, fallback=fallback)
+    if org_name:
+        return f"{org_name} <{sender_email}>"
+    return sender_email
+
+
+def _send_templated_email(
+    subject,
+    recipient_email,
+    heading,
+    paragraphs,
+    cta_text,
+    cta_url,
+    footer_text,
+    plain_message,
+    extra_html="",
+    from_email=None,
+):
     recipient = _clean_text(recipient_email)
     if not recipient:
         return False
@@ -156,7 +193,7 @@ def _send_templated_email(subject, recipient_email, heading, paragraphs, cta_tex
         send_mail(
             subject=_clean_text(subject),
             message=_clean_text(plain_message),
-            from_email=settings.DEFAULT_FROM_EMAIL,
+            from_email=_coerce_sender_email(from_email),
             recipient_list=[recipient],
             html_message=html_message,
             fail_silently=False,
@@ -202,13 +239,14 @@ def send_welcome_email(user):
     )
 
 
-def send_rent_reminder_email(tenant, lease, days_until_due):
+def send_rent_reminder_email(tenant, lease, days_until_due, organization=None):
     tenant_email = _clean_text(getattr(tenant, "email", ""))
     if not tenant_email:
         return False
 
     today = timezone.localdate()
     due_date = today + timedelta(days=days_until_due)
+    resolved_organization = organization or getattr(lease, "organization", None) or getattr(tenant, "organization", None)
     property_name = _clean_text(
         getattr(getattr(getattr(lease, "unit", None), "property", None), "name", ""),
         "Your property",
@@ -252,10 +290,17 @@ def send_rent_reminder_email(tenant, lease, days_until_due):
         cta_url=pay_rent_url,
         footer_text="If you have already paid, you can ignore this reminder.",
         plain_message=plain_message,
+        from_email=_coerce_sender_email(
+            None,
+            fallback=get_org_sender_from_identity(
+                resolved_organization,
+                fallback=getattr(settings, "DEFAULT_FROM_EMAIL", None),
+            ),
+        ),
     )
 
 
-def send_lease_welcome_email(tenant, lease):
+def send_lease_welcome_email(tenant, lease, organization=None):
     tenant_email = _clean_text(getattr(tenant, "email", ""))
     if not tenant_email:
         return False
@@ -306,6 +351,13 @@ def send_lease_welcome_email(tenant, lease):
         footer_text="Welcome home. We are glad to have you with Onyx PM.",
         plain_message=plain_message,
         extra_html=links_html,
+        from_email=_coerce_sender_email(
+            None,
+            fallback=get_org_sender_from_identity(
+                organization or getattr(lease, "organization", None) or getattr(tenant, "organization", None),
+                fallback=getattr(settings, "DEFAULT_FROM_EMAIL", None),
+            ),
+        ),
     )
 
 
@@ -321,7 +373,7 @@ def _extract_maintenance_note(maintenance_request):
     return ""
 
 
-def send_maintenance_update_email(tenant, maintenance_request, new_status):
+def send_maintenance_update_email(tenant, maintenance_request, new_status, organization=None):
     tenant_email = _clean_text(getattr(tenant, "email", ""))
     if not tenant_email:
         return False
@@ -360,10 +412,17 @@ def send_maintenance_update_email(tenant, maintenance_request, new_status):
         cta_url=maintenance_url,
         footer_text="Questions? Sign in to your portal for the latest details.",
         plain_message=plain_message,
+        from_email=_coerce_sender_email(
+            None,
+            fallback=get_org_sender_from_identity(
+                organization or getattr(maintenance_request, "organization", None) or getattr(tenant, "organization", None),
+                fallback=getattr(settings, "DEFAULT_FROM_EMAIL", None),
+            ),
+        ),
     )
 
 
-def send_bulk_tenant_message(tenant, subject, message):
+def send_bulk_tenant_message(tenant, subject, message, organization=None, from_email=None):
     tenant_email = _clean_text(getattr(tenant, "email", ""))
     if not tenant_email:
         return False
@@ -378,6 +437,11 @@ def send_bulk_tenant_message(tenant, subject, message):
         paragraphs = [message_text]
 
     dashboard_url = f"{settings.FRONTEND_URL}/dashboard"
+    resolved_organization = organization or getattr(tenant, "organization", None)
+    resolved_from_email = _coerce_sender_email(
+        from_email,
+        fallback=get_org_sender_from_identity(resolved_organization),
+    )
     return _send_templated_email(
         subject=cleaned_subject,
         recipient_email=tenant_email,
@@ -387,4 +451,5 @@ def send_bulk_tenant_message(tenant, subject, message):
         cta_url=dashboard_url,
         footer_text="This message was sent by your property management team.",
         plain_message=message_text,
+        from_email=resolved_from_email,
     )

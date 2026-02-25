@@ -605,7 +605,12 @@ def execute_send_notice(organization, user, tenant_id, template):
         subject=subject,
         body=body,
     )
-    email_sent = send_bulk_tenant_message(tenant=tenant, subject=subject, message=body)
+    email_sent = send_bulk_tenant_message(
+        tenant=tenant,
+        subject=subject,
+        message=body,
+        organization=organization,
+    )
     tenant_user = _resolve_tenant_user(tenant)
     if tenant_user:
         Notification.objects.create(
@@ -728,7 +733,12 @@ def execute_send_message(organization, user, tenant_id, message):
         subject="Message from property management",
         body=body,
     )
-    email_sent = send_bulk_tenant_message(tenant=tenant, subject=out_message.subject, message=body)
+    email_sent = send_bulk_tenant_message(
+        tenant=tenant,
+        subject=out_message.subject,
+        message=body,
+        organization=organization,
+    )
     tenant_user = _resolve_tenant_user(tenant)
     if tenant_user:
         Notification.objects.create(
@@ -926,6 +936,7 @@ def execute_approve_application(organization, user, application_id):
             applicant_name=f"{app.first_name} {app.last_name}".strip(),
             property_name=f"{property_name} Unit {unit_number}".strip(),
             status=_normalize_status(app.status),
+            organization=organization,
         )
     except Exception:
         logger.exception("Failed to send application status email for application=%s", app.id)
@@ -1069,7 +1080,9 @@ def execute_email_tenants(organization, user, filter, subject, message):
     failed = 0
     for tenant in tenant_queryset:
         try:
-            if send_bulk_tenant_message(tenant=tenant, subject=subject, message=message):
+            if send_bulk_tenant_message(
+                tenant=tenant, subject=subject, message=message, organization=organization
+            ):
                 sent += 1
             else:
                 failed += 1
@@ -1295,7 +1308,9 @@ def _execute_custom_send_email(custom_skill, params, organization, user):
         subject=subject,
         body=body,
     )
-    email_sent = send_bulk_tenant_message(tenant=tenant, subject=subject, message=body)
+    email_sent = send_bulk_tenant_message(
+        tenant=tenant, subject=subject, message=body, organization=organization
+    )
     tenant_user = _resolve_tenant_user(tenant)
     if tenant_user:
         Notification.objects.create(
@@ -1643,6 +1658,7 @@ def execute_send_lease_document(organization, user, lease_id):
             property_name=property_name,
             landlord_name=landlord_name,
             signing_link=signing_link,
+            organization=organization,
         )
     except Exception:
         logger.exception("Lease signing email failed for lease=%s", lease.id)

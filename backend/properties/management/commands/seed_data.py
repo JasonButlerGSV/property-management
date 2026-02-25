@@ -8,6 +8,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from properties.utils import seed_chart_of_accounts
+from properties.skills_catalog import get_default_skills_for_channel, normalize_agent_profile_skills
 from properties.models import (
     AgentTask,
     AccountingCategory,
@@ -36,61 +37,6 @@ from properties.models import (
     UserProfile,
 )
 from properties.signals import recalculate_lease_balances
-
-DEFAULT_AGENT_SKILLS = {
-    "marketing": [
-        "send_message",
-        "create_notification",
-        "email_tenants",
-        "create_listing",
-        "create_listings_bulk",
-    ],
-    "sales": [
-        "send_message",
-        "create_notification",
-        "send_notice",
-        "approve_application",
-        "send_renewal_offer",
-        "send_screening_consent",
-        "send_screening_consent_bulk",
-        "send_lease_document",
-        "get_vacancy_rate",
-    ],
-    "operations": [
-        "send_message",
-        "create_notification",
-        "assign_vendor",
-        "update_maintenance_status",
-        "update_maintenance_priority",
-        "create_work_order",
-        "flag_for_review",
-        "get_property_summary",
-    ],
-    "finance": [
-        "send_message",
-        "create_notification",
-        "record_payment",
-        "apply_late_fee",
-        "generate_rent_charges",
-        "get_revenue_summary",
-        "create_journal_entry",
-        "send_rent_reminder_bulk",
-        "get_overdue_tenants",
-    ],
-    "hr": [
-        "send_message",
-        "create_notification",
-        "send_notice",
-        "approve_application",
-    ],
-    "itsm": [
-        "send_message",
-        "create_notification",
-        "assign_vendor",
-        "update_maintenance_status",
-        "create_work_order",
-    ],
-}
 
 AGENT_CHANNEL_SKILL_MAP = {
     "marketing": "marketing",
@@ -327,6 +273,7 @@ class Command(BaseCommand):
                     agent_data["channel"],
                     agent_data["channel"],
                 )
+                default_skills = get_default_skills_for_channel(skill_channel)
                 _, created = AgentProfile.objects.get_or_create(
                     organization=organization,
                     name=agent_data["name"],
@@ -334,7 +281,7 @@ class Command(BaseCommand):
                         "channel": agent_data["channel"],
                         "description": agent_data["description"],
                         "icon_color": agent_data["icon_color"],
-                        "skills": DEFAULT_AGENT_SKILLS.get(skill_channel, []),
+                        "skills": default_skills,
                         "scan_interval": "1hour",
                         "is_active": True,
                         "is_default": True,
@@ -344,20 +291,7 @@ class Command(BaseCommand):
                 if created:
                     agent_profile_count += 1
 
-            for channel, default_skills in DEFAULT_AGENT_SKILLS.items():
-                AgentProfile.objects.filter(
-                    organization=organization,
-                    is_default=True,
-                    skills=[],
-                    channel=channel,
-                ).update(skills=default_skills)
-            for legacy_channel, skill_channel in AGENT_CHANNEL_SKILL_MAP.items():
-                AgentProfile.objects.filter(
-                    organization=organization,
-                    is_default=True,
-                    skills=[],
-                    channel=legacy_channel,
-                ).update(skills=DEFAULT_AGENT_SKILLS.get(skill_channel, []))
+            self._backfill_agent_profile_skills(organization)
             self.stdout.write(
                 f"Ensured 6 default agent profiles ({agent_profile_count} created)"
             )
@@ -432,6 +366,27 @@ class Command(BaseCommand):
             profile__organization=organization,
             is_superuser=False,
         ).delete()
+
+    def _backfill_agent_profile_skills(self, organization):
+        from properties.models import AgentProfile
+
+        if not organization:
+            return 0, 0
+
+        updated_profiles = 0
+        unchanged_profiles = 0
+        for profile in AgentProfile.objects.filter(organization=organization):
+            next_skills = normalize_agent_profile_skills(
+                profile.skills or [],
+                channel=profile.channel,
+            )
+            if list(next_skills) != list(profile.skills or []):
+                profile.skills = next_skills
+                profile.save(update_fields=["skills"])
+                updated_profiles += 1
+            else:
+                unchanged_profiles += 1
+        return updated_profiles, unchanged_profiles
 
     def _resolve_seed_target(self, username):
         if not username:

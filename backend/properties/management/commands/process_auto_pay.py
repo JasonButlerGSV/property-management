@@ -8,6 +8,7 @@ from django.core.management.base import BaseCommand
 from django.db import transaction as db_transaction
 from django.utils import timezone
 
+from properties.email_utils import get_org_sender_from_identity
 from properties.emails import send_payment_confirmation
 from properties.models import AutoPayEnrollment, Lease, Notification, Payment, Tenant, UserProfile
 from properties.payment_posting import post_payment
@@ -125,7 +126,7 @@ class Command(BaseCommand):
             return organization.owner
         return None
 
-    def _send_failure_email(self, tenant, amount, reason):
+    def _send_failure_email(self, tenant, amount, reason, organization=None):
         if not tenant or not tenant.email:
             return
         subject = "Auto-pay failed"
@@ -137,7 +138,10 @@ class Command(BaseCommand):
         send_mail(
             subject=subject,
             message=message,
-            from_email=settings.DEFAULT_FROM_EMAIL,
+            from_email=get_org_sender_from_identity(
+                organization=organization or getattr(tenant, "organization", None),
+                fallback=getattr(settings, "DEFAULT_FROM_EMAIL", None),
+            ),
             recipient_list=[tenant.email],
             fail_silently=False,
         )
@@ -169,7 +173,12 @@ class Command(BaseCommand):
         )
         if not charge_succeeded:
             try:
-                self._send_failure_email(tenant, amount, reason)
+                self._send_failure_email(
+                    tenant=tenant,
+                    amount=amount,
+                    reason=reason,
+                    organization=lease.organization if lease else tenant.organization,
+                )
             except Exception:
                 logger.exception("Failed sending auto-pay failure email to tenant=%s", tenant.id)
 
@@ -361,6 +370,7 @@ class Command(BaseCommand):
                     property_name=property_obj.name if property_obj else "",
                     unit_number=unit.unit_number if unit else "",
                     confirmation_id=payment.id,
+                    organization=lease.organization,
                 )
             except Exception:
                 logger.exception("Failed sending auto-pay receipt email for payment=%s", payment.id)

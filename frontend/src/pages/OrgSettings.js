@@ -332,6 +332,9 @@ function OrgSettings() {
     propertyTypesInput: "",
     propertyCountRange: "",
     slug: "",
+    defaultFromName: "",
+    defaultFromEmail: "",
+    defaultReplyToEmail: "",
   });
 
   const [billingInterval, setBillingInterval] = useState("monthly");
@@ -426,6 +429,9 @@ function OrgSettings() {
         : "",
       propertyCountRange: orgData?.property_count_range || "",
       slug: orgData?.slug || "",
+      defaultFromName: orgData?.default_from_name || "",
+      defaultFromEmail: orgData?.default_from_email || "",
+      defaultReplyToEmail: orgData?.default_reply_to_email || "",
     });
   };
 
@@ -547,6 +553,9 @@ function OrgSettings() {
         name: orgForm.name.trim(),
         property_types: propertyTypes,
         property_count_range: orgForm.propertyCountRange,
+        default_from_name: orgForm.defaultFromName.trim(),
+        default_from_email: orgForm.defaultFromEmail.trim(),
+        default_reply_to_email: orgForm.defaultReplyToEmail.trim(),
       });
       const updated = response?.data || null;
       setOrganization(updated);
@@ -803,10 +812,45 @@ function OrgSettings() {
                     {PORTFOLIO_SIZE_OPTIONS.map((option) => (
                       <MenuItem key={option} value={option}>
                         {option}
-                      </MenuItem>
-                    ))}
+                    </MenuItem>
+                  ))}
                   </Select>
                 </FormControl>
+                <TextField
+                  label="Default sender name"
+                  value={orgForm.defaultFromName}
+                  onChange={(event) =>
+                    setOrgForm((current) => ({ ...current, defaultFromName: event.target.value }))
+                  }
+                  helperText="Used as the display name for outgoing tenant and lease emails."
+                  fullWidth
+                />
+                <TextField
+                  label="Default sender email"
+                  value={orgForm.defaultFromEmail}
+                  onChange={(event) =>
+                    setOrgForm((current) => ({ ...current, defaultFromEmail: event.target.value }))
+                  }
+                  helperText={
+                    <>
+                      Leave blank to use the platform default sender (settings.DEFAULT_FROM_EMAIL). For reliable
+                      delivery from your own domain, configure and verify that sender domain in your email provider.
+                    </>
+                  }
+                  fullWidth
+                />
+                <TextField
+                  label="Default reply-to email"
+                  value={orgForm.defaultReplyToEmail}
+                  onChange={(event) =>
+                    setOrgForm((current) => ({
+                      ...current,
+                      defaultReplyToEmail: event.target.value,
+                    }))
+                  }
+                  helperText="Optional reply-to address for outgoing email copies."
+                  fullWidth
+                />
                 <TextField label="Organization slug" value={orgForm.slug} fullWidth disabled />
 
                 <Box sx={{ display: "flex", justifyContent: "flex-end" }}>

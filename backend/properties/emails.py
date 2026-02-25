@@ -3,7 +3,11 @@ from __future__ import annotations
 import logging
 from typing import Iterable, Optional
 
+from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
+from django.core.validators import validate_email
+
+from .email_utils import get_org_sender_from_identity
 
 
 logger = logging.getLogger(__name__)
@@ -57,7 +61,45 @@ def build_email_html(subject, heading, body_paragraphs: Iterable[str], cta_text=
     """
 
 
-def _send_email(subject, recipient_email, heading, body_lines, cta_text=None, cta_link=None):
+def _resolve_sender_email(organization=None, from_email=None):
+    if from_email:
+        return str(from_email).strip()
+    return get_org_sender_from_identity(organization, fallback=getattr(settings, "DEFAULT_FROM_EMAIL", None))
+
+
+def _resolve_reply_to_email(organization=None, reply_to=None):
+    raw_reply_to = str(reply_to or "").strip()
+    if raw_reply_to:
+        try:
+            validate_email(raw_reply_to)
+            return raw_reply_to
+        except Exception:
+            logger.warning("Ignoring invalid reply-to address: %s", reply_to)
+
+    if organization:
+        org_reply_to = str(getattr(organization, "default_reply_to_email", "")).strip()
+        if org_reply_to:
+            try:
+                validate_email(org_reply_to)
+                return org_reply_to
+            except Exception:
+                logger.warning(
+                    "Ignoring invalid organization reply-to address for org_id=%s", getattr(organization, "id", None)
+                )
+    return None
+
+
+def _send_email(
+    subject,
+    recipient_email,
+    heading,
+    body_lines,
+    cta_text=None,
+    cta_link=None,
+    organization=None,
+    from_email=None,
+    reply_to=None,
+):
     if not recipient_email:
         return False
 
@@ -69,10 +111,13 @@ def _send_email(subject, recipient_email, heading, body_lines, cta_text=None, ct
         cta_link=cta_link,
     )
     try:
+        resolved_reply_to = _resolve_reply_to_email(organization=organization, reply_to=reply_to)
         message = EmailMultiAlternatives(
             subject=subject,
             body="\n\n".join(body_lines),
             to=[recipient_email],
+            from_email=_resolve_sender_email(organization=organization, from_email=from_email),
+            reply_to=[resolved_reply_to] if resolved_reply_to else None,
         )
         message.attach_alternative(html, "text/html")
         message.send(fail_silently=True)
@@ -89,7 +134,9 @@ def _format_currency(amount):
         return str(amount)
 
 
-def send_application_received(applicant_email, applicant_name, property_name, unit_number):
+def send_application_received(
+    applicant_email, applicant_name, property_name, unit_number, organization=None, from_email=None, reply_to=None
+):
     return _send_email(
         subject=f"Application Received - {property_name}",
         recipient_email=applicant_email,
@@ -100,10 +147,15 @@ def send_application_received(applicant_email, applicant_name, property_name, un
             "We've received your application and will review it shortly. "
             "You'll hear back within 24-48 hours.",
         ],
+        organization=organization,
+        from_email=from_email,
+        reply_to=reply_to,
     )
 
 
-def send_application_status_update(applicant_email, applicant_name, property_name, status):
+def send_application_status_update(
+    applicant_email, applicant_name, property_name, status, organization=None, from_email=None, reply_to=None
+):
     status_lines = {
         "approved": "Congratulations! Your application has been approved.",
         "denied": "We're sorry, your application was not approved at this time.",
@@ -119,11 +171,21 @@ def send_application_status_update(applicant_email, applicant_name, property_nam
             message,
             f"Property: {property_name}",
         ],
+        organization=organization,
+        from_email=from_email,
+        reply_to=reply_to,
     )
 
 
 def send_screening_consent_request(
-    tenant_email, tenant_name, property_name, landlord_name, consent_link
+    tenant_email,
+    tenant_name,
+    property_name,
+    landlord_name,
+    consent_link,
+    organization=None,
+    from_email=None,
+    reply_to=None,
 ):
     return _send_email(
         subject=f"Screening Authorization Required - {property_name}",
@@ -137,11 +199,21 @@ def send_screening_consent_request(
         ],
         cta_text="Review and Authorize",
         cta_link=consent_link,
+        organization=organization,
+        from_email=from_email,
+        reply_to=reply_to,
     )
 
 
 def send_lease_signing_request(
-    tenant_email, tenant_name, property_name, landlord_name, signing_link
+    tenant_email,
+    tenant_name,
+    property_name,
+    landlord_name,
+    signing_link,
+    organization=None,
+    from_email=None,
+    reply_to=None,
 ):
     return _send_email(
         subject=f"Lease Ready for Signature - {property_name}",
@@ -155,10 +227,15 @@ def send_lease_signing_request(
         ],
         cta_text="Review and Sign Lease",
         cta_link=signing_link,
+        organization=organization,
+        from_email=from_email,
+        reply_to=reply_to,
     )
 
 
-def send_lease_signed_confirmation(tenant_email, tenant_name, property_name):
+def send_lease_signed_confirmation(
+    tenant_email, tenant_name, property_name, organization=None, from_email=None, reply_to=None
+):
     return _send_email(
         subject=f"Lease Signed - {property_name}",
         recipient_email=tenant_email,
@@ -168,6 +245,9 @@ def send_lease_signed_confirmation(tenant_email, tenant_name, property_name):
             "You've successfully signed your lease. "
             f"Your lease for {property_name} is now awaiting counter-signature if required.",
         ],
+        organization=organization,
+        from_email=from_email,
+        reply_to=reply_to,
     )
 
 
@@ -177,6 +257,9 @@ def send_lease_fully_executed(
     property_name,
     landlord_email,
     landlord_name,
+    organization=None,
+    from_email=None,
+    reply_to=None,
 ):
     shared_lines = [
         f"The lease for {property_name} has been signed by all parties and is now active.",
@@ -188,6 +271,9 @@ def send_lease_fully_executed(
             recipient_email=tenant_email,
             heading="Lease Fully Executed",
             body_lines=[f"Hi {tenant_name},"] + shared_lines,
+            organization=organization,
+            from_email=from_email,
+            reply_to=reply_to,
         )
     if landlord_email:
         _send_email(
@@ -195,6 +281,9 @@ def send_lease_fully_executed(
             recipient_email=landlord_email,
             heading="Lease Fully Executed",
             body_lines=[f"Hi {landlord_name},"] + shared_lines,
+            organization=organization,
+            from_email=from_email,
+            reply_to=reply_to,
         )
     return True
 
@@ -206,6 +295,9 @@ def send_payment_confirmation(
     property_name,
     unit_number,
     confirmation_id,
+    organization=None,
+    from_email=None,
+    reply_to=None,
 ):
     return _send_email(
         subject=f"Payment Confirmed - {_format_currency(amount)}",
@@ -217,6 +309,9 @@ def send_payment_confirmation(
             f"has been processed.",
             f"Confirmation: {confirmation_id}",
         ],
+        organization=organization,
+        from_email=from_email,
+        reply_to=reply_to,
     )
 
 
@@ -227,6 +322,9 @@ def send_payment_received_landlord(
     amount,
     property_name,
     unit_number,
+    organization=None,
+    from_email=None,
+    reply_to=None,
 ):
     return _send_email(
         subject=f"Payment Received - {tenant_name} - {_format_currency(amount)}",
@@ -236,6 +334,9 @@ def send_payment_received_landlord(
             f"Hi {landlord_name},",
             f"{tenant_name} has paid {_format_currency(amount)} for {property_name} Unit {unit_number}.",
         ],
+        organization=organization,
+        from_email=from_email,
+        reply_to=reply_to,
     )
 
 
@@ -246,6 +347,9 @@ def send_maintenance_request_submitted(
     property_name,
     unit_number,
     request_title,
+    organization=None,
+    from_email=None,
+    reply_to=None,
 ):
     return _send_email(
         subject=f"New Maintenance Request - {property_name}",
@@ -256,6 +360,9 @@ def send_maintenance_request_submitted(
             f"{tenant_name} submitted a maintenance request: {request_title}",
             f"Property: {property_name}, Unit: {unit_number}",
         ],
+        organization=organization,
+        from_email=from_email,
+        reply_to=reply_to,
     )
 
 
@@ -264,6 +371,9 @@ def send_maintenance_status_update(
     tenant_name,
     request_title,
     new_status,
+    organization=None,
+    from_email=None,
+    reply_to=None,
 ):
     return _send_email(
         subject=f"Maintenance Update - {request_title}",
@@ -273,4 +383,7 @@ def send_maintenance_status_update(
             f"Hi {tenant_name},",
             f"Your maintenance request '{request_title}' has been updated to: {new_status}.",
         ],
+        organization=organization,
+        from_email=from_email,
+        reply_to=reply_to,
     )
