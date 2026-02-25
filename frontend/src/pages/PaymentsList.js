@@ -11,6 +11,7 @@ import {
   FormControl,
   IconButton,
   InputAdornment,
+  InputLabel,
   Link as MuiLink,
   Menu,
   MenuItem,
@@ -352,36 +353,32 @@ const getPropertyName = (payment, propertyMap) => {
   return "N/A";
 };
 
+const getPropertyId = (payment) => {
+  const unit = getUnit(payment);
+  const unitProperty =
+    resolveForeignId(unit?.property) || resolveForeignId(unit?.property_id) || resolveForeignId(unit?.propertyId);
+  if (unitProperty) {
+    return String(unitProperty);
+  }
+
+  const leaseProperty =
+    resolveForeignId(payment?.lease_detail?.property) ||
+    resolveForeignId(payment?.lease_detail?.property_id) ||
+    resolveForeignId(payment?.lease_detail?.propertyId);
+  if (leaseProperty) {
+    return String(leaseProperty);
+  }
+
+  const paymentProperty = resolveForeignId(payment?.property) || resolveForeignId(payment?.property_id);
+  return paymentProperty ? String(paymentProperty) : "";
+};
+
 const getUnitLabel = (payment) => {
   const unit = getUnit(payment);
   if (!unit) {
     return "-";
   }
   return unit.unit_number || unit.number || unit.unit || "-";
-};
-
-const computeMonthlyTotals = (items) => {
-  const now = new Date();
-  const totals = [];
-  for (let i = 5; i >= 0; i -= 1) {
-    const point = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    const targetYear = point.getFullYear();
-    const targetMonth = point.getMonth();
-    const total = items
-      .filter((payment) => {
-        if (normalize(payment.status) !== "completed") {
-          return false;
-        }
-        const date = parsePaymentDate(payment);
-        return date && date.getFullYear() === targetYear && date.getMonth() === targetMonth;
-      })
-      .reduce((sum, payment) => sum + parseAmount(payment.amount), 0);
-    totals.push({
-      label: point.toLocaleDateString("en-US", { month: "short" }),
-      total,
-    });
-  }
-  return totals;
 };
 
 const dateRangeForPreset = (preset) => {
@@ -458,6 +455,7 @@ function PaymentsList() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [methodFilter, setMethodFilter] = useState("all");
   const [datePreset, setDatePreset] = useState("all");
+  const [propertyFilter, setPropertyFilter] = useState("all");
 
   const [menuAnchor, setMenuAnchor] = useState(null);
   const [menuPaymentId, setMenuPaymentId] = useState(null);
@@ -585,12 +583,19 @@ function PaymentsList() {
       const method = normalize(payment.payment_method);
       const status = normalize(payment.status);
       const date = parsePaymentDate(payment);
+      const propertyId = getPropertyId(payment);
       const searchAmount = parseAmount(payment.amount);
 
       if (statusFilter !== "all" && status !== statusFilter) {
         return false;
       }
       if (methodFilter !== "all" && method !== methodFilter) {
+        return false;
+      }
+      if (propertyFilter !== "all" && propertyId && String(propertyId) !== String(propertyFilter)) {
+        return false;
+      }
+      if (propertyFilter !== "all" && !propertyId) {
         return false;
       }
 
@@ -621,13 +626,7 @@ function PaymentsList() {
 
       return String(searchAmount).toLowerCase().includes(normalizedSearch);
     });
-  }, [datePreset, methodFilter, methodFilter, payments, propertyMap, searchTerm, statusFilter]);
-
-  const monthlyTotals = useMemo(() => computeMonthlyTotals(payments), [payments]);
-  const maxMonthTotal = useMemo(() => {
-    const max = monthlyTotals.map((item) => item.total);
-    return Math.max(...max, 1);
-  }, [monthlyTotals]);
+  }, [datePreset, methodFilter, payments, propertyFilter, propertyMap, searchTerm, statusFilter]);
 
   const menuPayment = useMemo(
     () => filteredPayments.find((payment) => payment.id === menuPaymentId) || null,
@@ -1082,204 +1081,111 @@ function PaymentsList() {
         </Alert>
       ) : null}
 
-      <Box
-        sx={{
-          display: "flex",
-          alignItems: "center",
-          gap: 2,
-          mb: 3,
-          flexWrap: "wrap",
-        }}
-      >
-        <TextField
-          value={searchTerm}
-          onChange={(event) => setSearchTerm(event.target.value)}
-          placeholder="Search by tenant, property, or unit..."
-          size="small"
-          sx={{ maxWidth: { xs: "100%", sm: 300 }, width: "100%", ...neutralInputSx }}
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <Search sx={{ color: "rgba(255,255,255,0.5)" }} />
-              </InputAdornment>
-            ),
-          }}
-        />
-
-        <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
-          {STATUS_FILTERS.map((status) => {
-            const active = statusFilter === status.value;
-          return (
-            <Chip
-              key={status.value}
-              label={status.label}
-              onClick={() => setStatusFilter(status.value)}
-              size="small"
-              sx={{
-                borderRadius: 12,
-                backgroundColor: (theme) =>
-                  active
-                    ? ONYX_BLACK
-                    : theme.palette.mode === "dark"
-                    ? "rgba(255,255,255,0.03)"
-                    : "rgba(0,0,0,0.04)",
-                color: (theme) => (active ? "#fff" : theme.palette.text.secondary),
-                border: (theme) =>
-                  active
-                    ? "none"
-                    : `1px solid ${
-                        theme.palette.mode === "dark" ? "rgba(255,255,255,0.16)" : "rgba(0,0,0,0.14)"
-                      }`,
-                textTransform: "none",
-                fontWeight: 600,
-                cursor: "pointer",
-                "&:hover": {
-                  backgroundColor: (theme) =>
-                    active
-                      ? ONYX_BLACK_HOVER
-                      : theme.palette.mode === "dark"
-                      ? "rgba(255,255,255,0.06)"
-                      : "rgba(0,0,0,0.08)",
-                },
-              }}
-            />
-            );
-          })}
-        </Box>
-
-        <FormControl size="small" sx={{ minWidth: 170, ...neutralInputSx }}>
-          <Select
-            native
-            value={methodFilter}
-            onChange={(event) => setMethodFilter(event.target.value)}
-            sx={{
-              color: "text.primary",
-              backgroundColor: (theme) =>
-                theme.palette.mode === "dark" ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.03)",
-            }}
-            MenuProps={neutralSelectProps.MenuProps}
-          >
-            {METHOD_FILTERS.map((method) => (
-              <option style={{ color: "inherit" }} key={method.value} value={method.value}>
-                {method.label}
-              </option>
-            ))}
-          </Select>
-        </FormControl>
-
-        <FormControl size="small" sx={{ minWidth: 170, ...neutralInputSx }}>
-          <Select
-            native
-            value={datePreset}
-            onChange={(event) => setDatePreset(event.target.value)}
-            sx={{
-              color: "text.primary",
-              backgroundColor: (theme) =>
-                theme.palette.mode === "dark" ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.03)",
-            }}
-            MenuProps={neutralSelectProps.MenuProps}
-          >
-            {DATE_PRESETS.map((preset) => (
-              <option style={{ color: "inherit" }} key={preset.value} value={preset.value}>
-                {preset.label}
-              </option>
-            ))}
-          </Select>
-        </FormControl>
-      </Box>
-
       <Paper
         sx={{
+          mb: 2,
           p: 2,
-          mb: 3,
           borderRadius: 2,
-          border: (theme) =>
-            theme.palette.mode === "dark" ? "1px solid rgba(255,255,255,0.06)" : "1px solid rgba(0,0,0,0.08)",
-          backgroundColor: (theme) =>
-            theme.palette.mode === "dark" ? "rgba(255,255,255,0.01)" : "rgba(0,0,0,0.01)",
+          border: "1px solid",
+          borderColor: "divider",
+          bgcolor: "background.paper",
         }}
       >
-        <Typography variant="caption" sx={{ color: "text.primary", mb: 1.5, display: "block" }}>
-          Collections (Last 6 months)
-        </Typography>
-        <Box
-          sx={{
-            position: "relative",
-            display: "flex",
-            alignItems: "flex-end",
-            gap: 1,
-            height: 120,
-            mb: 0,
-            px: 1,
-          }}
-        >
-          {Array.from({ length: 4 }).map((_, index) => {
-            const ratio = ((index + 1) / 4) * 100;
-            return (
-              <Box
-                key={`gridline-${index}`}
-                sx={{
-                  position: "absolute",
-                  left: 8,
-                  right: 8,
-                  top: `${100 - ratio}%`,
-                  borderTop: (theme) =>
-                    theme.palette.mode === "dark" ? "1px solid rgba(255,255,255,0.08)" : "1px solid rgba(0,0,0,0.08)",
-                  pointerEvents: "none",
-                }}
-              />
-            );
-          })}
-          {monthlyTotals.map((month, index) => (
-            <Box
-              key={index}
-              sx={{
-                flex: 1,
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-              }}
+        <Stack direction={{ xs: "column", md: "row" }} spacing={1.5}>
+          <FormControl size="small" sx={{ minWidth: 150, ...neutralInputSx }}>
+            <InputLabel id="payment-status-filter-label" shrink>
+              Status
+            </InputLabel>
+            <Select
+              labelId="payment-status-filter-label"
+              label="Status"
+              displayEmpty
+              value={statusFilter}
+              onChange={(event) => setStatusFilter(event.target.value)}
+              MenuProps={neutralSelectProps.MenuProps}
             >
-              <Typography
-                variant="caption"
-                sx={{
-                  color: "text.primary",
-                  mb: 0.5,
-                  fontSize: "0.6rem",
-                }}
-              >
-                {month.total > 0 ? `${(month.total / 1000).toFixed(1)}k` : "ï¿½"}
-              </Typography>
-              <Box
-                sx={{
-                  width: "100%",
-                  maxWidth: 48,
-                  height: month.total > 0 ? Math.max((month.total / maxMonthTotal) * 82, 10) : 4,
-                  backgroundColor: index === monthlyTotals.length - 1 ? ONYX_BLACK : "rgba(17,17,24,0.25)",
-                  borderRadius: "4px 4px 0 0",
-                  transition: "height 0.3s",
-                  borderTop: (theme) =>
-                    month.total > 0
-                      ? "1px solid rgba(17,17,24,0.2)"
-                      : theme.palette.mode === "dark"
-                      ? "1px solid rgba(255,255,255,0.18)"
-                      : "1px solid rgba(0,0,0,0.18)",
-                  backgroundImage: "none",
-                }}
-              />
-              <Typography
-                variant="caption"
-                sx={{
-                  color: "text.primary",
-                  mt: 0.5,
-                  fontSize: "0.6rem",
-                }}
-              >
-                {month.label}
-              </Typography>
-            </Box>
-          ))}
-        </Box>
+              {STATUS_FILTERS.map((status) => (
+                <MenuItem key={status.value} value={status.value}>
+                  {status.label}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+
+          <FormControl size="small" sx={{ minWidth: 170, ...neutralInputSx }}>
+            <InputLabel id="payment-method-filter-label" shrink>
+              Payment Method
+            </InputLabel>
+            <Select
+              labelId="payment-method-filter-label"
+              label="Payment Method"
+              value={methodFilter}
+              onChange={(event) => setMethodFilter(event.target.value)}
+              MenuProps={neutralSelectProps.MenuProps}
+            >
+              {METHOD_FILTERS.map((method) => (
+                <MenuItem key={method.value} value={method.value}>
+                  {method.label}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+
+          <FormControl size="small" sx={{ minWidth: 170, ...neutralInputSx }}>
+            <InputLabel id="payment-date-preset-filter-label" shrink>
+              Date Range
+            </InputLabel>
+            <Select
+              labelId="payment-date-preset-filter-label"
+              label="Date Range"
+              value={datePreset}
+              onChange={(event) => setDatePreset(event.target.value)}
+              MenuProps={neutralSelectProps.MenuProps}
+            >
+              {DATE_PRESETS.map((preset) => (
+                <MenuItem key={preset.value} value={preset.value}>
+                  {preset.label}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+
+          <FormControl size="small" sx={{ minWidth: 180, ...neutralInputSx }}>
+            <InputLabel id="payment-property-filter-label" shrink>
+              Property
+            </InputLabel>
+            <Select
+              labelId="payment-property-filter-label"
+              label="Property"
+              displayEmpty
+              value={propertyFilter}
+              onChange={(event) => setPropertyFilter(event.target.value)}
+              MenuProps={neutralSelectProps.MenuProps}
+            >
+              <MenuItem value="all">All Properties</MenuItem>
+              {properties.map((property) => (
+                <MenuItem key={property.id} value={String(property.id)}>
+                  {property.name}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+
+          <TextField
+            value={searchTerm}
+            onChange={(event) => setSearchTerm(event.target.value)}
+            placeholder="Search by tenant, property, or unit..."
+            size="small"
+            sx={{ ...neutralInputSx, ml: { md: "auto" }, width: { xs: "100%", md: 320 } }}
+            InputProps={{
+              startAdornment: (
+                <InputAdornment position="start">
+                  <Search />
+                </InputAdornment>
+              ),
+            }}
+          />
+        </Stack>
       </Paper>
 
       {loading ? (

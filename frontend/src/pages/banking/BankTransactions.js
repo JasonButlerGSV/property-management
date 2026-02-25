@@ -34,7 +34,6 @@ import {
   runBankingAutoClassify,
   updateBankingTransaction,
 } from "../../services/api";
-import PageHeader from "../../components/PageHeader";
 import EmptyState from "../../components/EmptyState";
 
 const STATUS_OPTIONS = ["pending", "categorized", "matched", "excluded"];
@@ -239,24 +238,18 @@ export default function BankTransactions() {
 
   return (
     <Box>
-      <PageHeader
-        title="Transactions"
-        subtitle="Review, categorize, and post imported bank activity."
-        actions={(
-          <Stack direction="row" spacing={1}>
-            <Button variant="outlined" onClick={onAutoClassify} disabled={working}>
-              Auto-Classify
-            </Button>
-            <Button
-              variant="contained"
-              onClick={onBulkCategorize}
-              disabled={working || !selectedIds.length || !bulkCategory}
-            >
-              Categorize Selected
-            </Button>
-          </Stack>
-        )}
-      />
+      <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ mb: 1.5 }}>
+        <Button variant="outlined" onClick={onAutoClassify} disabled={working}>
+          Auto-Classify
+        </Button>
+        <Button
+          variant="contained"
+          onClick={onBulkCategorize}
+          disabled={working || !selectedIds.length || !bulkCategory}
+        >
+          Categorize Selected
+        </Button>
+      </Stack>
 
       {error ? <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert> : null}
       {message ? <Alert severity="info" sx={{ mb: 2 }}>{message}</Alert> : null}

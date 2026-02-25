@@ -32,7 +32,6 @@ import {
   unmatchBankReconciliation,
 } from "../services/api";
 import { useUser } from "../services/userContext";
-import PageHeader from "./PageHeader";
 
 const DEFAULT_STATEMENT_DATE = new Date().toISOString().slice(0, 10);
 
@@ -289,17 +288,13 @@ function BankReconciliation() {
 
   return (
     <Box>
-      <PageHeader
-        title="Bank Reconciliation"
-        subtitle="Match bank statement activity to posted cash account entries."
-        actions={
-          reconciliation && (
-            <Button variant="outlined" size="small" onClick={onStartOver} disabled={actioning}>
-              Start New Reconciliation
-            </Button>
-          )
-        }
-      />
+      {reconciliation ? (
+        <Stack direction="row" justifyContent="flex-end" sx={{ mb: 1.5 }}>
+          <Button variant="outlined" size="small" onClick={onStartOver} disabled={actioning}>
+            Start New Reconciliation
+          </Button>
+        </Stack>
+      ) : null}
 
       {error ? <Alert severity="error" sx={{ mb: 1.5 }}>{error}</Alert> : null}
       {message ? <Alert severity="info" sx={{ mb: 1.5 }}>{message}</Alert> : null}

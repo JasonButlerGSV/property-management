@@ -32,7 +32,6 @@ import {
   syncBankAccount,
 } from "../../services/api";
 import EmptyState from "../../components/EmptyState";
-import PageHeader from "../../components/PageHeader";
 
 const accountTypeOptions = [
   { value: "checking", label: "Checking" },
@@ -236,20 +235,14 @@ export default function BankAccounts() {
 
   return (
     <Box>
-      <PageHeader
-        title="Bank Accounts"
-        subtitle="Connect live bank accounts with Plaid or add accounts manually."
-        actions={(
-          <Stack direction="row" spacing={1}>
-            <Button variant="outlined" onClick={onConnectPlaid} disabled={plaidLoading}>
-              {plaidLoading ? "Connecting..." : "Connect Bank (Plaid)"}
-            </Button>
-            <Button variant="contained" onClick={() => setDialogOpen(true)}>
-              Add Bank Account
-            </Button>
-          </Stack>
-        )}
-      />
+      <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ mb: 1.5 }}>
+        <Button variant="outlined" onClick={onConnectPlaid} disabled={plaidLoading}>
+          {plaidLoading ? "Connecting..." : "Connect Bank (Plaid)"}
+        </Button>
+        <Button variant="contained" onClick={() => setDialogOpen(true)}>
+          Add Bank Account
+        </Button>
+      </Stack>
 
       {error ? <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert> : null}
       {message ? <Alert severity="info" sx={{ mb: 2 }}>{message}</Alert> : null}

@@ -33,10 +33,13 @@ import {
   Typography,
   Checkbox,
 } from "@mui/material";
+import Tooltip from "@mui/material/Tooltip";
 import Add from "@mui/icons-material/Add";
 import MoreVert from "@mui/icons-material/MoreVert";
 import Search from "@mui/icons-material/Search";
 import Visibility from "@mui/icons-material/Visibility";
+import CheckCircleOutline from "@mui/icons-material/CheckCircleOutline";
+import Payment from "@mui/icons-material/Payment";
 import {
   cancelBill,
   createBill,
@@ -63,6 +66,7 @@ const neutralInputSx = {
     "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: "#6B6B80" },
   },
   "& .MuiInputLabel-root.Mui-focused": { color: "#6B6B80" },
+  "& .MuiSelect-select:focus": { backgroundColor: "transparent" },
 };
 
 const tableHeaderSx = {
@@ -396,6 +400,13 @@ function BillsAndVendors() {
       });
   }, [bills, billFilters, enrichBill]);
 
+  const billsHaveProperties = useMemo(() => {
+    return bills.some((bill) => {
+      const propId = resolveId(bill.property_id || bill.property?.id || bill.property);
+      return propId && propId !== "" && propId !== "0";
+    });
+  }, [bills]);
+
   const loadLookups = async () => {
     setLoading(true);
     const [billsRes, vendorsRes, propertiesRes, unitsRes, categoriesRes] = await Promise.allSettled([
@@ -505,23 +516,43 @@ function BillsAndVendors() {
     setPayForm(initialPayForm);
   };
 
+  // Fixed: fetch bill details and optional bill payments independently so a payment-endpoint error does not break opening the bill drawer.
   const openBillDrawer = async (bill) => {
-    setSelectedBill(enrichBill(bill));
+    const baseBill = enrichBill(bill);
+    setSelectedBill(baseBill);
     setBillDrawerOpen(true);
-    const billId = resolveId(bill.id);
+    setBillDetailPayments(parseList(baseBill?.payments));
+
+    const billId = resolveId(bill?.id);
     if (!billId) {
       return;
     }
+
     try {
       const [billRes, paymentRes] = await Promise.allSettled([
         getBill(billId),
-        getBillPayments({ bill_id: billId }),
+        typeof getBillPayments === "function"
+          ? getBillPayments({ bill_id: billId })
+          : Promise.resolve({ data: [] }),
       ]);
-      if (billRes.status === "fulfilled") {
-        setSelectedBill(enrichBill(billRes.value?.data || bill));
+
+      if (billRes.status === "fulfilled" && billRes.value?.data) {
+        const billData = billRes.value?.data?.data || billRes.value?.data || bill;
+        setSelectedBill(enrichBill(billData));
       }
-      setBillDetailPayments(parseList(paymentRes.status === "fulfilled" ? paymentRes.value?.data : []));
-    } catch {
+
+      if (paymentRes.status === "fulfilled") {
+        setBillDetailPayments(parseList(paymentRes.value?.data));
+      } else {
+        const fallbackPayments = parseList(baseBill?.payments);
+        if (fallbackPayments.length === 0) {
+          setBillDetailPayments([]);
+        } else {
+          setBillDetailPayments(fallbackPayments);
+        }
+      }
+    } catch (error) {
+      console.error("openBillDrawer failed while refreshing bill details:", error);
       setBillDetailPayments([]);
     }
   };
@@ -718,18 +749,18 @@ function BillsAndVendors() {
 
   return (
     <Box sx={{ maxWidth: 1320, mx: "auto", px: { xs: 2, md: 3 }, pt: 3, pb: 3, color: "text.primary" }}>
-      <PageHeader
-        title="Bills"
-        subtitle="Track bills, vendor payments, and operating costs."
-        actions={(
-          <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", justifyContent: { xs: "flex-start", sm: "flex-end" } }}>
+        <PageHeader
+          title="Bills"
+          subtitle="Track bills, vendor payments, and operating costs."
+          actions={(
+            <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", justifyContent: { xs: "flex-start", sm: "flex-end" } }}>
             <Button
               variant="contained"
               startIcon={<Add />}
               onClick={() => openBillDialog("create", null)}
               sx={{ bgcolor: ONYX_BLACK, textTransform: "none", "&:hover": { bgcolor: ONYX_BLACK_HOVER } }}
             >
-              + New Bill
+                New Bill
             </Button>
           </Stack>
         )}
@@ -745,7 +776,107 @@ function BillsAndVendors() {
           bgcolor: "background.paper",
         }}
       >
-        <Stack direction={{ xs: "column", md: "row" }} spacing={1.5} sx={{ mb: 2 }}>
+        <Stack direction={{ xs: "column", md: "row" }} spacing={1.5}>
+          <FormControl size="small" sx={{ minWidth: 150, ...neutralInputSx }}>
+            <InputLabel id="bills-status-filter-label" shrink>
+              Status
+            </InputLabel>
+            <Select
+              labelId="bills-status-filter-label"
+              label="Status"
+              displayEmpty
+              value={billFilters.status}
+              onChange={(event) => setBillFilters((prev) => ({ ...prev, status: event.target.value }))}
+              MenuProps={{
+                PaperProps: {
+                  sx: {
+                    "& .MuiMenuItem-root.Mui-selected": {
+                      backgroundColor: "rgba(17,17,24,0.08)",
+                      "&:hover": { backgroundColor: "rgba(17,17,24,0.12)" },
+                    },
+                    "& .MuiMenuItem-root:hover": {
+                      backgroundColor: "rgba(17,17,24,0.04)",
+                    },
+                  },
+                },
+              }}
+            >
+              <MenuItem value="all">All Statuses</MenuItem>
+              <MenuItem value="draft">Draft</MenuItem>
+              <MenuItem value="pending">Pending</MenuItem>
+              <MenuItem value="approved">Approved</MenuItem>
+              <MenuItem value="overdue">Overdue</MenuItem>
+              <MenuItem value="paid">Paid</MenuItem>
+              <MenuItem value="cancelled">Cancelled</MenuItem>
+            </Select>
+          </FormControl>
+
+          <FormControl size="small" sx={{ minWidth: 180, ...neutralInputSx }}>
+            <InputLabel id="bills-vendor-filter-label" shrink>
+              Vendor
+            </InputLabel>
+            <Select
+              labelId="bills-vendor-filter-label"
+              label="Vendor"
+              displayEmpty
+              value={billFilters.vendorId}
+              onChange={(event) => setBillFilters((prev) => ({ ...prev, vendorId: event.target.value }))}
+              MenuProps={{
+                PaperProps: {
+                  sx: {
+                    "& .MuiMenuItem-root.Mui-selected": {
+                      backgroundColor: "rgba(17,17,24,0.08)",
+                      "&:hover": { backgroundColor: "rgba(17,17,24,0.12)" },
+                    },
+                    "& .MuiMenuItem-root:hover": {
+                      backgroundColor: "rgba(17,17,24,0.04)",
+                    },
+                  },
+                },
+              }}
+            >
+              <MenuItem value="">All Vendors</MenuItem>
+              {vendors.map((vendor) => (
+                <MenuItem key={vendor.id} value={String(vendor.id)}>
+                  {vendor.name}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+
+          <FormControl size="small" sx={{ minWidth: 180, ...neutralInputSx }}>
+            <InputLabel id="bills-property-filter-label" shrink>
+              Property
+            </InputLabel>
+            <Select
+              labelId="bills-property-filter-label"
+              label="Property"
+              displayEmpty
+              value={billFilters.propertyId}
+              onChange={(event) => setBillFilters((prev) => ({ ...prev, propertyId: event.target.value }))}
+              MenuProps={{
+                PaperProps: {
+                  sx: {
+                    "& .MuiMenuItem-root.Mui-selected": {
+                      backgroundColor: "rgba(17,17,24,0.08)",
+                      "&:hover": { backgroundColor: "rgba(17,17,24,0.12)" },
+                    },
+                    "& .MuiMenuItem-root:hover": {
+                      backgroundColor: "rgba(17,17,24,0.04)",
+                    },
+                  },
+                },
+              }}
+            >
+              <MenuItem value="">All Properties</MenuItem>
+              {properties.map((property) => (
+                <MenuItem key={property.id} value={String(property.id)}>
+                  {property.name}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+
           <TextField
             fullWidth
             size="small"
@@ -761,61 +892,6 @@ function BillsAndVendors() {
               ),
             }}
           />
-          <FormControl fullWidth size="small" sx={{ minWidth: 180, ...neutralInputSx }}>
-            <InputLabel id="bills-vendor-filter-label" shrink>
-              Vendor
-            </InputLabel>
-            <Select
-              labelId="bills-vendor-filter-label"
-              label="Vendor"
-              displayEmpty
-              value={billFilters.vendorId}
-              onChange={(event) => setBillFilters((prev) => ({ ...prev, vendorId: event.target.value }))}
-            >
-              <MenuItem value="">All Vendors</MenuItem>
-              {vendors.map((vendor) => (
-                <MenuItem key={vendor.id} value={String(vendor.id)}>
-                  {vendor.name}
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
-          <FormControl fullWidth size="small" sx={{ minWidth: 180, ...neutralInputSx }}>
-            <InputLabel id="bills-property-filter-label" shrink>
-              Property
-            </InputLabel>
-            <Select
-              labelId="bills-property-filter-label"
-              label="Property"
-              displayEmpty
-              value={billFilters.propertyId}
-              onChange={(event) => setBillFilters((prev) => ({ ...prev, propertyId: event.target.value }))}
-            >
-              <MenuItem value="">All Properties</MenuItem>
-              {properties.map((property) => (
-                <MenuItem key={property.id} value={String(property.id)}>
-                  {property.name}
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
-        </Stack>
-        <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", rowGap: 1 }}>
-          {BILL_FILTER_OPTIONS.map((status) => (
-            <Chip
-              key={status}
-              size="small"
-              label={status === "all" ? "All" : billStatusLabel(status)}
-              clickable
-              onClick={() => setBillFilters((prev) => ({ ...prev, status }))}
-              sx={{
-                backgroundColor: billFilters.status === status ? "rgba(17,17,24,0.08)" : "rgba(148,163,184,0.15)",
-                color: billFilters.status === status ? "text.primary" : "text.secondary",
-                fontWeight: billFilters.status === status ? 600 : 400,
-                border: billFilters.status === status ? `1px solid ${ONYX_BLACK}` : "1px solid transparent",
-              }}
-            />
-          ))}
         </Stack>
       </Paper>
 
@@ -825,44 +901,46 @@ function BillsAndVendors() {
       >
         <Table stickyHeader size="small">
           <TableHead>
-            <TableRow>
-              <TableCell sx={tableHeaderSx}>
-                Vendor
-              </TableCell>
-              <TableCell sx={tableHeaderSx}>
-                Description
-              </TableCell>
-              <TableCell sx={tableHeaderSx}>
-                Property
-              </TableCell>
-              <TableCell sx={tableHeaderSx}>
-                Amount
-              </TableCell>
+              <TableRow>
+                <TableCell sx={tableHeaderSx}>
+                  Vendor
+                </TableCell>
+                <TableCell sx={tableHeaderSx}>
+                  Bill
+                </TableCell>
+                {billsHaveProperties ? (
+                  <TableCell sx={tableHeaderSx}>
+                    Property
+                  </TableCell>
+                ) : null}
+                <TableCell sx={tableHeaderSx}>
+                  Amount
+                </TableCell>
               <TableCell sx={tableHeaderSx}>
                 Due Date
               </TableCell>
-              <TableCell sx={tableHeaderSx}>
-                Status
-              </TableCell>
-              <TableCell sx={tableHeaderSx}>
-                Actions
-              </TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {loadingBills ? (
-              <TableRow>
-                <TableCell colSpan={7} sx={{ py: 6, textAlign: "center" }}>
-                  <CircularProgress size={20} />
+                    <TableCell sx={tableHeaderSx}>
+                      Status
+                      </TableCell>
+                <TableCell sx={tableHeaderSx} align="right">
+                  Actions
                 </TableCell>
               </TableRow>
-            ) : visibleBills.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={7}>
-                  <Alert severity="info" sx={{ borderRadius: "12px", mt: 1 }}>
-                    No bills found.
-                  </Alert>
-                </TableCell>
+            </TableHead>
+            <TableBody>
+              {loadingBills ? (
+                <TableRow>
+                  <TableCell colSpan={billsHaveProperties ? 7 : 6} sx={{ py: 6, textAlign: "center" }}>
+                    <CircularProgress size={20} />
+                  </TableCell>
+                </TableRow>
+              ) : visibleBills.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={billsHaveProperties ? 7 : 6}>
+                    <Alert severity="info" sx={{ borderRadius: "12px", mt: 1 }}>
+                      No bills found.
+                    </Alert>
+                  </TableCell>
               </TableRow>
             ) : (
               visibleBills.map((bill) => {
@@ -879,19 +957,23 @@ function BillsAndVendors() {
                       </Typography>
                     </TableCell>
                     <TableCell>
-                      <Typography sx={{ fontWeight: 600, color: "text.primary", maxWidth: 240 }} noWrap>
-                        {row.bill_number ? `#${row.bill_number}` : "Bill"}
-                        {row.description ? ` \u00a0${row.description}` : ""}
+                      <Typography sx={{ fontSize: "0.75rem", color: "text.secondary" }} noWrap>
+                        {row.bill_number ? `#${row.bill_number}` : "—"}
+                      </Typography>
+                      <Typography sx={{ fontWeight: 600, color: "text.primary", maxWidth: 280 }} noWrap>
+                        {row.description || "No description"}
                       </Typography>
                     </TableCell>
-                    <TableCell>
-                      <Typography sx={{ color: "text.secondary" }}>{row.__property_name || "-"}</Typography>
-                      {row.__unit_name ? (
-                        <Typography variant="caption" sx={{ color: "text.secondary", display: "block" }}>
-                          Unit {row.__unit_name}
-                        </Typography>
-                      ) : null}
-                    </TableCell>
+                    {billsHaveProperties ? (
+                      <TableCell>
+                        <Typography sx={{ color: "text.secondary" }}>{row.__property_name || "-"}</Typography>
+                        {row.__unit_name ? (
+                          <Typography variant="caption" sx={{ color: "text.secondary", display: "block" }}>
+                            Unit {row.__unit_name}
+                          </Typography>
+                        ) : null}
+                      </TableCell>
+                    ) : null}
                     <TableCell>
                       <Typography sx={{ fontWeight: 700, color: "text.primary" }}>{formatMoney(row.__total)}</Typography>
                       {row.__paid > 0 ? (
@@ -911,45 +993,47 @@ function BillsAndVendors() {
                       ) : null}
                     </TableCell>
                     <TableCell>{billStatusIndicator(row.__status)}</TableCell>
-                    <TableCell>
-                      <Stack direction="row" spacing={0.5} alignItems="center">
+                    <TableCell align="right">
+                      <Stack direction="row" spacing={0.25} alignItems="center" justifyContent="flex-end">
                         {(row.__status === "draft" || row.__status === "pending") ? (
-                          <Button
-                            size="small"
-                            variant="contained"
-                            sx={{ bgcolor: ONYX_BLACK, textTransform: "none", "&:hover": { bgcolor: ONYX_BLACK_HOVER } }}
-                            disabled={approveLoading}
-                            onClick={() => approveBillAction(row)}
-                            startIcon={
-                              approveLoading ? (
-                                <CircularProgress color="inherit" size={12} thickness={6} />
-                              ) : null
-                            }
-                          >
-                            {approveLoading ? "Approving..." : "Approve"}
-                          </Button>
+                          <Tooltip title="Approve">
+                            <IconButton
+                              size="small"
+                              disabled={approveLoading}
+                              onClick={() => approveBillAction(row)}
+                              sx={{ color: "#16A34A" }}
+                            >
+                              {approveLoading ? (
+                                <CircularProgress size={16} thickness={5} />
+                              ) : (
+                                <CheckCircleOutline fontSize="small" />
+                              )}
+                            </IconButton>
+                          </Tooltip>
                         ) : null}
                         {row.__status === "approved" && row.__balance > 0 ? (
-                          <Button
-                            size="small"
-                            variant="contained"
-                            sx={{ bgcolor: ONYX_BLACK, textTransform: "none", "&:hover": { bgcolor: ONYX_BLACK_HOVER } }}
-                            disabled={payLoading || submitting}
-                            onClick={() => openPayDialog(row)}
-                            startIcon={
-                              payLoading ? (
-                                <CircularProgress color="inherit" size={12} thickness={6} />
-                              ) : null
-                            }
-                          >
-                            {payLoading ? "Processing..." : "Record Payment"}
-                          </Button>
+                          <Tooltip title="Record Payment">
+                            <IconButton
+                              size="small"
+                              disabled={payLoading || submitting}
+                              onClick={() => openPayDialog(row)}
+                              sx={{ color: ONYX_BLACK }}
+                            >
+                              {payLoading ? (
+                                <CircularProgress size={16} thickness={5} />
+                              ) : (
+                                <Payment fontSize="small" />
+                              )}
+                            </IconButton>
+                          </Tooltip>
                         ) : null}
-                        <IconButton size="small" onClick={() => openBillDrawer(row)}>
-                          <Visibility />
-                        </IconButton>
+                        <Tooltip title="View">
+                          <IconButton size="small" onClick={() => openBillDrawer(row)}>
+                            <Visibility fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
                         <IconButton size="small" onClick={(event) => openBillMenu(event, row.id)}>
-                          <MoreVert />
+                          <MoreVert fontSize="small" />
                         </IconButton>
                       </Stack>
                     </TableCell>

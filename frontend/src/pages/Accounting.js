@@ -3966,21 +3966,23 @@ const nonHeaderCategoryAccounts = useMemo(
         </Alert>
       ) : null}
 
-      <Paper sx={{ mb: 1, backgroundColor: onyxAccountingDashboardColors.cardBg, borderBottom: `1px solid ${onyxAccountingDashboardColors.rowSeparator}` }}>
+      <Box sx={{ borderBottom: "1px solid", borderColor: "divider", mb: 1.5 }}>
         <Tabs
           value={tab}
           onChange={(_, v) => setTab(v)}
           sx={{
             "& .MuiTab-root": {
               textTransform: "none",
-              color: onyxAccountingDashboardColors.textTertiary,
+              fontWeight: 600,
+              fontSize: "0.85rem",
+              color: "text.secondary",
+              minHeight: 40,
             },
             "& .Mui-selected": {
-              color: "#111118",
+              color: "text.primary",
             },
-            "& .MuiTabs-indicator": { backgroundColor: "#111118", height: 2 },
           }}
-          TabIndicatorProps={{ style: { background: "#111118" } }}
+          TabIndicatorProps={{ sx: { backgroundColor: "#111118" } }}
         >
           <Tab label="Dashboard" />
           <Tab label="Transactions" />
@@ -3989,7 +3991,7 @@ const nonHeaderCategoryAccounts = useMemo(
           <Tab label="Rent Roll" />
           <Tab label="Budgets" />
         </Tabs>
-      </Paper>
+      </Box>
 
       {loading ? (
         <Paper sx={{ p: 1.5, bgcolor: N.surface, border: "1px solid", borderColor: N.borderSubtle }}>
@@ -5044,7 +5046,6 @@ const nonHeaderCategoryAccounts = useMemo(
       {!loading && tab === 2 ? (
         <Box>
           <Box sx={{ display: "flex", justifyContent: "space-between", mb: 1, alignItems: "center", gap: 1, flexWrap: "wrap" }}>
-            <Typography sx={{ fontWeight: 700 }}>Chart of Accounts</Typography>
             <Box sx={{ display: "flex", gap: 1, alignItems: "center" }}>
               <FormControlLabel
                 control={
@@ -5286,10 +5287,9 @@ const nonHeaderCategoryAccounts = useMemo(
             ))}
           </Box>
 
-            <Paper sx={{ p: 1 }}>
+              <Paper sx={{ p: 1 }}>
             {activeReport === "pnl" ? (
                 <Box>
-                  <Typography sx={{ fontWeight: 700, mb: 1 }}>Profit & Loss</Typography>
                   <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
                   <TextField
                     size="small"
@@ -5355,7 +5355,6 @@ const nonHeaderCategoryAccounts = useMemo(
               ) : null}
               {activeReport === "pnlComparative" ? (
                 <Box>
-                  <Typography sx={{ fontWeight: 700, mb: 1 }}>Comparative P&L</Typography>
                   <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
                     <TextField
                       size="small"
@@ -5557,7 +5556,6 @@ const nonHeaderCategoryAccounts = useMemo(
               ) : null}
               {activeReport === "vendor1099" ? (
                 <Box>
-                  <Typography sx={{ fontWeight: 700, mb: 1 }}>1099 Summary</Typography>
                   <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
                     <TextField
                       size="small"
@@ -5658,7 +5656,6 @@ const nonHeaderCategoryAccounts = useMemo(
               ) : null}
               {activeReport === "budgetActual" ? (
                 <Box>
-                  <Typography sx={{ fontWeight: 700, mb: 1 }}>Budget vs Actual</Typography>
                   <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
                     <FormControl size="small" sx={{ minWidth: 260 }}>
                       <InputLabel>Budget</InputLabel>
@@ -5851,7 +5848,6 @@ const nonHeaderCategoryAccounts = useMemo(
               ) : null}
             {activeReport === "balance" ? (
               <Box>
-                <Typography sx={{ fontWeight: 700, mb: 1 }}>Balance Sheet</Typography>
                 <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
                   {reportPropertySelect("balance")}
                   <Button size="small" variant="contained" sx={primaryButtonSx} onClick={() => loadReports("balance")}>
@@ -5892,7 +5888,6 @@ const nonHeaderCategoryAccounts = useMemo(
             ) : null}
             {activeReport === "cashflow" ? (
               <Box>
-                <Typography sx={{ fontWeight: 700, mb: 1 }}>Cash Flow</Typography>
                 <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
                   {reportPropertySelect("cashflow")}
                   <Button size="small" variant="contained" sx={primaryButtonSx} onClick={() => loadReports("cashflow")}>
@@ -5928,7 +5923,6 @@ const nonHeaderCategoryAccounts = useMemo(
             ) : null}
             {activeReport === "trial" ? (
               <Box>
-                <Typography sx={{ fontWeight: 700, mb: 1 }}>Trial Balance</Typography>
                 <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
                   {reportPropertySelect("trial")}
                   <Button size="small" variant="contained" sx={primaryButtonSx} onClick={() => loadReports("trial")}>
@@ -5979,7 +5973,6 @@ const nonHeaderCategoryAccounts = useMemo(
             ) : null}
             {activeReport === "gl" ? (
               <Box>
-                <Typography sx={{ fontWeight: 700, mb: 1 }}>General Ledger</Typography>
                 <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
                   {reportPropertySelect("gl")}
                   <Button size="small" onClick={() => loadReports("gl")} variant="contained" sx={primaryButtonSx}>
@@ -6036,7 +6029,6 @@ const nonHeaderCategoryAccounts = useMemo(
             ) : null}
             {activeReport === "rent" ? (
               <Box>
-                <Typography sx={{ fontWeight: 700, mb: 1 }}>Rent Roll</Typography>
                 <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
                   {reportPropertySelect("rent")}
                   <TextField
@@ -6171,7 +6163,6 @@ const nonHeaderCategoryAccounts = useMemo(
             ) : null}
             {activeReport === "tax" ? (
               <Box>
-                <Typography sx={{ fontWeight: 700, mb: 1 }}>Tax Summary</Typography>
                 <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
                   <TextField
                     size="small"
@@ -6225,7 +6216,6 @@ const nonHeaderCategoryAccounts = useMemo(
             ) : null}
             {activeReport === "owner" ? (
               <Box>
-                <Typography sx={{ fontWeight: 700, mb: 1 }}>Owner Statements</Typography>
                 <Box sx={{ display: "flex", gap: 1, mb: 1, flexWrap: "wrap" }}>
                   <TextField
                     size="small"
@@ -6408,7 +6398,6 @@ const nonHeaderCategoryAccounts = useMemo(
       {!loading && tab === 5 ? (
         <Paper sx={{ border: "1px solid", borderColor: N.borderSubtle, p: 1.5, borderRadius: "16px", bgcolor: N.surface }}>
           <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 1, gap: 1, flexWrap: "wrap" }}>
-            <Typography sx={{ fontWeight: 700 }}>Budgets</Typography>
             <Button
               size="small"
               variant="contained"
