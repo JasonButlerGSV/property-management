@@ -2314,7 +2314,7 @@ body:has(.dashboard-page-light) .agent-builder-dialog-actions .MuiButton-root:no
   text-overflow: ellipsis;
   max-width: 120px;
   line-height: 1.4;
-  font-family: inherit;
+  font-family: "DM Sans", -apple-system, sans-serif;
   font-size: 0.72rem;
   font-weight: 400;
   color: var(--dashboard-text-tertiary);
@@ -2325,7 +2325,7 @@ body:has(.dashboard-page-light) .agent-builder-dialog-actions .MuiButton-root:no
 .task-agent-chip,
 .task-agent-chip .MuiChip-label {
   color: var(--dashboard-text-tertiary) !important;
-  font-family: inherit !important;
+  font-family: "DM Sans", -apple-system, sans-serif !important;
   font-size: 0.72rem !important;
   text-transform: capitalize !important;
   font-weight: 400 !important;

@@ -816,6 +816,14 @@ const CHANNEL_VALUE_ALIASES = {
   custom: "custom",
 };
 
+const CHANNEL_CANONICAL_VALUES = {
+  collections: "finance",
+  bookkeeping: "finance",
+  leasing: "sales",
+  maintenance: "operations",
+  compliance: "hr",
+};
+
 const CHANNEL_MATCHERS = {
   collections: ["collections", "collection", "invoice", "payment"],
   leasing: ["leasing", "lease", "showing", "tour"],
@@ -884,6 +892,16 @@ const normalizeAgentChannelValue = (value) => {
     return CHANNEL_VALUE_ALIASES[normalized];
   }
   return normalized;
+};
+
+const normalizeDashboardChannelValue = (value) => {
+  const canonical = CHANNEL_CANONICAL_VALUES[normalizeAgentChannelValue(value)];
+  return canonical || normalizeAgentChannelValue(value);
+};
+
+const normalizeDashboardChannelCode = (value) => {
+  const canonicalValue = normalizeDashboardChannelValue(value);
+  return CHANNEL_VALUE_TO_CODE[canonicalValue] || `${canonicalValue}`.toUpperCase();
 };
 
 const resolveDashboardChannelValue = (value, code) => {
@@ -1304,6 +1322,7 @@ export function normalizeTasksToLogEntries(tasks, messages, filterKey, activeCha
     }
     if (channel?.code) {
       tabKeys.push(`${channel.code}`.toLowerCase());
+      tabKeys.push(`${normalizeDashboardChannelCode(channel.code)}`.toLowerCase());
     }
     return tabKeys.includes(normalizedFilter);
   });
@@ -1314,9 +1333,9 @@ export function normalizeTasksToLogEntries(tasks, messages, filterKey, activeCha
     if (normalizedFilter === "active") return isPendingTaskStatus(task.status);
     if (!selectedChannel) return false;
 
-    const taskCode = `${task?.agentType || ""}`.toLowerCase();
-    const channelCode = `${selectedChannel?.code || ""}`.toLowerCase();
-    if (channelCode && taskCode !== channelCode) {
+    const taskCode = normalizeDashboardChannelCode(task?.agentType);
+    const channelCode = normalizeDashboardChannelCode(selectedChannel?.code);
+    if (channelCode && taskCode && taskCode !== channelCode) {
       return false;
     }
 
@@ -2024,8 +2043,8 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
       }, {});
 
       const sortedProfiles = [...(Array.isArray(agentProfiles) ? agentProfiles : [])].sort((a, b) => {
-        const aChannel = normalizeAgentChannelValue(a?.channel);
-        const bChannel = normalizeAgentChannelValue(b?.channel);
+        const aChannel = normalizeDashboardChannelValue(a?.channel);
+        const bChannel = normalizeDashboardChannelValue(b?.channel);
         const aOrder = sortOrder[aChannel] ?? AGENT_CHANNEL_OPTIONS.length;
         const bOrder = sortOrder[bChannel] ?? AGENT_CHANNEL_OPTIONS.length;
         if (aOrder !== bOrder) {
@@ -2035,21 +2054,21 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
       });
 
       return sortedProfiles.map((profile) => {
-        const channelValue = normalizeAgentChannelValue(profile?.channel);
-        const code =
+        const channelValue = normalizeDashboardChannelValue(profile?.channel);
+        const resolvedCode =
           CHANNEL_VALUE_TO_CODE[channelValue] ||
           resolveAgentType(profile?.name, channelValue, displayConfig);
-        const channelValueCanonical = resolveDashboardChannelValue(profile?.channel, code);
-        const channelIconHint = profile?.icon || skillsChannelIconHints[channelValueCanonical];
+        const code = normalizeDashboardChannelCode(resolvedCode);
+        const channelIconHint = profile?.icon || skillsChannelIconHints[channelValue];
         const base = agentLibrary[code] || agentLibrary.ACC;
-        const icon = resolveDashboardChannelIcon(channelValueCanonical, code, channelIconHint);
+        const icon = resolveDashboardChannelIcon(channelValue, code, channelIconHint);
         return {
           id: profile?.id,
           code,
-          channelValue: channelValueCanonical,
+          channelValue,
           label: profile?.name || getAgentChannelLabel(channelValue),
           icon,
-          color: AGENT_CHANNEL_COLORS[channelValueCanonical] || profile?.icon_color || base.color || AGENT_CHANNEL_ICON_DEFAULT,
+          color: AGENT_CHANNEL_COLORS[channelValue] || profile?.icon_color || base.color || AGENT_CHANNEL_ICON_DEFAULT,
           summary: profile?.description || base.summary || "Operational agent channel.",
           is_active: Boolean(profile?.is_active),
           ai_enhanced: Boolean(profile?.ai_enhanced),
@@ -2065,7 +2084,6 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   const commandCenterTabs = useMemo(() => {
     const baseTabs = [
       { key: "all", label: "All" },
-      { key: "active", label: "Active" },
     ];
 
     if (profilesLoading || !Array.isArray(activeAgentChannels) || activeAgentChannels.length === 0) {
@@ -2100,8 +2118,8 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
       return null;
     }
 
-    const taskCode = `${entry?.agentType || ""}`.toUpperCase();
-    const candidateChannels = activeAgentChannels.filter((channel) => `${channel?.code || ""}`.toUpperCase() === taskCode);
+    const taskCode = normalizeDashboardChannelCode(entry?.agentType);
+    const candidateChannels = activeAgentChannels.filter((channel) => normalizeDashboardChannelCode(channel?.code) === taskCode);
     if (!candidateChannels.length) {
       return null;
     }
@@ -2209,6 +2227,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
         channel,
         displayConfig
       );
+      const normalizedAgentType = normalizeDashboardChannelCode(agentType);
       const taskChannelValue = resolveDashboardChannelValue(
         taskChannelValueFromPayload || taskChannelValueFromName || "",
         taskChannelCodeFromPayload
@@ -2233,7 +2252,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
         ...task,
         id: task?.id ?? `${Math.random()}`,
         status: normalizedStatus,
-        agentType,
+        agentType: normalizedAgentType,
         taskChannelValue,
         taskChannelCode,
         channel,
@@ -3119,7 +3138,12 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   }, [dismissTaskAction, executeChatFeedAction, executeSuggestedAction, getDismissTaskActionIndex, getTaskActions]);
 
   useEffect(() => {
-    if (!commandCenterTabs.some((tab) => tab.key === taskFilter)) {
+    const normalizedFilter = `${taskFilter || "all"}`.toLowerCase();
+    const normalizedTabKeys = commandCenterTabs.flatMap((tab) => ([
+      `${tab?.key || ""}`.toLowerCase(),
+      `${normalizeDashboardChannelCode(tab?.key)}`.toLowerCase(),
+    ]));
+    if (!normalizedTabKeys.includes(normalizedFilter) && normalizedFilter !== "active") {
       setTaskFilter("all");
     }
   }, [commandCenterTabs, taskFilter]);
