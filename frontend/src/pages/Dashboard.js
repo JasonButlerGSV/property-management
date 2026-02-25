@@ -3537,21 +3537,16 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                         }}
                           />
                         <Box className="task-agent-chip-wrap">
-                          <span className="task-agent-icon" style={{ color: channelColor }}>
-                            <ChannelIcon size={11} style={{ color: channelColor }} />
-                          </span>
-                          <span
-                            className="task-agent-chip"
-                            style={{
-                              color: channelColor,
-                              backgroundColor: `${channelColor}14`,
-                              borderColor: `${channelColor}33`,
-                            }}
-                            title={channelLabel}
-                          >
-                            {channelLabel}
-                          </span>
-                        </Box>
+                            <span className="task-agent-icon" style={{ color: channelColor }}>
+                              <ChannelIcon size={11} style={{ color: channelColor }} />
+                            </span>
+                            <span
+                              className="task-agent-chip"
+                              title={channelLabel}
+                            >
+                              {channelLabel}
+                            </span>
+                          </Box>
                       </Box>
                         <Box className="task-summary" title={summaryText}>
                           <Box sx={{ display: "flex", alignItems: "center", gap: "6px", minWidth: 0 }}>

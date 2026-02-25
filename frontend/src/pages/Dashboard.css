@@ -759,19 +759,19 @@
   letter-spacing: 0.02em;
   font-family: inherit;
   text-transform: capitalize;
-  color: #7B7B90;
+  color: var(--dashboard-text-tertiary);
   line-height: 1.15;
   background: transparent;
-  font-weight: 500;
+  font-weight: 400;
 }
 
 .task-agent-chip,
 .task-agent-chip .MuiChip-label {
-  color: #7B7B90 !important;
+  color: var(--dashboard-text-tertiary) !important;
   font-family: inherit !important;
   font-size: 0.72rem !important;
   text-transform: capitalize !important;
-  font-weight: 500 !important;
+  font-weight: 400 !important;
   background: transparent !important;
   border: none !important;
   border-radius: 0 !important;
@@ -782,9 +782,10 @@
   min-width: 64px;
   max-width: 64px;
   text-align: right;
-  color: #6B6B80;
+  color: var(--dashboard-text-tertiary);
   font-size: 0.65rem;
-  font-family: "JetBrains Mono", monospace;
+  font-family: inherit !important;
+  font-weight: 400;
 }
 
 .task-summary {
@@ -1292,8 +1293,8 @@
   border-radius: 10px !important;
   border: none !important;
   text-transform: none !important;
-  background: color-mix(in srgb, var(--dashboard-border-faint) 84%, transparent) !important;
-  color: var(--dashboard-text-dim) !important;
+  background: #111118 !important;
+  color: #FFFFFF !important;
   font-size: 12px !important;
   font-weight: 600 !important;
   min-height: auto !important;
@@ -1301,13 +1302,13 @@
 
 .dashboard-send-btn.Mui-disabled {
   opacity: 1 !important;
-  background: var(--dashboard-border-faint) !important;
-  color: var(--dashboard-text-dim) !important;
+  background: #111118 !important;
+  color: #F5F5F7 !important;
 }
 
 .dashboard-send-btn.active {
   background: #111118 !important;
-  color: var(--dashboard-knob) !important;
+  color: #FFFFFF !important;
   box-shadow: none;
 }
 
@@ -1913,7 +1914,7 @@ body:has(.dashboard-page-light) .agent-builder-dialog-actions .MuiButton-root:no
 .dashboard-page-light .log-entry-time-system,
 .dashboard-page-light .log-entry-time-user,
 .dashboard-page-light .dashboard-agent-channels-count {
-  color: #7B7B90;
+  color: var(--dashboard-text-tertiary);
 }
 
 .dashboard-page-light .dashboard-fs-alert-card,
@@ -2315,19 +2316,19 @@ body:has(.dashboard-page-light) .agent-builder-dialog-actions .MuiButton-root:no
   line-height: 1.4;
   font-family: inherit;
   font-size: 0.72rem;
-  font-weight: 500;
-  color: #7B7B90;
+  font-weight: 400;
+  color: var(--dashboard-text-tertiary);
   background: transparent;
   letter-spacing: 0;
 }
 
 .task-agent-chip,
 .task-agent-chip .MuiChip-label {
-  color: #7B7B90 !important;
+  color: var(--dashboard-text-tertiary) !important;
   font-family: inherit !important;
   font-size: 0.72rem !important;
   text-transform: capitalize !important;
-  font-weight: 500 !important;
+  font-weight: 400 !important;
   background: transparent !important;
   border: none !important;
   border-radius: 0 !important;
@@ -2378,8 +2379,8 @@ body:has(.dashboard-page-light) .agent-builder-dialog-actions .MuiButton-root:no
 
 .task-time {
   font-size: 0.65rem;
-  color: #6B6B80;
-  font-family: 'JetBrains Mono', monospace;
+  color: var(--dashboard-text-tertiary);
+  font-family: inherit !important;
   font-weight: 400;
   text-align: right;
   white-space: nowrap;
@@ -2683,9 +2684,9 @@ body:has(.dashboard-page-light) .agent-builder-dialog-actions .MuiButton-root:no
 }
 
 .dashboard-send-btn {
-  background: transparent !important;
-  color: #C8C8D0 !important;
-  border: 1px solid #E8E8ED !important;
+  background: #111118 !important;
+  color: #FFFFFF !important;
+  border: 1px solid #111118 !important;
   border-radius: 8px !important;
   padding: 7px 16px !important;
   font-size: 0.76rem !important;
