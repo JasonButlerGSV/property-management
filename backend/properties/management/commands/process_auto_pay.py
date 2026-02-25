@@ -10,7 +10,7 @@ from django.utils import timezone
 
 from properties.emails import send_payment_confirmation
 from properties.models import AutoPayEnrollment, Lease, Notification, Payment, Tenant, UserProfile
-from properties.payment_views import _create_payment_transaction
+from properties.payment_posting import post_payment
 
 
 logger = logging.getLogger(__name__)
@@ -330,7 +330,7 @@ class Command(BaseCommand):
                         stripe_payment_intent_id=payment_intent.id,
                         notes=f"Auto-Pay ({brand} ****{suffix})",
                     )
-                    _create_payment_transaction(payment, lease.organization.owner if lease.organization else None)
+                    post_payment(payment, skip_if_posted=True)
                 succeeded += 1
             except Exception as exc:
                 failed += 1

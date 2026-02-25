@@ -10,14 +10,22 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 
 from .mixins import OrganizationQuerySetMixin, resolve_request_organization
-from .models import Lease, SecurityDepositLedger
-from .permissions import CanAccessAccounting
+from .accounting_periods import PeriodLockedError
+from .models import Lease, SecurityDepositDisposition, SecurityDepositLedger
+from .permissions import CanAccessAccounting, IsManagerOrAbove
 from .serializers import (
+    SecurityDepositDispositionLineSerializer,
+    SecurityDepositDispositionSerializer,
     SecurityDepositLedgerSerializer,
     SecurityDepositReceiveSerializer,
     SecurityDepositReturnSerializer,
 )
-from .security_deposits import receive_security_deposit, return_security_deposit
+from .security_deposits import (
+    check_overdue_dispositions,
+    finalize_disposition,
+    receive_security_deposit,
+    return_security_deposit,
+)
 from .views import EnterpriseAccountingRequiredMixin, JournalEntrySerializer, _parse_date_value
 
 
@@ -204,3 +212,75 @@ class SecurityDepositLedgerViewSet(
             },
             status=status.HTTP_200_OK,
         )
+
+
+class SecurityDepositDispositionViewSet(
+    EnterpriseAccountingRequiredMixin,
+    OrganizationQuerySetMixin,
+    viewsets.ReadOnlyModelViewSet,
+):
+    queryset = (
+        SecurityDepositDisposition.objects.select_related(
+            "lease",
+            "lease__tenant",
+            "lease__unit",
+            "lease__unit__property",
+            "organization",
+            "journal_entry",
+        )
+        .prefetch_related("lines")
+        .all()
+    )
+    serializer_class = SecurityDepositDispositionSerializer
+    permission_classes = [CanAccessAccounting, IsManagerOrAbove]
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        organization = resolve_request_organization(self.request)
+        if not organization:
+            return queryset.none()
+        return queryset.filter(organization=organization)
+
+    @action(detail=False, methods=["get"], url_path="overdue")
+    def overdue(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response({"detail": "No organization assigned."}, status=status.HTTP_404_NOT_FOUND)
+
+        dispositions = check_overdue_dispositions(organization)
+        serializer = self.get_serializer(dispositions, many=True)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=["post"], url_path="add-deduction")
+    def add_deduction(self, request, pk=None):
+        disposition = self.get_object()
+        if disposition.status not in {SecurityDepositDisposition.STATUS_DRAFT, SecurityDepositDisposition.STATUS_PENDING_APPROVAL}:
+            return Response(
+                {"detail": "Cannot add deductions unless disposition is in draft or pending approval."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        serializer = SecurityDepositDispositionLineSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save(disposition=disposition)
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"], url_path="finalize")
+    def finalize(self, request, pk=None):
+        disposition = self.get_object()
+        posting_date_raw = request.data.get("posting_date")
+        posting_date = _parse_date_value(posting_date_raw) if posting_date_raw else None
+        if posting_date_raw is not None and posting_date is None:
+            return Response({"detail": "Invalid posting_date. Use YYYY-MM-DD."}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            updated_disposition = finalize_disposition(disposition, posting_date=posting_date)
+        except PeriodLockedError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except DjangoValidationError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        serializer = self.get_serializer(updated_disposition)
+        return Response(serializer.data, status=status.HTTP_200_OK)

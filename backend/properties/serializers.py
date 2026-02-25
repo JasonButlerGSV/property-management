@@ -44,10 +44,12 @@ from .models import (
     JournalEntryTemplate,
     BankReconciliation,
     ReconciliationMatch,
-    AccountingPeriod,
-    RecurringTransaction,
-    SecurityDepositLedger,
-    BlogPost,
+     AccountingPeriod,
+     RecurringTransaction,
+     SecurityDepositLedger,
+    SecurityDepositDisposition,
+    SecurityDepositDispositionLine,
+     BlogPost,
     Lead,
     LeadActivity,
     WorkOrder,
@@ -72,6 +74,9 @@ from .models import (
     ListingSyndication,
     ListingPhoto,
     PropertyPhoto,
+    LeaseEscalationRule,
+    LeaseRentHistory,
+    OwnerDistribution,
 )
 from .mixins import resolve_request_organization
 from .utils import extract_template_placeholders
@@ -1575,6 +1580,38 @@ class SecurityDepositLedgerSerializer(serializers.ModelSerializer):
         read_only_fields = ["organization", "journal_entry", "balance", "created_at"]
 
 
+class SecurityDepositDispositionLineSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = SecurityDepositDispositionLine
+        fields = ["id", "category", "description", "amount"]
+
+    def validate_amount(self, value):
+        if value is None:
+            return value
+        if value <= Decimal("0.00"):
+            raise serializers.ValidationError("Amount must be greater than 0.")
+        return value
+
+
+class SecurityDepositDispositionSerializer(serializers.ModelSerializer):
+    lines = SecurityDepositDispositionLineSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = SecurityDepositDisposition
+        fields = "__all__"
+        read_only_fields = [
+            "organization",
+            "total_deposits_held",
+            "total_deductions",
+            "refund_amount",
+            "forfeit_amount",
+            "journal_entry",
+            "posting_date",
+            "created_at",
+            "updated_at",
+        ]
+
+
 class SecurityDepositReceiveSerializer(serializers.Serializer):
     lease_id = serializers.IntegerField()
     amount = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=Decimal("0.00"))
@@ -2521,6 +2558,52 @@ class OwnerStatementSerializer(serializers.ModelSerializer):
         read_only_fields = ["organization", "generated_at", "generated_by"]
 
 
+class OwnerDistributionSerializer(serializers.ModelSerializer):
+    property_name = serializers.CharField(source="property.name", read_only=True)
+    organization_name = serializers.CharField(source="organization.name", read_only=True)
+
+    class Meta:
+        model = OwnerDistribution
+        fields = [
+            "id",
+            "organization",
+            "organization_name",
+            "property",
+            "property_name",
+            "period_start",
+            "period_end",
+            "gross_income",
+            "total_expenses",
+            "management_fees",
+            "reserve_holdback",
+            "distributable_amount",
+            "distribution_amount",
+            "method",
+            "status",
+            "journal_entry",
+            "reference_number",
+            "paid_date",
+            "notes",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = [
+            "id",
+            "organization",
+            "organization_name",
+            "gross_income",
+            "total_expenses",
+            "management_fees",
+            "reserve_holdback",
+            "distributable_amount",
+            "created_at",
+            "updated_at",
+            "status",
+            "journal_entry",
+            "paid_date",
+        ]
+        extra_kwargs = {"distribution_amount": {"required": False}}
+
 class LeadActivitySerializer(serializers.ModelSerializer):
     created_by_name = serializers.SerializerMethodField(read_only=True)
 
@@ -3305,3 +3388,54 @@ class ServiceAgreementSerializer(serializers.ModelSerializer):
 
     def get_line_count(self, obj):
         return obj.lines.count() if hasattr(obj, "lines") else 0
+
+
+class LeaseEscalationRuleSerializer(serializers.ModelSerializer):
+    lease = serializers.PrimaryKeyRelatedField(
+        read_only=True,
+    )
+    effective_date = serializers.DateField()
+    frequency_months = serializers.IntegerField(min_value=1)
+    organization = serializers.PrimaryKeyRelatedField(read_only=True)
+
+    class Meta:
+        model = LeaseEscalationRule
+        fields = [
+            "id",
+            "lease",
+            "organization",
+            "escalation_type",
+            "value",
+            "effective_date",
+            "frequency_months",
+            "next_run_date",
+            "end_date",
+            "is_active",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = ["id", "created_at", "updated_at"]
+
+    def validate_value(self, value):
+        if value is None or value <= Decimal("0.00"):
+            raise serializers.ValidationError("value must be greater than 0.")
+        return Decimal(value).quantize(Decimal("0.01"))
+
+
+class LeaseRentHistorySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = LeaseRentHistory
+        fields = [
+            "id",
+            "lease",
+            "organization",
+            "previous_rent",
+            "new_rent",
+            "change_amount",
+            "change_reason",
+            "effective_date",
+            "escalation_rule",
+            "applied_by",
+            "applied_at",
+        ]
+        read_only_fields = fields

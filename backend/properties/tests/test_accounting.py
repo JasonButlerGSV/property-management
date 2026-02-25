@@ -13,8 +13,12 @@ Known implementation gap observed while validating against current code:
 
 from datetime import date, timedelta
 from decimal import Decimal
+import os
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 from django.contrib.auth.models import User
+from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.db.models import Sum
@@ -38,6 +42,8 @@ from properties.models import (
     Organization,
     ReconciliationMatch,
     OwnerStatement,
+    OwnerDistribution,
+    SecurityDepositDisposition,
     SecurityDepositLedger,
     Payment,
     Property,
@@ -46,9 +52,23 @@ from properties.models import (
     Transaction,
     Unit,
     UserProfile,
+    LeaseEscalationRule,
+    LeaseRentHistory,
     Vendor,
 )
+from properties.lease_escalations import (
+    apply_escalation,
+    preview_escalation_schedule,
+)
+from properties.accounting_periods import close_period, ensure_period_open
 from properties.utils import seed_chart_of_accounts
+from properties.payment_posting import post_payment
+from properties.owner_distributions import (
+    cancel_distribution,
+    compute_distributable,
+    create_distribution,
+    post_distribution,
+)
 
 
 def _to_decimal(value):
@@ -212,6 +232,74 @@ class AccountingTestBase(TestCase):
 
     def get_payload_headers(self):
         return {"HTTP_AUTHORIZATION": self.client.defaults.get("HTTP_AUTHORIZATION")}
+
+    def create_lease_for_escalation(
+        self,
+        *,
+        monthly_rent=Decimal("1000.00"),
+        start_date=date(2026, 1, 1),
+        end_date=date(2027, 1, 1),
+        security_deposit=Decimal("1000.00"),
+    ):
+        tenant = Tenant.objects.create(
+            organization=self.organization,
+            first_name="Jane",
+            last_name="Renter",
+            email="tenant@example.test",
+            phone="555-0100",
+            stripe_customer_id="",
+            stripe_payment_method_id="",
+        )
+        unit = Unit.objects.create(
+            organization=self.organization,
+            property=self.property,
+            unit_number="A1",
+            bedrooms=1,
+            bathrooms=Decimal("1.00"),
+            square_feet=750,
+            rent_amount=monthly_rent,
+            is_available=True,
+            is_listed=False,
+            listing_title="",
+            listing_description="",
+            listing_photos=[],
+            listing_amenities=[],
+            listing_available_date=start_date,
+            listing_lease_term="12 months",
+            listing_deposit=security_deposit,
+            listing_slug="",
+            listing_contact_email="owner@example.test",
+            listing_contact_phone="555-0200",
+            pet_policy="",
+            amenities=[],
+            available_date=start_date,
+            virtual_tour_url="",
+        )
+        return Lease.objects.create(
+            organization=self.organization,
+            unit=unit,
+            tenant=tenant,
+            start_date=start_date,
+            end_date=end_date,
+            monthly_rent=monthly_rent,
+            security_deposit=security_deposit,
+        )
+
+    def create_escalation_rule(self, lease, **kwargs):
+        rule_kwargs = dict(
+            escalation_type=kwargs.pop(
+                "escalation_type", LeaseEscalationRule.ESCALATION_TYPE_FIXED_AMOUNT
+            ),
+            value=kwargs.pop("value", Decimal("25.00")),
+            effective_date=kwargs.pop("effective_date", date(2026, 1, 1)),
+            frequency_months=kwargs.pop("frequency_months", 12),
+            **kwargs,
+        )
+        return LeaseEscalationRule.objects.create(
+            lease=lease,
+            organization=self.organization,
+            **rule_kwargs,
+        )
 
 
 class TestRecordIncome(AccountingTestBase):
@@ -748,6 +836,167 @@ class TestAccountingPeriodLocking(AccountingTestBase):
         self.assertEqual(entry.status, JournalEntry.STATUS_POSTED)
         self.assertIsNotNone(entry.posted_at)
 
+    def test_ensure_period_open_blocks_locked_period(self):
+        self.create_accounting_period(date(2026, 2, 1), date(2026, 2, 28))
+        AccountingPeriod.objects.update_or_create(
+            organization=self.organization,
+            period_start=date(2026, 2, 1),
+            period_end=date(2026, 2, 28),
+            defaults={"is_locked": True},
+        )
+        with self.assertRaises(ValidationError):
+            ensure_period_open(self.organization, date(2026, 2, 15))
+
+    def test_ensure_period_open_allows_unlocked_period(self):
+        AccountingPeriod.objects.create(
+            organization=self.organization,
+            period_start=date(2026, 2, 1),
+            period_end=date(2026, 2, 28),
+            is_locked=False,
+        )
+        self.assertIsNone(ensure_period_open(self.organization, date(2026, 2, 15)))
+
+    def test_close_period_stores_snapshot(self):
+        period = AccountingPeriod.objects.create(
+            organization=self.organization,
+            period_start=date(2026, 2, 1),
+            period_end=date(2026, 2, 28),
+        )
+        self.create_reconciliation_journal_entry(
+            entry_date=date(2026, 2, 14),
+            amount=Decimal("175.00"),
+        )
+        result = close_period(self.organization, period, requested_by=self.user)
+        period.refresh_from_db()
+        self.assertTrue(period.is_locked)
+        self.assertIsNotNone(period.close_snapshot)
+        self.assertEqual(period.close_snapshot["is_balanced"], True)
+        self.assertEqual(period.close_snapshot["total_debits"], "175.00")
+        self.assertEqual(period.close_snapshot["total_credits"], "175.00")
+        self.assertEqual(period.close_snapshot["delta"], "0.00")
+        self.assertEqual(result["snapshot"]["period_id"], period.id)
+        self.assertEqual(result["warning"], False)
+
+    def test_close_period_warns_on_imbalance(self):
+        period = AccountingPeriod.objects.create(
+            organization=self.organization,
+            period_start=date(2026, 2, 1),
+            period_end=date(2026, 2, 28),
+        )
+        self.create_reconciliation_journal_entry(
+            entry_date=date(2026, 2, 15),
+            amount=Decimal("100.00"),
+            debit_account_code="1020",
+            credit_account_code="4100",
+            memo="Balanced 100",
+        )
+        journal_entry = JournalEntry.objects.create(
+            organization=self.organization,
+            entry_date=date(2026, 2, 16),
+            memo="Unbalanced",
+            status=JournalEntry.STATUS_DRAFT,
+            source_type="manual",
+        )
+        JournalEntryLine.objects.create(
+            journal_entry=journal_entry,
+            organization=self.organization,
+            account=self.get_account("1020"),
+            debit_amount=Decimal("60.00"),
+            credit_amount=Decimal("0.00"),
+        )
+        result = close_period(self.organization, period, requested_by=self.user)
+        period.refresh_from_db()
+        self.assertTrue(period.is_locked)
+        self.assertTrue(result["warning"])
+        self.assertEqual(result["snapshot"]["delta"], "60.00")
+
+    def test_locked_period_blocks_manual_je(self):
+        _ = AccountingPeriod.objects.create(
+            organization=self.organization,
+            period_start=date(2026, 2, 1),
+            period_end=date(2026, 2, 28),
+            is_locked=True,
+        )
+        response = self.client.post(
+            "/api/accounting/journal-entries/",
+            {
+                "organization": self.organization.id,
+                "entry_date": "2026-02-14",
+                "memo": "Blocked JE",
+                "status": JournalEntry.STATUS_POSTED,
+                "source_type": "manual",
+                "lines": [
+                    {
+                        "account": self.get_account("1020").id,
+                        "debit_amount": "50.00",
+                        "credit_amount": "0.00",
+                    },
+                    {
+                        "account": self.get_account("4100").id,
+                        "debit_amount": "0.00",
+                        "credit_amount": "50.00",
+                    },
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_locked_period_blocks_je_delete(self):
+        draft = self.client.post(
+            "/api/accounting/journal-entries/",
+            {
+                "organization": self.organization.id,
+                "entry_date": "2026-02-20",
+                "memo": "JE delete lock",
+                "status": JournalEntry.STATUS_DRAFT,
+                "source_type": "manual",
+                "lines": [
+                    {
+                        "account": self.get_account("1020").id,
+                        "debit_amount": "70.00",
+                        "credit_amount": "0.00",
+                    },
+                    {
+                        "account": self.get_account("4100").id,
+                        "debit_amount": "0.00",
+                        "credit_amount": "70.00",
+                    },
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(draft.status_code, status.HTTP_201_CREATED)
+        period = AccountingPeriod.objects.create(
+            organization=self.organization,
+            period_start=date(2026, 2, 1),
+            period_end=date(2026, 2, 28),
+            is_locked=True,
+        )
+        response = self.client.delete(f"/api/accounting/journal-entries/{draft.data['id']}/", format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertTrue(JournalEntry.objects.filter(id=draft.data["id"]).exists())
+
+    def test_unlock_requires_admin(self):
+        period = self._create_period()
+        non_admin_user = User.objects.create_user(
+            username="period_manager",
+            email="period.manager@acme.test",
+            password="SecurePass123!",
+        )
+        non_admin_profile, _ = UserProfile.objects.get_or_create(user=non_admin_user)
+        non_admin_profile.role = UserProfile.ROLE_MANAGER
+        non_admin_profile.organization = self.organization
+        non_admin_profile.is_org_admin = False
+        non_admin_profile.email_verified = True
+        non_admin_profile.save(update_fields=["role", "organization", "is_org_admin", "email_verified"])
+        self.authenticate("period_manager", "SecurePass123!")
+
+        lock_response = self.client.post(f"/api/accounting/periods/{period['id']}/lock/", format="json")
+        self.assertEqual(lock_response.status_code, status.HTTP_403_FORBIDDEN)
+        unlock_response = self.client.post(f"/api/accounting/periods/{period['id']}/unlock/", format="json")
+        self.assertEqual(unlock_response.status_code, status.HTTP_403_FORBIDDEN)
+
 
 class TestReports(AccountingTestBase):
     def test_trial_balance_zero_on_empty(self):
@@ -946,70 +1195,289 @@ class TestReports(AccountingTestBase):
         self.assertEqual(_to_decimal(response.data["variance"]["net_income_change"]), Decimal("40.00"))
         self.assertAlmostEqual(response.data["variance"]["net_income_change_pct"], 50.0)
 
-    def test_vendor_1099_summary_includes_journal_lines_and_legacy_transactions(self):
-        vendor_cash = Vendor.objects.create(organization=self.organization, name="Cash Vendor")
-        vendor_expense = Vendor.objects.create(organization=self.organization, name="Expense Vendor")
+    def test_vendor_1099_summary_enforces_bill_payment_gl_and_1099_eligibility(self):
+        vendor_eligible = Vendor.objects.create(
+            organization=self.organization,
+            name="Acme Contractor",
+            is_1099_eligible=True,
+            tax_id="12-3456789",
+            address="100 Main St",
+        )
+        vendor_eligible_exact = Vendor.objects.create(
+            organization=self.organization,
+            name="Exact Threshold LLC",
+            is_1099_eligible=True,
+            tax_id="98-7654321",
+            address="200 River Rd",
+        )
+        vendor_non_eligible = Vendor.objects.create(organization=self.organization, name="Ineligible Vendor", is_1099_eligible=False)
 
-        over_threshold_entry = JournalEntry.objects.create(
+        qualifying_entry = JournalEntry.objects.create(
             organization=self.organization,
             entry_date=date(2026, 2, 10),
-            memo="Over threshold payment",
+            memo="Qualifying bill payment",
             status=JournalEntry.STATUS_POSTED,
+            source_type="bill_payment",
         )
         JournalEntryLine.objects.create(
-            journal_entry=over_threshold_entry,
+            journal_entry=qualifying_entry,
             organization=self.organization,
             account=self.get_account("5100"),
-            debit_amount=Decimal("550.00"),
+            debit_amount=Decimal("600.00"),
             credit_amount=Decimal("0.00"),
             description="Expense payment",
-            vendor="Cash Vendor",
+            vendor="acme contractor",
         )
 
-        cash_type_entry = JournalEntry.objects.create(
+        exact_threshold_entry = JournalEntry.objects.create(
             organization=self.organization,
             entry_date=date(2026, 3, 15),
-            memo="Cash payment",
+            memo="Exact threshold bill payment",
             status=JournalEntry.STATUS_POSTED,
+            source_type="bill_payment",
         )
         JournalEntryLine.objects.create(
-            journal_entry=cash_type_entry,
+            journal_entry=exact_threshold_entry,
+            organization=self.organization,
+            account=self.get_account("5100"),
+            debit_amount=Decimal("650.00"),
+            credit_amount=Decimal("0.00"),
+            description="Expense payment",
+            vendor="exact threshold llc",
+        )
+
+        ignored_source_entry = JournalEntry.objects.create(
+            organization=self.organization,
+            entry_date=date(2026, 1, 20),
+            memo="Manual source should be ignored",
+            status=JournalEntry.STATUS_POSTED,
+            source_type="manual",
+        )
+        JournalEntryLine.objects.create(
+            journal_entry=ignored_source_entry,
             organization=self.organization,
             account=self.get_account("1020"),
-            debit_amount=Decimal("0.00"),
-            credit_amount=Decimal("250.00"),
+            debit_amount=Decimal("400.00"),
+            credit_amount=Decimal("0.00"),
             description="Cash payment",
-            vendor="Expense Vendor",
+            vendor="Acme Contractor",
+        )
+
+        ineligible_entry = JournalEntry.objects.create(
+            organization=self.organization,
+            entry_date=date(2026, 4, 22),
+            memo="Non-eligible vendor should be ignored",
+            status=JournalEntry.STATUS_POSTED,
+            source_type="bill_payment",
+        )
+        JournalEntryLine.objects.create(
+            journal_entry=ineligible_entry,
+            organization=self.organization,
+            account=self.get_account("5100"),
+            debit_amount=Decimal("1000.00"),
+            credit_amount=Decimal("0.00"),
+            description="Expense payment",
+            vendor="Ineligible Vendor",
         )
 
         Transaction.objects.create(
             organization=self.organization,
             transaction_type=Transaction.TYPE_EXPENSE,
             category=self.get_account("5100"),
-            amount=Decimal("100.00"),
+            amount=Decimal("1000.00"),
             date=date(2026, 2, 20),
             description="Legacy payment",
-            vendor="Cash Vendor",
+            vendor="Acme Contractor",
         )
 
         response = self.client.get("/api/accounting/reports/1099-summary/", {"tax_year": "2026"}, format="json")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
 
         vendors = {row["vendor_name"]: row for row in response.data["vendors"]}
-        self.assertIn("Cash Vendor", vendors)
-        self.assertIn("Expense Vendor", vendors)
-        self.assertEqual(vendors["Cash Vendor"]["vendor_id"], vendor_cash.id)
-        self.assertEqual(vendors["Expense Vendor"]["vendor_id"], vendor_expense.id)
-        self.assertEqual(_to_decimal(vendors["Cash Vendor"]["total_paid"]), Decimal("650.00"))
-        self.assertTrue(vendors["Cash Vendor"]["requires_1099"])
-        self.assertEqual(vendors["Cash Vendor"]["payment_count"], 2)
-        self.assertEqual(_to_decimal(vendors["Expense Vendor"]["total_paid"]), Decimal("250.00"))
-        self.assertFalse(vendors["Expense Vendor"]["requires_1099"])
-        self.assertEqual(vendors["Expense Vendor"]["payment_count"], 1)
-        self.assertEqual(response.data["total_1099_vendors"], 1)
-        self.assertEqual(_to_decimal(response.data["total_1099_amount"]), Decimal("650.00"))
+        self.assertIn(vendor_eligible.name, vendors)
+        self.assertIn(vendor_eligible_exact.name, vendors)
+        self.assertNotIn(vendor_non_eligible.name, vendors)
+        self.assertEqual(vendors[vendor_eligible.name]["vendor_id"], vendor_eligible.id)
+        self.assertEqual(vendors[vendor_eligible.name]["vendor_name"], vendor_eligible.name)
+        self.assertEqual(vendors[vendor_eligible.name]["tax_id"], vendor_eligible.tax_id)
+        self.assertEqual(vendors[vendor_eligible.name]["vendor_address"], vendor_eligible.address)
+        self.assertTrue(vendors[vendor_eligible.name]["is_1099_eligible"])
+        self.assertEqual(_to_decimal(vendors[vendor_eligible.name]["total_paid"]), Decimal("600.00"))
+        self.assertEqual(vendors[vendor_eligible.name]["payment_count"], 1)
+        self.assertTrue(vendors[vendor_eligible.name]["requires_1099"])
+
+        self.assertEqual(vendors[vendor_eligible_exact.name]["vendor_id"], vendor_eligible_exact.id)
+        self.assertEqual(_to_decimal(vendors[vendor_eligible_exact.name]["total_paid"]), Decimal("650.00"))
+        self.assertTrue(vendors[vendor_eligible_exact.name]["requires_1099"])
+        self.assertEqual(vendors[vendor_eligible_exact.name]["payment_count"], 1)
+
+        self.assertEqual(response.data["total_1099_vendors"], 2)
+        self.assertEqual(_to_decimal(response.data["total_1099_amount"]), Decimal("1250.00"))
         self.assertEqual(response.data["tax_year"], 2026)
+        self.assertEqual(response.data["year"], 2026)
+        self.assertEqual(response.data["total_vendors_over_threshold"], 2)
         self.assertEqual(_to_decimal(response.data["threshold"]), Decimal("600.00"))
+
+    def test_tax_report_includes_income_expense_schedule_e_and_property_breakdown(self):
+        secondary_property = self.create_property("Southpoint Annex")
+
+        self.client.post(
+            "/api/accounting/record-income/",
+            {
+                "amount": "1000.00",
+                "revenue_account_id": self.get_account("4100").id,
+                "deposit_to_account_id": self.get_account("1020").id,
+                "date": "2026-02-14",
+                "property_id": self.property.id,
+            },
+            format="json",
+        )
+        self.client.post(
+            "/api/accounting/record-income/",
+            {
+                "amount": "500.00",
+                "revenue_account_id": self.get_account("4100").id,
+                "deposit_to_account_id": self.get_account("1020").id,
+                "date": "2026-03-18",
+                "property_id": secondary_property.id,
+            },
+            format="json",
+        )
+        self.client.post(
+            "/api/accounting/record-expense/",
+            {
+                "amount": "300.00",
+                "expense_account_id": self.get_account("5100").id,
+                "paid_from_account_id": self.get_account("1020").id,
+                "date": "2026-02-20",
+                "property_id": self.property.id,
+                "vendor": "Repair Vendor",
+            },
+            format="json",
+        )
+        self.client.post(
+            "/api/accounting/record-expense/",
+            {
+                "amount": "120.00",
+                "expense_account_id": self.get_account("5800").id,
+                "paid_from_account_id": self.get_account("1020").id,
+                "date": "2026-02-20",
+                "property_id": self.property.id,
+                "vendor": "Supply Vendor",
+            },
+            format="json",
+        )
+        self.client.post(
+            "/api/accounting/record-expense/",
+            {
+                "amount": "40.00",
+                "expense_account_id": self.get_account("5990").id,
+                "paid_from_account_id": self.get_account("1020").id,
+                "date": "2026-02-20",
+                "property_id": self.property.id,
+                "vendor": "Other Expense Vendor",
+            },
+            format="json",
+        )
+        self.client.post(
+            "/api/accounting/record-expense/",
+            {
+                "amount": "250.00",
+                "expense_account_id": self.get_account("5200").id,
+                "paid_from_account_id": self.get_account("1020").id,
+                "date": "2026-03-10",
+                "property_id": secondary_property.id,
+                "vendor": "Insurance Vendor",
+            },
+            format="json",
+        )
+        self.client.post(
+            "/api/accounting/record-expense/",
+            {
+                "amount": "75.00",
+                "expense_account_id": self.get_account("5400").id,
+                "paid_from_account_id": self.get_account("1020").id,
+                "date": "2026-03-10",
+                "property_id": secondary_property.id,
+                "vendor": "Utility Vendor",
+            },
+            format="json",
+        )
+        self.client.post(
+            "/api/accounting/record-expense/",
+            {
+                "amount": "25.00",
+                "expense_account_id": self.get_account("5500").id,
+                "paid_from_account_id": self.get_account("1020").id,
+                "date": "2026-03-10",
+                "property_id": secondary_property.id,
+                "vendor": "Management Vendor",
+            },
+            format="json",
+        )
+
+        response = self.client.get(
+            "/api/accounting/tax-report/",
+            {"year": "2026"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        self.assertEqual(response.data["year"], 2026)
+        self.assertEqual(_to_decimal(response.data["total_income"]), Decimal("1500.00"))
+        self.assertEqual(_to_decimal(response.data["total_expenses"]), Decimal("810.00"))
+        self.assertEqual(_to_decimal(response.data["net_income"]), Decimal("690.00"))
+
+        line_items = response.data["line_items"]
+        self.assertTrue(any(item["account_type"] in (AccountingCategory.TYPE_INCOME, AccountingCategory.ACCOUNT_TYPE_REVENUE) for item in line_items))
+        self.assertTrue(any(item["account_type"] == AccountingCategory.ACCOUNT_TYPE_EXPENSE for item in line_items))
+
+        primary_property = next(item for item in response.data["properties"] if item["property_id"] == self.property.id)
+        secondary_property_payload = next(
+            item for item in response.data["properties"] if item["property_id"] == secondary_property.id
+        )
+
+        def _sum_lines_by_property(property_id, account_type):
+            return sum(
+                _to_decimal(row["amount"])
+                for row in line_items
+                if row["property_id"] == property_id and row["account_type"] == account_type
+            )
+
+        self.assertEqual(_to_decimal(primary_property["total_income"]), _sum_lines_by_property(self.property.id, AccountingCategory.TYPE_INCOME))
+        self.assertEqual(_to_decimal(primary_property["total_income"]), Decimal("1000.00"))
+        self.assertEqual(_to_decimal(primary_property["total_expenses"]), _sum_lines_by_property(self.property.id, AccountingCategory.ACCOUNT_TYPE_EXPENSE))
+        self.assertEqual(_to_decimal(primary_property["total_expenses"]), Decimal("460.00"))
+        self.assertEqual(_to_decimal(primary_property["net_income"]), Decimal("540.00"))
+        self.assertEqual(_to_decimal(primary_property["schedule_e_lines"]["line_3_rents_received"]), Decimal("1000.00"))
+        self.assertEqual(_to_decimal(primary_property["schedule_e_lines"]["line_14_repairs"]), Decimal("300.00"))
+        self.assertEqual(_to_decimal(primary_property["schedule_e_lines"]["line_19_other"]), Decimal("160.00"))
+
+        self.assertEqual(_to_decimal(secondary_property_payload["total_income"]), _sum_lines_by_property(secondary_property.id, AccountingCategory.TYPE_INCOME))
+        self.assertEqual(_to_decimal(secondary_property_payload["total_income"]), Decimal("500.00"))
+        self.assertEqual(_to_decimal(secondary_property_payload["total_expenses"]), _sum_lines_by_property(secondary_property.id, AccountingCategory.ACCOUNT_TYPE_EXPENSE))
+        self.assertEqual(_to_decimal(secondary_property_payload["total_expenses"]), Decimal("350.00"))
+        self.assertEqual(_to_decimal(secondary_property_payload["net_income"]), Decimal("150.00"))
+        self.assertEqual(_to_decimal(secondary_property_payload["schedule_e_lines"]["line_9_insurance"]), Decimal("250.00"))
+        self.assertEqual(_to_decimal(secondary_property_payload["schedule_e_lines"]["line_17_utilities"]), Decimal("75.00"))
+        self.assertEqual(_to_decimal(secondary_property_payload["schedule_e_lines"]["line_11_management_fees"]), Decimal("25.00"))
+
+        schedule_e = response.data["schedule_e"]
+        self.assertEqual(_to_decimal(schedule_e["line_3_rents_received"]), Decimal("1500.00"))
+        self.assertEqual(_to_decimal(schedule_e["line_14_repairs"]), Decimal("300.00"))
+        self.assertEqual(_to_decimal(schedule_e["line_19_other"]), Decimal("160.00"))
+        self.assertEqual(_to_decimal(schedule_e["line_9_insurance"]), Decimal("250.00"))
+        self.assertEqual(_to_decimal(schedule_e["line_17_utilities"]), Decimal("75.00"))
+        self.assertEqual(_to_decimal(schedule_e["line_11_management_fees"]), Decimal("25.00"))
+
+        expense_categories = {row["category"]: _to_decimal(row["total"]) for row in response.data["expenses_by_category"]}
+        self.assertEqual(expense_categories["Repairs & Maintenance"], Decimal("300.00"))
+        self.assertEqual(expense_categories["Supplies"], Decimal("120.00"))
+        self.assertEqual(expense_categories["Other Expenses"], Decimal("40.00"))
+        self.assertEqual(expense_categories["Insurance"], Decimal("250.00"))
+        self.assertEqual(expense_categories["Utilities"], Decimal("75.00"))
+        self.assertEqual(expense_categories["Management Fees"], Decimal("25.00"))
+
 
     def test_trial_balance_as_of_excludes_future_entries(self):
         self.client.post(
@@ -1392,6 +1860,277 @@ class TestGenerateRentCharges(AccountingTestBase):
         self.assertEqual(_to_decimal(updated_row["outstanding_balance"]), Decimal("0.00"))
 
 
+class TestPaymentPosting(AccountingTestBase):
+    def create_active_lease(self, unit_number="P1", monthly_rent=Decimal("1200.00")):
+        tenant = Tenant.objects.create(
+            organization=self.organization,
+            first_name="Payment",
+            last_name=f"Tenant{unit_number}",
+            email=f"payment.{unit_number.lower()}@acme.test",
+            phone="555-5600",
+        )
+        unit = Unit.objects.create(
+            property=self.property,
+            organization=self.organization,
+            unit_number=unit_number,
+            bedrooms=2,
+            bathrooms=Decimal("1.0"),
+            square_feet=900,
+            rent_amount=monthly_rent,
+            is_available=False,
+        )
+        return Lease.objects.create(
+            unit=unit,
+            tenant=tenant,
+            organization=self.organization,
+            start_date=date(2025, 1, 1),
+            end_date=date(2026, 12, 31),
+            monthly_rent=monthly_rent,
+            security_deposit=monthly_rent,
+            is_active=True,
+        )
+
+    def create_payment(self, lease, amount=Decimal("500.00"), status=Payment.STATUS_COMPLETED, payment_intent_id=None):
+        return Payment.objects.create(
+            lease=lease,
+            organization=self.organization,
+            amount=amount,
+            payment_date=date(2026, 2, 14),
+            payment_method=Payment.PAYMENT_METHOD_CASH,
+            status=status,
+            stripe_payment_intent_id=payment_intent_id,
+        )
+
+    def post_webhook(self, event_payload):
+        fake_stripe = SimpleNamespace()
+        fake_stripe.api_key = ""
+        fake_stripe.Webhook = SimpleNamespace(
+            construct_event=Mock(return_value=event_payload),
+        )
+        fake_stripe.error = SimpleNamespace(
+            SignatureVerificationError=Exception,
+        )
+        with patch.dict("sys.modules", {"stripe": fake_stripe}), patch.dict(os.environ, {"STRIPE_WEBHOOK_SECRET": "test_secret"}):
+            return self.client.post(
+                "/api/billing/webhook/",
+                event_payload,
+                format="json",
+                HTTP_STRIPE_SIGNATURE="test_signature",
+            )
+
+    def test_post_payment_creates_correct_je_lines(self):
+        lease = self.create_active_lease(unit_number="P10", monthly_rent=Decimal("1100.00"))
+        payment = self.create_payment(lease=lease, amount=Decimal("250.00"), status=Payment.STATUS_COMPLETED)
+
+        post_payment(payment)
+
+        journal = JournalEntry.objects.get(source_type="payment", source_id=payment.id)
+        lines = journal.lines.order_by("id")
+        self.assertEqual(lines.count(), 2)
+        self.assertSetEqual(
+            {line.account.account_code for line in lines},
+            {"1020", "1100"},
+        )
+        debit = next(line for line in lines if _to_decimal(line.debit_amount) > 0)
+        credit = next(line for line in lines if _to_decimal(line.credit_amount) > 0)
+        self.assertEqual(debit.account.account_code, "1020")
+        self.assertEqual(_to_decimal(debit.debit_amount), Decimal("250.00"))
+        self.assertEqual(credit.account.account_code, "1100")
+        self.assertEqual(_to_decimal(credit.credit_amount), Decimal("250.00"))
+        self.assertFalse(lines.filter(account__account_code="4100").exists())
+
+    def test_post_payment_idempotent(self):
+        lease = self.create_active_lease(unit_number="P11", monthly_rent=Decimal("1100.00"))
+        payment = self.create_payment(lease=lease)
+
+        post_payment(payment)
+        post_payment(payment)
+
+        self.assertEqual(
+            JournalEntry.objects.filter(source_type="payment", source_id=payment.id).count(),
+            1,
+        )
+        self.assertEqual(
+            RentLedgerEntry.objects.filter(payment=payment, entry_type=RentLedgerEntry.TYPE_PAYMENT).count(),
+            1,
+        )
+
+    def test_post_payment_creates_rent_ledger_entry(self):
+        lease = self.create_active_lease(unit_number="P12", monthly_rent=Decimal("1300.00"))
+        payment = self.create_payment(lease=lease, amount=Decimal("900.00"))
+
+        post_payment(payment)
+
+        lease_entry = RentLedgerEntry.objects.get(payment=payment, entry_type=RentLedgerEntry.TYPE_PAYMENT)
+        self.assertEqual(_to_decimal(lease_entry.amount), Decimal("-900.00"))
+        self.assertEqual(_to_decimal(lease_entry.balance), Decimal("-900.00"))
+
+    def test_signal_fires_on_status_transition_to_completed(self):
+        lease = self.create_active_lease(unit_number="P13", monthly_rent=Decimal("1450.00"))
+        payment = self.create_payment(
+            lease=lease,
+            amount=Decimal("1450.00"),
+            status=Payment.STATUS_PENDING,
+        )
+
+        self.assertEqual(
+            JournalEntry.objects.filter(source_type="payment", source_id=payment.id).count(),
+            0,
+        )
+
+        payment.status = Payment.STATUS_COMPLETED
+        payment.save(update_fields=["status"])
+
+        self.assertEqual(
+            JournalEntry.objects.filter(source_type="payment", source_id=payment.id).count(),
+            1,
+        )
+        lease_entry = RentLedgerEntry.objects.get(payment=payment, entry_type=RentLedgerEntry.TYPE_PAYMENT)
+        self.assertEqual(_to_decimal(lease_entry.amount), Decimal("-1450.00"))
+
+    def test_signal_noop_on_already_posted(self):
+        lease = self.create_active_lease(unit_number="P14", monthly_rent=Decimal("1600.00"))
+        payment = self.create_payment(
+            lease=lease,
+            amount=Decimal("1600.00"),
+            status=Payment.STATUS_COMPLETED,
+        )
+
+        payment.save(update_fields=["notes"])
+
+        self.assertEqual(
+            JournalEntry.objects.filter(source_type="payment", source_id=payment.id).count(),
+            1,
+        )
+
+    def test_webhook_payment_intent_succeeded(self):
+        lease = self.create_active_lease(unit_number="P15", monthly_rent=Decimal("1700.00"))
+        payment = self.create_payment(
+            lease=lease,
+            amount=Decimal("1700.00"),
+            status=Payment.STATUS_PENDING,
+            payment_intent_id="pi_123_succeeded",
+        )
+
+        response = self.post_webhook(
+            {
+                "id": "evt_123",
+                "type": "payment_intent.succeeded",
+                "data": {"object": {"id": payment.stripe_payment_intent_id}},
+            },
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+
+        payment.refresh_from_db()
+        self.assertEqual(payment.status, Payment.STATUS_COMPLETED)
+        journal = JournalEntry.objects.get(source_type="payment", source_id=payment.id)
+        lines = journal.lines.order_by("id")
+        self.assertSetEqual(
+            {line.account.account_code for line in lines},
+            {"1020", "1100"},
+        )
+        self.assertEqual(_to_decimal(lines.get(account__account_code="1020").debit_amount), Decimal("1700.00"))
+
+    def test_webhook_payment_intent_succeeded_idempotent(self):
+        lease = self.create_active_lease(unit_number="P16", monthly_rent=Decimal("1800.00"))
+        payment = self.create_payment(
+            lease=lease,
+            amount=Decimal("1800.00"),
+            status=Payment.STATUS_COMPLETED,
+            payment_intent_id="pi_123_duplicate",
+        )
+
+        response = self.post_webhook(
+            {
+                "id": "evt_124",
+                "type": "payment_intent.succeeded",
+                "data": {"object": {"id": payment.stripe_payment_intent_id}},
+            },
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+        self.assertEqual(
+            JournalEntry.objects.filter(source_type="payment", source_id=payment.id).count(),
+            1,
+        )
+
+    def test_webhook_payment_intent_failed(self):
+        lease = self.create_active_lease(unit_number="P17", monthly_rent=Decimal("1900.00"))
+        payment = self.create_payment(
+            lease=lease,
+            amount=Decimal("1900.00"),
+            status=Payment.STATUS_PENDING,
+            payment_intent_id="pi_123_failed",
+        )
+
+        response = self.post_webhook(
+            {
+                "id": "evt_125",
+                "type": "payment_intent.payment_failed",
+                "data": {"object": {"id": payment.stripe_payment_intent_id}},
+            },
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+        payment.refresh_from_db()
+        self.assertEqual(payment.status, Payment.STATUS_FAILED)
+        self.assertEqual(
+            JournalEntry.objects.filter(source_type="payment", source_id=payment.id).count(),
+            0,
+        )
+        self.assertEqual(
+            RentLedgerEntry.objects.filter(payment=payment, entry_type=RentLedgerEntry.TYPE_PAYMENT).count(),
+            0,
+        )
+
+    def test_webhook_missing_payment_acknowledged(self):
+        response = self.post_webhook(
+            {
+                "id": "evt_126",
+                "type": "payment_intent.succeeded",
+                "data": {"object": {"id": "pi_unknown"}},
+            },
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+        self.assertEqual(JournalEntry.objects.filter(source_type="payment").count(), 0)
+
+    def test_manual_payment_uses_unified_posting(self):
+        lease = self.create_active_lease(unit_number="P18", monthly_rent=Decimal("2100.00"))
+        response = self.client.post(
+            "/api/payments/",
+            {
+                "lease": lease.id,
+                "amount": "1200.00",
+                "payment_date": "2026-02-14",
+                "payment_method": Payment.PAYMENT_METHOD_CASH,
+                "status": Payment.STATUS_COMPLETED,
+                "organization": self.organization.id,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
+        payment_id = response.data["id"]
+        journal = JournalEntry.objects.get(source_type="payment", source_id=payment_id)
+        lines = journal.lines.order_by("id")
+        self.assertSetEqual(
+            {line.account.account_code for line in lines},
+            {"1020", "1100"},
+        )
+        self.assertFalse(lines.filter(account__account_code="4100").exists())
+
+    def test_locked_period_blocks_payment_posting(self):
+        lease = self.create_active_lease(unit_number="P99", monthly_rent=Decimal("1200.00"))
+        payment = self.create_payment(lease=lease, amount=Decimal("500.00"))
+        AccountingPeriod.objects.create(
+            organization=self.organization,
+            period_start=date(2026, 2, 1),
+            period_end=date(2026, 2, 28),
+            is_locked=True,
+        )
+
+        with self.assertRaises(ValidationError):
+            post_payment(payment)
+
+
 class TestManagementFees(AccountingTestBase):
     def create_active_lease(self, unit_number="M1", property_obj=None, monthly_rent=Decimal("1500.00")):
         tenant = Tenant.objects.create(
@@ -1769,7 +2508,7 @@ class TestSecurityDepositAccounting(AccountingTestBase):
             "/api/accounting/security-deposits/return/",
             {
                 "lease_id": lease.id,
-                "return_amount": "700.00",
+                "return_amount": "800.00",
                 "rent_deduction": "300.00",
                 "damage_deduction": "200.00",
                 "source_id": 5101,
@@ -1793,8 +2532,8 @@ class TestSecurityDepositAccounting(AccountingTestBase):
                 self.get_account("4900").id,
             },
         )
-        self.assertEqual(sum(_to_decimal(line["debit_amount"]) for line in lines), Decimal("1200.00"))
-        self.assertEqual(sum(_to_decimal(line["credit_amount"]) for line in lines), Decimal("1200.00"))
+        self.assertEqual(sum(_to_decimal(line["debit_amount"]) for line in lines), Decimal("1300.00"))
+        self.assertEqual(sum(_to_decimal(line["credit_amount"]) for line in lines), Decimal("1300.00"))
 
         ledger_entries = response.data["ledger_entries"]
         self.assertEqual(len(ledger_entries), 3)
@@ -1990,6 +2729,942 @@ class TestSecurityDepositAccounting(AccountingTestBase):
         summary_rows = {row["lease_id"]: row for row in summary.data["rows"]}
         self.assertEqual(_to_decimal(summary_rows[lease_one.id]["balance"]), Decimal("1000.00"))
         self.assertEqual(_to_decimal(summary_rows[lease_two.id]["balance"]), Decimal("300.00"))
+
+    def test_prepare_disposition_calculates_deposits_held(self):
+        lease = self.create_security_deposit_lease("S108", monthly_rent=Decimal("900.00"))
+        receive = self.client.post(
+            "/api/accounting/security-deposits/receive/",
+            {
+                "lease_id": lease.id,
+                "amount": "900.00",
+                "source_id": 6101,
+                "entry_date": "2026-04-01",
+            },
+            format="json",
+        )
+        self.assertEqual(receive.status_code, status.HTTP_201_CREATED, receive.content)
+
+        response = self.client.post(
+            f"/api/leases/{lease.id}/move-out/",
+            {"move_out_date": "2026-04-05", "deadline_days": 20},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
+        disposition = SecurityDepositDisposition.objects.get(id=response.data["id"])
+        self.assertEqual(disposition.total_deposits_held, Decimal("900.00"))
+        self.assertEqual(disposition.move_out_date, date(2026, 4, 5))
+        self.assertEqual(disposition.disposition_due_date, date(2026, 4, 25))
+
+    def test_prepare_disposition_idempotent(self):
+        lease = self.create_security_deposit_lease("S109", monthly_rent=Decimal("950.00"))
+        receive = self.client.post(
+            "/api/accounting/security-deposits/receive/",
+            {
+                "lease_id": lease.id,
+                "amount": "950.00",
+                "source_id": 6102,
+                "entry_date": "2026-04-02",
+            },
+            format="json",
+        )
+        self.assertEqual(receive.status_code, status.HTTP_201_CREATED, receive.content)
+
+        response_one = self.client.post(
+            f"/api/leases/{lease.id}/move-out/",
+            {"move_out_date": "2026-04-10", "deadline_days": 20},
+            format="json",
+        )
+        self.assertEqual(response_one.status_code, status.HTTP_201_CREATED, response_one.content)
+        response_two = self.client.post(
+            f"/api/leases/{lease.id}/move-out/",
+            {"move_out_date": "2026-04-10", "deadline_days": 20},
+            format="json",
+        )
+        self.assertEqual(response_two.status_code, status.HTTP_200_OK, response_two.content)
+        self.assertEqual(response_one.data["id"], response_two.data["id"])
+
+    def test_add_deduction_lines(self):
+        lease = self.create_security_deposit_lease("S110", monthly_rent=Decimal("1000.00"))
+        receive = self.client.post(
+            "/api/accounting/security-deposits/receive/",
+            {
+                "lease_id": lease.id,
+                "amount": "1000.00",
+                "source_id": 6103,
+                "entry_date": "2026-04-03",
+            },
+            format="json",
+        )
+        self.assertEqual(receive.status_code, status.HTTP_201_CREATED, receive.content)
+
+        response = self.client.post(
+            f"/api/leases/{lease.id}/move-out/",
+            {"move_out_date": "2026-04-12", "deadline_days": 15},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
+        disposition_id = response.data["id"]
+
+        line = self.client.post(
+            f"/api/dispositions/{disposition_id}/add-deduction/",
+            {
+                "category": "unpaid_rent",
+                "description": "Rent shortfall",
+                "amount": "300.00",
+            },
+            format="json",
+        )
+        self.assertEqual(line.status_code, status.HTTP_201_CREATED, line.content)
+        self.assertEqual(line.data["amount"], "300.00")
+
+    def test_finalize_posts_refund_gl(self):
+        lease = self.create_security_deposit_lease("S111", monthly_rent=Decimal("1200.00"))
+        receive = self.client.post(
+            "/api/accounting/security-deposits/receive/",
+            {
+                "lease_id": lease.id,
+                "amount": "1200.00",
+                "source_id": 6104,
+                "entry_date": "2026-04-04",
+            },
+            format="json",
+        )
+        self.assertEqual(receive.status_code, status.HTTP_201_CREATED, receive.content)
+
+        response = self.client.post(
+            f"/api/leases/{lease.id}/move-out/",
+            {"move_out_date": "2026-04-05", "deadline_days": 30},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
+        disposition = SecurityDepositDisposition.objects.get(id=response.data["id"])
+
+        finalize = self.client.post(f"/api/dispositions/{disposition.id}/finalize/", {}, format="json")
+        self.assertEqual(finalize.status_code, status.HTTP_200_OK, finalize.content)
+        disposition.refresh_from_db()
+
+        journal = disposition.journal_entry
+        self.assertIsNotNone(journal)
+        self.assertEqual(journal.status, JournalEntry.STATUS_POSTED)
+        lines = list(journal.lines.all())
+        self.assertEqual(len(lines), 2)
+        account_ids = {line.account_id for line in lines}
+        self.assertSetEqual(account_ids, {self.get_account("2100").id, self.get_account("1020").id})
+        refund = _to_decimal(disposition.refund_amount)
+        self.assertEqual(refund, Decimal("1200.00"))
+        self.assertEqual(sum(_to_decimal(line.debit_amount) for line in lines), Decimal("1200.00"))
+        self.assertEqual(sum(_to_decimal(line.credit_amount) for line in lines), Decimal("1200.00"))
+
+    def test_finalize_posts_forfeit_gl(self):
+        lease = self.create_security_deposit_lease("S112", monthly_rent=Decimal("1200.00"))
+        receive = self.client.post(
+            "/api/accounting/security-deposits/receive/",
+            {
+                "lease_id": lease.id,
+                "amount": "1200.00",
+                "source_id": 6105,
+                "entry_date": "2026-04-06",
+            },
+            format="json",
+        )
+        self.assertEqual(receive.status_code, status.HTTP_201_CREATED, receive.content)
+
+        response = self.client.post(
+            f"/api/leases/{lease.id}/move-out/",
+            {"move_out_date": "2026-04-07", "deadline_days": 30},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
+        disposition = SecurityDepositDisposition.objects.get(id=response.data["id"])
+
+        rent_line = self.client.post(
+            f"/api/dispositions/{disposition.id}/add-deduction/",
+            {"category": "unpaid_rent", "description": "Past due rent", "amount": "300.00"},
+            format="json",
+        )
+        self.assertEqual(rent_line.status_code, status.HTTP_201_CREATED, rent_line.content)
+        damage_line = self.client.post(
+            f"/api/dispositions/{disposition.id}/add-deduction/",
+            {"category": "damage_repair", "description": "Damages", "amount": "150.00"},
+            format="json",
+        )
+        self.assertEqual(damage_line.status_code, status.HTTP_201_CREATED, damage_line.content)
+
+        finalize = self.client.post(f"/api/dispositions/{disposition.id}/finalize/", {}, format="json")
+        self.assertEqual(finalize.status_code, status.HTTP_200_OK, finalize.content)
+        disposition.refresh_from_db()
+        journal = disposition.journal_entry
+        self.assertIsNotNone(journal)
+        self.assertEqual(journal.status, JournalEntry.STATUS_POSTED)
+
+        line_lines = list(journal.lines.all())
+        self.assertEqual(len(line_lines), 4)
+        credit_account_codes = {line.account.account_code for line in line_lines if _to_decimal(line.credit_amount) > 0}
+        self.assertSetEqual(
+            credit_account_codes,
+            {self.get_account("1020").account_code, self.get_account("4300").account_code},
+        )
+        debit_amount = sum(_to_decimal(line.debit_amount) for line in line_lines)
+        credit_amount = sum(_to_decimal(line.credit_amount) for line in line_lines)
+        self.assertEqual(debit_amount, Decimal("1200.00"))
+        self.assertEqual(credit_amount, Decimal("1200.00"))
+
+    def test_deductions_cannot_exceed_deposit(self):
+        lease = self.create_security_deposit_lease("S113", monthly_rent=Decimal("700.00"))
+        receive = self.client.post(
+            "/api/accounting/security-deposits/receive/",
+            {
+                "lease_id": lease.id,
+                "amount": "700.00",
+                "source_id": 6106,
+                "entry_date": "2026-04-08",
+            },
+            format="json",
+        )
+        self.assertEqual(receive.status_code, status.HTTP_201_CREATED, receive.content)
+
+        response = self.client.post(
+            f"/api/leases/{lease.id}/move-out/",
+            {"move_out_date": "2026-04-09", "deadline_days": 30},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
+        disposition = SecurityDepositDisposition.objects.get(id=response.data["id"])
+
+        deduction = self.client.post(
+            f"/api/dispositions/{disposition.id}/add-deduction/",
+            {"category": "unpaid_rent", "description": "Late", "amount": "900.00"},
+            format="json",
+        )
+        self.assertEqual(deduction.status_code, status.HTTP_201_CREATED, deduction.content)
+
+        finalize = self.client.post(f"/api/dispositions/{disposition.id}/finalize/", {}, format="json")
+        self.assertEqual(finalize.status_code, status.HTTP_200_OK, finalize.content)
+        disposition.refresh_from_db()
+        self.assertEqual(disposition.forfeit_amount, Decimal("700.00"))
+        self.assertEqual(disposition.refund_amount, Decimal("0.00"))
+
+    def test_finalize_creates_correct_ledger_types(self):
+        lease = self.create_security_deposit_lease("S114", monthly_rent=Decimal("1400.00"))
+        receive = self.client.post(
+            "/api/accounting/security-deposits/receive/",
+            {
+                "lease_id": lease.id,
+                "amount": "1400.00",
+                "source_id": 6107,
+                "entry_date": "2026-04-10",
+            },
+            format="json",
+        )
+        self.assertEqual(receive.status_code, status.HTTP_201_CREATED, receive.content)
+
+        response = self.client.post(
+            f"/api/leases/{lease.id}/move-out/",
+            {"move_out_date": "2026-04-11", "deadline_days": 30},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
+        disposition = SecurityDepositDisposition.objects.get(id=response.data["id"])
+
+        additions = [
+            ("unpaid_rent", "Rent", "100.00"),
+            ("damage_repair", "Damage", "200.00"),
+            ("cleaning", "Cleaning", "75.00"),
+            ("unpaid_utilities", "Utilities", "50.00"),
+            ("lease_break_fee", "Break Fee", "25.00"),
+            ("other", "Other", "40.00"),
+        ]
+        for category, description, amount in additions:
+            self.assertEqual(
+                self.client.post(
+                    f"/api/dispositions/{disposition.id}/add-deduction/",
+                    {"category": category, "description": description, "amount": amount},
+                    format="json",
+                ).status_code,
+                status.HTTP_201_CREATED,
+            )
+
+        finalize = self.client.post(f"/api/dispositions/{disposition.id}/finalize/", {}, format="json")
+        self.assertEqual(finalize.status_code, status.HTTP_200_OK, finalize.content)
+        disposition.refresh_from_db()
+
+        ledger_entries = SecurityDepositLedger.objects.filter(journal_entry=disposition.journal_entry)
+        entry_types = {entry.entry_type for entry in ledger_entries}
+        self.assertSetEqual(
+            entry_types,
+            {
+                SecurityDepositLedger.TYPE_RETURN,
+                SecurityDepositLedger.TYPE_DEDUCTION_RENT,
+                SecurityDepositLedger.TYPE_DEDUCTION_DAMAGE,
+                SecurityDepositLedger.TYPE_DEDUCTION_OTHER,
+            },
+        )
+        self.assertEqual(ledger_entries.filter(entry_type=SecurityDepositLedger.TYPE_DEDUCTION_OTHER).count(), 4)
+
+    def test_finalize_idempotent(self):
+        lease = self.create_security_deposit_lease("S115", monthly_rent=Decimal("1000.00"))
+        receive = self.client.post(
+            "/api/accounting/security-deposits/receive/",
+            {
+                "lease_id": lease.id,
+                "amount": "1000.00",
+                "source_id": 6108,
+                "entry_date": "2026-04-12",
+            },
+            format="json",
+        )
+        self.assertEqual(receive.status_code, status.HTTP_201_CREATED, receive.content)
+
+        response = self.client.post(
+            f"/api/leases/{lease.id}/move-out/",
+            {"move_out_date": "2026-04-13", "deadline_days": 30},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
+        disposition = SecurityDepositDisposition.objects.get(id=response.data["id"])
+        self.client.post(
+            f"/api/dispositions/{disposition.id}/add-deduction/",
+            {"category": "other", "description": "Other", "amount": "250.00"},
+            format="json",
+        )
+
+        first_finalize = self.client.post(f"/api/dispositions/{disposition.id}/finalize/", {}, format="json")
+        self.assertEqual(first_finalize.status_code, status.HTTP_200_OK, first_finalize.content)
+        disposition.refresh_from_db()
+        journal_entry_id = disposition.journal_entry_id
+        ledger_count = SecurityDepositLedger.objects.filter(journal_entry=disposition.journal_entry).count()
+
+        second_finalize = self.client.post(f"/api/dispositions/{disposition.id}/finalize/", {}, format="json")
+        self.assertEqual(second_finalize.status_code, status.HTTP_200_OK, second_finalize.content)
+        disposition.refresh_from_db()
+        self.assertEqual(disposition.journal_entry_id, journal_entry_id)
+        self.assertEqual(
+            SecurityDepositLedger.objects.filter(journal_entry_id=journal_entry_id).count(),
+            ledger_count,
+        )
+
+    def test_finalize_atomic(self):
+        lease = self.create_security_deposit_lease("S116", monthly_rent=Decimal("800.00"))
+        receive = self.client.post(
+            "/api/accounting/security-deposits/receive/",
+            {
+                "lease_id": lease.id,
+                "amount": "800.00",
+                "source_id": 6109,
+                "entry_date": "2026-04-13",
+            },
+            format="json",
+        )
+        self.assertEqual(receive.status_code, status.HTTP_201_CREATED, receive.content)
+        before_count = SecurityDepositLedger.objects.filter(lease=lease).count()
+
+        response = self.client.post(
+            f"/api/leases/{lease.id}/move-out/",
+            {"move_out_date": "2026-04-14", "deadline_days": 30},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
+        disposition = SecurityDepositDisposition.objects.get(id=response.data["id"])
+
+        with patch("properties.security_deposits._create_posted_journal_entry", side_effect=ValidationError("Posting failed")):
+            finalize = self.client.post(f"/api/dispositions/{disposition.id}/finalize/", {}, format="json")
+        self.assertEqual(finalize.status_code, status.HTTP_400_BAD_REQUEST, finalize.content)
+
+        disposition.refresh_from_db()
+        self.assertIsNone(disposition.journal_entry)
+        self.assertEqual(SecurityDepositLedger.objects.filter(lease=lease).count(), before_count)
+
+    def test_overdue_detection_org_scoped(self):
+        lease_one = self.create_security_deposit_lease("S117", monthly_rent=Decimal("1000.00"))
+        self.client.post(
+            "/api/accounting/security-deposits/receive/",
+            {
+                "lease_id": lease_one.id,
+                "amount": "1000.00",
+                "source_id": 6110,
+                "entry_date": "2025-12-01",
+            },
+            format="json",
+        )
+        response_one = self.client.post(
+            f"/api/leases/{lease_one.id}/move-out/",
+            {"move_out_date": "2025-12-10", "deadline_days": 10},
+            format="json",
+        )
+        self.assertEqual(response_one.status_code, status.HTTP_201_CREATED, response_one.content)
+
+        other_user, other_org = self.create_org_user(
+            username="other_manager",
+            email="other.manager@acme.test",
+            role=UserProfile.ROLE_MANAGER,
+        )
+        other_property = Property.objects.create(
+            organization=other_org,
+            name="Other Property",
+            address_line1="200 Other Ave",
+            city="Metropolis",
+            state="CA",
+            zip_code="90002",
+            property_type=Property.PROPERTY_TYPE_RESIDENTIAL,
+            description="Other property",
+        )
+        other_tenant = Tenant.objects.create(
+            organization=other_org,
+            first_name="Other",
+            last_name="Tenant",
+            email="other@acme.test",
+            phone="555-1200",
+        )
+        other_unit = Unit.objects.create(
+            organization=other_org,
+            property=other_property,
+            unit_number="B1",
+            bedrooms=1,
+            bathrooms=Decimal("1.00"),
+            square_feet=650,
+            rent_amount=Decimal("900.00"),
+            is_available=False,
+        )
+        other_lease = Lease.objects.create(
+            organization=other_org,
+            tenant=other_tenant,
+            unit=other_unit,
+            start_date=date(2025, 1, 1),
+            end_date=date(2026, 12, 31),
+            monthly_rent=Decimal("900.00"),
+            security_deposit=Decimal("900.00"),
+        )
+        SecurityDepositDisposition.objects.create(
+            organization=other_org,
+            lease=other_lease,
+            move_out_date=date(2025, 11, 1),
+            disposition_due_date=date(2025, 11, 11),
+            total_deposits_held=Decimal("900.00"),
+            status=SecurityDepositDisposition.STATUS_DRAFT,
+        )
+
+        overdue = self.client.get("/api/dispositions/overdue/", format="json")
+        self.assertEqual(overdue.status_code, status.HTTP_200_OK, overdue.content)
+        payload = overdue.data
+        rows = payload if isinstance(payload, list) else payload.get("results", payload)
+        ids = {row["id"] for row in rows}
+        self.assertIn(response_one.data["id"], ids)
+        self.assertNotIn(
+            SecurityDepositDisposition.objects.filter(organization=other_org).last().id,
+            ids,
+        )
+
+    def test_finalize_respects_period_lock(self):
+        lease = self.create_security_deposit_lease("S118", monthly_rent=Decimal("900.00"))
+        receive = self.client.post(
+            "/api/accounting/security-deposits/receive/",
+            {
+                "lease_id": lease.id,
+                "amount": "900.00",
+                "source_id": 6111,
+                "entry_date": "2026-04-15",
+            },
+            format="json",
+        )
+        self.assertEqual(receive.status_code, status.HTTP_201_CREATED, receive.content)
+
+        AccountingPeriod.objects.create(
+            organization=self.organization,
+            period_start=date(2026, 4, 1),
+            period_end=date(2026, 4, 30),
+            is_locked=True,
+        )
+
+        response = self.client.post(
+            f"/api/leases/{lease.id}/move-out/",
+            {"move_out_date": "2026-04-16", "deadline_days": 30},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
+        disposition = SecurityDepositDisposition.objects.get(id=response.data["id"])
+
+        finalize = self.client.post(
+            f"/api/dispositions/{disposition.id}/finalize/",
+            {"posting_date": "2026-04-16"},
+            format="json",
+        )
+        self.assertEqual(finalize.status_code, status.HTTP_400_BAD_REQUEST, finalize.content)
+        disposition.refresh_from_db()
+        self.assertEqual(disposition.status, SecurityDepositDisposition.STATUS_DRAFT)
+
+    def test_finalize_uses_posting_date_not_move_out(self):
+        lease = self.create_security_deposit_lease("S119", monthly_rent=Decimal("1000.00"))
+        receive = self.client.post(
+            "/api/accounting/security-deposits/receive/",
+            {
+                "lease_id": lease.id,
+                "amount": "1000.00",
+                "source_id": 6112,
+                "entry_date": "2026-04-16",
+            },
+            format="json",
+        )
+        self.assertEqual(receive.status_code, status.HTTP_201_CREATED, receive.content)
+
+        response = self.client.post(
+            f"/api/leases/{lease.id}/move-out/",
+            {"move_out_date": "2026-04-17", "deadline_days": 30},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
+        disposition = SecurityDepositDisposition.objects.get(id=response.data["id"])
+
+        finalize = self.client.post(
+            f"/api/dispositions/{disposition.id}/finalize/",
+            {"posting_date": "2026-04-24"},
+            format="json",
+        )
+        self.assertEqual(finalize.status_code, status.HTTP_200_OK, finalize.content)
+        disposition.refresh_from_db()
+        self.assertEqual(disposition.posting_date, date(2026, 4, 24))
+        self.assertEqual(disposition.journal_entry.entry_date, date(2026, 4, 24))
+
+
+class TestOwnerDistributions(AccountingTestBase):
+    def test_compute_distributable_from_gl(self):
+        self.create_posted_journal_entry(
+            [
+                {"account": self.get_account("1020").id, "debit_amount": "0.00", "credit_amount": "1000.00", "property_id": self.property.id},
+                {"account": self.get_account("4100").id, "debit_amount": "1000.00", "credit_amount": "0.00", "property_id": self.property.id},
+            ],
+            memo="Rent Credit",
+            entry_date="2026-02-01",
+        )
+        self.create_posted_journal_entry(
+            [
+                {"account": self.get_account("5100").id, "debit_amount": "300.00", "credit_amount": "0.00", "property_id": self.property.id},
+                {"account": self.get_account("1020").id, "debit_amount": "0.00", "credit_amount": "300.00", "property_id": self.property.id},
+            ],
+            memo="Repairs Expense",
+            entry_date="2026-02-15",
+        )
+
+        result = compute_distributable(
+            organization=self.organization,
+            property=self.property,
+            period_start=date(2026, 2, 1),
+            period_end=date(2026, 2, 28),
+        )
+        self.assertEqual(result["gross_income"], Decimal("1000.00"))
+        self.assertEqual(result["total_expenses"], Decimal("300.00"))
+        self.assertEqual(result["management_fees"], Decimal("0.00"))
+        self.assertEqual(result["reserve_holdback"], Decimal("0.00"))
+        self.assertEqual(result["distributable_amount"], Decimal("700.00"))
+
+    def test_management_fees_not_double_counted(self):
+        self.create_posted_journal_entry(
+            [
+                {"account": self.get_account("5500").id, "debit_amount": "0.00", "credit_amount": "250.00", "property_id": self.property.id},
+                {"account": self.get_account("4200").id, "debit_amount": "250.00", "credit_amount": "0.00", "property_id": self.property.id},
+            ],
+            memo="Management fee collection",
+            entry_date="2026-02-10",
+            source_type="management_fee",
+        )
+        self.create_posted_journal_entry(
+            [
+                {"account": self.get_account("5500").id, "debit_amount": "0.00", "credit_amount": "150.00", "property_id": self.property.id},
+                {"account": self.get_account("4200").id, "debit_amount": "150.00", "credit_amount": "0.00", "property_id": self.property.id},
+            ],
+            memo="General expense",
+            entry_date="2026-02-11",
+        )
+
+        result = compute_distributable(
+            organization=self.organization,
+            property=self.property,
+            period_start=date(2026, 2, 1),
+            period_end=date(2026, 2, 28),
+        )
+        self.assertEqual(result["total_expenses"], Decimal("400.00"))
+        self.assertEqual(result["management_fees"], Decimal("250.00"))
+        self.assertEqual(result["distributable_amount"], Decimal("-400.00"))
+
+    def test_create_distribution_draft(self):
+        self.create_posted_journal_entry(
+            [
+                {"account": self.get_account("1020").id, "debit_amount": "0.00", "credit_amount": "1600.00", "property_id": self.property.id},
+                {"account": self.get_account("4100").id, "debit_amount": "1600.00", "credit_amount": "0.00", "property_id": self.property.id},
+            ],
+            entry_date="2026-02-01",
+            memo="Month 02 Revenue",
+        )
+        self.create_posted_journal_entry(
+            [
+                {"account": self.get_account("5100").id, "debit_amount": "100.00", "credit_amount": "0.00", "property_id": self.property.id},
+                {"account": self.get_account("1020").id, "debit_amount": "0.00", "credit_amount": "100.00", "property_id": self.property.id},
+            ],
+            entry_date="2026-02-05",
+            memo="Month 02 Expense",
+        )
+
+        response = self.client.post(
+            "/api/accounting/distributions/",
+            {
+                "property": self.property.id,
+                "period_start": "2026-02-01",
+                "period_end": "2026-02-28",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
+        self.assertEqual(response.data["status"], OwnerDistribution.STATUS_DRAFT)
+        self.assertEqual(response.data["distribution_amount"], "1500.00")
+        self.assertEqual(response.data["gross_income"], "1600.00")
+        self.assertEqual(response.data["total_expenses"], "100.00")
+        self.assertIsNone(response.data["journal_entry"])
+
+    def test_distribution_amount_defaults_to_distributable(self):
+        self.create_posted_journal_entry(
+            [
+                {"account": self.get_account("1020").id, "debit_amount": "0.00", "credit_amount": "950.00", "property_id": self.property.id},
+                {"account": self.get_account("4100").id, "debit_amount": "950.00", "credit_amount": "0.00", "property_id": self.property.id},
+            ],
+            entry_date="2026-03-01",
+        )
+        self.create_posted_journal_entry(
+            [
+                {"account": self.get_account("5100").id, "debit_amount": "120.00", "credit_amount": "0.00", "property_id": self.property.id},
+                {"account": self.get_account("1020").id, "debit_amount": "0.00", "credit_amount": "120.00", "property_id": self.property.id},
+            ],
+            entry_date="2026-03-02",
+        )
+        response = self.client.post(
+            "/api/accounting/distributions/",
+            {
+                "property": self.property.id,
+                "period_start": "2026-03-01",
+                "period_end": "2026-03-31",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
+        self.assertEqual(response.data["distribution_amount"], "830.00")
+        self.assertEqual(response.data["distributable_amount"], "830.00")
+
+    def test_post_distribution_correct_je(self):
+        create_response = self.client.post(
+            "/api/accounting/distributions/",
+            {
+                "property": self.property.id,
+                "period_start": "2026-03-01",
+                "period_end": "2026-03-31",
+                "distribution_amount": "250.00",
+            },
+            format="json",
+        )
+        self.assertEqual(create_response.status_code, status.HTTP_201_CREATED, create_response.content)
+        distribution = OwnerDistribution.objects.get(id=create_response.data["id"])
+        post_response = self.client.post(
+            f"/api/accounting/distributions/{distribution.id}/post/",
+            {"posting_date": "2026-03-15"},
+            format="json",
+        )
+        self.assertEqual(post_response.status_code, status.HTTP_200_OK, post_response.content)
+        distribution.refresh_from_db()
+        self.assertEqual(distribution.status, OwnerDistribution.STATUS_PAID)
+        self.assertEqual(distribution.paid_date, date(2026, 3, 15))
+
+        journal = distribution.journal_entry
+        self.assertIsNotNone(journal)
+        self.assertEqual(journal.status, JournalEntry.STATUS_POSTED)
+        self.assertSetEqual(
+            {line.account.account_code for line in journal.lines.all()},
+            {self.get_account("3020").account_code, self.get_account("1020").account_code},
+        )
+
+        lines = list(journal.lines.all())
+        self.assertEqual(
+            sum(_to_decimal(line.debit_amount) for line in lines if line.account.account_code == "3020"),
+            Decimal("250.00"),
+        )
+        self.assertEqual(
+            sum(_to_decimal(line.credit_amount) for line in lines if line.account.account_code == "1020"),
+            Decimal("250.00"),
+        )
+
+    def test_post_distribution_idempotent(self):
+        self.create_posted_journal_entry(
+            [
+                {"account": self.get_account("1020").id, "debit_amount": "0.00", "credit_amount": "600.00", "property_id": self.property.id},
+                {"account": self.get_account("4100").id, "debit_amount": "600.00", "credit_amount": "0.00", "property_id": self.property.id},
+            ],
+            entry_date="2026-04-01",
+        )
+        self.create_posted_journal_entry(
+            [
+                {"account": self.get_account("5100").id, "debit_amount": "50.00", "credit_amount": "0.00", "property_id": self.property.id},
+                {"account": self.get_account("1020").id, "debit_amount": "0.00", "credit_amount": "50.00", "property_id": self.property.id},
+            ],
+            entry_date="2026-04-02",
+        )
+        create_response = self.client.post(
+            "/api/accounting/distributions/",
+            {
+                "property": self.property.id,
+                "period_start": "2026-04-01",
+                "period_end": "2026-04-30",
+                "distribution_amount": "550.00",
+            },
+            format="json",
+        )
+        self.assertEqual(create_response.status_code, status.HTTP_201_CREATED, create_response.content)
+        distribution = OwnerDistribution.objects.get(id=create_response.data["id"])
+
+        first_post = self.client.post(
+            f"/api/accounting/distributions/{distribution.id}/post/",
+            {"posting_date": "2026-04-10"},
+            format="json",
+        )
+        self.assertEqual(first_post.status_code, status.HTTP_200_OK, first_post.content)
+        distribution.refresh_from_db()
+        first_journal_id = distribution.journal_entry_id
+
+        second_post = self.client.post(
+            f"/api/accounting/distributions/{distribution.id}/post/",
+            {"posting_date": "2026-04-11"},
+            format="json",
+        )
+        self.assertEqual(second_post.status_code, status.HTTP_200_OK, second_post.content)
+        distribution.refresh_from_db()
+        self.assertEqual(distribution.journal_entry_id, first_journal_id)
+        self.assertEqual(
+            JournalEntry.objects.filter(
+                source_type="owner_distribution",
+                source_id=distribution.id,
+            ).count(),
+            1,
+        )
+
+    def test_post_distribution_respects_period_lock(self):
+        self.create_posted_journal_entry(
+            [
+                {"account": self.get_account("1020").id, "debit_amount": "0.00", "credit_amount": "700.00", "property_id": self.property.id},
+                {"account": self.get_account("4100").id, "debit_amount": "700.00", "credit_amount": "0.00", "property_id": self.property.id},
+            ],
+            entry_date="2026-05-01",
+        )
+        create_response = self.client.post(
+            "/api/accounting/distributions/",
+            {
+                "property": self.property.id,
+                "period_start": "2026-05-01",
+                "period_end": "2026-05-31",
+                "distribution_amount": "700.00",
+            },
+            format="json",
+        )
+        self.assertEqual(create_response.status_code, status.HTTP_201_CREATED, create_response.content)
+        distribution = OwnerDistribution.objects.get(id=create_response.data["id"])
+
+        AccountingPeriod.objects.create(
+            organization=self.organization,
+            period_start=date(2026, 5, 1),
+            period_end=date(2026, 5, 31),
+            is_locked=True,
+        )
+
+        post_response = self.client.post(
+            f"/api/accounting/distributions/{distribution.id}/post/",
+            {"posting_date": "2026-05-10"},
+            format="json",
+        )
+        self.assertEqual(post_response.status_code, status.HTTP_400_BAD_REQUEST, post_response.content)
+        distribution.refresh_from_db()
+        self.assertEqual(distribution.status, OwnerDistribution.STATUS_DRAFT)
+        self.assertIsNone(distribution.journal_entry)
+
+    def test_cancel_draft_no_reversal(self):
+        create_response = self.client.post(
+            "/api/accounting/distributions/",
+            {
+                "property": self.property.id,
+                "period_start": "2026-06-01",
+                "period_end": "2026-06-30",
+                "distribution_amount": "500.00",
+            },
+            format="json",
+        )
+        self.assertEqual(create_response.status_code, status.HTTP_201_CREATED, create_response.content)
+        distribution = OwnerDistribution.objects.get(id=create_response.data["id"])
+
+        cancel_response = self.client.post(
+            f"/api/accounting/distributions/{distribution.id}/cancel/",
+            format="json",
+        )
+        self.assertEqual(cancel_response.status_code, status.HTTP_200_OK, cancel_response.content)
+        distribution.refresh_from_db()
+        self.assertEqual(distribution.status, OwnerDistribution.STATUS_CANCELLED)
+        self.assertEqual(distribution.journal_entry, None)
+        self.assertEqual(
+            JournalEntry.objects.filter(
+                source_type="owner_distribution_reversal",
+                source_id=distribution.id,
+            ).count(),
+            0,
+        )
+
+    def test_cancel_paid_creates_reversal_je(self):
+        create_response = self.client.post(
+            "/api/accounting/distributions/",
+            {
+                "property": self.property.id,
+                "period_start": "2026-07-01",
+                "period_end": "2026-07-31",
+                "distribution_amount": "350.00",
+            },
+            format="json",
+        )
+        self.assertEqual(create_response.status_code, status.HTTP_201_CREATED, create_response.content)
+        distribution = OwnerDistribution.objects.get(id=create_response.data["id"])
+
+        self.client.post(
+            f"/api/accounting/distributions/{distribution.id}/post/",
+            {"posting_date": "2026-07-15"},
+            format="json",
+        )
+
+        cancel_response = self.client.post(
+            f"/api/accounting/distributions/{distribution.id}/cancel/",
+            format="json",
+        )
+        self.assertEqual(cancel_response.status_code, status.HTTP_200_OK, cancel_response.content)
+        distribution.refresh_from_db()
+        self.assertEqual(distribution.status, OwnerDistribution.STATUS_CANCELLED)
+
+        reversal = JournalEntry.objects.get(
+            source_type="owner_distribution_reversal",
+            source_id=distribution.id,
+        )
+        self.assertEqual(reversal.status, JournalEntry.STATUS_POSTED)
+        self.assertSetEqual(
+            {line.account.account_code for line in reversal.lines.all()},
+            {self.get_account("3020").account_code, self.get_account("1020").account_code},
+        )
+
+    def test_cancel_distribution_idempotent(self):
+        create_response = self.client.post(
+            "/api/accounting/distributions/",
+            {
+                "property": self.property.id,
+                "period_start": "2026-08-01",
+                "period_end": "2026-08-31",
+                "distribution_amount": "280.00",
+            },
+            format="json",
+        )
+        self.assertEqual(create_response.status_code, status.HTTP_201_CREATED, create_response.content)
+        distribution = OwnerDistribution.objects.get(id=create_response.data["id"])
+        self.client.post(f"/api/accounting/distributions/{distribution.id}/post/", format="json")
+        first_cancel = self.client.post(
+            f"/api/accounting/distributions/{distribution.id}/cancel/",
+            format="json",
+        )
+        self.assertEqual(first_cancel.status_code, status.HTTP_200_OK, first_cancel.content)
+        distribution.refresh_from_db()
+        self.assertEqual(distribution.status, OwnerDistribution.STATUS_CANCELLED)
+        second_cancel = self.client.post(
+            f"/api/accounting/distributions/{distribution.id}/cancel/",
+            format="json",
+        )
+        self.assertEqual(second_cancel.status_code, status.HTTP_200_OK, second_cancel.content)
+        self.assertEqual(
+            JournalEntry.objects.filter(
+                source_type="owner_distribution_reversal",
+                source_id=distribution.id,
+            ).count(),
+            1,
+        )
+
+    def test_preview_no_side_effects(self):
+        self.create_posted_journal_entry(
+            [
+                {"account": self.get_account("1020").id, "debit_amount": "0.00", "credit_amount": "440.00", "property_id": self.property.id},
+                {"account": self.get_account("4100").id, "debit_amount": "440.00", "credit_amount": "0.00", "property_id": self.property.id},
+            ],
+            entry_date="2026-09-01",
+        )
+
+        before_count = OwnerDistribution.objects.count()
+        response = self.client.post(
+            "/api/accounting/distributions/preview/",
+            {
+                "property_id": self.property.id,
+                "period_start": "2026-09-01",
+                "period_end": "2026-09-30",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+        self.assertEqual(_to_decimal(response.data["distributable_amount"]), Decimal("440.00"))
+        self.assertEqual(OwnerDistribution.objects.count(), before_count)
+
+    def test_ytd_totals_in_list(self):
+        current_year = date.today().year
+        prior_year = current_year - 1
+
+        self.create_posted_journal_entry(
+            [
+                {"account": self.get_account("1020").id, "debit_amount": "0.00", "credit_amount": "120.00", "property_id": self.property.id},
+                {"account": self.get_account("4100").id, "debit_amount": "120.00", "credit_amount": "0.00", "property_id": self.property.id},
+            ],
+            entry_date=f"{current_year}-01-10",
+        )
+        paid_current = self.client.post(
+            "/api/accounting/distributions/",
+            {
+                "property": self.property.id,
+                "period_start": f"{current_year}-01-01",
+                "period_end": f"{current_year}-01-31",
+            },
+            format="json",
+        )
+        self.assertEqual(paid_current.status_code, status.HTTP_201_CREATED, paid_current.content)
+        self.client.post(
+            f"/api/accounting/distributions/{paid_current.data['id']}/post/",
+            {"posting_date": f"{current_year}-01-15"},
+            format="json",
+        )
+
+        self.create_posted_journal_entry(
+            [
+                {"account": self.get_account("1020").id, "debit_amount": "0.00", "credit_amount": "75.00", "property_id": self.property.id},
+                {"account": self.get_account("4100").id, "debit_amount": "75.00", "credit_amount": "0.00", "property_id": self.property.id},
+            ],
+            entry_date=f"{prior_year}-12-15",
+        )
+        paid_prior = self.client.post(
+            "/api/accounting/distributions/",
+            {
+                "property": self.property.id,
+                "period_start": f"{prior_year}-12-01",
+                "period_end": f"{prior_year}-12-31",
+            },
+            format="json",
+        )
+        self.assertEqual(paid_prior.status_code, status.HTTP_201_CREATED, paid_prior.content)
+        self.client.post(
+            f"/api/accounting/distributions/{paid_prior.data['id']}/post/",
+            {"posting_date": f"{prior_year}-12-20"},
+            format="json",
+        )
+
+        response = self.client.get(
+            "/api/accounting/distributions/",
+            {"property_id": self.property.id},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+        self.assertAlmostEqual(
+            _to_decimal(response.data["ytd_paid_total"]),
+            Decimal("120.00"),
+        )
+        self.assertEqual(len(response.data["distributions"]), 2)
 
 
 class TestOwnerPortalEndpoints(AccountingTestBase):
@@ -2942,4 +4617,153 @@ class TestBudgetManagementEnhancements(AccountingTestBase):
         self.assertEqual(row["monthly"]["feb"]["actual"], 60.0)
         self.assertEqual(row["monthly"]["mar"]["budget"], 0.0)
         self.assertEqual(row["monthly"]["mar"]["actual"], 0.0)
+
+
+class TestLeaseEscalationEngine(AccountingTestBase):
+    def test_fixed_amount_escalation(self):
+        lease = self.create_lease_for_escalation(monthly_rent=Decimal("1000.00"))
+        rule = self.create_escalation_rule(
+            lease,
+            escalation_type=LeaseEscalationRule.ESCALATION_TYPE_FIXED_AMOUNT,
+            value=Decimal("50.00"),
+            effective_date=date(2026, 2, 1),
+        )
+        history = apply_escalation(rule)
+        self.assertEqual(history.previous_rent, Decimal("1000.00"))
+        self.assertEqual(history.new_rent, Decimal("1050.00"))
+        self.assertEqual(history.change_amount, Decimal("50.00"))
+
+    def test_percentage_escalation(self):
+        lease = self.create_lease_for_escalation(monthly_rent=Decimal("1000.00"))
+        rule = self.create_escalation_rule(
+            lease,
+            escalation_type=LeaseEscalationRule.ESCALATION_TYPE_PERCENTAGE,
+            value=Decimal("3"),
+            effective_date=date(2026, 2, 1),
+        )
+        history = apply_escalation(rule)
+        self.assertEqual(history.previous_rent, Decimal("1000.00"))
+        self.assertEqual(history.new_rent, Decimal("1030.00"))
+        self.assertEqual(history.change_amount, Decimal("30.00"))
+
+    def test_escalation_creates_rent_history(self):
+        lease = self.create_lease_for_escalation(monthly_rent=Decimal("1200.00"))
+        rule = self.create_escalation_rule(
+            lease,
+            escalation_type=LeaseEscalationRule.ESCALATION_TYPE_FIXED_AMOUNT,
+            value=Decimal("50.00"),
+            effective_date=date(2026, 2, 1),
+        )
+        apply_escalation(rule)
+        history = LeaseRentHistory.objects.filter(lease=lease, escalation_rule=rule).first()
+        self.assertIsNotNone(history)
+        self.assertEqual(history.previous_rent, Decimal("1200.00"))
+        self.assertEqual(history.new_rent, Decimal("1250.00"))
+        self.assertEqual(history.change_reason, LeaseRentHistory.CHANGE_REASON_ESCALATION)
+
+    def test_escalation_updates_lease_monthly_rent(self):
+        lease = self.create_lease_for_escalation(monthly_rent=Decimal("800.00"))
+        rule = self.create_escalation_rule(
+            lease,
+            escalation_type=LeaseEscalationRule.ESCALATION_TYPE_FIXED_AMOUNT,
+            value=Decimal("40.00"),
+            effective_date=date(2026, 2, 1),
+        )
+        apply_escalation(rule)
+        lease.refresh_from_db()
+        self.assertEqual(lease.monthly_rent, Decimal("840.00"))
+
+    def test_escalation_advances_next_run_date(self):
+        lease = self.create_lease_for_escalation(monthly_rent=Decimal("800.00"))
+        rule = self.create_escalation_rule(
+            lease,
+            escalation_type=LeaseEscalationRule.ESCALATION_TYPE_FIXED_AMOUNT,
+            value=Decimal("25.00"),
+            effective_date=date(2026, 1, 15),
+            frequency_months=3,
+        )
+        apply_escalation(rule)
+        rule.refresh_from_db()
+        self.assertEqual(rule.next_run_date, date(2026, 4, 15))
+
+    def test_escalation_deactivates_past_end_date(self):
+        lease = self.create_lease_for_escalation(monthly_rent=Decimal("800.00"))
+        rule = self.create_escalation_rule(
+            lease,
+            escalation_type=LeaseEscalationRule.ESCALATION_TYPE_FIXED_AMOUNT,
+            value=Decimal("10.00"),
+            effective_date=date(2026, 1, 1),
+            frequency_months=12,
+            end_date=date(2026, 6, 1),
+        )
+        apply_escalation(rule)
+        rule.refresh_from_db()
+        self.assertFalse(rule.is_active)
+
+    def test_preview_returns_schedule_no_side_effects(self):
+        lease = self.create_lease_for_escalation(monthly_rent=Decimal("900.00"))
+        rule = self.create_escalation_rule(
+            lease,
+            escalation_type=LeaseEscalationRule.ESCALATION_TYPE_FIXED_AMOUNT,
+            value=Decimal("50.00"),
+            effective_date=date(2026, 1, 1),
+        )
+        schedule = preview_escalation_schedule(rule)
+        self.assertEqual(len(schedule), 12)
+        lease.refresh_from_db()
+        self.assertEqual(lease.monthly_rent, Decimal("900.00"))
+
+    def test_idempotent_escalation(self):
+        lease = self.create_lease_for_escalation(monthly_rent=Decimal("900.00"))
+        rule = self.create_escalation_rule(
+            lease,
+            escalation_type=LeaseEscalationRule.ESCALATION_TYPE_FIXED_AMOUNT,
+            value=Decimal("50.00"),
+            effective_date=date(2026, 1, 1),
+        )
+        first = apply_escalation(rule)
+        second = apply_escalation(rule)
+        self.assertEqual(first.id, second.id)
+        self.assertEqual(LeaseRentHistory.objects.filter(lease=lease, escalation_rule=rule).count(), 1)
+
+    def test_escalation_rule_crud(self):
+        lease = self.create_lease_for_escalation(monthly_rent=Decimal("1000.00"))
+        list_path = f"/api/leases/{lease.id}/escalation-rules/"
+
+        create_resp = self.client.post(
+            list_path,
+            {
+                "escalation_type": LeaseEscalationRule.ESCALATION_TYPE_PERCENTAGE,
+                "value": "3.00",
+                "effective_date": "2026-02-01",
+                "frequency_months": 12,
+            },
+            format="json",
+        )
+        self.assertEqual(create_resp.status_code, status.HTTP_201_CREATED, create_resp.content)
+        rule_id = create_resp.data["id"]
+
+        detail_path = f"{list_path}{rule_id}/"
+        detail_resp = self.client.get(detail_path, format="json")
+        self.assertEqual(detail_resp.status_code, status.HTTP_200_OK, detail_resp.content)
+
+        update_resp = self.client.patch(
+            detail_path,
+            {"value": "4.00"},
+            format="json",
+        )
+        self.assertEqual(update_resp.status_code, status.HTTP_200_OK, update_resp.content)
+        self.assertEqual(Decimal(update_resp.data["value"]).quantize(Decimal("0.01")), Decimal("4.00"))
+
+        list_resp = self.client.get(list_path, format="json")
+        self.assertEqual(list_resp.status_code, status.HTTP_200_OK, list_resp.content)
+        list_payload = list_resp.data
+        if isinstance(list_payload, dict):
+            items = list_payload.get("results", [])
+        else:
+            items = list_payload
+        self.assertTrue(any(item["id"] == rule_id for item in items))
+
+        delete_resp = self.client.delete(detail_path, format="json")
+        self.assertEqual(delete_resp.status_code, status.HTTP_204_NO_CONTENT, delete_resp.content)
 

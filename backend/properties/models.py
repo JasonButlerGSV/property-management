@@ -1883,6 +1883,92 @@ class SecurityDepositLedger(models.Model):
         return f"SecurityDepositLedger {self.lease_id} {self.entry_type} {self.amount}"
 
 
+class SecurityDepositDisposition(models.Model):
+    STATUS_DRAFT = "draft"
+    STATUS_PENDING_APPROVAL = "pending_approval"
+    STATUS_APPROVED = "approved"
+    STATUS_REFUND_SENT = "refund_sent"
+    STATUS_COMPLETED = "completed"
+    STATUS_OVERDUE = "overdue"
+    STATUS_CHOICES = [
+        (STATUS_DRAFT, "Draft"),
+        (STATUS_PENDING_APPROVAL, "Pending Approval"),
+        (STATUS_APPROVED, "Approved"),
+        (STATUS_REFUND_SENT, "Refund Sent"),
+        (STATUS_COMPLETED, "Completed"),
+        (STATUS_OVERDUE, "Overdue"),
+    ]
+
+    lease = models.ForeignKey(Lease, on_delete=models.CASCADE, related_name="security_deposit_dispositions")
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.CASCADE,
+        related_name="security_deposit_dispositions",
+    )
+    move_out_date = models.DateField()
+    disposition_due_date = models.DateField()
+    total_deposits_held = models.DecimalField(max_digits=12, decimal_places=2)
+    total_deductions = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    refund_amount = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    forfeit_amount = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    status = models.CharField(max_length=24, choices=STATUS_CHOICES, default=STATUS_DRAFT)
+    journal_entry = models.ForeignKey(
+        "JournalEntry",
+        on_delete=models.SET_NULL,
+        related_name="security_deposit_dispositions",
+        null=True,
+        blank=True,
+    )
+    posting_date = models.DateField(null=True, blank=True)
+    notes = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["organization", "lease"]),
+            models.Index(fields=["organization", "status"]),
+            models.Index(fields=["organization", "disposition_due_date"]),
+            models.Index(fields=["status", "disposition_due_date"]),
+        ]
+
+    def __str__(self):
+        return f"SecurityDepositDisposition {self.lease_id} ({self.status})"
+
+
+class SecurityDepositDispositionLine(models.Model):
+    CATEGORY_DAMAGE_REPAIR = "damage_repair"
+    CATEGORY_CLEANING = "cleaning"
+    CATEGORY_UNPAID_RENT = "unpaid_rent"
+    CATEGORY_UNPAID_UTILITIES = "unpaid_utilities"
+    CATEGORY_LEASE_BREAK_FEE = "lease_break_fee"
+    CATEGORY_OTHER = "other"
+    CATEGORY_CHOICES = [
+        (CATEGORY_DAMAGE_REPAIR, "Damage Repair"),
+        (CATEGORY_CLEANING, "Cleaning"),
+        (CATEGORY_UNPAID_RENT, "Unpaid Rent"),
+        (CATEGORY_UNPAID_UTILITIES, "Unpaid Utilities"),
+        (CATEGORY_LEASE_BREAK_FEE, "Lease Break Fee"),
+        (CATEGORY_OTHER, "Other"),
+    ]
+
+    disposition = models.ForeignKey(
+        SecurityDepositDisposition,
+        on_delete=models.CASCADE,
+        related_name="lines",
+    )
+    category = models.CharField(max_length=40, choices=CATEGORY_CHOICES)
+    description = models.CharField(max_length=255)
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+
+    class Meta:
+        ordering = ["id"]
+
+    def __str__(self):
+        return f"SecurityDepositDispositionLine {self.disposition_id} {self.category} {self.amount}"
+
+
 class AccountingCategory(models.Model):
     TYPE_INCOME = "income"
     TYPE_EXPENSE = "expense"
@@ -2458,6 +2544,7 @@ class AccountingPeriod(models.Model):
         related_name="locked_accounting_periods",
     )
     locked_at = models.DateTimeField(null=True, blank=True)
+    close_snapshot = models.JSONField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -2786,6 +2873,78 @@ class OwnerStatement(models.Model):
 
     def __str__(self):
         return f"Statement #{self.id} for {self.property.name} ({self.period_start} to {self.period_end})"
+
+
+class OwnerDistribution(models.Model):
+    METHOD_CHECK = "check"
+    METHOD_ACH = "ach"
+    METHOD_MANUAL = "manual"
+    METHOD_CHOICES = [
+        (METHOD_CHECK, "Check"),
+        (METHOD_ACH, "ACH"),
+        (METHOD_MANUAL, "Manual"),
+    ]
+
+    STATUS_DRAFT = "draft"
+    STATUS_PAID = "paid"
+    STATUS_CANCELLED = "cancelled"
+    STATUS_CHOICES = [
+        (STATUS_DRAFT, "Draft"),
+        (STATUS_PAID, "Paid"),
+        (STATUS_CANCELLED, "Cancelled"),
+    ]
+
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.CASCADE,
+        related_name="owner_distributions",
+    )
+    property = models.ForeignKey(
+        Property,
+        on_delete=models.CASCADE,
+        related_name="owner_distributions",
+    )
+    period_start = models.DateField()
+    period_end = models.DateField()
+    gross_income = models.DecimalField(max_digits=12, decimal_places=2)
+    total_expenses = models.DecimalField(max_digits=12, decimal_places=2)
+    management_fees = models.DecimalField(max_digits=12, decimal_places=2)
+    reserve_holdback = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        default=Decimal("0.00"),
+    )
+    distributable_amount = models.DecimalField(max_digits=12, decimal_places=2)
+    distribution_amount = models.DecimalField(max_digits=12, decimal_places=2)
+    method = models.CharField(max_length=10, choices=METHOD_CHOICES, default=METHOD_CHECK)
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default=STATUS_DRAFT)
+    journal_entry = models.ForeignKey(
+        JournalEntry,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="owner_distributions",
+    )
+    reference_number = models.CharField(max_length=64, blank=True)
+    paid_date = models.DateField(null=True, blank=True)
+    notes = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(
+                fields=["organization", "property", "status"],
+                name="owner_dist_org_prop_status_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return (
+            f"Owner distribution #{self.id} for {self.property.name} "
+            f"({self.period_start} to {self.period_end})"
+        )
 
 
 class BankReconciliation(models.Model):
@@ -3839,4 +3998,119 @@ class ServiceAgreementLine(models.Model):
             return Decimal("0.00")
         return (self.line_total * (self.tax_rate / Decimal("100"))).quantize(
             Decimal("0.01")
+        )
+
+
+class LeaseEscalationRule(models.Model):
+    ESCALATION_TYPE_FIXED_AMOUNT = "fixed_amount"
+    ESCALATION_TYPE_PERCENTAGE = "percentage"
+    ESCALATION_TYPE_CPI = "cpi"
+    ESCALATION_TYPE_CHOICES = [
+        (ESCALATION_TYPE_FIXED_AMOUNT, "Fixed Amount"),
+        (ESCALATION_TYPE_PERCENTAGE, "Percentage"),
+        (ESCALATION_TYPE_CPI, "CPI"),
+    ]
+
+    lease = models.ForeignKey(
+        Lease,
+        on_delete=models.CASCADE,
+        related_name="escalation_rules",
+    )
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.CASCADE,
+        related_name="lease_escalation_rules",
+    )
+    escalation_type = models.CharField(
+        max_length=20,
+        choices=ESCALATION_TYPE_CHOICES,
+        default=ESCALATION_TYPE_PERCENTAGE,
+    )
+    value = models.DecimalField(max_digits=12, decimal_places=4)
+    effective_date = models.DateField()
+    frequency_months = models.IntegerField(default=12)
+    next_run_date = models.DateField(null=True, blank=True)
+    end_date = models.DateField(null=True, blank=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = [("lease", "effective_date")]
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["organization", "is_active", "next_run_date"]),
+            models.Index(fields=["lease", "next_run_date"]),
+        ]
+
+    def save(self, *args, **kwargs):
+        if self.frequency_months < 1:
+            self.frequency_months = 1
+        if not self.next_run_date:
+            self.next_run_date = self.effective_date
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return (
+            f"Lease {self.lease_id} {self.get_escalation_type_display()} "
+            f"{self.value} every {self.frequency_months} month(s)"
+        )
+
+
+class LeaseRentHistory(models.Model):
+    CHANGE_REASON_ESCALATION = "escalation"
+    CHANGE_REASON_MANUAL = "manual"
+    CHANGE_REASON_RENEWAL = "renewal"
+    CHANGE_REASON_CHOICES = [
+        (CHANGE_REASON_ESCALATION, "Escalation Rule"),
+        (CHANGE_REASON_MANUAL, "Manual"),
+        (CHANGE_REASON_RENEWAL, "Renewal"),
+    ]
+
+    lease = models.ForeignKey(
+        Lease,
+        on_delete=models.CASCADE,
+        related_name="rent_change_history",
+    )
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.CASCADE,
+        related_name="lease_rent_histories",
+    )
+    previous_rent = models.DecimalField(max_digits=12, decimal_places=2)
+    new_rent = models.DecimalField(max_digits=12, decimal_places=2)
+    change_amount = models.DecimalField(max_digits=12, decimal_places=2)
+    change_reason = models.CharField(
+        max_length=20,
+        choices=CHANGE_REASON_CHOICES,
+        default=CHANGE_REASON_ESCALATION,
+    )
+    effective_date = models.DateField()
+    escalation_rule = models.ForeignKey(
+        LeaseEscalationRule,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="history_entries",
+    )
+    applied_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="lease_rent_history_entries",
+    )
+    applied_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-effective_date", "-applied_at"]
+        indexes = [
+            models.Index(fields=["lease", "effective_date"]),
+            models.Index(fields=["organization", "effective_date"]),
+        ]
+
+    def __str__(self):
+        return (
+            f"{self.lease_id}: {self.previous_rent} -> {self.new_rent} "
+            f"({self.effective_date})"
         )

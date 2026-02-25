@@ -57,6 +57,8 @@ from .mixins import (
     count_staff_users_for_organization,
     resolve_request_organization,
 )
+from .accounting_periods import PeriodLockedError, close_period, ensure_period_open
+from .payment_posting import post_payment
 from .models import (
     Budget,
     BudgetLine,
@@ -81,6 +83,7 @@ from .models import (
     Organization,
     OrganizationInvitation,
     OwnerStatement,
+    OwnerDistribution,
     Payment,
     Property,
     BlogPost,
@@ -103,8 +106,11 @@ from .models import (
     AgentProfile,
     AIUsageLog,
     CustomSkill,
+    LeaseEscalationRule,
+    LeaseRentHistory,
     ListingPhoto,
     PropertyPhoto,
+    SecurityDepositDisposition,
 )
 from .permissions import (
     CanAccessAccounting,
@@ -116,6 +122,7 @@ from .permissions import (
     IsTenant,
 )
 from .rent_charges import generate_rent_charges_for_organization
+from .lease_escalations import apply_escalation, evaluate_due_escalations, preview_escalation_schedule
 from .serializers import (
     AccountingCategorySerializer,
     BudgetSerializer,
@@ -131,6 +138,7 @@ from .serializers import (
     OrganizationInvitationSerializer,
     OrganizationSerializer,
     OwnerStatementSerializer,
+    OwnerDistributionSerializer,
     PaymentSerializer,
     PropertySerializer,
     RentLedgerEntrySerializer,
@@ -152,6 +160,8 @@ from .serializers import (
     BankReconciliationSerializer,
     ReconciliationDetailSerializer,
     ReconciliationMatchSerializer,
+    LeaseEscalationRuleSerializer,
+    LeaseRentHistorySerializer,
     AccountingPeriodSerializer,
     RecurringTransactionSerializer,
     BlogPostListSerializer,
@@ -163,6 +173,7 @@ from .serializers import (
     AgentProfileSerializer,
     CustomSkillSerializer,
     LeadDetailSerializer,
+    SecurityDepositDispositionSerializer,
 )
 from .signals import recalculate_lease_balances
 from .utils import (
@@ -1198,6 +1209,8 @@ _BUDGET_MONTH_FIELDS = (
     (11, "nov"),
     (12, "dec"),
 )
+from .security_deposits import prepare_disposition
+from .owner_distributions import compute_distributable, create_distribution, post_distribution, cancel_distribution
 
 
 def _budget_month_indices(budget_year, date_from=None, date_to=None):
@@ -1941,43 +1954,160 @@ def _build_tax_report_data(organization, year=None, property_id=None):
 
     income_account_types = [AccountingCategory.TYPE_INCOME, AccountingCategory.ACCOUNT_TYPE_REVENUE]
     expense_account_types = [AccountingCategory.ACCOUNT_TYPE_EXPENSE]
+    schedule_e_lines = (
+        "line_3_rents_received",
+        "line_5_advertising",
+        "line_6_auto_travel",
+        "line_7_cleaning_maintenance",
+        "line_9_insurance",
+        "line_10_legal_professional",
+        "line_11_management_fees",
+        "line_13_mortgage_interest",
+        "line_14_repairs",
+        "line_16_taxes",
+        "line_17_utilities",
+        "line_19_other",
+    )
+    schedule_e_by_tax_category = {
+        "rental_income": "line_3_rents_received",
+        "other_income": "line_19_other",
+        "advertising": "line_5_advertising",
+        "travel": "line_6_auto_travel",
+        "legal_professional": "line_10_legal_professional",
+        "professional_fees": "line_10_legal_professional",
+        "management_fees": "line_11_management_fees",
+        "mortgage_interest": "line_13_mortgage_interest",
+        "repairs": "line_14_repairs",
+        "taxes": "line_16_taxes",
+        "utilities": "line_17_utilities",
+    }
+    schedule_e_by_account_name = {
+        "rental income": "line_3_rents_received",
+        "late fee income": "line_3_rents_received",
+        "management fee income": "line_11_management_fees",
+        "application fee income": "line_19_other",
+        "other income": "line_19_other",
+        "advertising": "line_5_advertising",
+        "travel": "line_6_auto_travel",
+        "cleaning": "line_7_cleaning_maintenance",
+        "janitorial": "line_7_cleaning_maintenance",
+        "insurance": "line_9_insurance",
+        "legal": "line_10_legal_professional",
+        "professional fees": "line_10_legal_professional",
+        "management fees": "line_11_management_fees",
+        "mortgage interest": "line_13_mortgage_interest",
+        "repairs & maintenance": "line_14_repairs",
+        "repairs": "line_14_repairs",
+        "property taxes": "line_16_taxes",
+        "taxes": "line_16_taxes",
+        "utilities": "line_17_utilities",
+    }
+
+    def _normalize_schedule_e_value(value):
+        return " ".join(str(value or "").strip().lower().split())
+
+    def _normalize_schedule_e_key(row):
+        tax_category = (row.account.tax_category or "").strip().lower()
+        if tax_category:
+            return schedule_e_by_tax_category.get(tax_category, "line_19_other")
+
+        account_name = _normalize_schedule_e_value(row.account.name)
+        return schedule_e_by_account_name.get(account_name, "line_19_other")
+
+    def _build_property_label_property(property_obj):
+        if not property_obj:
+            return "", ""
+        city_state_zip = ", ".join(
+            [part for part in [property_obj.city, property_obj.state, property_obj.zip_code] if part]
+        ).strip()
+        address = ", ".join(
+            [part for part in [property_obj.address_line1, property_obj.address_line2, city_state_zip] if part]
+        ).strip()
+        return property_obj.name or "", address
+
     lines = _posted_line_queryset(organization, property_id=property_id, date_from=start, date_to=end)
 
     line_items = []
+    property_breakdowns = {}
+    deductible_total = Decimal("0.00")
+    schedule_e_totals = {key: Decimal("0.00") for key in schedule_e_lines}
+    total_income = Decimal("0.00")
+    total_expenses = Decimal("0.00")
+
     for line in lines.select_related("journal_entry", "account", "property").filter(
         account__account_type__in=income_account_types + expense_account_types
     ).order_by("journal_entry__entry_date"):
-        if line.account.account_type in expense_account_types:
+        account_type = line.account.account_type
+        if account_type in income_account_types:
+            amount = _to_decimal(line.credit_amount) - _to_decimal(line.debit_amount)
+        elif account_type in expense_account_types:
             amount = _to_decimal(line.debit_amount) - _to_decimal(line.credit_amount)
-            if amount == Decimal("0.00"):
-                continue
-            taxable_category = line.account.tax_category or "Uncategorized"
-            line_items.append(
-                {
-                    "date": str(line.journal_entry.entry_date),
-                    "description": line.description or "",
-                    "amount": _to_float(amount),
-                    "vendor": line.vendor,
-                    "property": line.property.name if line.property else None,
-                    "category": taxable_category,
-                    "tax_deductible": bool(line.account.tax_deductible),
-                }
-            )
+        else:
+            amount = Decimal("0.00")
+
+        if amount == Decimal("0.00"):
+            continue
+
+        taxable_category = line.account.tax_category or "Uncategorized"
+        property_obj = line.property
+        property_id_value = property_obj.id if property_obj else None
+        property_name, property_address = _build_property_label_property(property_obj)
+        if property_id_value not in property_breakdowns:
+            property_breakdowns[property_id_value] = {
+                "property_id": property_id_value,
+                "property_name": property_name,
+                "address": property_address,
+                "total_income": Decimal("0.00"),
+                "total_expenses": Decimal("0.00"),
+                "schedule_e_lines": {key: Decimal("0.00") for key in schedule_e_lines},
+            }
+
+        tax_line_key = _normalize_schedule_e_key(line)
+        if account_type in income_account_types:
+            total_income += amount
+            property_breakdowns[property_id_value]["total_income"] += amount
+        elif account_type in expense_account_types:
+            total_expenses += amount
+            property_breakdowns[property_id_value]["total_expenses"] += amount
+            if line.account.tax_deductible:
+                deductible_total += _to_decimal(amount)
+
+        property_breakdowns[property_id_value]["schedule_e_lines"][tax_line_key] += amount
+        schedule_e_totals[tax_line_key] += amount
+
+        line_items.append(
+            {
+                "date": str(line.journal_entry.entry_date),
+                "description": line.description or "",
+                "amount": _to_float(amount),
+                "vendor": line.vendor,
+                "property_id": property_id_value,
+                "property": property_name or None,
+                "category": taxable_category,
+                "tax_deductible": bool(line.account.tax_deductible),
+                "account_type": account_type,
+            }
+        )
 
     category_totals = defaultdict(Decimal)
-    deductible_total = Decimal("0.00")
     for row in line_items:
-        category_totals[row["category"]] += Decimal(str(row["amount"]))
-        if row["tax_deductible"]:
-            deductible_total += Decimal(str(row["amount"]))
-
-    total_expense = sum(
-        (
-            Decimal(str(row["amount"]))
-            for row in line_items
-        ),
-        Decimal("0.00"),
-    )
+        row_category = row["category"] or "Uncategorized"
+        if row["account_type"] == "expense":
+            category_totals[row_category] += _to_decimal(row["amount"])
+        if row["account_type"] == "expense" and row["tax_deductible"]:
+            deductible_total += _to_decimal(row["amount"])
+    properties_payload = []
+    for property_payload in property_breakdowns.values():
+        property_payload["net_income"] = _to_float(
+            property_payload["total_income"] - property_payload["total_expenses"]
+        )
+        property_payload["total_income"] = _to_float(property_payload["total_income"])
+        property_payload["total_expenses"] = _to_float(property_payload["total_expenses"])
+        property_payload["schedule_e_lines"] = {
+            key: _to_float(value) for key, value in property_payload["schedule_e_lines"].items()
+        }
+        properties_payload.append(property_payload)
+    properties_payload = sorted(properties_payload, key=lambda item: str(item["property_name"]).lower())
     expenses_by_category = [
         {"category": category, "total": _to_float(total)} for category, total in sorted(category_totals.items())
     ]
@@ -1987,8 +2117,12 @@ def _build_tax_report_data(organization, year=None, property_id=None):
         "line_items": line_items,
         "expenses_by_category": expenses_by_category,
         "by_tax_category": expenses_by_category,
+        "total_income": _to_float(total_income),
+        "net_income": _to_float(total_income - total_expenses),
+        "properties": properties_payload,
+        "schedule_e": {key: _to_float(value) for key, value in schedule_e_totals.items()},
         "total_deductible": _to_float(deductible_total),
-        "total_expenses": _to_float(total_expense),
+        "total_expenses": _to_float(total_expenses),
     }
 
 
@@ -2018,8 +2152,7 @@ def _create_posted_journal_entry(
 ):
     if not lines:
         raise ValidationError("Journal entry lines are required.")
-    if _period_is_locked(organization, entry_date):
-        raise ValidationError("Cannot create or post entries in a locked accounting period.")
+    ensure_period_open(organization, entry_date)
 
     resolved_lines = []
     total_debit = Decimal("0.00")
@@ -2790,6 +2923,7 @@ class StripeWebhookView(APIView):
             logger.warning("Invalid Stripe webhook payload/signature.")
             return Response({"received": True}, status=status.HTTP_200_OK)
 
+        event_id = str(event.get("id") or "").strip()
         event_type = str(event.get("type") or "").strip()
         data_object = event.get("data", {}).get("object", {}) or {}
 
@@ -2990,6 +3124,71 @@ class StripeWebhookView(APIView):
                             "updated_at",
                         ]
                     )
+            elif event_type == "payment_intent.succeeded":
+                payment_intent_id = str(data_object.get("id") or "").strip()
+                if not payment_intent_id:
+                    logger.warning(
+                        "payment_intent.succeeded missing payment_intent_id for event_id=%s.",
+                        event_id,
+                    )
+                else:
+                    payment = Payment.objects.filter(
+                        stripe_payment_intent_id=payment_intent_id
+                    ).first()
+                    if not payment:
+                        metadata = data_object.get("metadata", {}) if isinstance(data_object, dict) else {}
+                        metadata_payment_intent_id = str(
+                            (metadata or {}).get("payment_intent_id")
+                            or (metadata or {}).get("stripe_payment_intent_id")
+                            or (metadata or {}).get("payment_intent")
+                            or ""
+                        ).strip()
+                        if metadata_payment_intent_id:
+                            payment = Payment.objects.filter(
+                                stripe_payment_intent_id=metadata_payment_intent_id
+                            ).first()
+                    if not payment:
+                        logger.warning(
+                            "No payment found for payment_intent.succeeded event_id=%s payment_intent_id=%s",
+                            event_id,
+                            payment_intent_id,
+                        )
+                    elif payment.status != Payment.STATUS_COMPLETED:
+                        payment.status = Payment.STATUS_COMPLETED
+                        payment.save(update_fields=["status"])
+                        post_payment(payment, skip_if_posted=True)
+            elif event_type == "payment_intent.payment_failed":
+                payment_intent_id = str(data_object.get("id") or "").strip()
+                if not payment_intent_id:
+                    logger.warning(
+                        "payment_intent.payment_failed missing payment_intent_id for event_id=%s.",
+                        event_id,
+                    )
+                else:
+                    payment = Payment.objects.filter(
+                        stripe_payment_intent_id=payment_intent_id
+                    ).first()
+                    if not payment:
+                        metadata = data_object.get("metadata", {}) if isinstance(data_object, dict) else {}
+                        metadata_payment_intent_id = str(
+                            (metadata or {}).get("payment_intent_id")
+                            or (metadata or {}).get("stripe_payment_intent_id")
+                            or (metadata or {}).get("payment_intent")
+                            or ""
+                        ).strip()
+                        if metadata_payment_intent_id:
+                            payment = Payment.objects.filter(
+                                stripe_payment_intent_id=metadata_payment_intent_id
+                            ).first()
+                    if not payment:
+                        logger.warning(
+                            "No payment found for payment_intent.payment_failed event_id=%s payment_intent_id=%s",
+                            event_id,
+                            payment_intent_id,
+                        )
+                    else:
+                        payment.status = Payment.STATUS_FAILED
+                        payment.save(update_fields=["status"])
         except Exception:
             logger.exception("Stripe webhook processing failed for event=%s", event_type)
 
@@ -3810,6 +4009,61 @@ class LeaseViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
         normalized_content = LeaseViewSet._document_content_to_text(content)
         return normalized_content.encode("utf-8"), ".html", "html"
 
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="move-out",
+        permission_classes=[CanAccessAccounting, IsManagerOrAbove],
+    )
+    def move_out(self, request, pk=None):
+        lease = self._resolve_lease()
+        move_out_raw = request.data.get("move_out_date")
+        move_out_date = _parse_date_value(move_out_raw)
+        if move_out_date is None:
+            return Response(
+                {"detail": "A valid move_out_date is required. Use YYYY-MM-DD."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            deadline_days = int(request.data.get("deadline_days", 30))
+        except (TypeError, ValueError):
+            return Response(
+                {"deadline_days": "deadline_days must be an integer."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if deadline_days < 0:
+            return Response(
+                {"deadline_days": "deadline_days must be zero or greater."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        existing = SecurityDepositDisposition.objects.filter(
+            lease=lease,
+            organization=lease.organization,
+            status__in=[
+                SecurityDepositDisposition.STATUS_DRAFT,
+                SecurityDepositDisposition.STATUS_PENDING_APPROVAL,
+            ],
+        ).order_by("-id").first()
+        if existing:
+            return Response(
+                SecurityDepositDispositionSerializer(existing).data,
+                status=status.HTTP_200_OK,
+            )
+
+        try:
+            disposition = prepare_disposition(
+                lease=lease,
+                move_out_date=move_out_date,
+                deadline_days=deadline_days,
+            )
+        except Exception as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        serializer = SecurityDepositDispositionSerializer(disposition)
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
     @action(detail=True, methods=["post"], url_path="generate-document")
     def generate_document(self, request, pk=None):
         lease = self._resolve_lease()
@@ -4055,6 +4309,7 @@ class LeaseViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
 
         return Response(LeaseSerializer(lease).data, status=status.HTTP_200_OK)
 
+
     @action(detail=True, methods=["post"], url_path="offer-renewal")
     def offer_renewal(self, request, pk=None):
         lease = self._resolve_lease()
@@ -4205,6 +4460,74 @@ class LeaseViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
             )
 
         return Response(LeaseSerializer(lease).data, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=["get"], url_path="rent-history")
+    def rent_history(self, request, pk=None):
+        lease = self._resolve_lease()
+        history = lease.rent_change_history.all().order_by("-effective_date", "-applied_at")
+        serializer = LeaseRentHistorySerializer(history, many=True)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
+
+class LeaseEscalationRuleViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
+    queryset = LeaseEscalationRule.objects.select_related("lease", "organization").all()
+    serializer_class = LeaseEscalationRuleSerializer
+    permission_classes = [IsAuthenticated, IsManagerOrAbove, IsNotReadOnly]
+
+    def _resolve_parent_lease(self):
+        org = resolve_request_organization(self.request)
+        lease_id = self.kwargs.get("lease_pk")
+        if not lease_id:
+            raise NotFound("Missing lease_id in request path.")
+        if not org:
+            raise NotFound("Unable to resolve organization context.")
+
+        try:
+            return Lease.objects.get(pk=int(lease_id), organization=org)
+        except (TypeError, ValueError, Lease.DoesNotExist):
+            raise NotFound("Lease not found.")
+
+    def get_queryset(self):
+        org = resolve_request_organization(self.request)
+        if not org:
+            return LeaseEscalationRule.objects.none()
+
+        queryset = LeaseEscalationRule.objects.filter(organization=org).select_related(
+            "lease", "organization"
+        )
+        lease_id = self.kwargs.get("lease_pk")
+        if lease_id:
+            queryset = queryset.filter(lease_id=lease_id)
+        return queryset
+
+    def perform_create(self, serializer):
+        lease = self._resolve_parent_lease()
+        serializer.save(lease=lease, organization=lease.organization)
+
+    @action(detail=True, methods=["post"], url_path="preview")
+    def preview(self, request, pk=None):
+        rule = self.get_object()
+        try:
+            periods = int(request.data.get("periods", 12))
+        except (TypeError, ValueError):
+            return Response({"periods": "periods must be an integer."}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            schedule = preview_escalation_schedule(rule, periods=periods)
+        except Exception as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        return Response({"rule_id": rule.id, "schedule": schedule}, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=["post"], url_path="apply")
+    def apply(self, request, pk=None):
+        rule = self.get_object()
+        try:
+            history = apply_escalation(rule, applied_by=request.user)
+        except Exception as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        return Response(LeaseRentHistorySerializer(history).data, status=status.HTTP_200_OK)
 
 
 class LeaseSigningPublicView(APIView):
@@ -4498,6 +4821,15 @@ class PaymentViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
             else:
                 queryset = queryset.none()
         return queryset
+
+    def perform_create(self, serializer):
+        organization = resolve_request_organization(self.request)
+        if organization is not None:
+            instance = serializer.save(organization=organization)
+        else:
+            instance = serializer.save()
+        if instance.status == Payment.STATUS_COMPLETED:
+            post_payment(instance, skip_if_posted=True)
 
 
 class MaintenanceRequestViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
@@ -5883,12 +6215,10 @@ class JournalEntryViewSet(
         entry_date = _parse_date_value(payload.validated_data.get("entry_date"))
         if not entry_date:
             return Response({"entry_date": "Invalid date."}, status=status.HTTP_400_BAD_REQUEST)
-
-        if _period_is_locked(organization, entry_date):
-            return Response(
-                {"detail": "Cannot post or edit entries in a locked period."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        try:
+            ensure_period_open(organization, entry_date)
+        except PeriodLockedError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
         normalized_lines = []
         for line in lines_input:
@@ -5898,10 +6228,10 @@ class JournalEntryViewSet(
                     "debit_amount": line.get("debit_amount", "0.00"),
                     "credit_amount": line.get("credit_amount", "0.00"),
                     "description": line.get("description", ""),
-                    "property_id": line.get("property"),
-                    "unit_id": line.get("unit"),
-                    "tenant_id": line.get("tenant"),
-                    "lease_id": line.get("lease"),
+                    "property_id": line.get("property") or line.get("property_id"),
+                    "unit_id": line.get("unit") or line.get("unit_id"),
+                    "tenant_id": line.get("tenant") or line.get("tenant_id"),
+                    "lease_id": line.get("lease") or line.get("lease_id"),
                     "vendor": line.get("vendor", ""),
                     "reference": line.get("reference", ""),
                 }
@@ -5940,8 +6270,10 @@ class JournalEntryViewSet(
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        if _period_is_locked(journal_entry.organization, journal_entry.entry_date):
-            return Response({"detail": "Cannot post entries in a locked period."}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            ensure_period_open(journal_entry.organization, journal_entry.entry_date)
+        except PeriodLockedError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
         lines = JournalEntryLine.objects.filter(journal_entry=journal_entry)
         for line in lines:
@@ -5967,6 +6299,10 @@ class JournalEntryViewSet(
                 {"detail": "Only posted entries can be reversed."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        try:
+            ensure_period_open(source_entry.organization, source_entry.entry_date)
+        except PeriodLockedError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
         reversed_lines = []
         for line in source_entry.lines.all():
@@ -5999,6 +6335,24 @@ class JournalEntryViewSet(
         source_entry.reversed_by = reversal
         source_entry.save(update_fields=["status", "reversed_by"])
         return Response(JournalEntrySerializer(reversal).data, status=status.HTTP_201_CREATED)
+
+    def perform_update(self, serializer):
+        instance = self.get_object()
+        target_entry_date = serializer.validated_data.get("entry_date", instance.entry_date)
+        try:
+            ensure_period_open(instance.organization, instance.entry_date)
+            ensure_period_open(instance.organization, target_entry_date)
+        except PeriodLockedError as exc:
+            raise ValidationError(str(exc))
+        return super().perform_update(serializer)
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        try:
+            ensure_period_open(instance.organization, instance.entry_date)
+        except PeriodLockedError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return super().destroy(request, *args, **kwargs)
 
     @action(detail=True, methods=["post"], url_path="void")
     def void_entry(self, request, pk=None):
@@ -8516,16 +8870,21 @@ class AccountingPeriodViewSet(
             raise PermissionDenied("No organization assigned.")
         serializer.save(organization=organization)
 
-    @action(detail=True, methods=["post"], url_path="lock")
+    @action(detail=True, methods=["post"], url_path="lock", permission_classes=[IsOrgAdmin])
     def lock(self, request, pk=None):
         period = self.get_object()
-        period.is_locked = True
-        period.locked_by = request.user
-        period.locked_at = timezone.now()
-        period.save(update_fields=["is_locked", "locked_by", "locked_at"])
-        return Response(self.get_serializer(period).data)
+        result = close_period(
+            organization=period.organization,
+            period=period,
+            requested_by=request.user,
+        )
+        payload = self.get_serializer(period).data
+        payload["close_warning"] = result["warning"]
+        payload["close_is_balanced"] = result["is_balanced"]
+        payload["close_delta"] = str(result["delta"])
+        return Response(payload)
 
-    @action(detail=True, methods=["post"], url_path="unlock")
+    @action(detail=True, methods=["post"], url_path="unlock", permission_classes=[IsOrgAdmin])
     def unlock(self, request, pk=None):
         period = self.get_object()
         period.is_locked = False
@@ -9392,58 +9751,52 @@ class Vendor1099SummaryView(EnterpriseAccountingRequiredMixin, APIView):
         start_date = date(tax_year, 1, 1)
         end_date = date(tax_year, 12, 31)
 
-        cash_account_codes = ["1010", "1020"]
-        cash_account_ids = set(
-            AccountingCategory.objects.filter(
-                (Q(organization=organization) | Q(organization__isnull=True)),
-                account_code__in=cash_account_codes,
-            ).values_list("id", flat=True)
+        decimal_zero = Value(Decimal("0.00"), output_field=DecimalField(max_digits=14, decimal_places=2))
+        paid_amount_expr = ExpressionWrapper(
+            F("debit_amount") + F("credit_amount"),
+            output_field=DecimalField(max_digits=14, decimal_places=2),
         )
 
-        decimal_zero = Value(Decimal("0.00"), output_field=DecimalField(max_digits=14, decimal_places=2))
-        vendor_totals = defaultdict(lambda: {"total_paid": Decimal("0.00"), "payment_count": 0})
+        def _normalize_vendor_name(value):
+            return " ".join(str(value or "").strip().lower().split())
+
+        eligible_vendors = {}
+        for vendor in Vendor.objects.filter(
+            organization=organization,
+            is_1099_eligible=True,
+        ):
+            normalized_vendor_name = _normalize_vendor_name(vendor.name)
+            if not normalized_vendor_name:
+                continue
+            eligible_vendors.setdefault(normalized_vendor_name, vendor)
+
+        vendor_totals = defaultdict(
+            lambda: {
+                "total_paid": Decimal("0.00"),
+                "payment_count": 0,
+                "vendor_record": None,
+            }
+        )
         base_lines = JournalEntryLine.objects.filter(
             journal_entry__organization=organization,
             journal_entry__status=JournalEntry.STATUS_POSTED,
+            journal_entry__source_type="bill_payment",
             journal_entry__entry_date__gte=start_date,
             journal_entry__entry_date__lte=end_date,
         ).exclude(vendor="").exclude(vendor__isnull=True)
 
-        for row in base_lines.filter(account_id__in=cash_account_ids).values("vendor").annotate(
-            total_paid=Coalesce(Sum("credit_amount"), decimal_zero),
+        for row in base_lines.values("vendor").annotate(
+            total_paid=Coalesce(Sum(paid_amount_expr), decimal_zero),
             payment_count=Count("id"),
         ):
-            vendor_name = str(row.get("vendor") or "").strip()
-            if not vendor_name:
+            raw_vendor_name = row.get("vendor")
+            normalized_vendor_name = _normalize_vendor_name(raw_vendor_name)
+            vendor_record = eligible_vendors.get(normalized_vendor_name)
+            if not vendor_record:
                 continue
-            bucket = vendor_totals[vendor_name]
-            bucket["total_paid"] += _to_decimal(row["total_paid"])
-            bucket["payment_count"] += int(row["payment_count"])
 
-        for row in base_lines.filter(account__account_type=AccountingCategory.ACCOUNT_TYPE_EXPENSE).values("vendor").annotate(
-            total_paid=Coalesce(Sum("debit_amount"), decimal_zero),
-            payment_count=Count("id"),
-        ):
-            vendor_name = str(row.get("vendor") or "").strip()
-            if not vendor_name:
-                continue
-            bucket = vendor_totals[vendor_name]
-            bucket["total_paid"] += _to_decimal(row["total_paid"])
-            bucket["payment_count"] += int(row["payment_count"])
-
-        for row in Transaction.objects.filter(
-            organization=organization,
-            transaction_type=Transaction.TYPE_EXPENSE,
-            date__gte=start_date,
-            date__lte=end_date,
-        ).exclude(vendor="").exclude(vendor__isnull=True).values("vendor").annotate(
-            total_paid=Coalesce(Sum("amount"), decimal_zero),
-            payment_count=Count("id"),
-        ):
-            vendor_name = str(row.get("vendor") or "").strip()
-            if not vendor_name:
-                continue
-            bucket = vendor_totals[vendor_name]
+            bucket = vendor_totals[vendor_record.id]
+            bucket["vendor_record"] = vendor_record
             bucket["total_paid"] += _to_decimal(row["total_paid"])
             bucket["payment_count"] += int(row["payment_count"])
 
@@ -9451,20 +9804,22 @@ class Vendor1099SummaryView(EnterpriseAccountingRequiredMixin, APIView):
         total_1099_vendors = 0
         total_1099_amount = Decimal("0.00")
 
-        for vendor_name in sorted(vendor_totals.keys()):
-            bucket = vendor_totals[vendor_name]
+        for _, bucket in sorted(
+            vendor_totals.items(),
+            key=lambda item: (item[1]["vendor_record"].name.lower() if item[1]["vendor_record"] else ""),
+        ):
+            vendor_record = bucket["vendor_record"]
+            if not vendor_record:
+                continue
+
+            vendor_name = vendor_record.name.strip()
             total_paid = bucket["total_paid"]
             payment_count = bucket["payment_count"]
-            requires_1099 = total_paid > threshold
+            requires_1099 = total_paid >= threshold
 
             if requires_1099:
                 total_1099_vendors += 1
                 total_1099_amount += total_paid
-
-            vendor_record = Vendor.objects.filter(
-                organization=organization,
-                name__iexact=vendor_name,
-            ).first()
 
             vendor_rows.append(
                 {
@@ -9473,16 +9828,21 @@ class Vendor1099SummaryView(EnterpriseAccountingRequiredMixin, APIView):
                     "total_paid": _to_float(total_paid),
                     "requires_1099": bool(requires_1099),
                     "payment_count": payment_count,
+                    "is_1099_eligible": bool(vendor_record.is_1099_eligible),
+                    "tax_id": (vendor_record.tax_id or "").strip(),
+                    "vendor_address": (vendor_record.address or "").strip(),
                 }
             )
 
         return Response(
             {
                 "tax_year": tax_year,
+                "year": tax_year,
                 "threshold": _to_float(threshold),
                 "vendors": vendor_rows,
                 "total_1099_vendors": total_1099_vendors,
                 "total_1099_amount": _to_float(total_1099_amount),
+                "total_vendors_over_threshold": total_1099_vendors,
             }
         )
 
@@ -9511,6 +9871,147 @@ class OwnerStatementViewSet(
             date_to=date_to,
             property_id=property_id,
         )
+
+
+class OwnerDistributionViewSet(
+    EnterpriseAccountingRequiredMixin,
+    OrganizationQuerySetMixin,
+    viewsets.ModelViewSet,
+):
+    queryset = OwnerDistribution.objects.select_related("property", "organization", "journal_entry")
+    serializer_class = OwnerDistributionSerializer
+    permission_classes = [CanAccessAccounting]
+
+    def get_queryset(self):
+        organization = resolve_request_organization(self.request)
+        if not organization:
+            return OwnerDistribution.objects.none()
+
+        property_id = _coerce_int(self.request.query_params.get("property_id"))
+        status_filter = self.request.query_params.get("status")
+
+        queryset = OwnerDistribution.objects.filter(organization=organization).select_related(
+            "property",
+            "organization",
+            "journal_entry",
+        )
+        if property_id:
+            queryset = queryset.filter(property_id=property_id)
+        if status_filter:
+            queryset = queryset.filter(status=status_filter)
+        return queryset.order_by("-created_at")
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        context["organization"] = resolve_request_organization(self.request)
+        return context
+
+    def list(self, request, *args, **kwargs):
+        organization = resolve_request_organization(request)
+        queryset = self.filter_queryset(self.get_queryset())
+        serializer = self.get_serializer(queryset, many=True)
+
+        ytd_total_query = OwnerDistribution.objects.filter(
+            organization=organization,
+            status=OwnerDistribution.STATUS_PAID,
+            paid_date__isnull=False,
+            paid_date__gte=date(date.today().year, 1, 1),
+        )
+        property_id = _coerce_int(request.query_params.get("property_id"))
+        if property_id:
+            ytd_total_query = ytd_total_query.filter(property_id=property_id)
+
+        ytd_total = ytd_total_query.aggregate(total=Sum("distribution_amount")).get("total") or Decimal("0.00")
+
+        return Response(
+            {
+                "distributions": serializer.data,
+                "ytd_paid_total": _to_float(ytd_total),
+            }
+        )
+
+    def create(self, request, *args, **kwargs):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response({"detail": "No organization assigned."}, status=status.HTTP_404_NOT_FOUND)
+
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        property_obj = serializer.validated_data.get("property")
+        if not property_obj or property_obj.organization_id != organization.id:
+            return Response({"property": "Property not found."}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            distribution = create_distribution(
+                organization=organization,
+                property=property_obj,
+                period_start=serializer.validated_data.get("period_start"),
+                period_end=serializer.validated_data.get("period_end"),
+                amount=serializer.validated_data.get("distribution_amount"),
+                method=serializer.validated_data.get("method", OwnerDistribution.METHOD_CHECK),
+            )
+        except ValidationError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        return Response(OwnerDistributionSerializer(distribution).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=["post"], url_path="preview")
+    def preview(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response({"detail": "No organization assigned."}, status=status.HTTP_404_NOT_FOUND)
+
+        property_id = _coerce_int(request.data.get("property_id"))
+        period_start = _parse_date_value(request.data.get("period_start"))
+        period_end = _parse_date_value(request.data.get("period_end"))
+
+        if not property_id or not period_start or not period_end:
+            return Response(
+                {"detail": "property_id, period_start, and period_end are required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if period_end < period_start:
+            return Response(
+                {"detail": "period_end must be on or after period_start."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            property_obj = Property.objects.get(id=property_id, organization=organization)
+        except Property.DoesNotExist:
+            return Response({"property": "Property not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        try:
+            return Response(compute_distributable(
+                organization=organization,
+                property=property_obj,
+                period_start=period_start,
+                period_end=period_end,
+            ))
+        except ValidationError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+    @action(detail=True, methods=["post"], url_path="post")
+    def post_distribution(self, request, pk=None):
+        distribution = self.get_object()
+        posting_date = _parse_date_value(request.data.get("posting_date"))
+        if request.data.get("posting_date") and not posting_date:
+            return Response({"posting_date": "posting_date must be in YYYY-MM-DD format."}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            distribution = post_distribution(distribution=distribution, posting_date=posting_date)
+        except (ValidationError, PeriodLockedError) as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(self.get_serializer(distribution).data, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=["post"], url_path="cancel")
+    def cancel_distribution(self, request, pk=None):
+        distribution = self.get_object()
+        try:
+            distribution = cancel_distribution(distribution=distribution)
+        except (ValidationError, PeriodLockedError) as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(self.get_serializer(distribution).data, status=status.HTTP_200_OK)
 
 
 class GenerateOwnerStatementView(EnterpriseAccountingRequiredMixin, APIView):
@@ -9904,8 +10405,7 @@ def calculate_management_fees(
     month_end = _month_end(month_start)
     property_id = _coerce_int(property_id)
 
-    if _period_is_locked(organization, month_start):
-        raise ValidationError("Cannot generate management fees in a locked accounting period.")
+    ensure_period_open(organization, month_start)
 
     _ensure_chart_of_accounts(organization)
     expense_account = _resolve_management_fee_account(

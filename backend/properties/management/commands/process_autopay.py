@@ -10,6 +10,7 @@ from django.db import transaction as db_transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from properties.payment_posting import post_payment
 from properties.models import AutoPayEnrollment, Notification, Payment, UserProfile
 
 
@@ -251,6 +252,7 @@ class Command(BaseCommand):
                     payment = self._create_success_payment(enrollment)
                     payment.stripe_payment_intent_id = payment_intent.id
                     payment.save(update_fields=["stripe_payment_intent_id"])
+                    post_payment(payment, skip_if_posted=True)
                     self._update_success(enrollment)
                 succeeded += 1
             except IntegrityError as exc:

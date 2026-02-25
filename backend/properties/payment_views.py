@@ -3,8 +3,6 @@ from decimal import Decimal
 import logging
 
 from django.conf import settings
-from django.db import transaction as db_transaction
-from django.db.models import Q
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
@@ -12,20 +10,17 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .models import (
-    AccountingCategory,
     AutoPayEnrollment,
-    JournalEntry,
-    JournalEntryLine,
     Lease,
     Notification,
     Payment,
     Tenant,
-    Transaction,
     UserProfile,
 )
 from .mixins import resolve_request_organization
 from .serializers import PaymentSerializer
 from .emails import send_payment_confirmation, send_payment_received_landlord
+from .payment_posting import post_payment
 
 logger = logging.getLogger(__name__)
 
@@ -148,130 +143,6 @@ def _ensure_stripe_customer(stripe, tenant, enrollment):
         enrollment.stripe_customer_id = customer_id
         enrollment.save(update_fields=["stripe_customer_id", "updated_at"])
     return customer_id
-
-
-def _resolve_chart_account(organization, account_code):
-    if not account_code:
-        return None
-
-    return (
-        AccountingCategory.objects.filter(
-            Q(organization=organization) | Q(organization__isnull=True),
-            account_code=str(account_code).strip(),
-            is_active=True,
-        )
-        .order_by("organization__isnull", "organization_id")
-        .first()
-    )
-
-
-def _get_rent_income_category(organization):
-    if organization:
-        category = AccountingCategory.objects.filter(
-            organization=organization,
-            name="Rent Income",
-            category_type=AccountingCategory.TYPE_INCOME,
-        ).first()
-        if category:
-            return category
-
-    return AccountingCategory.objects.filter(
-        name="Rent Income",
-        category_type=AccountingCategory.TYPE_INCOME,
-        organization__isnull=True,
-    ).first()
-
-
-def _create_payment_journal_entry(payment, transaction_obj, user):
-    if not payment.organization:
-        return
-
-    if JournalEntry.objects.filter(source_type="rent_payment", source_id=payment.id).exists():
-        return
-
-    cash_account = _resolve_chart_account(payment.organization, "1020")
-    income_account = _resolve_chart_account(payment.organization, "4100")
-    if not cash_account or not income_account:
-        return
-
-    lease = payment.lease
-    property_obj = lease.unit.property if lease and lease.unit else None
-    unit = lease.unit if lease else None
-    tenant = lease.tenant if lease else None
-
-    with db_transaction.atomic():
-        journal_entry = JournalEntry.objects.create(
-            organization=payment.organization,
-            entry_date=payment.payment_date,
-            memo=transaction_obj.description or f"Payment for lease {payment.lease_id}",
-            status=JournalEntry.STATUS_POSTED,
-            source_type="rent_payment",
-            source_id=payment.id,
-            property=property_obj,
-            created_by=user,
-            posted_at=timezone.now(),
-        )
-        JournalEntryLine.objects.bulk_create(
-            [
-                JournalEntryLine(
-                    journal_entry=journal_entry,
-                    organization=payment.organization,
-                    account=cash_account,
-                    debit_amount=payment.amount,
-                    credit_amount=Decimal("0.00"),
-                    description=transaction_obj.description,
-                    property=property_obj,
-                    unit=unit,
-                    tenant=tenant,
-                    lease=lease,
-                ),
-                JournalEntryLine(
-                    journal_entry=journal_entry,
-                    organization=payment.organization,
-                    account=income_account,
-                    debit_amount=Decimal("0.00"),
-                    credit_amount=payment.amount,
-                    description=transaction_obj.description,
-                    property=property_obj,
-                    unit=unit,
-                    tenant=tenant,
-                    lease=lease,
-                ),
-            ]
-        )
-
-    transaction_obj.journal_entry = journal_entry
-    transaction_obj.save(update_fields=["journal_entry"])
-
-
-def _create_payment_transaction(payment, user):
-    if not payment.organization or not payment.lease:
-        return
-    if Transaction.objects.filter(payment=payment).exists():
-        return
-
-    category = _get_rent_income_category(payment.organization)
-    transaction_obj = Transaction.objects.create(
-        organization=payment.organization,
-        transaction_type=Transaction.TYPE_INCOME,
-        category=category,
-        amount=payment.amount,
-        date=payment.payment_date,
-        description=f"Rent payment for lease {payment.lease_id}",
-        property=payment.lease.unit.property if payment.lease.unit else None,
-        unit=payment.lease.unit,
-        tenant=payment.lease.tenant,
-        lease=payment.lease,
-        payment=payment,
-        created_by=user,
-    )
-
-    try:
-        _create_payment_journal_entry(payment, transaction_obj, user)
-    except Exception:
-        logging.getLogger(__name__).exception(
-            "Unable to create journal entry for payment=%s", payment.id
-        )
 
 
 class CreatePaymentIntentView(APIView):
@@ -433,7 +304,10 @@ class ConfirmStripePaymentView(APIView):
             organization=organization,
         ).first()
         if existing_payment:
-            _create_payment_transaction(existing_payment, request.user)
+            if existing_payment.status != Payment.STATUS_COMPLETED:
+                existing_payment.status = Payment.STATUS_COMPLETED
+                existing_payment.save(update_fields=["status"])
+            post_payment(existing_payment, skip_if_posted=True)
             return Response(PaymentSerializer(existing_payment).data)
 
         stripe.api_key = settings.STRIPE_SECRET_KEY
@@ -470,7 +344,7 @@ class ConfirmStripePaymentView(APIView):
             stripe_payment_intent_id=payment_intent_id,
             notes="Stripe online rent payment",
         )
-        _create_payment_transaction(payment, request.user)
+        post_payment(payment, skip_if_posted=True)
         unit = lease.unit
         property_obj = unit.property if unit else None
         tenant_name = (
