@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
 import ErrorOutlineRoundedIcon from "@mui/icons-material/ErrorOutlineRounded";
 import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
-import KeyboardRoundedIcon from "@mui/icons-material/KeyboardRounded";
 import PendingActionsRoundedIcon from "@mui/icons-material/PendingActionsRounded";
 import {
   Box,
@@ -14,17 +13,26 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
-import * as api from "../services/api";
-
-const {
+import {
   agentChat,
   approveAgentTask,
   dismissAgentTask,
   executeAgentTask,
   getAgentTasks,
   provideAgentTaskInput,
-} = api;
-const getAgentTaskSummary = typeof api.getAgentTaskSummary === "function" ? api.getAgentTaskSummary : null;
+} from "../services/api";
+
+/* ── Conditionally import getAgentTaskSummary (may not exist in all builds) ── */
+let getAgentTaskSummary;
+try {
+  // eslint-disable-next-line global-require
+  const api = require("../services/api");
+  if (typeof api.getAgentTaskSummary === "function") {
+    getAgentTaskSummary = api.getAgentTaskSummary;
+  }
+} catch {
+  /* not available */
+}
 
 /* ─── Onyx Design System Tokens (neutral palette) ─── */
 const ONYX = {
@@ -204,7 +212,7 @@ function AssistantBubble({ entry }) {
           border: "1px solid rgba(22, 163, 74, 0.4)",
           backgroundColor: "rgba(22, 163, 74, 0.08)",
           color: (theme) => (theme.palette.mode === "dark" ? "#86efac" : ONYX.status.success),
-          borderRadius: 1.2, px: 0.9, py: 0.65,
+          borderRadius: "10px 10px 10px 2px", px: 0.9, py: 0.65,
           display: "inline-flex", alignItems: "center", gap: 0.6,
           maxWidth: "100%", fontSize: 11.5,
         }}
@@ -223,7 +231,7 @@ function AssistantBubble({ entry }) {
           border: "1px solid",
           borderColor: (theme) => (theme.palette.mode === "dark" ? ONYX.dark.borderStrong : ONYX.light.borderStrong),
           backgroundColor: (theme) => (theme.palette.mode === "dark" ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.02)"),
-          borderRadius: 1.2, px: 0.9, py: 0.65,
+          borderRadius: "10px 10px 10px 2px", px: 0.9, py: 0.65,
           maxWidth: "100%", width: "100%",
         }}
       >
@@ -250,7 +258,7 @@ function AssistantBubble({ entry }) {
           border: "1px solid rgba(220, 38, 38, 0.35)",
           backgroundColor: "rgba(220, 38, 38, 0.08)",
           color: (theme) => (theme.palette.mode === "dark" ? "#fecaca" : ONYX.status.error),
-          borderRadius: 1.2, px: 0.9, py: 0.65,
+          borderRadius: "10px 10px 10px 2px", px: 0.9, py: 0.65,
           display: "inline-flex", alignItems: "center", gap: 0.6,
           maxWidth: "100%", fontSize: 11.5,
         }}
@@ -266,7 +274,7 @@ function AssistantBubble({ entry }) {
       sx={{
         border: "1px solid", borderColor: "divider",
         backgroundColor: (theme) => (theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)"),
-        color: "text.primary", borderRadius: 1.2, px: 0.9, py: 0.65,
+        color: "text.primary", borderRadius: "10px 10px 10px 2px", px: 0.9, py: 0.65,
         maxWidth: "100%", fontSize: 12, whiteSpace: "pre-wrap",
       }}
     >
@@ -498,9 +506,11 @@ export default function CommandCenter({
             overflowY: "auto",
           }}
         >
-          {/* ── Panel — stop propagation so clicks inside don't close ── */}
+          {/* ── Panel — stop propagation so clicks and keys inside don't reach Dashboard ── */}
           <Box
             onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => e.stopPropagation()}
+            onKeyUp={(e) => e.stopPropagation()}
             sx={{
               position: "relative", width: "100%", maxWidth: 800,
               mt: { xs: "8vh", md: "12vh" }, mx: "auto",
@@ -513,7 +523,8 @@ export default function CommandCenter({
                 : "0 24px 80px rgba(17,17,24,0.12), 0 0 0 1px rgba(17,17,24,0.04)",
               px: { xs: 1.2, md: 2 }, py: { xs: 1.4, md: 1.8 },
               animation: open ? "commandPanelIn 200ms ease-out" : "commandPanelOut 150ms ease-in",
-              minHeight: { xs: 280, md: 320 },
+              transition: "min-height 250ms ease",
+              minHeight: hasConversation ? { xs: 340, md: 400 } : "auto",
               maxHeight: { xs: "82vh", md: "75vh" },
               overflow: "hidden",
               display: "flex", flexDirection: "column",
@@ -577,18 +588,52 @@ export default function CommandCenter({
                   </Box>
                 ))}
               </Box>
-            ) : (
-              /* ── Quick actions (no conversation yet) ── */
+            ) : null}
+
+            {/* ── Thinking indicator ── */}
+            {isProcessing ? (
+              <Box sx={{ display: "inline-flex", alignItems: "center", gap: 0.75, color: "text.secondary", fontSize: 11.5, mb: 1.2, flexShrink: 0 }}>
+                <CircularProgress size={13} sx={{ color: ONYX.light.iconDefault }} />
+                <span>Onyx is thinking...</span>
+              </Box>
+            ) : null}
+
+            {/* ══════════════════════════════════════
+               INPUT — anchored at bottom
+               ══════════════════════════════════════ */}
+            <Box sx={{ borderRadius: 1.4, border: "1px solid", borderColor: "divider", backgroundColor: (theme) => theme.palette.mode === "dark" ? "rgba(255,255,255,0.04)" : ONYX.light.muted, flexShrink: 0, transition: "border-color 180ms ease, box-shadow 180ms ease", "&:focus-within": { borderColor: (theme) => theme.palette.mode === "dark" ? ONYX.dark.textTertiary : ONYX.light.borderStrong, boxShadow: (theme) => theme.palette.mode === "dark" ? `0 0 0 2px rgba(136,136,160,0.15)` : `0 0 0 2px rgba(17,17,24,0.06)` } }}>
+              <TextField
+                inputRef={inputRef} fullWidth value={inputValue}
+                onChange={(e) => setInputValue(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void handleSend(); } }}
+                placeholder={hasConversation ? "Follow up..." : "Ask Onyx anything or give a command..."}
+                autoComplete="off" variant="standard"
+                InputProps={{
+                  disableUnderline: true,
+                  startAdornment: (
+                    <Box sx={{ display: "flex", alignItems: "center", mr: 1.2, flexShrink: 0 }}>
+                      <Box sx={{ width: 16, height: 16, backgroundColor: ONYX.black, transform: "rotate(45deg)", borderRadius: "3px", opacity: 0.85 }} />
+                    </Box>
+                  ),
+                  sx: {
+                    px: 1.4, py: 1, color: "text.primary", fontSize: { xs: 13, md: 15 },
+                    "& .MuiInputBase-input::placeholder": { color: "text.tertiary", opacity: 1 },
+                  },
+                }}
+              />
+            </Box>
+
+            {/* ══════════════════════════════════════
+               QUICK ACTIONS — below input, hidden once conversation starts
+               ══════════════════════════════════════ */}
+            {!hasConversation ? (
               <Box
                 sx={{
-                  flex: "1 1 auto",
-                  display: "flex",
-                  flexDirection: "column",
-                  justifyContent: "flex-end",
                   opacity: isTyping ? 0.25 : 1,
                   transform: isTyping ? "translateY(-3px)" : "translateY(0)",
                   transition: "opacity 180ms ease, transform 180ms ease",
-                  mb: 1,
+                  mt: 0.8,
+                  flexShrink: 0,
                 }}
               >
                 <Typography sx={{ color: "text.secondary", fontSize: 11, mb: 0.5, fontWeight: 500, textTransform: "uppercase", letterSpacing: "0.04em" }}>
@@ -600,7 +645,6 @@ export default function CommandCenter({
                       key={suggestion}
                       onClick={() => { setInputValue(suggestion); void handleSend(suggestion); }}
                       variant="outlined" size="small"
-                      startIcon={<KeyboardRoundedIcon sx={{ fontSize: 12 }} />}
                       sx={{
                         color: "text.primary",
                         borderColor: (theme) => theme.palette.mode === "dark" ? ONYX.dark.borderStrong : ONYX.light.borderStrong,
@@ -615,38 +659,7 @@ export default function CommandCenter({
                   ))}
                 </Box>
               </Box>
-            )}
-
-            {/* ── Thinking indicator ── */}
-            {isProcessing ? (
-              <Box sx={{ display: "inline-flex", alignItems: "center", gap: 0.75, color: "text.secondary", fontSize: 11.5, mb: 0.6, flexShrink: 0 }}>
-                <CircularProgress size={13} sx={{ color: ONYX.light.iconDefault }} />
-                <span>Onyx is thinking...</span>
-              </Box>
             ) : null}
-
-            {/* ══════════════════════════════════════
-               INPUT — anchored at bottom
-               ══════════════════════════════════════ */}
-            <Box sx={{ borderRadius: 1.4, border: "1px solid", borderColor: "divider", backgroundColor: (theme) => theme.palette.mode === "dark" ? "rgba(255,255,255,0.04)" : ONYX.light.muted, flexShrink: 0 }}>
-              <TextField
-                inputRef={inputRef} fullWidth value={inputValue}
-                onChange={(e) => setInputValue(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void handleSend(); } }}
-                placeholder="Ask Onyx anything or give a command..."
-                autoComplete="off" variant="standard"
-                InputProps={{
-                  disableUnderline: true,
-                  sx: {
-                    px: 1.4, py: 1, color: "text.primary", fontSize: { xs: 13, md: 15 },
-                    borderBottom: (theme) => `1px solid ${theme.palette.mode === "dark" ? ONYX.dark.borderStrong : ONYX.light.borderStrong}`,
-                    transition: "border-color 180ms ease, box-shadow 180ms ease",
-                    "&.Mui-focused": { borderBottomColor: ONYX.black, boxShadow: `inset 0 -2px 0 ${ONYX.black}` },
-                    "& .MuiInputBase-input::placeholder": { color: "text.tertiary", opacity: 1 },
-                  },
-                }}
-              />
-            </Box>
 
             {/* ══════════════════════════════════════
                RECENT TASKS — collapsed by default
@@ -744,10 +757,12 @@ export default function CommandCenter({
               </Collapse>
             </Box>
 
-            {/* ── Footer ── */}
-            <Typography sx={{ color: "text.tertiary", fontSize: 10.5, textAlign: "center", pt: 0.5, flexShrink: 0 }}>
-              Press ESC to close &nbsp;|&nbsp; / to toggle
-            </Typography>
+            {/* ── Footer hint (hidden once chatting) ── */}
+            {!hasConversation ? (
+              <Typography sx={{ color: "text.tertiary", fontSize: 10.5, textAlign: "center", pt: 0.5, flexShrink: 0 }}>
+                Press ESC to close &nbsp;|&nbsp; / to toggle
+              </Typography>
+            ) : null}
           </Box>
         </Box>
       </Fade>
