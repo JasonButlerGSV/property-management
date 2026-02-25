@@ -508,6 +508,35 @@ export default function CommandCenter({
     return () => { document.body.style.overflow = ""; document.body.style.paddingRight = ""; };
   }, [open]);
 
+  const handleCloseRequest = useCallback(
+    (_event, reason) => {
+      if (typeof onClose !== "function") return;
+      if (!reason || reason === "backdropClick" || reason === "escapeKeyDown") {
+        onClose();
+      }
+    },
+    [onClose]
+  );
+
+  const handlePanelKeyDown = (event) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      handleCloseRequest(event, "escapeKeyDown");
+      return;
+    }
+    event.stopPropagation();
+  };
+
+  const handlePanelKeyUp = (event) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    event.stopPropagation();
+  };
+
   const quickActions = useMemo(() => buildQuickActions(taskRows), [taskRows]);
   const hasConversation = Array.isArray(commandHistory) && commandHistory.length > 0;
   const isTyping = inputValue.trim().length > 0 && !hasConversation;
@@ -516,7 +545,7 @@ export default function CommandCenter({
   return (
     <Modal
       open={Boolean(open)}
-      onClose={onClose}
+      onClose={handleCloseRequest}
       closeAfterTransition
       disableAutoFocus
       disableScrollLock
@@ -535,7 +564,11 @@ export default function CommandCenter({
       <Fade in={Boolean(open)} timeout={{ enter: 200, exit: 150 }}>
         {/* ── Backdrop — clicking here closes the modal ── */}
         <Box
-          onClick={onClose}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              handleCloseRequest(event, "backdropClick");
+            }
+          }}
           sx={{
             position: "fixed", inset: 0,
             display: "flex", alignItems: "flex-start", justifyContent: "center",
@@ -548,8 +581,8 @@ export default function CommandCenter({
           {/* ── Panel — stop propagation so clicks and keys inside don't reach Dashboard ── */}
           <Box
             onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => e.stopPropagation()}
-            onKeyUp={(e) => e.stopPropagation()}
+            onKeyDown={handlePanelKeyDown}
+            onKeyUp={handlePanelKeyUp}
             sx={{
               position: "relative", width: "100%", maxWidth: 800,
               mt: { xs: "8vh", md: "12vh" }, mx: "auto",
