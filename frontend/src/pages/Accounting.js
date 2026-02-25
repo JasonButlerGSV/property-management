@@ -152,27 +152,48 @@ import {
 } from "../services/api";
 import { useUser } from "../services/userContext";
 import EmptyState from "../components/EmptyState";
+import { getNeutral, product, neutral, status } from "../onyx-tokens";
 
-const accent = "#7c5cfc";
-const debitColor = "#4ade80";
-const creditColor = "#f87171";
+const n = neutral.light;
+const PRODUCT = product.pm;
+const STATUS = status;
+const accent = PRODUCT.hex;
+const debitColor = STATUS.success.color;
+const creditColor = STATUS.error.color;
 const qbPalette = {
-  pageBg: "#F7F8FA",
+  pageBg: n.page,
+  cardBg: n.surface,
+  cardBorder: n.border,
+  textPrimary: n.textPrimary,
+  textMuted: n.textSecondary,
+  textFaint: n.textTertiary,
+  accentPurple: PRODUCT.hex,
+  green: STATUS.success.color,
+  red: STATUS.error.color,
+  amber: STATUS.warning.color,
+  blue: STATUS.info.color,
+  greenBg: STATUS.success.bg,
+  redBg: STATUS.error.bg,
+  amberBg: STATUS.warning.bg,
+  blueBg: STATUS.info.bg,
+  purpleBg: n.borderSubtle,
+};
+
+const onyxAccountingDashboardColors = {
+  pageBg: "#F5F5F8",
   cardBg: "#FFFFFF",
-  cardBorder: "#E5E9F0",
-  textPrimary: "#1B1F27",
-  textMuted: "#5C6878",
-  textFaint: "#9BA4B0",
-  accentPurple: "#7C5CFC",
-  green: "#10B981",
-  red: "#EF4444",
-  amber: "#F59E0B",
-  blue: "#3B82F6",
-  greenBg: "#ECFDF5",
-  redBg: "#FEF2F2",
-  amberBg: "#FFFBEB",
-  blueBg: "#EFF6FF",
-  purpleBg: "#EFEAFF",
+  cardBorder: "#E2E2EA",
+  textPrimary: "#111118",
+  textSecondary: "#4B4B5F",
+  textTertiary: "#7B7B90",
+  mutedBg: "#F0F0F5",
+  rowSeparator: "#EDEDF3",
+  rowHover: "#FAFAFE",
+  productAccent: "#111118",
+  successBadgeText: "#16A34A",
+  successBadgeBg: "#F0FDF4",
+  errorBadgeText: "#DC2626",
+  errorBadgeBg: "#FEF2F2",
 };
 
 const money = (value) => Number(value || 0).toLocaleString("en-US", { style: "currency", currency: "USD" });
@@ -248,7 +269,7 @@ const trendPercent = (current, previous) => {
 const trendMeta = (value) => {
   if (!Number.isFinite(value)) return { arrow: "", text: "—", color: qbPalette.textFaint };
   return {
-    arrow: value >= 0 ? "↑" : "↓",
+    arrow: value >= 0 ? "?" : "?",
     text: `${value >= 0 ? "+" : ""}${value.toFixed(1)}%`,
     color: value >= 0 ? qbPalette.green : qbPalette.red,
   };
@@ -341,14 +362,62 @@ const formatPercentValue = (value) => {
 
 const headerCellStyle = {
   textTransform: "uppercase",
-  color: "text.secondary",
+  color: n.textTertiary,
   letterSpacing: "0.06em",
   fontSize: 11,
   fontWeight: 600,
-  backgroundColor: (theme) =>
-    theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
+  backgroundColor: n.muted,
   borderBottom: "1px solid",
-  borderColor: "divider",
+  borderColor: n.borderSubtle,
+};
+
+const primaryButtonSx = {
+  backgroundColor: "#111118",
+  color: "#fff",
+  textTransform: "none",
+  borderRadius: "8px",
+  "&:hover": { backgroundColor: "#1A1A24" },
+  "&:active": { backgroundColor: "#0A0A10" },
+};
+
+const secondaryButtonSx = {
+  textTransform: "none",
+  borderRadius: "8px",
+  borderColor: n.borderSubtle,
+  color: n.textSecondary,
+  "&:hover": {
+    borderColor: n.textSecondary,
+    backgroundColor: "transparent",
+  },
+};
+
+const subtleLinkButtonSx = {
+  textTransform: "none",
+  color: "#111118",
+  fontSize: 11,
+  fontWeight: 500,
+  p: 0,
+  minWidth: "auto",
+  "&:hover": { color: "#1A1A24" },
+};
+
+const statusBadgeSx = {
+  textTransform: "capitalize",
+  borderRadius: "999px",
+                              fontSize: 9,
+  fontWeight: 600,
+  px: 0,
+  height: "auto",
+  "& .MuiChip-label": {
+    px: "8px",
+    py: "2px",
+  },
+};
+const dashboardCardTitleSx = {
+  fontSize: 13,
+  fontWeight: 600,
+  color: "#0F0F18",
+  letterSpacing: "-0.01em",
 };
 
 const monthBounds = () => {
@@ -464,25 +533,21 @@ const recurringPreviewLineValue = (line = {}, key, fallback = "") => {
 const statusColor = (status = "") => {
   switch (String(status).toLowerCase()) {
     case "posted":
-      return {
-        backgroundColor: "rgba(39,202,64,0.15)",
-        color: "#27ca40",
-      };
+      return { ...statusBadgeSx, backgroundColor: STATUS.success.bg, color: STATUS.success.color, border: `1px solid ${STATUS.success.color}32` };
+    case "draft":
+      return { ...statusBadgeSx, backgroundColor: STATUS.info.bg, color: STATUS.info.color, border: `1px solid ${STATUS.info.color}32` };
+    case "reconciled":
+      return { ...statusBadgeSx, backgroundColor: STATUS.success.bg, color: STATUS.success.color, border: `1px solid ${STATUS.success.color}32` };
+    case "overdue":
+      return { ...statusBadgeSx, backgroundColor: STATUS.error.bg, color: STATUS.error.color, border: `1px solid ${STATUS.error.color}32` };
+    case "pending":
+      return { ...statusBadgeSx, backgroundColor: STATUS.warning.bg, color: STATUS.warning.color, border: `1px solid ${STATUS.warning.color}32` };
     case "reversed":
-      return {
-        backgroundColor: "rgba(251,191,36,0.15)",
-        color: "#fbbf24",
-      };
+      return { ...statusBadgeSx, backgroundColor: STATUS.warning.bg, color: STATUS.warning.color, border: `1px solid ${STATUS.warning.color}32` };
     case "voided":
-      return {
-        backgroundColor: "rgba(239,68,68,0.15)",
-        color: "#ef4444",
-      };
+      return { ...statusBadgeSx, backgroundColor: STATUS.error.bg, color: STATUS.error.color, border: `1px solid ${STATUS.error.color}32` };
     default:
-      return {
-        backgroundColor: "rgba(156,163,175,0.15)",
-        color: "#9ca3af",
-      };
+      return { ...statusBadgeSx, backgroundColor: n.muted, color: n.textTertiary, border: `1px solid ${n.borderSubtle}` };
   }
 };
 
@@ -490,14 +555,10 @@ const rentStatus = (daysSince, balanceDue = 0, monthlyRent = 0) => {
   const due = parseNumber(balanceDue);
   const rent = parseNumber(monthlyRent);
   if ((daysSince !== null && daysSince > 30) || (due > 0 && rent > 0 && due > rent)) {
-    return {
-      label: "Overdue",
-      color: "#ef4444",
-      backgroundColor: "rgba(239,68,68,0.15)",
-    };
+    return { label: "Overdue", color: STATUS.error.color, backgroundColor: STATUS.error.bg };
   }
-  if (daysSince > 0) return { label: "Late 1-30", color: "#f59e0b", backgroundColor: "rgba(251,191,36,0.15)" };
-  return { label: "Current", color: "#27ca40", backgroundColor: "rgba(39,202,64,0.15)" };
+  if (daysSince > 0) return { label: "Late 1-30", color: STATUS.warning.color, backgroundColor: STATUS.warning.bg };
+  return { label: "Current", color: n.textSecondary, backgroundColor: n.muted };
 };
 
 const reportEmptyState = () => (
@@ -509,11 +570,11 @@ const reportEmptyState = () => (
   />
 );
 
-const reportPrintButtonSx = {
+const reportPrintButtonSx = (neutralPalette) => ({
   textTransform: "none",
-  borderColor: "divider",
-  color: "text.secondary",
-};
+  borderColor: neutralPalette.borderSubtle,
+  color: neutralPalette.textSecondary,
+});
 
 const monthAbbrev = (date) => new Intl.DateTimeFormat("en-US", { month: "short" }).format(date);
 const monthKey = (value) => {
@@ -691,30 +752,15 @@ const accountTypeLabel = {
 const accountTypeChipStyle = (type = "expense") => {
   switch (String(type).toLowerCase()) {
     case "asset":
-      return {
-        backgroundColor: "rgba(59,130,246,0.15)",
-        color: "#60a5fa",
-      };
+      return { backgroundColor: n.muted, color: n.textTertiary };
     case "liability":
-      return {
-        backgroundColor: "rgba(251,191,36,0.15)",
-        color: "#fbbf24",
-      };
+      return { backgroundColor: n.muted, color: n.textTertiary };
     case "equity":
-      return {
-        backgroundColor: "rgba(124,92,252,0.15)",
-        color: "#a78bfa",
-      };
+      return { backgroundColor: n.muted, color: n.textTertiary };
     case "revenue":
-      return {
-        backgroundColor: "rgba(39,202,64,0.15)",
-        color: "#27ca40",
-      };
+      return { backgroundColor: n.muted, color: n.textTertiary };
     default:
-      return {
-        backgroundColor: "rgba(239,68,68,0.15)",
-        color: "#ef4444",
-      };
+      return { backgroundColor: n.muted, color: n.textTertiary };
   }
 };
 const ruleMatchFieldLabel = {
@@ -764,6 +810,7 @@ function Accounting() {
   ).trim().toLowerCase();
   const isEnterprisePlan = organizationPlanName === "enterprise";
   const theme = useTheme();
+  const N = getNeutral(theme.palette.mode);
   const isDialogMobile = useMediaQuery(theme.breakpoints.down("sm"));
   const navigate = useNavigate();
   const bounds = useMemo(() => monthBounds(), []);
@@ -3147,7 +3194,7 @@ const nonHeaderCategoryAccounts = useMemo(
   );
 
   const receivableAging = useMemo(() => {
-    const agingPalette = [qbPalette.green, qbPalette.blue, qbPalette.amber, qbPalette.red, "#b91c1c"];
+    const agingPalette = [qbPalette.green, qbPalette.blue, qbPalette.amber, qbPalette.red, STATUS.error.color];
     const dashboardAgingRows = parseList(dashboardPnL?.ar_aging);
     if (dashboardAgingRows.length) {
       return dashboardAgingRows.map((row, index) => ({
@@ -3162,7 +3209,7 @@ const nonHeaderCategoryAccounts = useMemo(
       { label: "1-30 days", value: rows.days1to30, color: qbPalette.blue },
       { label: "31-60 days", value: rows.days31to60, color: qbPalette.amber },
       { label: "61-90 days", value: rows.days61to90, color: qbPalette.red },
-      { label: "90+ days", value: rows.days90Plus, color: "#b91c1c" },
+      { label: "90+ days", value: rows.days90Plus, color: STATUS.error.color },
     ];
   }, [rentRoll.rows, dashboardPnL?.ar_aging]);
   const totalReceivableOutstanding = useMemo(
@@ -3179,7 +3226,7 @@ const nonHeaderCategoryAccounts = useMemo(
         subtitle: "vs last month",
         value: money(summaryCash),
         valueColor: summaryCash < 0 ? qbPalette.red : qbPalette.textPrimary,
-        icon: "💰",
+        icon: "??",
         iconBg: summaryCash < 0 ? qbPalette.redBg : qbPalette.greenBg,
         trend: trendMeta(cashTrendValue),
       },
@@ -3188,7 +3235,7 @@ const nonHeaderCategoryAccounts = useMemo(
         subtitle: "Outstanding rent & charges",
         value: money(summaryReceivable),
         valueColor: qbPalette.textPrimary,
-        icon: "📒",
+        icon: "??",
         iconBg: qbPalette.purpleBg,
         trend: trendMeta(summaryReceivableTrend),
       },
@@ -3197,7 +3244,7 @@ const nonHeaderCategoryAccounts = useMemo(
         subtitle: "Bills & expenses outstanding",
         value: money(summaryPayable),
         valueColor: qbPalette.textPrimary,
-        icon: "📑",
+        icon: "??",
         iconBg: qbPalette.amberBg,
         trend: trendMeta(summaryPayableTrend),
       },
@@ -3206,7 +3253,7 @@ const nonHeaderCategoryAccounts = useMemo(
         subtitle: "vs last month",
         value: money(summaryNet),
         valueColor: summaryNet < 0 ? qbPalette.red : qbPalette.green,
-        icon: "📈",
+        icon: "??",
         iconBg: qbPalette.greenBg,
         trend: trendMeta(summaryNetTrend),
       },
@@ -3497,12 +3544,12 @@ const nonHeaderCategoryAccounts = useMemo(
           statusText,
           statusStyle:
             statusText === "Paid"
-              ? { bg: "rgba(39,202,64,0.15)", color: "#27ca40", label: "Paid" }
+              ? { bg: STATUS.success.bg, color: STATUS.success.color, label: "Paid" }
               : statusText === "Partial"
-              ? { bg: "rgba(251,191,36,0.15)", color: "#f59e0b", label: "Partial" }
+              ? { bg: STATUS.warning.bg, color: STATUS.warning.color, label: "Partial" }
               : statusText === "Late"
-              ? { bg: "rgba(239,68,68,0.15)", color: "#ef4444", label: "Late" }
-              : { bg: "rgba(239,68,68,0.15)", color: "#ef4444", label: "Unpaid" },
+              ? { bg: STATUS.error.bg, color: STATUS.error.color, label: "Late" }
+              : { bg: STATUS.error.bg, color: STATUS.error.color, label: "Unpaid" },
         };
       }),
     [formattedRentRollRows]
@@ -3558,7 +3605,7 @@ const nonHeaderCategoryAccounts = useMemo(
       if (!Number.isFinite(currentValue) || !Number.isFinite(previousValue) || previousValue === 0) return null;
       const pct = ((currentValue - previousValue) / Math.abs(previousValue)) * 100;
       return {
-        arrow: pct >= 0 ? "↑" : "↓",
+        arrow: pct >= 0 ? "?" : "?",
         pct: Number.isFinite(pct) ? Math.abs(pct) : 0,
         color: pct >= 0 ? "success.main" : "error.main",
       };
@@ -3598,7 +3645,7 @@ const nonHeaderCategoryAccounts = useMemo(
       insights.push({
         id: "rent-collection",
         text: `${pendingRentRows.length} units haven't paid ${rentMonthName} rent. ${worstOffender.tenant || "A tenant"} (${worstOffender.unit || "-"}) is ${daysPastDue > 0 ? daysPastDue : 0} days past due.`,
-        actionLabel: "View details →",
+        actionLabel: "View details ?",
         action: () => setTab(4),
       });
     }
@@ -3607,7 +3654,7 @@ const nonHeaderCategoryAccounts = useMemo(
       insights.push({
         id: "banking",
         text: `${dashboardUnreviewedBankCount} unreviewed bank transactions.`,
-        actionLabel: "Review →",
+        actionLabel: "Review ?",
         action: () => navigate("/banking"),
       });
     }
@@ -3616,7 +3663,7 @@ const nonHeaderCategoryAccounts = useMemo(
       insights.push({
         id: "recurring",
         text: `${dashboardRecurringDueCount} recurring transactions are due today.`,
-        actionLabel: "Run all →",
+        actionLabel: "Run all ?",
         action: () => setShowRecurringManager(true),
       });
     }
@@ -3725,7 +3772,7 @@ const nonHeaderCategoryAccounts = useMemo(
       const rowStyle = isHeader ? { fontWeight: 700, fontSize: "0.95rem" } : {};
       const isInactive = account.is_active === false;
       const balanceIsZero = rowBalance === 0;
-      const balanceColor = rowBalance > 0 ? "#27ca40" : rowBalance < 0 ? "#ef4444" : "text.secondary";
+      const balanceColor = rowBalance > 0 ? STATUS.success.color : rowBalance < 0 ? STATUS.error.color : "text.secondary";
       const typeStyle = accountTypeChipStyle(account.account_type);
       const rowIndent = 16 + depth * 18;
       const row = (
@@ -3737,7 +3784,7 @@ const nonHeaderCategoryAccounts = useMemo(
             "& .coa-row-menu": { opacity: 0, visibility: "hidden" },
             "&:hover .coa-row-menu": { opacity: 1, visibility: "visible" },
             bgcolor: isHeader
-              ? (theme) => (theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)")
+              ? (theme) => (n.surfaceHover)
               : "transparent",
             cursor: isHeader && hasChildren ? "pointer" : "pointer",
             fontStyle: isInactive ? "italic" : "normal",
@@ -3861,22 +3908,79 @@ const nonHeaderCategoryAccounts = useMemo(
   }
 
   return (
-    <Box sx={{ color: theme.palette.text.primary }}>
-      <PageHeader
-        title="Accounting"
-        subtitle="Double-entry workspace"
-      />
+      <Box
+        sx={{
+          maxWidth: 1320,
+          mx: "auto",
+          px: { xs: 2, md: 3 },
+          pt: 3,
+          pb: 3,
+          color: N.textPrimary,
+          backgroundColor: N.page,
+          "& .MuiTableCell-head": headerCellStyle,
+          "& .MuiTableBody .MuiTableRow-root:hover": {
+            backgroundColor: N.surfaceHover,
+          },
+          "& .MuiTableBody .MuiTableRow-root .MuiTableCell-root": {
+            borderBottom: "1px solid",
+            borderColor: N.borderSubtle,
+          },
+          "& .MuiPaper-root": {
+            backgroundColor: N.surface,
+            borderColor: N.border,
+          },
+          "& .MuiDialog-paper": {
+            backgroundColor: N.surface,
+            border: `1px solid ${N.border}`,
+            boxShadow: theme.shadows[8],
+          },
+          "& .MuiOutlinedInput-root": {
+            backgroundColor: N.muted,
+          },
+          "& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline": {
+            borderColor: "#111118",
+          },
+          "& .MuiInputLabel-root": {
+            color: N.textSecondary,
+          },
+          "& .MuiTextField-root .MuiInputLabel-root.Mui-focused": {
+            color: "#111118",
+          },
+        }}
+      >
+        <PageHeader title="Accounting" subtitle="Double-entry workspace" />
 
-      {error ? <Alert severity="error" sx={{ mb: 1 }}>{error}</Alert> : null}
-
-      <Paper sx={{ mb: 1, backgroundColor: "background.paper", border: "1px solid", borderColor: "divider" }}>
-          <Tabs
-            value={tab}
-            onChange={(_, v) => setTab(v)}
+      {error ? (
+        <Alert
+          severity="error"
           sx={{
-            "& .MuiTab-root": { textTransform: "none", color: "text.secondary" },
-            "& .Mui-selected": { color: "text.primary" },
+            mb: 1,
+            backgroundColor: onyxAccountingDashboardColors.errorBadgeBg,
+            border: `1px solid ${onyxAccountingDashboardColors.errorBadgeText}`,
+            color: onyxAccountingDashboardColors.errorBadgeText,
+            "& .MuiAlert-icon": { color: onyxAccountingDashboardColors.errorBadgeText },
+            "& .MuiAlert-message": { color: onyxAccountingDashboardColors.errorBadgeText },
           }}
+        >
+          {error}
+        </Alert>
+      ) : null}
+
+      <Paper sx={{ mb: 1, backgroundColor: onyxAccountingDashboardColors.cardBg, borderBottom: `1px solid ${onyxAccountingDashboardColors.rowSeparator}` }}>
+        <Tabs
+          value={tab}
+          onChange={(_, v) => setTab(v)}
+          sx={{
+            "& .MuiTab-root": {
+              textTransform: "none",
+              color: onyxAccountingDashboardColors.textTertiary,
+            },
+            "& .Mui-selected": {
+              color: "#111118",
+            },
+            "& .MuiTabs-indicator": { backgroundColor: "#111118", height: 2 },
+          }}
+          TabIndicatorProps={{ style: { background: "#111118" } }}
         >
           <Tab label="Dashboard" />
           <Tab label="Transactions" />
@@ -3888,533 +3992,423 @@ const nonHeaderCategoryAccounts = useMemo(
       </Paper>
 
       {loading ? (
-        <Paper sx={{ p: 1.5, bgcolor: "background.paper", border: "1px solid", borderColor: "divider" }}>
+        <Paper sx={{ p: 1.5, bgcolor: N.surface, border: "1px solid", borderColor: N.borderSubtle }}>
           <Typography>Loading...</Typography>
         </Paper>
       ) : null}
 
       {!loading && tab === 0 ? (
-        <Box sx={{ display: "grid", gap: "12px", backgroundColor: qbPalette.pageBg }}>
-          {!dashboardHasTransactions ? (
+        <Box sx={{ display: "grid", gap: "8px", backgroundColor: onyxAccountingDashboardColors.pageBg }}>
+            {!dashboardHasTransactions ? (
             <Paper
               sx={{
                 border: "1px solid",
-                borderColor: "divider",
+                borderColor: onyxAccountingDashboardColors.cardBorder,
                 p: { xs: 4, md: 6 },
                 textAlign: "center",
-                borderRadius: "16px",
-                bgcolor: "background.paper",
+                borderRadius: "12px",
+                bgcolor: onyxAccountingDashboardColors.cardBg,
               }}
             >
               <Typography sx={{ fontSize: 24, fontWeight: 700, mb: 1 }}>Set up your books</Typography>
-              <Typography sx={{ color: "text.secondary", mb: 2 }}>
+              <Typography sx={{ color: onyxAccountingDashboardColors.textSecondary, mb: 2 }}>
                 Record your first transaction to start tracking your finances
               </Typography>
               <Box sx={{ display: "inline-flex", gap: 1, mb: 2 }}>
-                <Button variant="contained" sx={{ bgcolor: accent, "&:hover": { bgcolor: "#6d47f0" } }} onClick={openIncomeDialog}>
+                <Button
+                  variant="contained"
+                  sx={{ ...primaryButtonSx, bgcolor: "#111118", "&:hover": { bgcolor: "#1A1A24" } }}
+                  onClick={openIncomeDialog}
+                >
                   Record Income
                 </Button>
                 <Button
                   variant="outlined"
-                  sx={{ borderColor: "divider", color: "text.secondary", "&:hover": { borderColor: "text.secondary" } }}
+                  sx={{
+                    borderColor: onyxAccountingDashboardColors.cardBorder,
+                    color: onyxAccountingDashboardColors.textSecondary,
+                    "&:hover": { borderColor: onyxAccountingDashboardColors.textSecondary },
+                  }}
                   onClick={openExpenseDialog}
                 >
                   Record Expense
                 </Button>
                 <Button
                   variant="outlined"
-                  sx={{ borderColor: "divider", color: "text.secondary", "&:hover": { borderColor: "text.secondary" } }}
+                  sx={{
+                    borderColor: onyxAccountingDashboardColors.cardBorder,
+                    color: onyxAccountingDashboardColors.textSecondary,
+                    "&:hover": { borderColor: onyxAccountingDashboardColors.textSecondary },
+                  }}
                   onClick={openDistributionDialog}
                 >
                   Record Distribution
                 </Button>
               </Box>
-              <Typography sx={{ color: "text.secondary" }}>
+              <Typography sx={{ color: onyxAccountingDashboardColors.textSecondary }}>
                 Or import transactions from a bank statement{" "}
-                <Link component="button" onClick={() => setShowImportDialog(true)} sx={{ color: accent }}>
-                  Import
-                </Link>
-              </Typography>
-            </Paper>
+                  <Link component="button" onClick={() => setShowImportDialog(true)} sx={{ color: onyxAccountingDashboardColors.textPrimary }}>
+                    Import
+                  </Link>
+                </Typography>
+              </Paper>
           ) : (
             <>
-              {dashboardInsights.length > 0 ? (
-                <Paper
-                  sx={{
-                    border: "1px solid",
-                    borderColor: "divider",
-                    p: "10px 16px",
-                    borderRadius: "16px",
-                    bgcolor: "background.paper",
-                    borderLeft: "3px solid #7C5CFC",
-                    backgroundColor: "rgba(124, 92, 252, 0.04)",
-                    overflow: "hidden",
-                  }}
-                >
-                  <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1 }}>
-                    <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
-                      <Box
-                        sx={{
-                          width: 16,
-                          height: 16,
-                          borderRadius: 4,
-                          display: "grid",
-                          alignItems: "center",
-                          justifyItems: "center",
-                          fontSize: 9,
-                          color: "#7C5CFC",
-                          bgcolor: "rgba(124, 92, 252, 0.1)",
-                          lineHeight: 1,
-                        }}
-                      >
-                        ✦
-                      </Box>
-                      <Typography
-                        sx={{
-                          fontSize: 10,
-                          letterSpacing: "0.04em",
-                          fontWeight: 600,
-                          textTransform: "uppercase",
-                          color: "text.secondary",
-                        }}
-                      >
-                        INSIGHTS
-                      </Typography>
-                    </Box>
-                    {dashboardInsights.length > 2 ? (
-                      <Button
-                        size="small"
-                        variant="text"
-                        onClick={() => setInsightsExpanded((open) => !open)}
-                        sx={{ textTransform: "none", color: accent, fontWeight: 500, fontSize: 11, p: 0, minWidth: "auto" }}
-                      >
-                        {insightsExpanded ? "Show less" : `${dashboardInsights.length - 2} more`}
-                      </Button>
-                    ) : null}
-                  </Box>
-                  <Box sx={{ display: "grid", gap: "2px", mt: "4px" }}>
-                    {(insightsExpanded ? dashboardInsights : dashboardInsights.slice(0, 2)).map((insight) => (
-                      <Box key={insight.id} sx={{ display: "flex", alignItems: "flex-start", gap: 0.5 }}>
-                        <Typography sx={{ color: "text.disabled", mt: 0.35 }}>•</Typography>
-                        <Box sx={{ display: "flex", gap: 0.75, flexWrap: "wrap", alignItems: "flex-start", flex: 1 }}>
-                          <Typography sx={{ flex: 1, fontSize: 12, lineHeight: "18px", color: "text.primary", fontWeight: 400 }}>{insight.text}</Typography>
-                          {insight.actionLabel ? (
-                            <Button
-                              size="small"
-                              variant="text"
-                              onClick={insight.action}
-                              sx={{ textTransform: "none", color: accent, fontSize: 11, fontWeight: 600, p: 0, minWidth: "auto", lineHeight: "18px" }}
-                            >
-                              {insight.actionLabel}
-                            </Button>
-                          ) : null}
-                        </Box>
-                      </Box>
-                    ))}
-                  </Box>
-                </Paper>
-              ) : null}
-
-              <Box sx={{ display: "grid", gap: "12px", gridTemplateColumns: { xs: "1fr", md: "repeat(3, 1fr)" } }}>
-                {dashboardMetricCards.map((card) => (
-                  <Paper
-                    key={card.label}
+          <Box sx={{ display: "grid", gap: "8px", gridTemplateColumns: { xs: "1fr", md: "repeat(3, 1fr)" }, mb: "10px" }}>
+            {dashboardMetricCards.map((card) => (
+              <Paper
+                key={card.label}
+                sx={{
+                  border: "1px solid",
+                  borderColor: "#E4E4EC",
+                  borderRadius: "10px",
+                  bgcolor: "#FFFFFF",
+                  p: "12px 14px 10px",
+                  overflow: "hidden",
+                }}
+              >
+                <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: "6px" }}>
+                  <Typography
                     sx={{
-                      border: "1px solid",
-                      borderColor: "divider",
-                      p: "14px 18px",
-                      borderRadius: "16px",
-                      bgcolor: "background.paper",
-                      overflow: "hidden",
-                    }}
-                  >
-                    <Typography
-                      sx={{
-                        fontSize: 12,
-                        fontWeight: 500,
-                        color: "text.secondary",
-                        mb: 1,
-                      }}
-                    >
-                      {card.label}
-                    </Typography>
-                    <Typography sx={{ fontSize: 24, fontWeight: 700, color: "text.primary" }}>{money(card.value)}</Typography>
-                    {card.trend ? (
-                      <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, mt: 1 }}>
-                        <Typography
+                      fontSize: 11,
+                          fontWeight: 500,
+                          color: "#8C8CA1",
+                          letterSpacing: "0.01em",
+                          textTransform: "uppercase",
+                        }}
+                      >
+                        {card.label}
+                      </Typography>
+                      {card.trend ? (
+                        <Box
                           sx={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "3px",
+                            px: "8px",
+                            py: "2px",
+                            borderRadius: "6px",
                             fontSize: 11,
-                            fontWeight: 700,
-                            color: card.trend.color,
-                            letterSpacing: 0.5,
+                            fontWeight: 600,
+                            lineHeight: "16px",
+                            color:
+                              card.trend.color === "success.main" || card.trend.color === "#16A34A"
+                                ? "#16A34A"
+                                : card.trend.color === "error.main" || card.trend.color === "#DC2626"
+                                ? "#DC2626"
+                                : "#8C8CA1",
+                            bgcolor:
+                              card.trend.color === "success.main" || card.trend.color === "#16A34A"
+                                ? "#F0FDF4"
+                                : card.trend.color === "error.main" || card.trend.color === "#DC2626"
+                                ? "#FEF2F2"
+                                : "#FAFAFC",
                           }}
                         >
                           {card.trend.arrow} {card.trend.pct.toFixed(1)}%
-                        </Typography>
-                        <Typography sx={{ color: "text.disabled", fontSize: 11 }}>vs last month</Typography>
-                      </Box>
-                    ) : null}
+                        </Box>
+                      ) : null}
+                    </Box>
+                    <Typography
+                      sx={{
+                        fontSize: 22,
+                        fontWeight: 700,
+                        letterSpacing: "-0.03em",
+                        fontVariantNumeric: "tabular-nums",
+                        color: "#0F0F18",
+                        lineHeight: 1.15,
+                      }}
+                    >
+                      {money(card.value)}
+                    </Typography>
+                    <Typography sx={{ fontSize: 10, color: "#8C8CA1", mt: "4px" }}>vs last month</Typography>
                   </Paper>
                 ))}
               </Box>
 
-              <Box sx={{ display: "grid", gap: "12px", gridTemplateColumns: { xs: "1fr", md: "2fr 340px" }, alignItems: "start" }}>
-                <Box sx={{ display: "grid", gap: "12px" }}>
-                  <Paper
-                    sx={{
-                      border: "1px solid",
-                      borderColor: "divider",
-                      p: "16px 20px",
-                      borderRadius: "16px",
-                      bgcolor: "background.paper",
-                      overflow: "hidden",
-                    }}
-                  >
-                    <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1, flexWrap: "wrap" }}>
-                      <Box>
-                        <Typography sx={{ fontWeight: 600, color: "text.primary", fontSize: 14 }}>
-                          Rent Collection
-                        </Typography>
-                        <Typography sx={{ color: "text.secondary", fontSize: 12, mt: 0.25 }}>
-                          {dashboardRentCollectionPaidCount} of {dashboardRentCollectionCount} units collected · {money(dashboardRentCollectionOutstanding)} outstanding
-                        </Typography>
-                      </Box>
-                      <Box sx={{ display: "flex", gap: 0.75, alignItems: "center" }}>
-                        <Button
-                          size="small"
-                          onClick={() => setDashboardCollectionFilter("pending")}
-                            sx={{
-                              minWidth: "auto",
-                              p: "3px 10px",
-                              textTransform: "none",
-                              fontSize: 11,
-                              fontWeight: 600,
-                              lineHeight: 1,
-                              color: dashboardCollectionFilter === "pending" ? "#7C5CFC" : "text.secondary",
-                              border: "1px solid",
-                              borderColor: dashboardCollectionFilter === "pending" ? "rgba(124, 92, 252, 0.25)" : "divider",
-                              bgcolor: dashboardCollectionFilter === "pending" ? "rgba(124, 92, 252, 0.08)" : "transparent",
-                              borderRadius: 6,
-                            }}
-                        >
-                          Pending ({dashboardRentCollectionPendingCount})
-                        </Button>
-                        <Button
-                          size="small"
-                          onClick={() => setDashboardCollectionFilter("all")}
-                            sx={{
-                              minWidth: "auto",
-                              p: "3px 10px",
-                              textTransform: "none",
-                              fontSize: 11,
-                              fontWeight: 600,
-                              lineHeight: 1,
-                              color: dashboardCollectionFilter === "all" ? "#7C5CFC" : "text.secondary",
-                              border: "1px solid",
-                              borderColor: dashboardCollectionFilter === "all" ? "rgba(124, 92, 252, 0.25)" : "divider",
-                              bgcolor: dashboardCollectionFilter === "all" ? "rgba(124, 92, 252, 0.08)" : "transparent",
-                              borderRadius: 6,
-                            }}
-                        >
-                          All ({dashboardRentCollectionCount})
-                        </Button>
-                      </Box>
-                    </Box>
-                    <Box
+              <Box sx={{ display: "flex", gap: "6px", mb: "10px", alignItems: "center", flexWrap: "wrap" }}>
+                <Button
+                  variant="contained"
+                  size="small"
+                  onClick={openIncomeDialog}
+                  sx={{
+                    bgcolor: "#0F0F18",
+                    color: "#fff",
+                    textTransform: "none",
+                    fontSize: 12,
+                    fontWeight: 600,
+                    borderRadius: "6px",
+                    px: "12px",
+                    py: "5px",
+                    letterSpacing: "-0.01em",
+                    "&:hover": { bgcolor: "#2A2A3C" },
+                  }}
+                >
+                  Record Income
+                </Button>
+                <Button
+                  variant="outlined"
+                  size="small"
+                  onClick={openExpenseDialog}
+                  sx={{
+                    borderColor: "#E4E4EC",
+                    color: "#52526B",
+                    textTransform: "none",
+                    fontSize: 12,
+                    fontWeight: 600,
+                    borderRadius: "6px",
+                    px: "10px",
+                    py: "5px",
+                    letterSpacing: "-0.01em",
+                  }}
+                >
+                  Record Expense
+                </Button>
+                <Button
+                  variant="outlined"
+                  size="small"
+                  onClick={openJournalDialog}
+                  sx={{
+                    borderColor: "#E4E4EC",
+                    color: "#52526B",
+                    textTransform: "none",
+                    fontSize: 12,
+                    fontWeight: 600,
+                    borderRadius: "6px",
+                    px: "10px",
+                    py: "5px",
+                    letterSpacing: "-0.01em",
+                  }}
+                >
+                  Journal Entry
+                </Button>
+                <Button
+                  variant="outlined"
+                  size="small"
+                  onClick={openTransferDialog}
+                  sx={{
+                    borderColor: "#E4E4EC",
+                    color: "#52526B",
+                    textTransform: "none",
+                    fontSize: 12,
+                    fontWeight: 600,
+                    borderRadius: "6px",
+                    px: "10px",
+                    py: "5px",
+                    letterSpacing: "-0.01em",
+                  }}
+                >
+                  Transfer
+                </Button>
+                <IconButton
+                  size="small"
+                  onClick={handleMoreMenu}
+                  sx={{
+                    border: "1px solid #E4E4EC",
+                    borderRadius: "6px",
+                    width: 30,
+                    height: 30,
+                    color: "#52526B",
+                  }}
+                >
+                  <MoreVert fontSize="small" />
+                </IconButton>
+              </Box>
+
+               <Menu
+                 anchorEl={moreMenuAnchor}
+                 open={Boolean(moreMenuAnchor)}
+                 onClose={closeMoreMenu}
+               >
+                 <MenuItem
+                   onClick={() => {
+                     closeMoreMenu();
+                     openDistributionDialog();
+                   }}
+                 >
+                   Record Distribution
+                 </MenuItem>
+                 <MenuItem
+                   onClick={() => {
+                     closeMoreMenu();
+                     startImportDialog();
+                   }}
+                 >
+                   Import Transactions
+                 </MenuItem>
+                 <MenuItem
+                   onClick={() => {
+                     closeMoreMenu();
+                     openRecurringManager();
+                   }}
+                 >
+                   Recurring Transactions
+                 </MenuItem>
+                 <MenuItem
+                   onClick={() => {
+                     closeMoreMenu();
+                     openReconcileStart();
+                   }}
+                 >
+                   Reconcile
+                 </MenuItem>
+                 <MenuItem
+                   onClick={() => {
+                     closeMoreMenu();
+                     openGenerateRentChargesDialog();
+                   }}
+                 >
+                   Generate Rent Charges
+                 </MenuItem>
+               </Menu>
+
+               <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1fr 280px" }, gap: "10px", alignItems: "start" }}>
+                <Paper
+                  sx={{
+                    border: "1px solid",
+                    borderColor: "#E4E4EC",
+                    borderRadius: "12px",
+                    bgcolor: "#FFFFFF",
+                    overflow: "hidden",
+                  }}
+                >
+                  <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", px: "14px", pt: "10px", pb: "6px" }}>
+                    <Typography sx={dashboardCardTitleSx}>
+                      Recent Transactions
+                    </Typography>
+                    <Button
+                      size="small"
+                      variant="text"
+                      onClick={() => setTab(1)}
                       sx={{
-                        mt: 1.5,
-                        display: "grid",
-                        borderRadius: 0,
-                        overflow: "hidden",
-                        gridTemplateColumns: "2fr 0.5fr 1.3fr 0.9fr 0.7fr 0.7fr 0.9fr",
+                        textTransform: "none",
+                        color: "#8C8CA1",
+                        fontSize: 11,
+                        fontWeight: 500,
+                        p: 0,
+                        minWidth: "auto",
+                        "&:hover": { textDecoration: "underline" },
                       }}
                     >
-                      {["Property", "Unit", "Tenant", "Rent", "Status", "Last Paid", "Outstanding"].map((column) => (
-                        <Typography
-                          key={column}
-                          sx={{
-                            fontSize: 10,
-                            fontWeight: 600,
-                            textTransform: "uppercase",
-                            letterSpacing: "0.05em",
-                            color: "text.disabled",
-                            px: 2.5,
-                            py: 0.75,
-                            bgcolor: "action.hover",
-                            display: "flex",
-                            alignItems: "center",
-                          }}
-                        >
-                          {column}
-                        </Typography>
-                      ))}
-                    </Box>
-                     {dashboardDisplayRows.length === 0 && dashboardCollectionFilter === "pending" ? (
-                       <Box sx={{ py: 3, textAlign: "center" }}>
-                         <Typography sx={{ color: "success.main", fontWeight: 600, fontSize: 14 }}>All caught up</Typography>
-                         <Typography sx={{ color: "text.secondary", fontSize: 12, mt: 0.5 }}>
-                           Every unit has paid this month.
-                         </Typography>
-                       </Box>
-                     ) : (
-                       <>
-                         {dashboardDisplayRows.map((row) => (
-                           <Box
-                             key={row.id}
-                             sx={{
-                              display: "grid",
-                              gridTemplateColumns: "2fr 0.5fr 1.3fr 0.9fr 0.7fr 0.7fr 0.9fr",
-                              alignItems: "center",
-                              px: 2.5,
-                              py: 1,
-                              gap: 1,
-                              borderBottom: "1px solid",
-                              borderColor: "divider",
-                              "&:hover": { bgcolor: "action.hover" },
-                            }}
-                          >
-                             <Typography
-                               sx={{
-                                 fontSize: 12,
-                                 fontWeight: 500,
-                                 color: "text.primary",
-                                 overflow: "hidden",
-                                textOverflow: "ellipsis",
-                                whiteSpace: "nowrap",
-                              }}
-                              title={row.propertyName}
-                            >
-                              {row.propertyName}
-                            </Typography>
-                            <Typography
-                               sx={{ fontSize: 12, color: "text.secondary", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
-                               title={row.unit}
-                             >
-                               {row.unit}
-                             </Typography>
-                             <Typography
-                                sx={{
-                                  fontSize: 12,
-                                  fontWeight: 500,
-                                  color: "text.primary",
-                                  overflow: "hidden",
-                                 textOverflow: "ellipsis",
-                                 whiteSpace: "nowrap",
-                               }}
-                               title={row.tenant}
-                             >
-                               {row.tenant}
-                             </Typography>
-                             <Typography sx={{ fontSize: 12, fontWeight: 500, fontVariantNumeric: "tabular-nums" }}>{money(row.monthlyRent)}</Typography>
-                          <Chip
-                            size="small"
-                            label={row.statusText}
-                            sx={{
-                              backgroundColor: row.statusStyle.bg,
-                              color: row.statusStyle.color,
-                              borderRadius: "999px",
-                              fontSize: 10,
-                              fontWeight: 600,
-                              px: 0,
-                              height: "auto",
-                              "& .MuiChip-label": {
-                                px: "8px",
-                                py: "2px",
-                              },
-                              }}
-                            />
-                            <Typography
-                              sx={{
-                                fontSize: 12,
-                                color: "text.disabled",
-                                fontStyle: row.hasNoPayments || !row.lastDateText ? "italic" : "normal",
-                                overflow: "hidden",
-                                textOverflow: "ellipsis",
-                                whiteSpace: "nowrap",
-                              }}
-                              title={row.lastDateText}
-                            >
-                              {row.lastDateText || "No payments"}
-                            </Typography>
-                             <Typography
-                               align="right"
-                               sx={{
-                                 fontSize: 12,
-                                 fontWeight: row.outstandingAmount > 0 ? 500 : 400,
-                                 fontVariantNumeric: "tabular-nums",
-                                 color: "text.primary",
-                              }}
-                            >
-                              {row.outstandingAmount > 0 ? money(row.outstandingAmount) : "—"}
-                            </Typography>
-                          </Box>
-                        ))}
-                      </>
-                    )}
-                    <Box
+                      View All →
+                    </Button>
+                  </Box>
+                  <Box
                       sx={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                          mt: 1.2,
-                          pt: 1.2,
-                          borderTop: "1px solid",
-                          borderColor: "divider",
+                        display: "grid",
+                        gridTemplateColumns: "80px minmax(0, 1fr) 108px 86px",
+                        columnGap: 10,
+                        px: "14px",
+                        borderBottom: "1px solid #EDEDF3",
+                        bgcolor: "#FAFAFC",
+                      }}
+                    >
+                    {["DATE", "DESCRIPTION", "AMOUNT", "STATUS"].map((h) => (
+                      <Typography
+                        key={h}
+                          sx={{
+                              fontSize: 9.5,
+                              fontWeight: 600,
+                              color: "#8C8CA1",
+                          letterSpacing: "0.06em",
+                          py: "5px",
+                          textAlign: h === "AMOUNT" ? "right" : "left",
                         }}
                       >
-                        <Typography sx={{ color: "text.secondary", fontSize: 12 }}>
-                          {dashboardRentCollectionPaidCount} of {dashboardRentCollectionCount} units collected
-                        </Typography>
-                        <Typography sx={{ color: "text.secondary", fontSize: 12 }}>
-                          Total Outstanding: <Typography component="span" sx={{ color: "text.primary", fontWeight: 600 }}>{money(dashboardRentCollectionOutstanding)}</Typography>
-                        </Typography>
-                      </Box>
-                    </Paper>
-
-                    <Paper
-                      sx={{
-                        border: "1px solid",
-                        borderColor: "divider",
-                        p: "16px 20px",
-                        borderRadius: "16px",
-                        bgcolor: "background.paper",
-                        overflow: "hidden",
-                      }}
-                    >
-                     <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", mb: 1 }}>
-                       <Typography sx={{ fontWeight: 600, color: "text.primary", fontSize: 14 }}>Recent Activity</Typography>
-                       <Button
-                         size="small"
-                         variant="text"
-                         onClick={() => setTab(1)}
-                         sx={{
-                           textTransform: "none",
-                           color: "#7C5CFC",
-                           fontSize: 12,
-                           fontWeight: 500,
-                           p: 0,
-                           minWidth: "auto",
-                           textDecoration: "none",
-                         }}
-                       >
-                         View All →
-                       </Button>
-                     </Box>
-                    <Box
-                      sx={{
-                        display: "grid",
-                        borderRadius: 0,
-                        overflow: "hidden",
-                        backgroundColor: "background.paper",
-                        gridTemplateColumns: "0.7fr 2.5fr 1fr 0.6fr",
-                      }}
-                    >
-                      {["Date", "Description", "Amount", "Status"].map((column) => (
-                        <Typography
-                          key={column}
-                          sx={{
-                            fontSize: 10,
-                            fontWeight: 600,
-                            textTransform: "uppercase",
-                            letterSpacing: "0.05em",
-                            color: "text.disabled",
-                            px: 2.5,
-                            py: 0.75,
-                            bgcolor: "action.hover",
-                            display: "flex",
-                            alignItems: "center",
-                          }}
-                        >
-                          {column}
-                        </Typography>
-                      ))}
-                    </Box>
-                    {recentDashboardTransactions.slice(0, 5).map((entry) => {
-                      const status = String(entry.status || "draft").toLowerCase();
-                      const activityStatusStyle =
-                        status === "posted"
-                          ? { bg: "rgba(39,202,64,0.15)", color: "#27ca40" }
-                          : status === "voided"
-                          ? { bg: "rgba(239,68,68,0.15)", color: "#ef4444" }
-                          : { bg: "rgba(156,163,175,0.15)", color: "#9ca3af" };
-                      return (
-                        <Box
-                          key={entry.id}
-                          sx={{
-                            display: "grid",
-                            gridTemplateColumns: "0.7fr 2.5fr 1fr 0.6fr",
-                            alignItems: "center",
-                            gap: 1,
-                            px: 2.5,
-                            py: 1,
-                            borderBottom: "1px solid",
-                            borderColor: "divider",
-                            "&:hover": { bgcolor: "action.hover" },
-                          }}
-                        >
-                           <Typography sx={{ color: "text.secondary", fontSize: 12, width: 72 }}>{entry.date}</Typography>
-                          <Typography
+                        {h}
+                      </Typography>
+                    ))}
+                  </Box>
+                  {recentDashboardTransactions.map((entry) => {
+                    const statusLower = String(entry.status || "draft").toLowerCase();
+                    const amount = parseNumber(entry.amount);
+                    const isPositive = amount >= 0;
+                    const statusStyle =
+                      statusLower === "posted"
+                        ? { bg: "#F0FDF4", color: "#16A34A", border: "1px solid #DCFCE7" }
+                        : statusLower === "voided"
+                        ? { bg: "#FEF2F2", color: "#DC2626", border: "1px solid #FECACA" }
+                        : statusLower === "reversed"
+                        ? { bg: "#FFFBEB", color: "#D97706", border: "1px solid #FDE68A" }
+                        : { bg: "#FAFAFC", color: "#8C8CA1", border: "1px solid #EDEDF3" };
+                    return (
+                          <Box
+                            key={entry.id}
                             sx={{
-                              overflow: "hidden",
-                              textOverflow: "ellipsis",
-                              whiteSpace: "nowrap",
-                              color: "text.primary",
-                               fontSize: 12,
-                            }}
-                            title={entry.memo || entry.description}
-                          >
-                            {entry.memo || entry.description || "-"}
-                          </Typography>
-                          <Typography
-                            align="right"
-                           sx={{
-                             fontSize: 12,
-                             fontWeight: 500,
-                             fontVariantNumeric: "tabular-nums",
-                             whiteSpace: "nowrap",
-                             color: "text.primary",
+                              display: "grid",
+                              gridTemplateColumns: "80px minmax(0, 1fr) 108px 86px",
+                              columnGap: 10,
+                              px: "14px",
+                              alignItems: "center",
+                              minHeight: 34,
+                          borderBottom: "1px solid #EDEDF3",
+                          "&:hover": { bgcolor: "#FAFAFC" },
+                          cursor: "pointer",
+                          transition: "background 0.1s",
+                        }}
+                        >
+                        <Typography sx={{ fontSize: 11, color: "#8C8CA1", fontVariantNumeric: "tabular-nums" }}>
+                          {entry.date}
+                        </Typography>
+                        <Typography
+                          sx={{
+                            fontSize: 12,
+                            color: "#0F0F18",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
+                            pr: "8px",
                           }}
-                          >
-                            {money(entry.amount)}
-                          </Typography>
+                          title={entry.memo}
+                        >
+                          {entry.memo || "-"}
+                        </Typography>
+                        <Typography
+                          sx={{
+                            fontSize: 12,
+                            fontWeight: 600,
+                            fontVariantNumeric: "tabular-nums",
+                            textAlign: "right",
+                            color: isPositive ? "#16A34A" : "#0F0F18",
+                            letterSpacing: "-0.01em",
+                          }}
+                        >
+                          {isPositive ? "+" : "−"}
+                          {money(Math.abs(amount))}
+                        </Typography>
+                        <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
                           <Chip
                             size="small"
-                            label={status}
+                            label={statusLower}
                             sx={{
-                              backgroundColor: activityStatusStyle.bg,
-                              color: activityStatusStyle.color,
+                              backgroundColor: statusStyle.bg,
+                              color: statusStyle.color,
+                              border: statusStyle.border,
                               borderRadius: "999px",
                               fontSize: 10,
                               fontWeight: 600,
-                              px: 0,
+                              textTransform: "capitalize",
                               height: "auto",
                               "& .MuiChip-label": {
-                                px: "8px",
-                                py: "2px",
+                                px: "7px",
+                                py: "1px",
                               },
                             }}
                           />
                         </Box>
-                      );
-                    })}
-                  </Paper>
-                </Box>
+                      </Box>
+                    );
+                  })}
+                </Paper>
 
-                 <Box sx={{ display: "grid", gap: "12px", alignSelf: "start" }}>
-                  <Paper
-                    sx={{
-                      border: "1px solid",
-                      borderColor: "divider",
-                      p: "16px 20px",
-                      borderRadius: "16px",
-                      bgcolor: "background.paper",
-                      overflow: "hidden",
-                    }}
-                  >
-                    <Typography sx={{ color: "text.primary", fontWeight: 600, fontSize: 13, mb: 1 }}>Bank Accounts</Typography>
+                <Box sx={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+
+                  <Paper sx={{ border: "1px solid", borderColor: "#E4E4EC", borderRadius: "10px", bgcolor: "#FFFFFF", p: "12px 14px" }}>
+                    <Typography sx={{ ...dashboardCardTitleSx, mb: 0.75 }}>Bank Accounts</Typography>
                     {/* TODO: Wire bank account rows from dashboard payload when available. */}
                     {!dashboardHasBankAccounts ? (
                       <>
-                        <Typography sx={{ color: "text.secondary", fontSize: 12, mb: 1.5, textAlign: "center" }}>
+                        <Typography sx={{ color: "#8C8CA1", fontSize: 11, mb: 1, textAlign: "center" }}>
                           Connect a bank account to import transactions and reconcile your books.
                         </Typography>
                         <Button
@@ -4423,15 +4417,15 @@ const nonHeaderCategoryAccounts = useMemo(
                           onClick={() => navigate("/banking")}
                           sx={{
                             display: "block",
-                            mx: "auto",
+                            width: "100%",
                             textTransform: "none",
-                            bgcolor: "#7C5CFC",
+                            bgcolor: "#0F0F18",
                             color: "#fff",
-                            borderRadius: "8px",
+                            borderRadius: "6px",
                             fontSize: 12,
                             fontWeight: 600,
-                            p: "8px 20px",
-                            "&:hover": { bgcolor: "#6d47f0" },
+                            py: "7px",
+                            "&:hover": { bgcolor: "#2A2A3C" },
                           }}
                         >
                           Connect Bank Account
@@ -4445,20 +4439,32 @@ const nonHeaderCategoryAccounts = useMemo(
                             sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 1 }}
                           >
                             <Box>
-                              <Typography sx={{ fontSize: 13, fontWeight: 500 }}>{account.name}</Typography>
-                              <Typography sx={{ fontSize: 12, color: "text.secondary" }}>
+                               <Typography sx={{ fontSize: 11, fontWeight: 500, color: "#0F0F18" }}>
+                                {account.name}
+                              </Typography>
+                               <Typography sx={{ fontSize: 10, color: "#8C8CA1" }}>
                                 ••••{account.mask ? account.mask.slice(-4) : ""}
                               </Typography>
-                              <Typography sx={{ fontSize: 12, color: "text.disabled" }}>
+                               <Typography sx={{ fontSize: 10, color: "#8C8CA1" }}>
                                 Last synced {account.lastSync || account.last_synced || "—"}
                               </Typography>
                             </Box>
+                             <Typography sx={{ fontSize: 11, fontWeight: 600, color: "#0F0F18", fontVariantNumeric: "tabular-nums" }}>
+                              {money(
+                                account.balance ??
+                                  account.current_balance ??
+                                  account.current_balance_amount ??
+                                  account.balance_display ??
+                                  account.available_balance ??
+                                  0
+                              )}
+                            </Typography>
                             <Chip
                               size="small"
                               label={`${account.reviewCount || 0} to review`}
                               sx={{
-                                backgroundColor: "rgba(124, 92, 252, 0.15)",
-                                color: "#7C5CFC",
+                                backgroundColor: "#FAFAFC",
+                                color: "#8C8CA1",
                                 borderRadius: "999px",
                                 fontSize: 10,
                                 fontWeight: 600,
@@ -4474,8 +4480,8 @@ const nonHeaderCategoryAccounts = useMemo(
                             onClick={() => navigate("/banking")}
                             sx={{
                               textTransform: "none",
-                              color: "#7C5CFC",
-                              fontSize: 12,
+                              color: "#8C8CA1",
+                               fontSize: 11,
                               fontWeight: 500,
                               p: 0,
                               minWidth: "auto",
@@ -4484,12 +4490,56 @@ const nonHeaderCategoryAccounts = useMemo(
                           >
                             Go to Banking →
                           </Button>
+                        </Box>
+                      </>
+                    )}
+                  </Paper>
+
+                  <Paper sx={{ border: "1px solid", borderColor: "#E4E4EC", borderRadius: "10px", bgcolor: "#FFFFFF", p: "12px 14px" }}>
+                    <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: "8px" }}>
+                       <Typography sx={dashboardCardTitleSx}>
+                         Top Balances
+                       </Typography>
+                      <Button
+                        size="small"
+                        variant="text"
+                        onClick={() => setTab(2)}
+                        sx={{ textTransform: "none", color: "#8C8CA1", fontSize: 10, fontWeight: 500, p: 0, minWidth: "auto" }}
+                      >
+                        Chart of Accounts →
+                      </Button>
+                    </Box>
+                    {topAccountBalances.slice(0, 7).map((acct, i) => (
+                      <Box
+                        key={acct.id}
+                        sx={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          py: "4px",
+                          borderBottom:
+                            i < Math.min(topAccountBalances.length, 7) - 1 ? "1px solid #EDEDF3" : "none",
+                        }}
+                      >
+                          <Typography sx={{ fontSize: 11, color: "#52526B", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "65%" }}>
+                          {acct.code ? `${acct.code} · ${acct.name}` : acct.name}
+                        </Typography>
+                        <Typography
+                           sx={{
+                             fontSize: 11,
+                            fontWeight: 600,
+                            fontVariantNumeric: "tabular-nums",
+                            color: acct.balance >= 0 ? "#0F0F18" : "#DC2626",
+                            letterSpacing: "-0.01em",
+                          }}
+                        >
+                          {money(acct.balance)}
+                        </Typography>
                       </Box>
-                        </>
-                      )}
+                    ))}
                   </Paper>
                 </Box>
-              </Box>
+               </Box>
             </>
           )}
         </Box>
@@ -4514,12 +4564,12 @@ const nonHeaderCategoryAccounts = useMemo(
                 startIcon={<Add />}
                 onClick={openIncomeDialog}
                 sx={{
-                  backgroundColor: "#7C5CFC",
+                  backgroundColor: "#111118",
                   textTransform: "none",
                   borderRadius: "8px",
                   fontSize: 12,
                   fontWeight: 600,
-                  "&:hover": { backgroundColor: "#6B4FD8" },
+                  "&:hover": { backgroundColor: "#1A1A24" },
                 }}
               >
                 Record Income
@@ -4532,7 +4582,7 @@ const nonHeaderCategoryAccounts = useMemo(
                 sx={{
                   textTransform: "none",
                   borderRadius: "8px",
-                  borderColor: "divider",
+                  borderColor: N.borderSubtle,
                   color: "text.secondary",
                   fontSize: 12,
                   fontWeight: 500,
@@ -4549,7 +4599,7 @@ const nonHeaderCategoryAccounts = useMemo(
                 sx={{
                   textTransform: "none",
                   borderRadius: "8px",
-                  borderColor: "divider",
+                  borderColor: N.borderSubtle,
                   color: "text.secondary",
                   fontSize: 12,
                   fontWeight: 500,
@@ -4568,7 +4618,7 @@ const nonHeaderCategoryAccounts = useMemo(
                 sx={{
                   textTransform: "none",
                   borderRadius: "8px",
-                  borderColor: "divider",
+                  borderColor: N.borderSubtle,
                   color: "text.secondary",
                   fontSize: 12,
                   fontWeight: 500,
@@ -4586,7 +4636,7 @@ const nonHeaderCategoryAccounts = useMemo(
                 sx={{
                   textTransform: "none",
                   borderRadius: "8px",
-                  borderColor: "divider",
+                  borderColor: N.borderSubtle,
                   color: "text.secondary",
                   fontSize: 12,
                   fontWeight: 500,
@@ -4728,11 +4778,11 @@ const nonHeaderCategoryAccounts = useMemo(
                             <Box sx={{ display: "inline-flex", gap: 0.25, whiteSpace: "nowrap" }}>
                               {status === "draft" ? (
                               <Tooltip title="Post">
-                                <IconButton
-                                  size="small"
-                                  onClick={() => journalActions(entry.id, "post")}
-                                  disabled={isBusy}
-                                  sx={{ color: "#7c5cfc" }}
+                                   <IconButton
+                                     size="small"
+                                     onClick={() => journalActions(entry.id, "post")}
+                                     disabled={isBusy}
+                                   sx={{ color: "#111118" }}
                                  aria-label={`Post journal entry ${entry.id}`}
                                >
                                  <PostAdd fontSize="small" />
@@ -4745,7 +4795,7 @@ const nonHeaderCategoryAccounts = useMemo(
                                      size="small"
                                      onClick={() => promptJournalAction(entry.id, "reverse")}
                                      disabled={isBusy}
-                                     sx={{ color: "#f59e0b" }}
+                                     sx={{ color: STATUS.warning.color }}
                                      aria-label={`Reverse journal entry ${entry.id}`}
                                    >
                                      <SwapHoriz fontSize="small" />
@@ -4758,7 +4808,7 @@ const nonHeaderCategoryAccounts = useMemo(
                                      size="small"
                                      onClick={() => promptJournalAction(entry.id, "void")}
                                      disabled={isBusy}
-                                     sx={{ color: "#ef4444" }}
+                                     sx={{ color: STATUS.error.color }}
                                      aria-label={`Void journal entry ${entry.id}`}
                                    >
                                      <Remove fontSize="small" />
@@ -4819,11 +4869,11 @@ const nonHeaderCategoryAccounts = useMemo(
                           actionLabel="Record Income"
                           onAction={openIncomeDialog}
                           actionVariant="contained"
-                          actionSx={{ backgroundColor: "#16a34a", "&:hover": { backgroundColor: "#15803d" } }}
+                          actionSx={primaryButtonSx}
                           secondaryActionLabel="Record Expense"
                           onSecondaryAction={openExpenseDialog}
                           secondaryActionVariant="contained"
-                          secondaryActionSx={{ backgroundColor: "#dc2626", "&:hover": { backgroundColor: "#b91c1c" } }}
+                          secondaryActionSx={secondaryButtonSx}
                           minHeight={240}
                         />
                       </TableCell>
@@ -4843,11 +4893,11 @@ const nonHeaderCategoryAccounts = useMemo(
                 p: "8px 16px",
                 cursor: "pointer",
                 borderRadius: "8px",
-                bgcolor: (theme) => (theme.palette.mode === "dark" ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.02)"),
+                bgcolor: (theme) => (n.surfaceHover),
                 border: "1px solid",
-                borderColor: "divider",
+                borderColor: N.borderSubtle,
                 "&:hover": {
-                  bgcolor: (theme) => (theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)"),
+                  bgcolor: (theme) => (n.surfaceHover),
                 },
               }}
             >
@@ -4865,7 +4915,7 @@ const nonHeaderCategoryAccounts = useMemo(
                   sx={{
                     textTransform: "none",
                     borderRadius: "8px",
-                    borderColor: "divider",
+                    borderColor: N.borderSubtle,
                     color: "text.secondary",
                     fontSize: 12,
                     fontWeight: 500,
@@ -4882,7 +4932,7 @@ const nonHeaderCategoryAccounts = useMemo(
                   sx={{
                     textTransform: "none",
                     borderRadius: "8px",
-                    borderColor: "divider",
+                    borderColor: N.borderSubtle,
                     color: "text.secondary",
                     fontSize: 12,
                     fontWeight: 500,
@@ -5008,7 +5058,7 @@ const nonHeaderCategoryAccounts = useMemo(
               />
               <Button
                 variant="contained"
-                sx={{ bgcolor: accent }}
+                sx={primaryButtonSx}
                 onClick={openAccountDialog}
                 startIcon={<Add />}
               >
@@ -5065,7 +5115,7 @@ const nonHeaderCategoryAccounts = useMemo(
                     ))}
                   </Select>
                 </FormControl>
-                <Button onClick={() => loadLedger(selectedAccountId)} variant="contained" sx={{ bgcolor: accent }}>
+                <Button onClick={() => loadLedger(selectedAccountId)} variant="contained" sx={primaryButtonSx}>
                   Apply
                 </Button>
               </Box>
@@ -5136,14 +5186,14 @@ const nonHeaderCategoryAccounts = useMemo(
                           colSpan={4}
                           sx={{
                             borderBottom: "2px solid",
-                            borderColor: "divider",
+                            borderColor: N.borderSubtle,
                             py: 0.5,
                             px: 0.8,
                             fontWeight: 700,
                             color: "text.secondary",
                             fontSize: 12,
                             backgroundColor: (theme) =>
-                              theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
+                              n.surfaceHover,
                           }}
                         >
                           {accountTypeLabel[section.type]}
@@ -5220,7 +5270,7 @@ const nonHeaderCategoryAccounts = useMemo(
                 variant="outlined"
                 sx={{
                   cursor: "pointer",
-                  borderColor: activeReport === card.id ? accent : "divider",
+                  borderColor: activeReport === card.id ? accent : N.borderSubtle,
                   backgroundColor: activeReport === card.id ? "rgba(124,92,252,0.08)" : "inherit",
                 }}
                 onClick={() => {
@@ -5262,7 +5312,7 @@ const nonHeaderCategoryAccounts = useMemo(
                     InputLabelProps={{ shrink: true }}
                   />
                   {reportPropertySelect("pnl")}
-                  <Button size="small" variant="contained" sx={{ bgcolor: accent }} onClick={() => loadReports("pnl")}>
+                  <Button size="small" variant="contained" sx={primaryButtonSx} onClick={() => loadReports("pnl")}>
                     Refresh
                   </Button>
                   <Button
@@ -5270,7 +5320,7 @@ const nonHeaderCategoryAccounts = useMemo(
                     variant="outlined"
                     startIcon={<Print />}
                     onClick={() => window.print()}
-                    sx={reportPrintButtonSx}
+                    sx={reportPrintButtonSx(N)}
                   >
                     Print Report
                   </Button>
@@ -5360,7 +5410,7 @@ const nonHeaderCategoryAccounts = useMemo(
                     <Button
                       size="small"
                       variant="contained"
-                      sx={{ bgcolor: accent }}
+                      sx={primaryButtonSx}
                       onClick={() => loadReports("pnlComparative")}
                     >
                       Refresh
@@ -5370,7 +5420,7 @@ const nonHeaderCategoryAccounts = useMemo(
                       variant="outlined"
                       startIcon={<Print />}
                       onClick={() => window.print()}
-                      sx={reportPrintButtonSx}
+                      sx={reportPrintButtonSx(N)}
                     >
                       Print Report
                     </Button>
@@ -5401,9 +5451,9 @@ const nonHeaderCategoryAccounts = useMemo(
                               colSpan={5}
                               sx={{
                                 borderBottom: "1px solid",
-                                borderColor: "divider",
+                                borderColor: N.borderSubtle,
                                 backgroundColor: (theme) =>
-                                  theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
+                                  n.surfaceHover,
                                 fontWeight: 700,
                                 fontSize: 12,
                                 color: "text.secondary",
@@ -5437,9 +5487,9 @@ const nonHeaderCategoryAccounts = useMemo(
                               colSpan={5}
                               sx={{
                                 borderBottom: "1px solid",
-                                borderColor: "divider",
+                                borderColor: N.borderSubtle,
                                 backgroundColor: (theme) =>
-                                  theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
+                                  n.surfaceHover,
                                 fontWeight: 700,
                                 fontSize: 12,
                                 color: "text.secondary",
@@ -5524,7 +5574,7 @@ const nonHeaderCategoryAccounts = useMemo(
                       InputProps={{ inputProps: { min: 2000, max: new Date().getFullYear() + 1 } }}
                       sx={{ maxWidth: 150 }}
                     />
-                    <Button size="small" variant="contained" sx={{ bgcolor: accent }} onClick={() => loadReports("vendor1099")}>
+                    <Button size="small" variant="contained" sx={primaryButtonSx} onClick={() => loadReports("vendor1099")}>
                       Refresh
                     </Button>
                     <Button
@@ -5532,7 +5582,7 @@ const nonHeaderCategoryAccounts = useMemo(
                       variant="outlined"
                       startIcon={<Print />}
                       onClick={() => window.print()}
-                      sx={reportPrintButtonSx}
+                      sx={reportPrintButtonSx(N)}
                     >
                       Print Report
                     </Button>
@@ -5540,7 +5590,7 @@ const nonHeaderCategoryAccounts = useMemo(
                       size="small"
                       variant="outlined"
                       onClick={handleExport1099Summary}
-                      sx={reportPrintButtonSx}
+                      sx={reportPrintButtonSx(N)}
                     >
                       Export
                     </Button>
@@ -5577,14 +5627,14 @@ const nonHeaderCategoryAccounts = useMemo(
                                   label={row.requires1099 ? "yes" : "no"}
                                   sx={{
                                     fontWeight: 700,
-                                    color: row.requires1099 ? "#991b1b" : "#166534",
-                                    backgroundColor: row.requires1099 ? "rgba(254,202,202,0.4)" : "rgba(187,247,208,0.4)",
+                                    color: row.requires1099 ? STATUS.error.color : STATUS.success.color,
+                                    backgroundColor: row.requires1099 ? STATUS.error.bg : STATUS.success.bg,
                                   }}
                                 />
                               </TableCell>
                             </TableRow>
                           ))}
-                          <TableRow sx={{ backgroundColor: "rgba(59,130,246,0.06)" }}>
+                          <TableRow sx={{ backgroundColor: STATUS.info.bg }}>
                             <TableCell sx={{ fontWeight: 700 }}>
                               <Typography sx={{ fontSize: 13 }}>Summary</Typography>
                             </TableCell>
@@ -5662,7 +5712,7 @@ const nonHeaderCategoryAccounts = useMemo(
                       InputLabelProps={{ shrink: true }}
                     />
                     {reportPropertySelect("budgetActual")}
-                    <Button size="small" variant="contained" sx={{ bgcolor: accent }} onClick={() => loadReports("budgetActual")}>
+                    <Button size="small" variant="contained" sx={primaryButtonSx} onClick={() => loadReports("budgetActual")}>
                       Refresh
                     </Button>
                     <Button
@@ -5670,7 +5720,7 @@ const nonHeaderCategoryAccounts = useMemo(
                       variant="outlined"
                       startIcon={<Print />}
                       onClick={() => window.print()}
-                      sx={reportPrintButtonSx}
+                      sx={reportPrintButtonSx(N)}
                     >
                       Print Report
                     </Button>
@@ -5725,7 +5775,7 @@ const nonHeaderCategoryAccounts = useMemo(
                                         flex: 1,
                                         height: 8,
                                         borderRadius: 4,
-                                        backgroundColor: "rgba(148,163,184,0.25)",
+                                        backgroundColor: n.borderSubtle,
                                         "& .MuiLinearProgress-bar": { backgroundColor: varianceColor },
                                       }}
                                     />
@@ -5782,7 +5832,7 @@ const nonHeaderCategoryAccounts = useMemo(
                                       flex: 1,
                                       height: 8,
                                       borderRadius: 4,
-                                      backgroundColor: "rgba(148,163,184,0.25)",
+                                      backgroundColor: n.borderSubtle,
                                       "& .MuiLinearProgress-bar": {
                                         backgroundColor: budgetActualTotals.variance >= 0 ? "error.main" : "success.main",
                                       },
@@ -5804,7 +5854,7 @@ const nonHeaderCategoryAccounts = useMemo(
                 <Typography sx={{ fontWeight: 700, mb: 1 }}>Balance Sheet</Typography>
                 <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
                   {reportPropertySelect("balance")}
-                  <Button size="small" variant="contained" sx={{ bgcolor: accent }} onClick={() => loadReports("balance")}>
+                  <Button size="small" variant="contained" sx={primaryButtonSx} onClick={() => loadReports("balance")}>
                     Refresh
                   </Button>
                   <Button
@@ -5812,7 +5862,7 @@ const nonHeaderCategoryAccounts = useMemo(
                     variant="outlined"
                     startIcon={<Print />}
                     onClick={() => window.print()}
-                    sx={reportPrintButtonSx}
+                    sx={reportPrintButtonSx(N)}
                   >
                     Print Report
                   </Button>
@@ -5845,7 +5895,7 @@ const nonHeaderCategoryAccounts = useMemo(
                 <Typography sx={{ fontWeight: 700, mb: 1 }}>Cash Flow</Typography>
                 <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
                   {reportPropertySelect("cashflow")}
-                  <Button size="small" variant="contained" sx={{ bgcolor: accent }} onClick={() => loadReports("cashflow")}>
+                  <Button size="small" variant="contained" sx={primaryButtonSx} onClick={() => loadReports("cashflow")}>
                     Refresh
                   </Button>
                   <Button
@@ -5853,7 +5903,7 @@ const nonHeaderCategoryAccounts = useMemo(
                     variant="outlined"
                     startIcon={<Print />}
                     onClick={() => window.print()}
-                    sx={reportPrintButtonSx}
+                    sx={reportPrintButtonSx(N)}
                   >
                     Print Report
                   </Button>
@@ -5881,7 +5931,7 @@ const nonHeaderCategoryAccounts = useMemo(
                 <Typography sx={{ fontWeight: 700, mb: 1 }}>Trial Balance</Typography>
                 <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
                   {reportPropertySelect("trial")}
-                  <Button size="small" variant="contained" sx={{ bgcolor: accent }} onClick={() => loadReports("trial")}>
+                  <Button size="small" variant="contained" sx={primaryButtonSx} onClick={() => loadReports("trial")}>
                     Refresh
                   </Button>
                   <Button
@@ -5889,7 +5939,7 @@ const nonHeaderCategoryAccounts = useMemo(
                     variant="outlined"
                     startIcon={<Print />}
                     onClick={() => window.print()}
-                    sx={reportPrintButtonSx}
+                    sx={reportPrintButtonSx(N)}
                   >
                     Print Report
                   </Button>
@@ -5932,7 +5982,7 @@ const nonHeaderCategoryAccounts = useMemo(
                 <Typography sx={{ fontWeight: 700, mb: 1 }}>General Ledger</Typography>
                 <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
                   {reportPropertySelect("gl")}
-                  <Button size="small" onClick={() => loadReports("gl")} variant="contained" sx={{ bgcolor: accent }}>
+                  <Button size="small" onClick={() => loadReports("gl")} variant="contained" sx={primaryButtonSx}>
                     Refresh
                   </Button>
                   <Button
@@ -5940,7 +5990,7 @@ const nonHeaderCategoryAccounts = useMemo(
                     variant="outlined"
                     startIcon={<Print />}
                     onClick={() => window.print()}
-                    sx={reportPrintButtonSx}
+                    sx={reportPrintButtonSx(N)}
                   >
                     Print Report
                   </Button>
@@ -6002,7 +6052,7 @@ const nonHeaderCategoryAccounts = useMemo(
                     }
                     InputLabelProps={{ shrink: true }}
                   />
-                  <Button onClick={() => loadReports("rent")} size="small" variant="contained" sx={{ bgcolor: accent }}>
+                  <Button onClick={() => loadReports("rent")} size="small" variant="contained" sx={primaryButtonSx}>
                     Refresh
                   </Button>
                   <Button
@@ -6010,7 +6060,7 @@ const nonHeaderCategoryAccounts = useMemo(
                     variant="outlined"
                     startIcon={<Print />}
                     onClick={() => window.print()}
-                    sx={reportPrintButtonSx}
+                    sx={reportPrintButtonSx(N)}
                   >
                     Print Report
                   </Button>
@@ -6060,8 +6110,8 @@ const nonHeaderCategoryAccounts = useMemo(
                                   size="small"
                                   label={chargeGenerated ? "Generated" : "Not Generated"}
                                   sx={{
-                                    backgroundColor: chargeGenerated ? "rgba(34,197,94,0.2)" : "rgba(156,163,175,0.2)",
-                                    color: chargeGenerated ? "#22c55e" : "#9ca3af",
+                                    backgroundColor: chargeGenerated ? STATUS.success.bg : n.muted,
+                                    color: chargeGenerated ? STATUS.success.color : n.textTertiary,
                                   }}
                                 />
                               </TableCell>
@@ -6071,9 +6121,9 @@ const nonHeaderCategoryAccounts = useMemo(
                                   label={chargeGenerated ? (chargePaid ? "Paid" : "Unpaid") : "-"}
                                   sx={{
                                     backgroundColor: chargeGenerated
-                                      ? (chargePaid ? "rgba(34,197,94,0.2)" : "rgba(239,68,68,0.2)")
-                                      : "rgba(156,163,175,0.2)",
-                                    color: chargeGenerated ? (chargePaid ? "#22c55e" : "#ef4444") : "#9ca3af",
+                                      ? (chargePaid ? STATUS.success.bg : STATUS.error.bg)
+                                      : n.muted,
+                                    color: chargeGenerated ? (chargePaid ? STATUS.success.color : STATUS.error.color) : n.textTertiary,
                                   }}
                                 />
                               </TableCell>
@@ -6081,7 +6131,7 @@ const nonHeaderCategoryAccounts = useMemo(
                                 align="right"
                                 sx={{
                                   fontFamily: "monospace",
-                                  color: outstandingBalance > 0 ? "#ef4444" : "#22c55e",
+                                  color: outstandingBalance > 0 ? STATUS.error.color : STATUS.success.color,
                                 }}
                               >
                                 {money(outstandingBalance)}
@@ -6100,7 +6150,7 @@ const nonHeaderCategoryAccounts = useMemo(
                                 align="right"
                                 sx={{
                                   fontFamily: "monospace",
-                                  color: hasBalanceDue ? (balanceDue > 0 ? "#ef4444" : "#27ca40") : "text.secondary",
+                                  color: hasBalanceDue ? (balanceDue > 0 ? STATUS.error.color : STATUS.success.color) : "text.secondary",
                                 }}
                               >
                                 {hasBalanceDue ? money(balanceDue) : "-"}
@@ -6136,7 +6186,7 @@ const nonHeaderCategoryAccounts = useMemo(
                     sx={{ maxWidth: 140 }}
                   />
                   {reportPropertySelect("tax")}
-                  <Button onClick={() => loadReports("tax")} size="small" variant="contained" sx={{ bgcolor: accent }}>
+                  <Button onClick={() => loadReports("tax")} size="small" variant="contained" sx={primaryButtonSx}>
                     Refresh
                   </Button>
                   <Button
@@ -6144,7 +6194,7 @@ const nonHeaderCategoryAccounts = useMemo(
                     variant="outlined"
                     startIcon={<Print />}
                     onClick={() => window.print()}
-                    sx={reportPrintButtonSx}
+                    sx={reportPrintButtonSx(N)}
                   >
                     Print Report
                   </Button>
@@ -6197,7 +6247,7 @@ const nonHeaderCategoryAccounts = useMemo(
                     InputLabelProps={{ shrink: true }}
                   />
                   {reportPropertySelect("owner")}
-                  <Button size="small" variant="contained" sx={{ bgcolor: accent }} onClick={() => loadReports("owner")}>
+                  <Button size="small" variant="contained" sx={primaryButtonSx} onClick={() => loadReports("owner")}>
                     Refresh
                   </Button>
                   <Button
@@ -6205,7 +6255,7 @@ const nonHeaderCategoryAccounts = useMemo(
                     variant="outlined"
                     startIcon={<Print />}
                     onClick={() => window.print()}
-                    sx={reportPrintButtonSx}
+                    sx={reportPrintButtonSx(N)}
                   >
                     Print Report
                   </Button>
@@ -6288,8 +6338,8 @@ const nonHeaderCategoryAccounts = useMemo(
                           size="small"
                           label={row.chargeGenerated ? "Generated" : "Not Generated"}
                           sx={{
-                            backgroundColor: row.chargeGenerated ? "rgba(34,197,94,0.2)" : "rgba(156,163,175,0.2)",
-                            color: row.chargeGenerated ? "#22c55e" : "#9ca3af",
+                            backgroundColor: row.chargeGenerated ? STATUS.success.bg : n.muted,
+                            color: row.chargeGenerated ? STATUS.success.color : n.textTertiary,
                           }}
                         />
                       </TableCell>
@@ -6299,9 +6349,9 @@ const nonHeaderCategoryAccounts = useMemo(
                           label={row.chargeGenerated ? (row.chargePaid ? "Paid" : "Unpaid") : "-"}
                           sx={{
                             backgroundColor: row.chargeGenerated
-                              ? (row.chargePaid ? "rgba(34,197,94,0.2)" : "rgba(239,68,68,0.2)")
-                              : "rgba(156,163,175,0.2)",
-                            color: row.chargeGenerated ? (row.chargePaid ? "#22c55e" : "#ef4444") : "#9ca3af",
+                              ? (row.chargePaid ? STATUS.success.bg : STATUS.error.bg)
+                              : n.muted,
+                            color: row.chargeGenerated ? (row.chargePaid ? STATUS.success.color : STATUS.error.color) : n.textTertiary,
                           }}
                         />
                       </TableCell>
@@ -6356,14 +6406,14 @@ const nonHeaderCategoryAccounts = useMemo(
       ) : null}
 
       {!loading && tab === 5 ? (
-        <Paper sx={{ border: "1px solid", borderColor: "divider", p: 1.5, borderRadius: "16px", bgcolor: "background.paper" }}>
+        <Paper sx={{ border: "1px solid", borderColor: N.borderSubtle, p: 1.5, borderRadius: "16px", bgcolor: N.surface }}>
           <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 1, gap: 1, flexWrap: "wrap" }}>
             <Typography sx={{ fontWeight: 700 }}>Budgets</Typography>
             <Button
               size="small"
               variant="contained"
               startIcon={<Add />}
-              sx={{ backgroundColor: "#7C5CFC", textTransform: "none", borderRadius: "8px", "&:hover": { backgroundColor: "#6B4FD8" } }}
+              sx={primaryButtonSx}
               onClick={openBudgetCreateDialog}
             >
               + Create Budget
@@ -6518,7 +6568,7 @@ const nonHeaderCategoryAccounts = useMemo(
           </Button>
           <Button
             variant="contained"
-            sx={{ bgcolor: accent }}
+            sx={primaryButtonSx}
             onClick={() => runGenerateRentCharges(false)}
             disabled={generateChargesBusy}
           >
@@ -6612,7 +6662,7 @@ const nonHeaderCategoryAccounts = useMemo(
           </Button>
           <Button
             variant="contained"
-            sx={{ bgcolor: accent }}
+            sx={primaryButtonSx}
             onClick={() => runLateFees(false)}
             disabled={lateFeesBusy}
           >
@@ -6682,7 +6732,7 @@ const nonHeaderCategoryAccounts = useMemo(
           <Button onClick={closeReconcileStart}>Cancel</Button>
           <Button
             variant="contained"
-            sx={{ bgcolor: accent }}
+            sx={primaryButtonSx}
             onClick={startReconciliation}
             disabled={reconciliationLoading || reconciliationAccounts.length === 0}
           >
@@ -6741,7 +6791,7 @@ const nonHeaderCategoryAccounts = useMemo(
                   <Button
                     size="small"
                     variant="contained"
-                    sx={{ bgcolor: accent }}
+                    sx={primaryButtonSx}
                     onClick={reloadActiveReconciliation}
                     disabled={reconciliationLoading}
                   >
@@ -6990,7 +7040,7 @@ const nonHeaderCategoryAccounts = useMemo(
               <Button
                 size="small"
                 variant="contained"
-                sx={{ bgcolor: accent }}
+                sx={primaryButtonSx}
                 disabled={!importUploadFile || importLoading}
                 onClick={handleUploadImport}
               >
@@ -7076,7 +7126,7 @@ const nonHeaderCategoryAccounts = useMemo(
                 <Button
                   size="small"
                   variant="contained"
-                  sx={{ bgcolor: accent }}
+                  sx={primaryButtonSx}
                   disabled={
                     importLoading ||
                     !importMapping.date_column ||
@@ -7139,7 +7189,7 @@ const nonHeaderCategoryAccounts = useMemo(
                 <Button
                   size="small"
                   variant="contained"
-                  sx={{ bgcolor: accent }}
+                  sx={primaryButtonSx}
                   disabled={importLoading || importSelectedRows.length === 0}
                   onClick={handleBulkApprove}
                 >
@@ -7180,7 +7230,7 @@ const nonHeaderCategoryAccounts = useMemo(
                       {parseList(importRows).map((row) => (
                         <TableRow
                           key={row.id}
-                          sx={row.is_duplicate ? { bgcolor: "rgba(250, 204, 21, 0.08)" } : undefined}
+                          sx={row.is_duplicate ? { bgcolor: STATUS.warning.bg } : undefined}
                         >
                           <TableCell>
                             <Checkbox
@@ -7304,7 +7354,7 @@ const nonHeaderCategoryAccounts = useMemo(
             <Typography variant="body2" color="text.secondary">
               Create, update, and test classification rules for imported transactions.
             </Typography>
-            <Button size="small" variant="contained" onClick={() => openRuleFormForCreate()} sx={{ bgcolor: accent }}>
+            <Button size="small" variant="contained" onClick={() => openRuleFormForCreate()} sx={primaryButtonSx}>
               Add Rule
             </Button>
           </Box>
@@ -7447,7 +7497,7 @@ const nonHeaderCategoryAccounts = useMemo(
         </DialogContent>
         <DialogActions>
           <Button onClick={closeRuleForm}>Cancel</Button>
-          <Button variant="contained" sx={{ bgcolor: accent }} onClick={saveRule} disabled={ruleLoading}>
+          <Button variant="contained" sx={primaryButtonSx} onClick={saveRule} disabled={ruleLoading}>
             {ruleLoading ? <CircularProgress size={16} sx={{ mr: 1 }} /> : null}
             Save
           </Button>
@@ -7613,7 +7663,7 @@ const nonHeaderCategoryAccounts = useMemo(
                     {recurringLoading ? <CircularProgress size={14} sx={{ mr: 1 }} /> : null}
                     Run All Due
                   </Button>
-                  <Button size="small" variant="contained" sx={{ bgcolor: accent }} onClick={openRecurringCreateForm} startIcon={<Add />}>
+                  <Button size="small" variant="contained" sx={primaryButtonSx} onClick={openRecurringCreateForm} startIcon={<Add />}>
                     + New Recurring
                   </Button>
                 </Box>
@@ -7703,7 +7753,7 @@ const nonHeaderCategoryAccounts = useMemo(
           {showRecurringForm ? (
             <>
               <Button onClick={() => setShowRecurringForm(false)}>Back</Button>
-              <Button variant="contained" sx={{ bgcolor: accent }} onClick={saveRecurringTransaction} disabled={recurringLoading}>
+              <Button variant="contained" sx={primaryButtonSx} onClick={saveRecurringTransaction} disabled={recurringLoading}>
                 {recurringLoading ? <CircularProgress size={16} sx={{ mr: 1 }} /> : null}
                 Save
               </Button>
@@ -7920,7 +7970,7 @@ const nonHeaderCategoryAccounts = useMemo(
                           <IconButton
                             size="small"
                             onClick={() => removeBudgetLine(lineIndex)}
-                            sx={{ color: "#ef4444" }}
+                            sx={{ color: STATUS.error.color }}
                             disabled={budgetLoading}
                           >
                             <Delete fontSize="small" />
@@ -7936,7 +7986,7 @@ const nonHeaderCategoryAccounts = useMemo(
         </DialogContent>
         <DialogActions>
           <Button onClick={closeBudgetDialog}>Cancel</Button>
-          <Button variant="contained" sx={{ bgcolor: accent }} onClick={saveBudget} disabled={budgetLoading}>
+          <Button variant="contained" sx={primaryButtonSx} onClick={saveBudget} disabled={budgetLoading}>
             {budgetLoading ? <CircularProgress size={16} sx={{ mr: 1 }} /> : null}
             Save
           </Button>
@@ -7971,7 +8021,7 @@ const nonHeaderCategoryAccounts = useMemo(
             <Button
               size="small"
               variant="contained"
-              sx={{ bgcolor: accent }}
+              sx={primaryButtonSx}
               onClick={() => loadBudgetReportRows(budgetReport, budgetReportRange)}
               disabled={budgetReportLoading}
             >
@@ -8203,7 +8253,7 @@ const nonHeaderCategoryAccounts = useMemo(
         </DialogContent>
         <DialogActions>
           <Button onClick={closeIncomeDialog}>Cancel</Button>
-          <Button variant="contained" sx={{ bgcolor: accent }} onClick={handleCreateIncome} disabled={incomeSubmitting}>
+          <Button variant="contained" sx={primaryButtonSx} onClick={handleCreateIncome} disabled={incomeSubmitting}>
             {incomeSubmitting ? <CircularProgress size={16} sx={{ mr: 1 }} /> : null}
             {incomeSubmitting ? "Saving..." : "Save"}
           </Button>
@@ -8294,7 +8344,7 @@ const nonHeaderCategoryAccounts = useMemo(
         </DialogContent>
         <DialogActions>
           <Button onClick={closeExpenseDialog}>Cancel</Button>
-          <Button variant="contained" sx={{ bgcolor: accent }} onClick={handleCreateExpense} disabled={expenseSubmitting}>
+          <Button variant="contained" sx={primaryButtonSx} onClick={handleCreateExpense} disabled={expenseSubmitting}>
             {expenseSubmitting ? <CircularProgress size={16} sx={{ mr: 1 }} /> : null}
             {expenseSubmitting ? "Saving..." : "Save"}
           </Button>
@@ -8358,7 +8408,7 @@ const nonHeaderCategoryAccounts = useMemo(
           <Button onClick={closeDistributionDialog}>Cancel</Button>
           <Button
             variant="contained"
-            sx={{ bgcolor: accent }}
+            sx={primaryButtonSx}
             onClick={handleCreateDistribution}
             disabled={distributionSubmitting}
           >
@@ -8446,7 +8496,7 @@ const nonHeaderCategoryAccounts = useMemo(
         </DialogContent>
         <DialogActions>
           <Button onClick={closeTransferDialog}>Cancel</Button>
-          <Button variant="contained" sx={{ bgcolor: accent }} onClick={handleCreateTransfer} disabled={transferSubmitting}>
+          <Button variant="contained" sx={primaryButtonSx} onClick={handleCreateTransfer} disabled={transferSubmitting}>
             {transferSubmitting ? <CircularProgress size={16} sx={{ mr: 1 }} /> : null}
             {transferSubmitting ? "Saving..." : "Save"}
           </Button>
@@ -8516,7 +8566,7 @@ const nonHeaderCategoryAccounts = useMemo(
                 <Button
                   size="small"
                   variant="contained"
-                  sx={{ bgcolor: accent }}
+                  sx={primaryButtonSx}
                   onClick={handleCreateJournalTemplate}
                   disabled={journalTemplateSaving}
                 >
@@ -8621,7 +8671,7 @@ const nonHeaderCategoryAccounts = useMemo(
           <Button onClick={closeJournalDialog}>Cancel</Button>
           <Button
             variant="contained"
-            sx={{ bgcolor: accent }}
+            sx={primaryButtonSx}
             onClick={handleCreateManualJE}
             disabled={!jeBalanced || journalSubmitLoading}
           >
@@ -8712,7 +8762,7 @@ const nonHeaderCategoryAccounts = useMemo(
           <Button onClick={closeAccountDialog}>Cancel</Button>
           <Button
             variant="contained"
-            sx={{ bgcolor: accent }}
+            sx={primaryButtonSx}
             onClick={saveAccount}
             disabled={!addAccountForm.account_code || !addAccountForm.name || accountSaveLoading}
           >
@@ -8726,6 +8776,4 @@ const nonHeaderCategoryAccounts = useMemo(
 }
 
 export default Accounting;
-
-
 
