@@ -1,26 +1,80 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
 import ErrorOutlineRoundedIcon from "@mui/icons-material/ErrorOutlineRounded";
+import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import KeyboardRoundedIcon from "@mui/icons-material/KeyboardRounded";
 import PendingActionsRoundedIcon from "@mui/icons-material/PendingActionsRounded";
 import {
   Box,
   Button,
   CircularProgress,
+  Collapse,
   Fade,
   Modal,
   TextField,
   Typography,
 } from "@mui/material";
-import {
+import * as api from "../services/api";
+
+const {
   agentChat,
   approveAgentTask,
   dismissAgentTask,
   executeAgentTask,
   getAgentTasks,
   provideAgentTaskInput,
-} from "../services/api";
-import OnyxLogo from "./OnyxLogo";
+} = api;
+const getAgentTaskSummary = typeof api.getAgentTaskSummary === "function" ? api.getAgentTaskSummary : null;
+
+/* ─── Onyx Design System Tokens (neutral palette) ─── */
+const ONYX = {
+  black: "#111118",
+  soft: "#1A1A24",
+  light: {
+    page: "#F5F5F8",
+    surface: "#FFFFFF",
+    surfaceHover: "#FAFAFE",
+    surfaceActive: "#F3F3F8",
+    muted: "#F0F0F5",
+    border: "#E2E2EA",
+    borderStrong: "#D4D4DC",
+    borderSubtle: "#EDEDF3",
+    textPrimary: "#111118",
+    textSecondary: "#4B4B5F",
+    textTertiary: "#7B7B90",
+    textDisabled: "#A0A0B0",
+    iconDefault: "#6B6B80",
+    iconMuted: "#9B9BAE",
+  },
+  dark: {
+    page: "#09090B",
+    surface: "#111114",
+    surfaceHover: "#18181D",
+    surfaceActive: "#1E1E26",
+    muted: "#0F0F13",
+    border: "#222228",
+    borderStrong: "#2E2E38",
+    borderSubtle: "#1A1A20",
+    textPrimary: "#E8E8EC",
+    textSecondary: "#9B9BB0",
+    textTertiary: "#6B6B80",
+    textDisabled: "#4B4B60",
+    iconDefault: "#8888A0",
+    iconMuted: "#555568",
+  },
+  priority: {
+    urgent: "#DC2626",
+    high: "#EA580C",
+    medium: "#CA8A04",
+    low: "#6B7280",
+  },
+  status: {
+    success: "#16A34A",
+    warning: "#EA580C",
+    error: "#DC2626",
+    info: "#2563EB",
+  },
+};
 
 const OVERLAY_Z_INDEX = 1400;
 const PENDING_STATUSES = new Set(["pending", "awaiting_input", "running"]);
@@ -102,53 +156,60 @@ const formatResponse = (payload) => {
   const responseData = payload?.data && typeof payload.data === "object" ? payload.data : null;
 
   if (responseData) {
-    return {
-      type: "data",
-      title: payload?.title || "Result",
-      data: responseData,
-      text: responseText,
-    };
+    return { type: "data", title: payload?.title || "Result", data: responseData, text: responseText };
   }
-
   if (actionText && /done|completed|approved|execut|queued|updated|sent|created/i.test(actionText)) {
-    return {
-      type: "done",
-      text: actionText,
-    };
+    return { type: "done", text: actionText };
   }
-
   if (actionText && tasksCreated.length > 0) {
-    return {
-      type: "done",
-      text: actionText,
-    };
+    return { type: "done", text: actionText };
   }
-
-  return {
-    type: "text",
-    text: responseText || "Request processed.",
-  };
+  return { type: "text", text: responseText || "Request processed." };
 };
 
+/** Safely fetch total pending count from summary API, falling back to local count */
+const fetchTotalPendingCount = async (fallbackCount) => {
+  if (typeof getAgentTaskSummary !== "function") return fallbackCount;
+  try {
+    const response = await getAgentTaskSummary();
+    const s = response?.data || {};
+    const total = Number(s.pending || 0) + Number(s.awaiting_input || 0);
+    return total > 0 ? total : fallbackCount;
+  } catch {
+    return fallbackCount;
+  }
+};
+
+/* ─── Scrollbar mixin ─── */
+const scrollbarSx = (theme) => ({
+  scrollbarWidth: "thin",
+  scrollbarColor:
+    theme.palette.mode === "dark"
+      ? `${ONYX.dark.borderStrong} transparent`
+      : `${ONYX.light.borderStrong} transparent`,
+  "&::-webkit-scrollbar": { width: 5 },
+  "&::-webkit-scrollbar-track": { background: "transparent" },
+  "&::-webkit-scrollbar-thumb": {
+    background: theme.palette.mode === "dark" ? ONYX.dark.borderStrong : ONYX.light.borderStrong,
+    borderRadius: 999,
+  },
+});
+
+/* ─── Assistant bubble ─── */
 function AssistantBubble({ entry }) {
   if (entry.type === "done") {
     return (
       <Box
         sx={{
-          border: "1px solid rgba(16, 185, 129, 0.45)",
-          backgroundColor: "rgba(16, 185, 129, 0.12)",
-          color: "#86efac",
-          borderRadius: 1.5,
-          px: 1.2,
-          py: 1,
-          display: "inline-flex",
-          alignItems: "center",
-          gap: 0.75,
-          maxWidth: "100%",
-          fontSize: 13,
+          border: "1px solid rgba(22, 163, 74, 0.4)",
+          backgroundColor: "rgba(22, 163, 74, 0.08)",
+          color: (theme) => (theme.palette.mode === "dark" ? "#86efac" : ONYX.status.success),
+          borderRadius: 1.2, px: 0.9, py: 0.65,
+          display: "inline-flex", alignItems: "center", gap: 0.6,
+          maxWidth: "100%", fontSize: 11.5,
         }}
       >
-        <CheckCircleRoundedIcon sx={{ fontSize: 16 }} />
+        <CheckCircleRoundedIcon sx={{ fontSize: 14 }} />
         <span>{`Done: ${entry.text}`}</span>
       </Box>
     );
@@ -159,40 +220,25 @@ function AssistantBubble({ entry }) {
     return (
       <Box
         sx={{
-          border: "1px solid rgba(124, 58, 237, 0.35)",
-          backgroundColor: "rgba(124, 58, 237, 0.09)",
-          borderRadius: 1.5,
-          px: 1.2,
-          py: 1,
-          maxWidth: "100%",
-          width: "100%",
+          border: "1px solid",
+          borderColor: (theme) => (theme.palette.mode === "dark" ? ONYX.dark.borderStrong : ONYX.light.borderStrong),
+          backgroundColor: (theme) => (theme.palette.mode === "dark" ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.02)"),
+          borderRadius: 1.2, px: 0.9, py: 0.65,
+          maxWidth: "100%", width: "100%",
         }}
       >
-        <Typography sx={{ color: "#c4b5fd", fontWeight: 600, fontSize: 12.5, mb: 0.7 }}>{entry.title}</Typography>
-        <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))" }, gap: 0.75 }}>
+        <Typography sx={{ color: "text.primary", fontWeight: 600, fontSize: 11.5, mb: 0.5 }}>{entry.title}</Typography>
+        <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))" }, gap: 0.6 }}>
           {objectRows.map(([key, value]) => (
-            <Box
-              key={key}
-              sx={{
-                borderRadius: 1,
-                border: "1px solid",
-                borderColor: "divider",
-                backgroundColor: (theme) =>
-                  theme.palette.mode === "dark" ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.03)",
-                px: 0.9,
-                py: 0.7,
-              }}
-            >
-              <Typography sx={{ color: "text.secondary", fontSize: 11 }}>{prettyLabel(key)}</Typography>
-              <Typography sx={{ color: "text.primary", fontSize: 12.5, fontWeight: 500, mt: 0.15 }}>
-                {typeof value === "string" || typeof value === "number" || typeof value === "boolean"
-                  ? `${value}`
-                  : JSON.stringify(value)}
+            <Box key={key} sx={{ borderRadius: 0.8, border: "1px solid", borderColor: "divider", backgroundColor: (theme) => (theme.palette.mode === "dark" ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.03)"), px: 0.7, py: 0.5 }}>
+              <Typography sx={{ color: "text.secondary", fontSize: 10 }}>{prettyLabel(key)}</Typography>
+              <Typography sx={{ color: "text.primary", fontSize: 11.5, fontWeight: 500, mt: 0.1 }}>
+                {typeof value === "string" || typeof value === "number" || typeof value === "boolean" ? `${value}` : JSON.stringify(value)}
               </Typography>
             </Box>
           ))}
         </Box>
-        {entry.text ? <Typography sx={{ color: "#ddd6fe", fontSize: 12.5, mt: 0.75 }}>{entry.text}</Typography> : null}
+        {entry.text ? <Typography sx={{ color: "text.secondary", fontSize: 11.5, mt: 0.5 }}>{entry.text}</Typography> : null}
       </Box>
     );
   }
@@ -201,20 +247,15 @@ function AssistantBubble({ entry }) {
     return (
       <Box
         sx={{
-          border: "1px solid rgba(239, 68, 68, 0.4)",
-          backgroundColor: "rgba(239, 68, 68, 0.14)",
-          color: "#fecaca",
-          borderRadius: 1.5,
-          px: 1.2,
-          py: 1,
-          display: "inline-flex",
-          alignItems: "center",
-          gap: 0.75,
-          maxWidth: "100%",
-          fontSize: 13,
+          border: "1px solid rgba(220, 38, 38, 0.35)",
+          backgroundColor: "rgba(220, 38, 38, 0.08)",
+          color: (theme) => (theme.palette.mode === "dark" ? "#fecaca" : ONYX.status.error),
+          borderRadius: 1.2, px: 0.9, py: 0.65,
+          display: "inline-flex", alignItems: "center", gap: 0.6,
+          maxWidth: "100%", fontSize: 11.5,
         }}
       >
-        <ErrorOutlineRoundedIcon sx={{ fontSize: 16 }} />
+        <ErrorOutlineRoundedIcon sx={{ fontSize: 14 }} />
         <span>{entry.text}</span>
       </Box>
     );
@@ -223,16 +264,10 @@ function AssistantBubble({ entry }) {
   return (
     <Box
       sx={{
-        border: "1px solid",
-        borderColor: "divider",
+        border: "1px solid", borderColor: "divider",
         backgroundColor: (theme) => (theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)"),
-        color: "text.primary",
-        borderRadius: 1.5,
-        px: 1.2,
-        py: 1,
-        maxWidth: "100%",
-        fontSize: 13,
-        whiteSpace: "pre-wrap",
+        color: "text.primary", borderRadius: 1.2, px: 0.9, py: 0.65,
+        maxWidth: "100%", fontSize: 12, whiteSpace: "pre-wrap",
       }}
     >
       {entry.text}
@@ -240,6 +275,9 @@ function AssistantBubble({ entry }) {
   );
 }
 
+/* ═══════════════════════════════════════════════════════
+   CommandCenter
+   ═══════════════════════════════════════════════════════ */
 export default function CommandCenter({
   open,
   onClose,
@@ -256,18 +294,29 @@ export default function CommandCenter({
   const [taskBusy, setTaskBusy] = useState({});
   const [expandedTasks, setExpandedTasks] = useState({});
   const [taskRows, setTaskRows] = useState([]);
+  const [totalPendingCount, setTotalPendingCount] = useState(0);
   const [dismissingTaskId, setDismissingTaskId] = useState(null);
+  const [tasksExpanded, setTasksExpanded] = useState(false);
   const inputRef = useRef(null);
   const messageListRef = useRef(null);
 
+  /* ── Fresh state on every open ── */
   useEffect(() => {
     if (!open) return;
+    if (typeof setCommandHistory === "function") {
+      setCommandHistory([]);
+    }
+    setInputValue("");
+    setIsProcessing(false);
+    setTaskBusy({});
+    setExpandedTasks({});
+    setDismissingTaskId(null);
+    setTasksExpanded(false);
+
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = previousOverflow;
-    };
-  }, [open]);
+    return () => { document.body.style.overflow = previousOverflow; };
+  }, [open, setCommandHistory]);
 
   useEffect(() => {
     if (!open) return;
@@ -281,6 +330,17 @@ export default function CommandCenter({
     setTaskRows(normalized);
   }, [open, pendingTasks]);
 
+  /* ── Fetch real total pending count (safe — won't error if API doesn't exist) ── */
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    fetchTotalPendingCount(taskRows.length).then((count) => {
+      if (!cancelled) setTotalPendingCount(count);
+    });
+    return () => { cancelled = true; };
+  }, [open, taskRows.length]);
+
+  /* ── Auto-scroll chat to bottom on new messages ── */
   useEffect(() => {
     if (!open || !messageListRef.current) return;
     messageListRef.current.scrollTop = messageListRef.current.scrollHeight;
@@ -294,93 +354,65 @@ export default function CommandCenter({
       const response = await getAgentTasks({ status: "pending" });
       loaded = parseList(response?.data);
     }
-
     const normalized = loaded.map(normalizeTask).filter((task) => isPendingStatus(task.status));
     setTaskRows(normalized);
-    if (typeof onPendingTasksChange === "function") {
-      onPendingTasksChange(loaded);
-    }
+    if (typeof onPendingTasksChange === "function") onPendingTasksChange(loaded);
+
+    const count = await fetchTotalPendingCount(normalized.length);
+    setTotalPendingCount(count);
+
     return normalized;
   }, [onPendingTasksChange, onRefreshPendingTasks]);
 
   const appendHistory = useCallback(
     (entry) => {
       if (typeof setCommandHistory !== "function") return;
-      setCommandHistory((previous) => [...(Array.isArray(previous) ? previous : []), entry]);
+      setCommandHistory((prev) => [...(Array.isArray(prev) ? prev : []), entry]);
     },
     [setCommandHistory]
   );
 
   const setBusy = (taskId, busy) => {
-    setTaskBusy((previous) => {
-      if (busy) return { ...previous, [taskId]: true };
-      const next = { ...previous };
+    setTaskBusy((prev) => {
+      if (busy) return { ...prev, [taskId]: true };
+      const next = { ...prev };
       delete next[taskId];
       return next;
     });
   };
 
   const markTaskLocallyDone = (taskId) => {
-    setTaskRows((previous) => previous.filter((task) => task.id !== taskId));
+    setTaskRows((prev) => prev.filter((t) => t.id !== taskId));
   };
 
   const handleTaskAction = useCallback(
     async (task, action) => {
       if (!task?.id) return;
       setBusy(task.id, true);
-
       try {
         if (action === "run") {
           await approveAgentTask(task.id);
           await executeAgentTask(task.id);
-          appendHistory({
-            id: getEntryId("assistant"),
-            role: "assistant",
-            type: "done",
-            text: task.summary,
-            createdAt: new Date().toISOString(),
-          });
+          appendHistory({ id: getEntryId("assistant"), role: "assistant", type: "done", text: task.summary, createdAt: new Date().toISOString() });
         } else if (action === "input") {
-          await provideAgentTaskInput(task.id, {
-            input: "Executed from command center overlay. Confirming completion.",
-          });
+          await provideAgentTaskInput(task.id, { input: "Executed from command center overlay. Confirming completion." });
           await executeAgentTask(task.id);
-          appendHistory({
-            id: getEntryId("assistant"),
-            role: "assistant",
-            type: "done",
-            text: `${task.summary} (with input)`,
-            createdAt: new Date().toISOString(),
-          });
+          appendHistory({ id: getEntryId("assistant"), role: "assistant", type: "done", text: `${task.summary} (with input)`, createdAt: new Date().toISOString() });
         } else {
           setDismissingTaskId(task.id);
           await dismissAgentTask(task.id);
-          await new Promise((resolve) => setTimeout(resolve, 400));
-          appendHistory({
-            id: getEntryId("assistant"),
-            role: "assistant",
-            type: "done",
-            text: `Dismissed: ${task.summary}`,
-            createdAt: new Date().toISOString(),
-          });
+          await new Promise((r) => setTimeout(r, 400));
+          appendHistory({ id: getEntryId("assistant"), role: "assistant", type: "done", text: `Dismissed: ${task.summary}`, createdAt: new Date().toISOString() });
           setDismissingTaskId(null);
         }
         markTaskLocallyDone(task.id);
         window.dispatchEvent(new Event("onyx-tasks-updated"));
         await syncPendingTasks();
       } catch (error) {
-        appendHistory({
-          id: getEntryId("assistant"),
-          role: "assistant",
-          type: "error",
-          text: error?.response?.data?.detail || "Could not apply that task action.",
-          createdAt: new Date().toISOString(),
-        });
+        appendHistory({ id: getEntryId("assistant"), role: "assistant", type: "error", text: error?.response?.data?.detail || "Could not apply that task action.", createdAt: new Date().toISOString() });
         await syncPendingTasks();
       } finally {
-        if (action === "dismiss") {
-          setDismissingTaskId(null);
-        }
+        if (action === "dismiss") setDismissingTaskId(null);
         setBusy(task.id, false);
       }
     },
@@ -391,40 +423,20 @@ export default function CommandCenter({
     async (messageText) => {
       const trimmed = `${messageText ?? inputValue}`.trim();
       if (!trimmed || isProcessing) return;
-
-      appendHistory({
-        id: getEntryId("user"),
-        role: "user",
-        type: "text",
-        text: trimmed,
-        createdAt: new Date().toISOString(),
-      });
+      appendHistory({ id: getEntryId("user"), role: "user", type: "text", text: trimmed, createdAt: new Date().toISOString() });
       setInputValue("");
       setIsProcessing(true);
-
       try {
         const response = await agentChat(trimmed);
         const payload = response?.data || {};
         const formatted = formatResponse(payload);
-        appendHistory({
-          id: getEntryId("assistant"),
-          role: "assistant",
-          createdAt: new Date().toISOString(),
-          ...formatted,
-        });
-
+        appendHistory({ id: getEntryId("assistant"), role: "assistant", createdAt: new Date().toISOString(), ...formatted });
         if (Array.isArray(payload?.tasks_created) && payload.tasks_created.length > 0) {
           window.dispatchEvent(new Event("onyx-tasks-updated"));
         }
         await syncPendingTasks();
       } catch (error) {
-        appendHistory({
-          id: getEntryId("assistant"),
-          role: "assistant",
-          type: "error",
-          text: error?.response?.data?.detail || "Onyx could not process that command.",
-          createdAt: new Date().toISOString(),
-        });
+        appendHistory({ id: getEntryId("assistant"), role: "assistant", type: "error", text: error?.response?.data?.detail || "Onyx could not process that command.", createdAt: new Date().toISOString() });
       } finally {
         setIsProcessing(false);
       }
@@ -438,31 +450,22 @@ export default function CommandCenter({
     const timer = setTimeout(() => {
       void (async () => {
         await handleSend(queuedCommand);
-        if (typeof onConsumeQueuedCommand === "function") {
-          onConsumeQueuedCommand();
-        }
+        if (typeof onConsumeQueuedCommand === "function") onConsumeQueuedCommand();
       })();
     }, 60);
     return () => clearTimeout(timer);
   }, [open, queuedCommand, isProcessing, handleSend, onConsumeQueuedCommand]);
 
   useEffect(() => {
-    if (!open) {
-      // MUI Modal sometimes fails to restore body scroll
-      document.body.style.overflow = "";
-      document.body.style.paddingRight = "";
-    }
-    return () => {
-      document.body.style.overflow = "";
-      document.body.style.paddingRight = "";
-    };
+    if (!open) { document.body.style.overflow = ""; document.body.style.paddingRight = ""; }
+    return () => { document.body.style.overflow = ""; document.body.style.paddingRight = ""; };
   }, [open]);
 
   const quickActions = useMemo(() => buildQuickActions(taskRows), [taskRows]);
-  const pendingCount = taskRows.length;
   const hasConversation = Array.isArray(commandHistory) && commandHistory.length > 0;
   const isTyping = inputValue.trim().length > 0 && !hasConversation;
 
+  /* ─── Render ─── */
   return (
     <Modal
       open={Boolean(open)}
@@ -472,14 +475,9 @@ export default function CommandCenter({
       disableScrollLock
       sx={{
         zIndex: OVERLAY_Z_INDEX,
-        "@keyframes commandAmbientDrift": {
-          "0%": { transform: "translate3d(-2%, -1%, 0) scale(1)" },
-          "50%": { transform: "translate3d(1%, 2%, 0) scale(1.03)" },
-          "100%": { transform: "translate3d(-1%, 1%, 0) scale(1.01)" },
-        },
         "@keyframes commandPanelIn": {
-          "0%": { opacity: 0, transform: "scale(0.97)" },
-          "100%": { opacity: 1, transform: "scale(1)" },
+          "0%": { opacity: 0, transform: "scale(0.97) translateY(6px)" },
+          "100%": { opacity: 1, transform: "scale(1) translateY(0)" },
         },
         "@keyframes commandPanelOut": {
           "0%": { opacity: 1, transform: "scale(1)" },
@@ -488,200 +486,128 @@ export default function CommandCenter({
       }}
     >
       <Fade in={Boolean(open)} timeout={{ enter: 200, exit: 150 }}>
+        {/* ── Backdrop — clicking here closes the modal ── */}
         <Box
+          onClick={onClose}
           sx={{
-            position: "fixed",
-            inset: 0,
-            px: { xs: 1.4, md: 2.4 },
-            py: { xs: 2.4, md: 4 },
-            background: (theme) => (theme.palette.mode === "dark" ? "rgba(0,0,0,0.7)" : "rgba(0,0,0,0.3)"),
-            backdropFilter: "blur(20px)",
-            WebkitBackdropFilter: "blur(20px)",
+            position: "fixed", inset: 0,
+            display: "flex", alignItems: "flex-start", justifyContent: "center",
+            px: { xs: 1.4, md: 2.4 }, py: { xs: 2.4, md: 4 },
+            background: (theme) => theme.palette.mode === "dark" ? "rgba(9, 9, 11, 0.55)" : "rgba(17, 17, 24, 0.18)",
+            backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)",
             overflowY: "auto",
           }}
         >
+          {/* ── Panel — stop propagation so clicks inside don't close ── */}
           <Box
-            aria-hidden="true"
+            onClick={(e) => e.stopPropagation()}
             sx={{
-              position: "fixed",
-              inset: 0,
-              pointerEvents: "none",
-              opacity: 0.35,
-              background:
-                "radial-gradient(400px 280px at 20% 20%, rgba(124,58,237,0.08), transparent 70%), radial-gradient(360px 240px at 85% 70%, rgba(124,58,237,0.06), transparent 72%)",
-              animation: "commandAmbientDrift 18s ease-in-out infinite alternate",
-            }}
-          />
-          <Box
-            onClick={(event) => event.stopPropagation()}
-            sx={{
-              position: "relative",
-              width: "100%",
-              maxWidth: 800,
-              mt: { xs: "8vh", md: "20vh" },
-              mx: "auto",
+              position: "relative", width: "100%", maxWidth: 800,
+              mt: { xs: "8vh", md: "12vh" }, mx: "auto",
               border: "1px solid",
-              borderColor: "divider",
-              backgroundColor: (theme) => (theme.palette.mode === "dark" ? "rgba(14, 14, 24, 0.78)" : "#ffffff"),
-              borderRadius: 2.2,
-              boxShadow: "0 0 100px rgba(124, 58, 237, 0.15)",
-              px: { xs: 1.4, md: 2.2 },
-              py: { xs: 1.5, md: 2.1 },
-              transform: "scale(1)",
-              transition: "transform 200ms ease, opacity 200ms ease",
+              borderColor: (theme) => theme.palette.mode === "dark" ? ONYX.dark.border : ONYX.light.border,
+              backgroundColor: (theme) => theme.palette.mode === "dark" ? "rgba(17, 17, 24, 0.92)" : ONYX.light.surface,
+              borderRadius: 2.5,
+              boxShadow: (theme) => theme.palette.mode === "dark"
+                ? "0 24px 80px rgba(0,0,0,0.5), 0 0 0 1px rgba(255,255,255,0.04)"
+                : "0 24px 80px rgba(17,17,24,0.12), 0 0 0 1px rgba(17,17,24,0.04)",
+              px: { xs: 1.2, md: 2 }, py: { xs: 1.4, md: 1.8 },
               animation: open ? "commandPanelIn 200ms ease-out" : "commandPanelOut 150ms ease-in",
+              minHeight: { xs: 280, md: 320 },
               maxHeight: { xs: "82vh", md: "75vh" },
               overflow: "hidden",
-              display: "flex",
-              flexDirection: "column",
-              gap: 1.25,
+              display: "flex", flexDirection: "column",
             }}
           >
-            <Box sx={{ display: "inline-flex", alignItems: "center", gap: 1 }}>
-              <OnyxLogo variant="baseline" size="small" showLabel={false} title="Onyx" />
-              <Typography
-                sx={{
-                  color: "text.primary",
-                  fontSize: { xs: 14, md: 16 },
-                  fontWeight: 600,
-                  letterSpacing: "0.01em",
-                }}
-              >
-                Command Center
-              </Typography>
-            </Box>
-
-            <Box
+            {/* ── Header (no logo, just text) ── */}
+            <Typography
               sx={{
-                borderRadius: 1.4,
-                border: "1px solid",
-                borderColor: "divider",
-                backgroundColor: (theme) =>
-                  theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
+                color: "text.primary",
+                fontSize: { xs: 13, md: 14 },
+                fontWeight: 600,
+                letterSpacing: "0.01em",
+                mb: 1,
+                flexShrink: 0,
               }}
             >
-              <TextField
-                inputRef={inputRef}
-                fullWidth
-                value={inputValue}
-                onChange={(event) => setInputValue(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.shiftKey) {
-                    event.preventDefault();
-                    void handleSend();
-                  }
-                }}
-                placeholder="Ask Onyx anything or give a command..."
-                autoComplete="off"
-                variant="standard"
-                InputProps={{
-                  disableUnderline: true,
-                  sx: {
-                    px: 1.6,
-                    py: 1.35,
-                    color: "text.primary",
-                    fontSize: { xs: 14, md: 17 },
-                    borderBottom: "1px solid rgba(124,58,237,0.25)",
-                    transition: "border-color 180ms ease, box-shadow 180ms ease",
-                    "&.Mui-focused": {
-                      borderBottomColor: "rgba(124,58,237,0.75)",
-                      boxShadow: "inset 0 -2px 0 rgba(124,58,237,0.45)",
-                    },
-                    "& .MuiInputBase-input::placeholder": {
-                      color: "text.secondary",
-                      opacity: 1,
-                    },
-                  },
-                }}
-              />
-            </Box>
+              Command Center
+            </Typography>
 
-            {isProcessing ? (
-              <Box sx={{ display: "inline-flex", alignItems: "center", gap: 1, color: "text.secondary", fontSize: 12.5 }}>
-                <CircularProgress size={15} sx={{ color: "#7c3aed" }} />
-                <span>Onyx is thinking...</span>
-              </Box>
-            ) : null}
-
+            {/* ══════════════════════════════════════
+               CONVERSATION — scrollable, newest at bottom
+               ══════════════════════════════════════ */}
             {hasConversation ? (
               <Box
                 ref={messageListRef}
-                sx={{
-                  borderTop: "1px solid",
-                  borderBottom: "1px solid",
-                  borderColor: "divider",
-                  py: 1.1,
+                sx={(theme) => ({
+                  flex: "1 1 auto",
+                  minHeight: 60,
                   display: "flex",
                   flexDirection: "column",
-                  gap: 0.95,
+                  gap: 0.7,
                   overflowY: "auto",
-                  maxHeight: { xs: "28vh", md: "24vh" },
-                }}
+                  maxHeight: { xs: "42vh", md: "38vh" },
+                  py: 0.8,
+                  px: 0.4,
+                  pr: 1.2,
+                  mb: 0.8,
+                  ...scrollbarSx(theme),
+                })}
               >
+                {/* Spacer pushes messages to bottom when few, disappears when many */}
+                <Box sx={{ flex: "1 1 auto" }} />
                 {commandHistory.map((entry) => (
                   <Box
                     key={entry.id || getEntryId("row")}
                     sx={{
                       display: "flex",
                       justifyContent: entry.role === "user" ? "flex-end" : "flex-start",
+                      flexShrink: 0,
                     }}
                   >
                     {entry.role === "user" ? (
-                      <Box
-                        sx={{
-                          borderRadius: "12px 12px 2px 12px",
-                          backgroundColor: "rgba(124, 58, 237, 0.4)",
-                          border: "1px solid rgba(124, 58, 237, 0.5)",
-                          color: "#f5f3ff",
-                          px: 1.1,
-                          py: 0.9,
-                          fontSize: 13,
-                          maxWidth: "92%",
-                          whiteSpace: "pre-wrap",
-                        }}
-                      >
+                      <Box sx={{ borderRadius: "10px 10px 2px 10px", backgroundColor: ONYX.black, border: `1px solid ${ONYX.soft}`, color: "#EEEEF2", px: 0.9, py: 0.65, fontSize: 12, maxWidth: "88%", whiteSpace: "pre-wrap" }}>
                         {entry.text}
                       </Box>
                     ) : (
-                      <Box sx={{ width: "100%", maxWidth: "94%" }}>
+                      <Box sx={{ width: "100%", maxWidth: "90%", flexShrink: 0 }}>
                         <AssistantBubble entry={entry} />
                       </Box>
                     )}
                   </Box>
                 ))}
               </Box>
-            ) : null}
-
-            {!hasConversation ? (
+            ) : (
+              /* ── Quick actions (no conversation yet) ── */
               <Box
                 sx={{
+                  flex: "1 1 auto",
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent: "flex-end",
                   opacity: isTyping ? 0.25 : 1,
                   transform: isTyping ? "translateY(-3px)" : "translateY(0)",
                   transition: "opacity 180ms ease, transform 180ms ease",
+                  mb: 1,
                 }}
               >
-                <Typography sx={{ color: "text.secondary", fontSize: 12.5, mb: 0.75 }}>Quick actions</Typography>
-                <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75 }}>
+                <Typography sx={{ color: "text.secondary", fontSize: 11, mb: 0.5, fontWeight: 500, textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                  Quick actions
+                </Typography>
+                <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5 }}>
                   {quickActions.map((suggestion) => (
                     <Button
                       key={suggestion}
-                      onClick={() => {
-                        setInputValue(suggestion);
-                        void handleSend(suggestion);
-                      }}
-                      variant="outlined"
-                      size="small"
-                      startIcon={<KeyboardRoundedIcon sx={{ fontSize: 14 }} />}
+                      onClick={() => { setInputValue(suggestion); void handleSend(suggestion); }}
+                      variant="outlined" size="small"
+                      startIcon={<KeyboardRoundedIcon sx={{ fontSize: 12 }} />}
                       sx={{
                         color: "text.primary",
-                        borderColor: "rgba(124,58,237,0.45)",
-                        backgroundColor: (theme) =>
-                          theme.palette.mode === "dark" ? "rgba(255,255,255,0.08)" : "rgba(124,58,237,0.08)",
-                        textTransform: "none",
-                        "&:hover": {
-                          borderColor: "rgba(124,58,237,0.75)",
-                          backgroundColor: "rgba(124,58,237,0.16)",
-                        },
+                        borderColor: (theme) => theme.palette.mode === "dark" ? ONYX.dark.borderStrong : ONYX.light.borderStrong,
+                        backgroundColor: (theme) => theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.03)",
+                        textTransform: "none", fontSize: 11.5, fontWeight: 500,
+                        py: 0.35, px: 1, minHeight: 0, lineHeight: 1.4,
+                        "&:hover": { borderColor: ONYX.black, backgroundColor: (theme) => theme.palette.mode === "dark" ? "rgba(255,255,255,0.1)" : "rgba(17,17,24,0.06)" },
                       }}
                     >
                       {suggestion}
@@ -689,183 +615,138 @@ export default function CommandCenter({
                   ))}
                 </Box>
               </Box>
+            )}
+
+            {/* ── Thinking indicator ── */}
+            {isProcessing ? (
+              <Box sx={{ display: "inline-flex", alignItems: "center", gap: 0.75, color: "text.secondary", fontSize: 11.5, mb: 0.6, flexShrink: 0 }}>
+                <CircularProgress size={13} sx={{ color: ONYX.light.iconDefault }} />
+                <span>Onyx is thinking...</span>
+              </Box>
             ) : null}
 
-            <Box
-              sx={{
-                borderTop: "1px solid",
-                borderColor: "divider",
-                pt: 1.05,
-                display: "flex",
-                flexDirection: "column",
-                minHeight: 0,
-                overflow: "hidden",
-                gap: 0.85,
-              }}
-            >
-              <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 1 }}>
-                <Typography sx={{ color: "text.secondary", fontSize: 12.5, display: "inline-flex", alignItems: "center", gap: 0.6 }}>
-                  <PendingActionsRoundedIcon sx={{ fontSize: 14 }} />
-                  Recent tasks
-                </Typography>
-                <Typography sx={{ color: "#c4b5fd", fontWeight: 600, fontSize: 12 }}>{`${pendingCount} pending`}</Typography>
-              </Box>
-
-                        <Box sx={{ overflowY: "auto", maxHeight: { xs: "26vh", md: "24vh" }, pr: 0.3 }}>
-                {taskRows.length === 0 ? (
-                  <Typography sx={{ color: "text.secondary", fontSize: 12.5, py: 1 }}>No pending tasks right now.</Typography>
-                ) : (
-                  taskRows.map((task) => {
-                    const isBusy = Boolean(taskBusy[task.id]);
-                    const isUrgent = task.priority === "high" || /overdue|urgent|leak/i.test(`${task.summary} ${task.details}`);
-                    const showDetails = Boolean(expandedTasks[task.id]);
-                    const isTaskDismissing = dismissingTaskId === task.id;
-                    const taskCardStyles = {
-                      borderRadius: 1.3,
-                      border: "1px solid",
-                      borderColor: "divider",
-                      backgroundColor: (theme) =>
-                        theme.palette.mode === "dark" ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.03)",
-                      px: 1,
-                      py: 0.8,
-                      mb: 0.75,
-                    };
-                    return (
-                    <Box
-                      key={task.id}
-                      sx={{
-                        ...taskCardStyles,
-                        ...(isTaskDismissing && {
-                          animation: "taskDismissCC 0.4s ease-out forwards",
-                          "@keyframes taskDismissCC": {
-                            "0%": { opacity: 1, transform: "translateX(0)", background: "transparent" },
-                            "25%": { background: "rgba(239, 68, 68, 0.1)" },
-                            "100%": { opacity: 0, transform: "translateX(-50px)", maxHeight: 0 },
-                          },
-                        }),
-                      }}
-                    >
-                        <Box sx={{ display: "flex", alignItems: "center", gap: 0.8 }}>
-                          <Box sx={{ width: 9, height: 9, borderRadius: "50%", backgroundColor: isUrgent ? "#ef4444" : "#f59e0b" }} />
-                          <Typography sx={{ color: "text.primary", fontSize: 12.8, fontWeight: 500, flex: 1 }} title={task.summary}>
-                            {task.summary}
-                          </Typography>
-                          <Typography sx={{ color: "text.secondary", fontSize: 11 }}>{formatTaskDate(task.updatedAt)}</Typography>
-                        </Box>
-                        {task.details ? (
-                          <Typography
-                            onClick={() => setExpandedTasks((previous) => ({ ...previous, [task.id]: !previous[task.id] }))}
-                            sx={{
-                              color: "text.secondary",
-                              fontSize: 12,
-                              mt: 0.45,
-                              cursor: "pointer",
-                              overflow: "hidden",
-                              textOverflow: "ellipsis",
-                              display: "-webkit-box",
-                              WebkitBoxOrient: "vertical",
-                              WebkitLineClamp: showDetails ? "unset" : 1,
-                            }}
-                          >
-                            {task.details}
-                          </Typography>
-                        ) : null}
-                        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.6, mt: 0.75 }}>
-                          <Button
-                            disabled={isBusy}
-                            onClick={() => void handleTaskAction(task, "run")}
-                            size="small"
-                            sx={(theme) =>
-                              theme.palette.mode === "dark"
-                                ? {
-                                    color: "#d1fae5",
-                                    borderColor: "rgba(16,185,129,0.5)",
-                                    border: "1px solid",
-                                    textTransform: "none",
-                                    minWidth: 0,
-                                    px: 1.1,
-                                    "&:hover": { borderColor: "#10b981", backgroundColor: "rgba(16,185,129,0.12)" },
-                                  }
-                                : {
-                                    backgroundColor: "rgba(34, 197, 94, 0.15)",
-                                    color: "#16a34a",
-                                    border: "1px solid rgba(34, 197, 94, 0.3)",
-                                    textTransform: "none",
-                                    minWidth: 0,
-                                    px: 1.1,
-                                    "&:hover": { borderColor: "#10b981", backgroundColor: "rgba(16,185,129,0.12)" },
-                                  }
-                            }
-                          >
-                            Run
-                          </Button>
-                          <Button
-                            disabled={isBusy}
-                            onClick={() => void handleTaskAction(task, "input")}
-                            size="small"
-                            sx={(theme) =>
-                              theme.palette.mode === "dark"
-                                ? {
-                                    color: "#e9d5ff",
-                                    borderColor: "rgba(124,58,237,0.45)",
-                                    border: "1px solid",
-                                    textTransform: "none",
-                                    minWidth: 0,
-                                    px: 1.1,
-                                    "&:hover": { borderColor: "#7c3aed", backgroundColor: "rgba(124,58,237,0.12)" },
-                                  }
-                                : {
-                                    backgroundColor: "rgba(124, 58, 237, 0.12)",
-                                    color: "#7c3aed",
-                                    border: "1px solid rgba(124, 58, 237, 0.3)",
-                                    textTransform: "none",
-                                    minWidth: 0,
-                                    px: 1.1,
-                                    "&:hover": { borderColor: "#7c3aed", backgroundColor: "rgba(124,58,237,0.12)" },
-                                  }
-                            }
-                          >
-                            Add Input
-                          </Button>
-                          <Button
-                            disabled={isBusy}
-                            onClick={() => void handleTaskAction(task, "dismiss")}
-                            size="small"
-                            sx={(theme) =>
-                              theme.palette.mode === "dark"
-                                ? {
-                                    color: "#fca5a5",
-                                    borderColor: "rgba(239,68,68,0.45)",
-                                    border: "1px solid",
-                                    textTransform: "none",
-                                    minWidth: 0,
-                                    px: 1.1,
-                                    "&:hover": { borderColor: "#ef4444", backgroundColor: "rgba(239,68,68,0.12)" },
-                                  }
-                                : {
-                                    backgroundColor: "rgba(239, 68, 68, 0.12)",
-                                    color: "#dc2626",
-                                    border: "1px solid rgba(239, 68, 68, 0.3)",
-                                    textTransform: "none",
-                                    minWidth: 0,
-                                    px: 1.1,
-                                    "&:hover": { borderColor: "#ef4444", backgroundColor: "rgba(239,68,68,0.12)" },
-                                  }
-                            }
-                          >
-                            Dismiss
-                          </Button>
-                          {isBusy ? <CircularProgress size={13} sx={{ color: "#c4b5fd", ml: 0.25, alignSelf: "center" }} /> : null}
-                        </Box>
-                      </Box>
-                    );
-                  })
-                )}
-              </Box>
+            {/* ══════════════════════════════════════
+               INPUT — anchored at bottom
+               ══════════════════════════════════════ */}
+            <Box sx={{ borderRadius: 1.4, border: "1px solid", borderColor: "divider", backgroundColor: (theme) => theme.palette.mode === "dark" ? "rgba(255,255,255,0.04)" : ONYX.light.muted, flexShrink: 0 }}>
+              <TextField
+                inputRef={inputRef} fullWidth value={inputValue}
+                onChange={(e) => setInputValue(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void handleSend(); } }}
+                placeholder="Ask Onyx anything or give a command..."
+                autoComplete="off" variant="standard"
+                InputProps={{
+                  disableUnderline: true,
+                  sx: {
+                    px: 1.4, py: 1, color: "text.primary", fontSize: { xs: 13, md: 15 },
+                    borderBottom: (theme) => `1px solid ${theme.palette.mode === "dark" ? ONYX.dark.borderStrong : ONYX.light.borderStrong}`,
+                    transition: "border-color 180ms ease, box-shadow 180ms ease",
+                    "&.Mui-focused": { borderBottomColor: ONYX.black, boxShadow: `inset 0 -2px 0 ${ONYX.black}` },
+                    "& .MuiInputBase-input::placeholder": { color: "text.tertiary", opacity: 1 },
+                  },
+                }}
+              />
             </Box>
 
-            <Typography sx={{ color: "text.secondary", fontSize: 11.5, textAlign: "center" }}>
-              Press ESC to close | / to toggle
+            {/* ══════════════════════════════════════
+               RECENT TASKS — collapsed by default
+               ══════════════════════════════════════ */}
+            <Box sx={{ borderTop: "1px solid", borderColor: "divider", mt: 1, pt: 0.6, flexShrink: 0 }}>
+              <Box
+                onClick={() => setTasksExpanded((prev) => !prev)}
+                sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", cursor: "pointer", userSelect: "none", py: 0.3, "&:hover": { opacity: 0.8 } }}
+              >
+                <Typography sx={{ color: "text.secondary", fontSize: 11, display: "inline-flex", alignItems: "center", gap: 0.5, fontWeight: 500, textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                  <PendingActionsRoundedIcon sx={{ fontSize: 12 }} />
+                  Recent tasks
+                </Typography>
+                <Box sx={{ display: "inline-flex", alignItems: "center", gap: 0.75 }}>
+                  <Typography sx={{
+                    color: (theme) => totalPendingCount > 0
+                      ? (theme.palette.mode === "dark" ? ONYX.dark.textPrimary : ONYX.light.textSecondary)
+                      : "text.tertiary",
+                    fontWeight: 600, fontSize: 11,
+                  }}>
+                    {`${totalPendingCount} pending`}
+                  </Typography>
+                  <ExpandMoreRoundedIcon sx={{ fontSize: 16, color: "text.tertiary", transition: "transform 200ms ease", transform: tasksExpanded ? "rotate(180deg)" : "rotate(0deg)" }} />
+                </Box>
+              </Box>
+
+              <Collapse in={tasksExpanded} timeout={250}>
+                <Box sx={(theme) => ({ overflowY: "auto", maxHeight: { xs: "24vh", md: "20vh" }, mt: 0.5, pr: 0.5, ...scrollbarSx(theme) })}>
+                  {taskRows.length === 0 ? (
+                    <Typography sx={{ color: "text.secondary", fontSize: 11.5, py: 0.75 }}>No pending tasks right now.</Typography>
+                  ) : (
+                    taskRows.map((task) => {
+                      const isBusy = Boolean(taskBusy[task.id]);
+                      const isUrgent = task.priority === "high" || /overdue|urgent|leak/i.test(`${task.summary} ${task.details}`);
+                      const showDetails = Boolean(expandedTasks[task.id]);
+                      const isTaskDismissing = dismissingTaskId === task.id;
+
+                      return (
+                        <Box key={task.id} sx={{
+                          borderRadius: 1.3, border: "1px solid", borderColor: "divider",
+                          backgroundColor: (theme) => theme.palette.mode === "dark" ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.02)",
+                          px: 0.85, py: 0.6, mb: 0.5, transition: "all 0.2s ease",
+                          "&:hover": { backgroundColor: (theme) => theme.palette.mode === "dark" ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.04)" },
+                          ...(isTaskDismissing && {
+                            animation: "taskDismissCC 0.4s ease-out forwards",
+                            "@keyframes taskDismissCC": {
+                              "0%": { opacity: 1, transform: "translateX(0)", background: "transparent" },
+                              "25%": { background: "rgba(220, 38, 38, 0.06)" },
+                              "100%": { opacity: 0, transform: "translateX(-50px)", maxHeight: 0 },
+                            },
+                          }),
+                        }}>
+                          <Box sx={{ display: "flex", alignItems: "center", gap: 0.6 }}>
+                            <Box sx={{ width: 7, height: 7, borderRadius: "50%", backgroundColor: isUrgent ? ONYX.priority.urgent : ONYX.priority.medium, flexShrink: 0 }} />
+                            <Typography sx={{ color: "text.primary", fontSize: 12, fontWeight: 500, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={task.summary}>
+                              {task.summary}
+                            </Typography>
+                            <Typography sx={{ color: "text.tertiary", fontSize: 10.5, flexShrink: 0 }}>{formatTaskDate(task.updatedAt)}</Typography>
+                          </Box>
+                          {task.details ? (
+                            <Typography onClick={() => setExpandedTasks((prev) => ({ ...prev, [task.id]: !prev[task.id] }))} sx={{ color: "text.secondary", fontSize: 11, mt: 0.3, cursor: "pointer", overflow: "hidden", textOverflow: "ellipsis", display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: showDetails ? "unset" : 1 }}>
+                              {task.details}
+                            </Typography>
+                          ) : null}
+
+                          <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5, mt: 0.5 }}>
+                            <Button disabled={isBusy} onClick={() => void handleTaskAction(task, "run")} size="small" sx={{
+                              color: (theme) => theme.palette.mode === "dark" ? "#d1fae5" : ONYX.status.success,
+                              borderColor: (theme) => theme.palette.mode === "dark" ? "rgba(22,163,74,0.4)" : "rgba(22,163,74,0.3)",
+                              border: "1px solid", backgroundColor: (theme) => theme.palette.mode === "dark" ? "transparent" : "rgba(22,163,74,0.08)",
+                              textTransform: "none", minWidth: 0, minHeight: 0, px: 0.9, py: 0.2, fontWeight: 600, fontSize: 11, lineHeight: 1.5,
+                              "&:hover": { borderColor: ONYX.status.success, backgroundColor: "rgba(22,163,74,0.12)" },
+                            }}>Run</Button>
+                            <Button disabled={isBusy} onClick={() => void handleTaskAction(task, "input")} size="small" sx={{
+                              color: (theme) => theme.palette.mode === "dark" ? ONYX.dark.textSecondary : ONYX.light.textSecondary,
+                              borderColor: (theme) => theme.palette.mode === "dark" ? ONYX.dark.borderStrong : ONYX.light.borderStrong,
+                              border: "1px solid", backgroundColor: "transparent",
+                              textTransform: "none", minWidth: 0, minHeight: 0, px: 0.9, py: 0.2, fontWeight: 500, fontSize: 11, lineHeight: 1.5,
+                              "&:hover": { borderColor: ONYX.black, backgroundColor: (theme) => theme.palette.mode === "dark" ? "rgba(255,255,255,0.08)" : "rgba(17,17,24,0.06)" },
+                            }}>Add Input</Button>
+                            <Button disabled={isBusy} onClick={() => void handleTaskAction(task, "dismiss")} size="small" sx={{
+                              color: (theme) => theme.palette.mode === "dark" ? "#fca5a5" : ONYX.status.error,
+                              borderColor: (theme) => theme.palette.mode === "dark" ? "rgba(220,38,38,0.35)" : "rgba(220,38,38,0.25)",
+                              border: "1px solid", backgroundColor: (theme) => theme.palette.mode === "dark" ? "transparent" : "rgba(220,38,38,0.06)",
+                              textTransform: "none", minWidth: 0, minHeight: 0, px: 0.9, py: 0.2, fontWeight: 500, fontSize: 11, lineHeight: 1.5,
+                              "&:hover": { borderColor: ONYX.status.error, backgroundColor: "rgba(220,38,38,0.1)" },
+                            }}>Dismiss</Button>
+                            {isBusy ? <CircularProgress size={13} sx={{ color: ONYX.light.iconDefault, ml: 0.25, alignSelf: "center" }} /> : null}
+                          </Box>
+                        </Box>
+                      );
+                    })
+                  )}
+                </Box>
+              </Collapse>
+            </Box>
+
+            {/* ── Footer ── */}
+            <Typography sx={{ color: "text.tertiary", fontSize: 10.5, textAlign: "center", pt: 0.5, flexShrink: 0 }}>
+              Press ESC to close &nbsp;|&nbsp; / to toggle
             </Typography>
           </Box>
         </Box>
