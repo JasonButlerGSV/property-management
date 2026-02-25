@@ -34,6 +34,8 @@ import CampaignRoundedIcon from "@mui/icons-material/CampaignRounded";
 import DescriptionRoundedIcon from "@mui/icons-material/DescriptionRounded";
 import BuildRoundedIcon from "@mui/icons-material/BuildRounded";
 import AccountBalanceWalletOutlinedIcon from "@mui/icons-material/AccountBalanceWalletOutlined";
+import ReceiptLongIcon from "@mui/icons-material/ReceiptLong";
+import ReceiptOutlinedIcon from "@mui/icons-material/ReceiptOutlined";
 import HowToRegIcon from "@mui/icons-material/HowToReg";
 import HandymanIcon from "@mui/icons-material/Handyman";
 import { useNavigate } from "react-router-dom";
@@ -70,10 +72,10 @@ import {
 import "./Dashboard.css";
 
 const DASHBOARD_CHANNEL_ICON_MAP = {
-  collections: AccountBalanceWalletOutlinedIcon,
+  collections: ReceiptLongIcon,
   leasing: DescriptionRoundedIcon,
   maintenance: BuildRoundedIcon,
-  bookkeeping: AccountBalanceWalletOutlinedIcon,
+  bookkeeping: ReceiptOutlinedIcon,
   compliance: HowToRegIcon,
   marketing: CampaignRoundedIcon,
   sales: DescriptionRoundedIcon,
@@ -794,6 +796,7 @@ const CHANNEL_VALUE_ALIASES = {
   FIN: "finance",
   finance: "finance",
   financeChannel: "finance",
+  fin: "finance",
   hr: "hr",
   compliance: "compliance",
   cmp: "compliance",
@@ -808,6 +811,7 @@ const CHANNEL_VALUE_ALIASES = {
   itsm: "itsm",
   ITSM: "itsm",
   IT: "itsm",
+  it: "itsm",
   ITSMChannel: "itsm",
   custom: "custom",
 };
@@ -864,7 +868,11 @@ const CHANNEL_DEFAULT_SKILLS = {
 
 
 const normalizeAgentChannelValue = (value) => {
-  const raw = `${value || ""}`.trim();
+  const channelInput =
+    value && typeof value === "object" && !Array.isArray(value)
+      ? `${value?.value || value?.channel || value?.name || value?.label || ""}`
+      : `${value || ""}`;
+  const raw = `${channelInput}`.trim();
   if (!raw) {
     return "custom";
   }
@@ -1257,7 +1265,12 @@ const renderRichText = (text) => {
 };
 
 const resolveAgentType = (name, type, configItems) => {
-  const normalized = `${type || name || ""}`.toLowerCase();
+  const channelCandidate = `${type || name || ""}`.trim();
+  const channelCanonical = normalizeAgentChannelValue(channelCandidate);
+  if (CHANNEL_VALUE_TO_CODE[channelCanonical]) {
+    return CHANNEL_VALUE_TO_CODE[channelCanonical];
+  }
+  const normalized = `${channelCandidate}`.toLowerCase();
   if (SKILL_TO_CODE[normalized]) {
     return SKILL_TO_CODE[normalized];
   }
@@ -1952,6 +1965,34 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
       return Boolean(skillKey) && selectedChannelSkillMap.has(skillKey);
     });
   }, [skillsLibrary, selectedChannelSkillMap]);
+  const skillsChannelIconHints = useMemo(() => {
+    const map = {};
+    if (!Array.isArray(skillsLibrary)) {
+      return map;
+    }
+
+    for (const skill of skillsLibrary) {
+      const channels = Array.isArray(skill?.channels) ? skill.channels : [];
+      for (const channel of channels) {
+        const rawChannel = typeof channel === "string" ? channel : `${channel?.value || ""}`;
+        if (!rawChannel) {
+          continue;
+        }
+
+        const normalizedChannel = normalizeAgentChannelValue(rawChannel);
+        if (!normalizedChannel) {
+          continue;
+        }
+
+        const iconHint = `${typeof channel === "object" ? channel?.icon || "" : ""}`.trim();
+        if (iconHint) {
+          map[normalizedChannel] = iconHint;
+        }
+      }
+    }
+
+    return map;
+  }, [skillsLibrary]);
   const CHAT_ERROR_MESSAGE = "Sorry, I couldn't process that command. Please try again.";
   const [relativeNow, setRelativeNow] = useState(Date.now());
   const hasLoadedDashboardRef = useRef(false);
@@ -1999,8 +2040,9 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
           CHANNEL_VALUE_TO_CODE[channelValue] ||
           resolveAgentType(profile?.name, channelValue, displayConfig);
         const channelValueCanonical = resolveDashboardChannelValue(profile?.channel, code);
+        const channelIconHint = profile?.icon || skillsChannelIconHints[channelValueCanonical];
         const base = agentLibrary[code] || agentLibrary.ACC;
-        const icon = resolveDashboardChannelIcon(channelValueCanonical, code, profile?.icon);
+        const icon = resolveDashboardChannelIcon(channelValueCanonical, code, channelIconHint);
         return {
           id: profile?.id,
           code,
@@ -2017,7 +2059,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
         };
       });
     },
-    [agentProfiles, displayConfig, fsAccent]
+    [agentProfiles, displayConfig, fsAccent, skillsChannelIconHints]
   );
 
   const commandCenterTabs = useMemo(() => {
@@ -2156,8 +2198,25 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
   const normalizeTask = useCallback(
     (task) => {
       const normalizedStatus = normalizeTaskStatus(task?.status);
-      const channel = `${task?.channel || task?.skill_type || ""}`.toLowerCase();
-      const agentType = resolveAgentType(task?.skill_name, channel || task?.skill_type, displayConfig);
+      const taskChannelCodeFromPayload = task?.task_channel_code || "";
+      const taskChannelValueFromPayload = normalizeAgentChannelValue(
+        task?.task_channel_value || task?.channel || ""
+      );
+      const taskChannelValueFromName = normalizeAgentChannelValue(task?.skill_type || "");
+      const channel = taskChannelValueFromPayload || taskChannelValueFromName;
+      const agentType = resolveAgentType(
+        task?.skill_name,
+        channel,
+        displayConfig
+      );
+      const taskChannelValue = resolveDashboardChannelValue(
+        taskChannelValueFromPayload || taskChannelValueFromName || "",
+        taskChannelCodeFromPayload
+      );
+      const taskChannelCode =
+        taskChannelCodeFromPayload ||
+        CHANNEL_VALUE_TO_CODE[taskChannelValue] ||
+        null;
       const base = agentLibrary[agentType] || agentLibrary.ACC;
       const suggestedActions = Array.isArray(task?.suggested_actions) ? task.suggested_actions : [];
       const actionMessage = toSafeTaskText(
@@ -2175,6 +2234,8 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
         id: task?.id ?? `${Math.random()}`,
         status: normalizedStatus,
         agentType,
+        taskChannelValue,
+        taskChannelCode,
         channel,
         agentProfileId: resolveTaskProfileId(task),
         priority: `${task?.priority || "medium"}`.toLowerCase(),
@@ -3392,32 +3453,49 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                 const canToggle = isChatEntry || isPending;
                 const isTaskSelected = taskRow === selectedTaskIndex;
                 const matchingChannel = getTaskAgentChannel(entry);
-                const taskChannelKey = resolveDashboardChannelValue(
-                  matchingChannel?.channelValue || matchingChannel?.value || entry?.channel || entry?.agentType,
-                  matchingChannel?.code || entry?.agentType,
+                const taskChannelValue = resolveDashboardChannelValue(
+                  entry?.task_channel_value || entry?.taskChannelValue || entry?.channel || "",
+                  entry?.task_channel_code || entry?.taskChannelCode || "",
                 );
+                const taskChannelCode =
+                  entry?.task_channel_code ||
+                  entry?.taskChannelCode ||
+                  CHANNEL_VALUE_TO_CODE[taskChannelValue] ||
+                  null;
+                const taskIconHint = `${entry?.task_icon_key || ""}`.trim();
+                const taskChannelIconFromHint = resolveChannelIconFromHint(taskIconHint);
+                const taskChannelIcon =
+                  taskChannelIconFromHint ||
+                  DASHBOARD_CHANNEL_ICON_MAP[taskChannelValue] ||
+                  DASHBOARD_CHANNEL_ICON_MAP[`${taskChannelCode}`];
+                const hasReliableTaskChannel = Boolean(
+                  taskIconHint ||
+                    (
+                      taskChannelValue !== "custom" &&
+                      (
+                        Object.prototype.hasOwnProperty.call(CHANNEL_VALUE_TO_CODE, taskChannelValue) ||
+                        Object.prototype.hasOwnProperty.call(DASHBOARD_CHANNEL_ICON_MAP, taskChannelValue)
+                      )
+                    )
+                );
+                const channelIcon = isChatEntry
+                  ? IconSparkle
+                  : hasReliableTaskChannel
+                    ? taskChannelIcon
+                    : null;
                 const fallbackChannelConfig = agentLibrary?.[`${entry?.agentType}`] || null;
                 const channelLabel = isChatEntry
                   ? "Chat"
-                  : `${matchingChannel?.label || fallbackChannelConfig?.label || entry.agentType || "General"}`
+                  : `${matchingChannel?.label || fallbackChannelConfig?.label || getAgentChannelLabel(taskChannelValue) || entry?.agentType || "General"}`
                     .replace(/\s*Agent\s*/gi, "")
                     .trim() || entry.agentType || "General";
                 const channelColor = isChatEntry
                   ? dashboardTextColor
                   : matchingChannel?.color
-                    || AGENT_CHANNEL_COLORS[taskChannelKey]
+                    || AGENT_CHANNEL_COLORS[taskChannelValue]
+                    || AGENT_CHANNEL_COLORS[taskChannelCode]
                     || fallbackChannelConfig?.color
                     || dashboardTextColor;
-                const taskChannelIcon = resolveDashboardChannelIcon(
-                  matchingChannel?.channelValue || matchingChannel?.value || entry?.channel || entry?.agentType,
-                  matchingChannel?.code || entry?.agentType,
-                  matchingChannel?.icon || entry?.icon
-                );
-                const channelIcon = isChatEntry
-                  ? IconSparkle
-                  : taskChannelIcon
-                    || DASHBOARD_CHANNEL_ICON_MAP[taskChannelKey]
-                    || DASHBOARD_CHANNEL_ICON_MAP.bookkeeping;
                 const isAiEnhanced = Boolean(matchingChannel?.ai_enhanced);
                 const priorityMeta = getPriorityMeta(entry.priority);
                 const suggestedActions = getTaskActions(entry);
@@ -3481,7 +3559,7 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                 );
                 const isResolving = resolvingTaskId === entry.id;
                 const isDismissing = dismissingTaskId === entry.id;
-                const ChannelIcon = typeof channelIcon === "function" ? channelIcon : DASHBOARD_CHANNEL_ICON_MAP.bookkeeping;
+                const ChannelIcon = typeof channelIcon === "function" ? channelIcon : null;
                 const isUrgentPriority = priorityMeta?.key === "urgent";
                 const isHighPriority = priorityMeta?.key === "high";
                 const shouldPulsePriorityDot = isUrgentPriority || isHighPriority;
@@ -3537,9 +3615,11 @@ function Dashboard({ agentFeedConfig = PM_AGENT_FEED_CONFIG } = {}) {
                         }}
                           />
                         <Box className="task-agent-chip-wrap">
-                            <span className="task-agent-icon" style={{ color: channelColor }}>
-                              <ChannelIcon size={11} style={{ color: channelColor }} />
-                            </span>
+                            {ChannelIcon ? (
+                              <span className="task-agent-icon" style={{ color: channelColor }}>
+                                <ChannelIcon size={11} style={{ color: channelColor }} />
+                              </span>
+                            ) : null}
                             <span
                               className="task-agent-chip"
                               title={channelLabel}

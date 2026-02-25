@@ -2857,9 +2857,122 @@ class AgentProfileSerializer(serializers.ModelSerializer):
 
 
 class AgentTaskSerializer(serializers.ModelSerializer):
+    CHANNEL_ALIASES = {
+        "collections": "collections",
+        "collection": "collections",
+        "col": "collections",
+        "COL": "collections",
+        "leasing": "leasing",
+        "lease": "leasing",
+        "lea": "leasing",
+        "LEA": "leasing",
+        "sales": "sales",
+        "sale": "sales",
+        "sal": "sales",
+        "SAL": "sales",
+        "operations": "operations",
+        "operation": "operations",
+        "ops": "operations",
+        "OPS": "operations",
+        "maintenance": "maintenance",
+        "mnt": "maintenance",
+        "MNT": "maintenance",
+        "bookkeeping": "bookkeeping",
+        "accounting": "bookkeeping",
+        "account": "bookkeeping",
+        "acc": "bookkeeping",
+        "ACC": "bookkeeping",
+        "financial": "finance",
+        "finance": "finance",
+        "financeChannel": "finance",
+        "FIN": "finance",
+        "fin": "finance",
+        "hr": "hr",
+        "human_resources": "hr",
+        "humanresources": "hr",
+        "HR": "hr",
+        "marketing": "marketing",
+        "mkt": "marketing",
+        "MKT": "marketing",
+        "itsm": "itsm",
+        "ITSM": "itsm",
+        "IT": "itsm",
+        "it": "itsm",
+        "compliance": "compliance",
+        "cmp": "compliance",
+        "CMP": "compliance",
+        "custom": "custom",
+    }
+
+    CHANNEL_CODE_TO_VALUE = {
+        "COL": "collections",
+        "LEA": "leasing",
+        "MNT": "maintenance",
+        "ACC": "bookkeeping",
+        "CMP": "compliance",
+        "MKT": "marketing",
+        "SAL": "sales",
+        "OPS": "operations",
+        "FIN": "finance",
+        "HR": "hr",
+        "IT": "itsm",
+    }
+
+    CHANNEL_VALUE_TO_CODE = {
+        "collections": "COL",
+        "leasing": "LEA",
+        "maintenance": "MNT",
+        "bookkeeping": "ACC",
+        "compliance": "CMP",
+        "marketing": "MKT",
+        "sales": "SAL",
+        "operations": "OPS",
+        "finance": "FIN",
+        "hr": "HR",
+        "itsm": "IT",
+        "custom": "custom",
+    }
+
+    @classmethod
+    def _normalize_task_channel(cls, raw_channel):
+        if raw_channel is None:
+            return None
+
+        raw = f"{raw_channel}".strip()
+        if not raw:
+            return None
+
+        exact_match = cls.CHANNEL_ALIASES.get(raw)
+        if exact_match:
+            return exact_match
+
+        lowered = raw.lower()
+        alias_match = cls.CHANNEL_ALIASES.get(lowered)
+        if alias_match:
+            return alias_match
+
+        if lowered in cls.CHANNEL_VALUE_TO_CODE:
+            return lowered
+
+        return cls.CHANNEL_CODE_TO_VALUE.get(raw.upper())
+
+    @classmethod
+    def _resolve_task_channel(cls, obj):
+        proposed_action = obj.proposed_action if isinstance(obj.proposed_action, dict) else {}
+        proposed_channel = proposed_action.get("channel")
+        normalized_channel = cls._normalize_task_channel(proposed_channel)
+        if normalized_channel:
+            return normalized_channel
+
+        skill_type = getattr(obj.skill, "skill_type", None) if getattr(obj, "skill", None) else None
+        return cls._normalize_task_channel(skill_type)
+
     skill_name = serializers.CharField(source="skill.name", read_only=True)
     skill_type = serializers.CharField(source="skill.skill_type", read_only=True)
     channel = serializers.SerializerMethodField()
+    task_channel_value = serializers.SerializerMethodField()
+    task_channel_code = serializers.SerializerMethodField()
+    task_icon_key = serializers.SerializerMethodField()
     metadata = serializers.SerializerMethodField()
 
     class Meta:
@@ -2874,6 +2987,9 @@ class AgentTaskSerializer(serializers.ModelSerializer):
             "proposed_action",
             "suggested_actions",
             "result",
+            "task_channel_value",
+            "task_channel_code",
+            "task_icon_key",
             "metadata",
             "input_prompt",
             "user_input",
@@ -2896,6 +3012,9 @@ class AgentTaskSerializer(serializers.ModelSerializer):
             "skill_name",
             "skill_type",
             "channel",
+            "task_channel_value",
+            "task_channel_code",
+            "task_icon_key",
             "organization",
             "created_by",
             "created_at",
@@ -2904,11 +3023,22 @@ class AgentTaskSerializer(serializers.ModelSerializer):
         ]
 
     def get_channel(self, obj):
-        if obj.skill and obj.skill.skill_type:
-            return obj.skill.skill_type
-        proposed_action = obj.proposed_action if isinstance(obj.proposed_action, dict) else {}
-        channel = proposed_action.get("channel")
-        return str(channel or "").strip().lower() or None
+        channel = self._resolve_task_channel(obj)
+        if not channel:
+            return None
+        return f"{channel}".strip().lower() or None
+
+    def get_task_channel_value(self, obj):
+        return self._resolve_task_channel(obj)
+
+    def get_task_channel_code(self, obj):
+        channel = self._resolve_task_channel(obj)
+        if not channel:
+            return None
+        return self.CHANNEL_VALUE_TO_CODE.get(channel)
+
+    def get_task_icon_key(self, obj):
+        return self._resolve_task_channel(obj)
 
     def get_metadata(self, obj):
         try:
@@ -2923,6 +3053,9 @@ class AgentTaskSerializerSummary(serializers.ModelSerializer):
     skill_name = serializers.CharField(source="skill.name", read_only=True)
     skill_type = serializers.CharField(source="skill.skill_type", read_only=True)
     channel = serializers.SerializerMethodField()
+    task_channel_value = serializers.SerializerMethodField()
+    task_channel_code = serializers.SerializerMethodField()
+    task_icon_key = serializers.SerializerMethodField()
 
     class Meta:
         model = AgentTask
@@ -2935,16 +3068,36 @@ class AgentTaskSerializerSummary(serializers.ModelSerializer):
             "skill",
             "skill_name",
             "skill_type",
+            "task_channel_value",
+            "task_channel_code",
+            "task_icon_key",
             "channel",
             "created_at",
         ]
 
+    CHANNEL_CODE_TO_VALUE = AgentTaskSerializer.CHANNEL_CODE_TO_VALUE
+    CHANNEL_VALUE_TO_CODE = AgentTaskSerializer.CHANNEL_VALUE_TO_CODE
+    CHANNEL_ALIASES = AgentTaskSerializer.CHANNEL_ALIASES
+    _normalize_task_channel = AgentTaskSerializer._normalize_task_channel
+    _resolve_task_channel = AgentTaskSerializer._resolve_task_channel
+
     def get_channel(self, obj):
-        if obj.skill and obj.skill.skill_type:
-            return obj.skill.skill_type
-        proposed_action = obj.proposed_action if isinstance(obj.proposed_action, dict) else {}
-        channel = proposed_action.get("channel")
-        return str(channel or "").strip().lower() or None
+        channel = self._resolve_task_channel(obj)
+        if not channel:
+            return None
+        return f"{channel}".strip().lower() or None
+
+    def get_task_channel_value(self, obj):
+        return self._resolve_task_channel(obj)
+
+    def get_task_channel_code(self, obj):
+        channel = self._resolve_task_channel(obj)
+        if not channel:
+            return None
+        return self.CHANNEL_VALUE_TO_CODE.get(channel)
+
+    def get_task_icon_key(self, obj):
+        return self._resolve_task_channel(obj)
 
 
 class AgentChatMessageSerializer(serializers.ModelSerializer):
