@@ -380,6 +380,44 @@ export default function CommandCenter({
     [setCommandHistory]
   );
 
+  const buildChatMessages = useCallback(
+    (nextUserMessage) => {
+      const historyMessages = parseList(commandHistory)
+        .map((entry) => {
+          const role = `${entry?.role || ""}`.toLowerCase();
+          if (!role || !["user", "assistant", "system"].includes(role)) return null;
+
+          const rawText =
+            entry?.text !== undefined && entry?.text !== null
+              ? entry?.text
+              : entry?.content !== undefined && entry?.content !== null
+              ? entry?.content
+              : entry?.message;
+          if (rawText === undefined || rawText === null) return null;
+
+          if (typeof rawText === "string") {
+            return rawText.trim() ? { role, content: rawText } : null;
+          }
+
+          try {
+            const serialized = JSON.stringify(rawText);
+            return typeof serialized === "string" && serialized !== "undefined"
+              ? { role, content: serialized }
+              : { role, content: String(rawText) };
+          } catch {
+            return { role, content: String(rawText) };
+          }
+        })
+        .filter(Boolean);
+
+      const latestText = nextUserMessage === undefined || nextUserMessage === null ? "" : String(nextUserMessage).trim();
+      if (!latestText) return historyMessages;
+
+      return [...historyMessages, { role: "user", content: latestText }];
+    },
+    [commandHistory]
+  );
+
   const setBusy = (taskId, busy) => {
     setTaskBusy((prev) => {
       if (busy) return { ...prev, [taskId]: true };
@@ -435,7 +473,8 @@ export default function CommandCenter({
       setInputValue("");
       setIsProcessing(true);
       try {
-        const response = await agentChat(trimmed);
+        const messages = buildChatMessages(trimmed);
+        const response = await agentChat(trimmed, { messages });
         const payload = response?.data || {};
         const formatted = formatResponse(payload);
         appendHistory({ id: getEntryId("assistant"), role: "assistant", createdAt: new Date().toISOString(), ...formatted });
@@ -449,7 +488,7 @@ export default function CommandCenter({
         setIsProcessing(false);
       }
     },
-    [appendHistory, inputValue, isProcessing, syncPendingTasks]
+    [appendHistory, buildChatMessages, inputValue, isProcessing, syncPendingTasks]
   );
 
   useEffect(() => {

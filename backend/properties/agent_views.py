@@ -759,7 +759,35 @@ def _run_due_profile_scans(organization, user):
 class AgentChatView(APIView):
     permission_classes = [IsAuthenticated]
 
-    def _call_llm_with_tools(self, organization, user, user_message):
+    CHAT_HISTORY_LIMIT = 40
+
+    def _normalize_chat_messages(self, messages):
+        if not isinstance(messages, list):
+            return []
+        normalized = []
+        for message in messages:
+            if not isinstance(message, dict):
+                continue
+            role = str(message.get("role", "")).strip().lower()
+            if role not in {"user", "assistant", "system"}:
+                continue
+            content = message.get("content")
+            if content is None:
+                continue
+            if not isinstance(content, str):
+                try:
+                    content = json.dumps(content, default=str)
+                except Exception:
+                    content = str(content)
+            if not isinstance(content, str):
+                content = str(content)
+            content = content.strip()
+            if not content:
+                continue
+            normalized.append({"role": role, "content": content})
+        return normalized
+
+    def _build_conversation(self, organization, user_message, messages=None):
         context = _build_context(organization)
         system_prompt = ONYX_SYSTEM_PROMPT.format(
             today=context["today"],
@@ -772,6 +800,14 @@ class AgentChatView(APIView):
             f"Context JSON:\n{json.dumps(context, default=str)}\n\n"
             f"User message:\n{user_message}"
         )
+        conversation = self._normalize_chat_messages(messages)
+        conversation.append({"role": "user", "content": user_content})
+        if len(conversation) > self.CHAT_HISTORY_LIMIT:
+            conversation = conversation[-self.CHAT_HISTORY_LIMIT :]
+        return system_prompt, conversation
+
+    def _call_llm_with_tools(self, organization, user, user_message, messages=None):
+        system_prompt, conversation = self._build_conversation(organization, user_message, messages)
         openai_key = os.environ.get("OPENAI_API_KEY", "") or getattr(settings, "OPENAI_API_KEY", "")
         anthropic_key = os.environ.get("ANTHROPIC_API_KEY", "") or getattr(
             settings, "ANTHROPIC_API_KEY", ""
@@ -792,12 +828,7 @@ class AgentChatView(APIView):
                     temperature=0.2,
                     system=system_prompt,
                     tools=tools,
-                    messages=[
-                        {
-                            "role": "user",
-                            "content": user_content,
-                        }
-                    ],
+                    messages=conversation,
                 )
                 _log_ai_usage(
                     organization,
@@ -867,10 +898,7 @@ class AgentChatView(APIView):
                     system=system_prompt,
                     tools=tools,
                     messages=[
-                        {
-                            "role": "user",
-                            "content": user_content,
-                        },
+                        *conversation,
                         {
                             "role": "assistant",
                             "content": _serialize_anthropic_blocks(first_content),
@@ -955,7 +983,7 @@ class AgentChatView(APIView):
                 max_tokens=1200,
                 messages=[
                     {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_content},
+                    *conversation,
                 ],
                 tools=openai_tools,
                 tool_choice="auto",
@@ -1042,7 +1070,7 @@ class AgentChatView(APIView):
 
             second_messages = [
                 {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_content},
+                *conversation,
                 {
                     "role": "assistant",
                     "content": _openai_text(first_content),
@@ -1114,9 +1142,11 @@ class AgentChatView(APIView):
                 }
             )
 
-        message = (request.data or {}).get("message", "").strip()
+        raw_message = (request.data or {}).get("message", "")
+        message = raw_message.strip() if isinstance(raw_message, str) else str(raw_message).strip()
         if not message:
             return Response({"detail": "message is required."}, status=status.HTTP_400_BAD_REQUEST)
+        messages = self._normalize_chat_messages((request.data or {}).get("messages", []))
 
         organization = _resolve_user_organization(request)
         if not organization:
@@ -1125,7 +1155,12 @@ class AgentChatView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        final_response, tool_results = self._call_llm_with_tools(organization, request.user, message)
+        final_response, tool_results = self._call_llm_with_tools(
+            organization,
+            request.user,
+            message,
+            messages=messages,
+        )
         ai_budget_warning = _organization_ai_over_budget(organization)
 
         AgentChatMessage.objects.create(

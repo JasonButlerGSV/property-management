@@ -169,7 +169,7 @@ export const getSyndicationFeed = (params = {}) =>
   api.get("syndication/feed/", { params });
 export const getSyndicationAnalytics = () => api.get("syndication/analytics/");
 
-export const agentChat = (message) => api.post("agent/chat/", { message });
+export const agentChat = (message, { messages = [] } = {}) => api.post("agent/chat/", { message, messages });
 export const sendAgentChat = (message) => api.post("agent-chat/", { message });
 export const getAgentChatHistory = (limit = 50) =>
   api.get(`agent/chat/history/?limit=${limit}`);
