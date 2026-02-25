@@ -58,6 +58,7 @@ from .models import (
     AgentTask,
     AgentChatMessage,
     AgentActivityLog,
+    ManagementFeeRule,
     AutoPayEnrollment,
     Customer,
     Review,
@@ -1075,6 +1076,24 @@ class BillCreateSerializer(serializers.ModelSerializer):
         organization = resolve_request_organization(request)
         if not organization:
             raise serializers.ValidationError("Authenticated user must belong to an organization.")
+        if not validated_data.get("category"):
+            vendor = validated_data.get("vendor")
+            vendor_default_expense_account = None
+            if vendor:
+                if hasattr(vendor, "default_expense_account"):
+                    if getattr(vendor, "organization_id", None) == organization.id:
+                        vendor_default_expense_account = vendor.default_expense_account
+                else:
+                    vendor_default_expense_account_id = Vendor.objects.filter(
+                        id=vendor,
+                        organization=organization,
+                    ).values_list("default_expense_account_id", flat=True).first()
+                    if vendor_default_expense_account_id:
+                        vendor_default_expense_account = AccountingCategory.objects.filter(
+                            id=vendor_default_expense_account_id
+                        ).first()
+            if vendor_default_expense_account:
+                validated_data["category"] = vendor_default_expense_account
         bill = Bill(organization=organization, **validated_data)
         bill.total_amount = bill.amount + bill.tax_amount
         bill.balance_due = bill.total_amount - bill.amount_paid
@@ -1099,6 +1118,11 @@ class VendorListSerializer(serializers.ModelSerializer):
             "category",
             "specialty",
             "hourly_rate",
+            "payment_terms",
+            "default_expense_account",
+            "insurance_expiry",
+            "insurance_provider",
+            "insurance_policy_number",
             "is_1099_eligible",
             "is_active",
             "total_bills",
@@ -1148,8 +1172,13 @@ class VendorSerializer(serializers.ModelSerializer):
             "category",
             "specialty",
             "hourly_rate",
+            "payment_terms",
+            "default_expense_account",
             "tax_id",
             "is_1099_eligible",
+            "insurance_expiry",
+            "insurance_provider",
+            "insurance_policy_number",
             "notes",
             "is_active",
             "created_at",
@@ -1530,6 +1559,13 @@ class LateFeeRuleSerializer(serializers.ModelSerializer):
         read_only_fields = ["organization"]
 
 
+class ManagementFeeRuleSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ManagementFeeRule
+        fields = "__all__"
+        read_only_fields = ["organization"]
+
+
 class SecurityDepositLedgerSerializer(serializers.ModelSerializer):
     lease_detail = LeaseSerializer(source="lease", read_only=True)
 
@@ -1809,8 +1845,22 @@ class AccountingPeriodSerializer(serializers.ModelSerializer):
 
 
 class BudgetLineSerializer(serializers.ModelSerializer):
+    MONTH_FIELDS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
     account_name = serializers.SerializerMethodField()
     account_code = serializers.SerializerMethodField()
+
+    def validate(self, attrs):
+        for month in self.MONTH_FIELDS:
+            value = attrs.get(month, None)
+            if value is None:
+                continue
+            try:
+                numeric_value = Decimal(str(value))
+            except (TypeError, ValueError, ArithmeticError):
+                raise serializers.ValidationError({month: "Invalid decimal value."})
+            if numeric_value < Decimal("0.00"):
+                raise serializers.ValidationError({month: "Budget values cannot be negative."})
+        return attrs
 
     class Meta:
         model = BudgetLine
@@ -1857,6 +1907,7 @@ class BudgetSerializer(serializers.ModelSerializer):
             "name",
             "fiscal_year",
             "property",
+            "status",
             "is_active",
             "created_by",
             "created_at",
@@ -1867,15 +1918,38 @@ class BudgetSerializer(serializers.ModelSerializer):
 
     def validate_lines(self, value):
         seen = set()
+        organization = resolve_request_organization(self.context.get("request"))
+        if not organization:
+            raise serializers.ValidationError("Authenticated user must belong to an organization.")
+
         for row in value:
             account = row.get("account")
             if not account:
                 continue
-            account_id = account.id if hasattr(account, "id") else account
+            if hasattr(account, "id"):
+                account_id = account.id
+            else:
+                try:
+                    account_id = int(account)
+                except (TypeError, ValueError):
+                    account_id = None
+            if account_id is None:
+                raise serializers.ValidationError("Invalid account value in budget lines.")
             if account_id in seen:
                 raise serializers.ValidationError("Duplicate account found in budget lines.")
             seen.add(account_id)
+
+            if not AccountingCategory.objects.filter(
+                id=account_id,
+                organization=organization,
+            ).exists():
+                raise serializers.ValidationError("Budget lines must reference accounts in your organization.")
         return value
+
+    def validate(self, attrs):
+        if self.instance and self.instance.status == Budget.STATUS_LOCKED:
+            raise serializers.ValidationError("Cannot modify a locked budget.")
+        return attrs
 
     def create(self, validated_data):
         request = self.context.get("request")

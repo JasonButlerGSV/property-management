@@ -59,6 +59,7 @@ from .mixins import (
 )
 from .models import (
     Budget,
+    BudgetLine,
     AccountingCategory,
     Lead,
     LeadActivity,
@@ -73,6 +74,7 @@ from .models import (
     Expense,
     Lease,
     LateFeeRule,
+    ManagementFeeRule,
     MaintenanceRequest,
     Message,
     Notification,
@@ -84,6 +86,7 @@ from .models import (
     BlogPost,
     RentalApplication,
     RentLedgerEntry,
+    SecurityDepositLedger,
     ScreeningRequest,
     Tenant,
     Transaction,
@@ -121,6 +124,7 @@ from .serializers import (
     ExpenseSerializer,
     LeaseSerializer,
     LateFeeRuleSerializer,
+    ManagementFeeRuleSerializer,
     MaintenanceRequestSerializer,
     MessageSerializer,
     NotificationSerializer,
@@ -1521,7 +1525,7 @@ def _build_general_ledger_report_data(organization, date_from=None, date_to=None
     return {"rows": report}
 
 
-def _build_rent_roll_report_data(organization, property_id=None):
+def _build_rent_roll_report_data(organization, property_id=None, month_start=None):
     property_id = _coerce_int(property_id)
     rent_income_category = _resolve_reporting_category(
         organization,
@@ -1529,7 +1533,8 @@ def _build_rent_roll_report_data(organization, property_id=None):
         AccountingCategory.TYPE_INCOME,
     )
     now = timezone.now().date()
-    month_start = date(now.year, now.month, 1)
+    if not month_start:
+        month_start = date(now.year, now.month, 1)
     month_end = _month_end(month_start)
 
     leases = Lease.objects.filter(organization=organization, is_active=True).select_related(
@@ -1600,6 +1605,7 @@ def _build_rent_roll_report_data(organization, property_id=None):
                 transaction_type=Transaction.TYPE_INCOME,
                 category=rent_income_category,
                 date__gte=month_start,
+                date__lte=month_end,
             ).aggregate(total=Sum("amount"))["total"]
             or Decimal("0.00")
         )
@@ -1930,49 +1936,57 @@ def _build_ar_aging_report_data(
 
 def _build_tax_report_data(organization, year=None, property_id=None):
     year = int(year or timezone.now().year)
-    queryset = Transaction.objects.filter(organization=organization, transaction_type=Transaction.TYPE_EXPENSE, date__year=year)
-    if property_id:
-        queryset = queryset.filter(property_id=property_id)
+    start = date(year, 1, 1)
+    end = date(year, 12, 31)
 
-    rows = queryset.order_by("date").values(
-        "date",
-        "description",
-        "amount",
-        "vendor",
-        "property__name",
-        "category__name",
-        "category__tax_deductible",
-    )
+    income_account_types = [AccountingCategory.TYPE_INCOME, AccountingCategory.ACCOUNT_TYPE_REVENUE]
+    expense_account_types = [AccountingCategory.ACCOUNT_TYPE_EXPENSE]
+    lines = _posted_line_queryset(organization, property_id=property_id, date_from=start, date_to=end)
 
     line_items = []
-    for row in rows:
-        line_items.append(
-            {
-                "date": row["date"].isoformat(),
-                "description": row["description"],
-                "amount": _to_float(row["amount"]),
-                "vendor": row["vendor"],
-                "property": row["property__name"],
-                "category": row["category__name"],
-                "tax_deductible": bool(row["category__tax_deductible"]),
-            }
-        )
+    for line in lines.select_related("journal_entry", "account", "property").filter(
+        account__account_type__in=income_account_types + expense_account_types
+    ).order_by("journal_entry__entry_date"):
+        if line.account.account_type in expense_account_types:
+            amount = _to_decimal(line.debit_amount) - _to_decimal(line.credit_amount)
+            if amount == Decimal("0.00"):
+                continue
+            taxable_category = line.account.tax_category or "Uncategorized"
+            line_items.append(
+                {
+                    "date": str(line.journal_entry.entry_date),
+                    "description": line.description or "",
+                    "amount": _to_float(amount),
+                    "vendor": line.vendor,
+                    "property": line.property.name if line.property else None,
+                    "category": taxable_category,
+                    "tax_deductible": bool(line.account.tax_deductible),
+                }
+            )
 
     category_totals = defaultdict(Decimal)
     deductible_total = Decimal("0.00")
     for row in line_items:
-        category_totals[row["category"] or "Uncategorized"] += Decimal(str(row["amount"]))
+        category_totals[row["category"]] += Decimal(str(row["amount"]))
         if row["tax_deductible"]:
             deductible_total += Decimal(str(row["amount"]))
 
-    total_expense = sum((Decimal(str(item["amount"])) for item in line_items), Decimal("0.00"))
+    total_expense = sum(
+        (
+            Decimal(str(row["amount"]))
+            for row in line_items
+        ),
+        Decimal("0.00"),
+    )
+    expenses_by_category = [
+        {"category": category, "total": _to_float(total)} for category, total in sorted(category_totals.items())
+    ]
     return {
         "year": year,
         "property_id": property_id,
         "line_items": line_items,
-        "expenses_by_category": [
-            {"category": category, "total": _to_float(total)} for category, total in sorted(category_totals.items())
-        ],
+        "expenses_by_category": expenses_by_category,
+        "by_tax_category": expenses_by_category,
         "total_deductible": _to_float(deductible_total),
         "total_expenses": _to_float(total_expense),
     }
@@ -8537,6 +8551,98 @@ class BudgetViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
         ).prefetch_related("lines", "lines__account")
         return queryset.order_by("-created_at")
 
+    def _coerce_bool(self, value, default=True):
+        if value is None:
+            return default
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, str):
+            return value.strip().lower() in {"1", "true", "yes", "on"}
+        return bool(value)
+
+    def _line_has_budget_amount(self, line):
+        return any(
+            (line.jan or Decimal("0.00")) != Decimal("0.00")
+            or (line.feb or Decimal("0.00")) != Decimal("0.00")
+            or (line.mar or Decimal("0.00")) != Decimal("0.00")
+            or (line.apr or Decimal("0.00")) != Decimal("0.00")
+            or (line.may or Decimal("0.00")) != Decimal("0.00")
+            or (line.jun or Decimal("0.00")) != Decimal("0.00")
+            or (line.jul or Decimal("0.00")) != Decimal("0.00")
+            or (line.aug or Decimal("0.00")) != Decimal("0.00")
+            or (line.sep or Decimal("0.00")) != Decimal("0.00")
+            or (line.oct or Decimal("0.00")) != Decimal("0.00")
+            or (line.nov or Decimal("0.00")) != Decimal("0.00")
+            or (line.dec or Decimal("0.00")) != Decimal("0.00")
+        )
+
+    def perform_update(self, serializer):
+        budget = self.get_object()
+        if budget.status == Budget.STATUS_LOCKED:
+            raise ValidationError("Cannot modify a locked budget.")
+        return super().perform_update(serializer)
+
+    def perform_destroy(self, instance):
+        if instance.status == Budget.STATUS_LOCKED:
+            raise ValidationError("Cannot modify a locked budget.")
+        return super().perform_destroy(instance)
+
+    @action(detail=True, methods=["post"])
+    def approve(self, request, pk=None):
+        budget = self.get_object()
+        budget.status = Budget.STATUS_APPROVED
+        budget.save(update_fields=["status"])
+        return Response(self.get_serializer(budget).data)
+
+    @action(detail=True, methods=["post"])
+    def lock(self, request, pk=None):
+        budget = self.get_object()
+        budget.status = Budget.STATUS_LOCKED
+        budget.save(update_fields=["status"])
+        return Response(self.get_serializer(budget).data)
+
+    @action(detail=True, methods=["post"])
+    def clone(self, request, pk=None):
+        include_zero_lines = self._coerce_bool(request.data.get("include_zero_lines"), default=True)
+        budget = self.get_object()
+        clone_budget = Budget.objects.create(
+            organization=budget.organization,
+            name=budget.name,
+            fiscal_year=budget.fiscal_year + 1,
+            property=budget.property,
+            is_active=budget.is_active,
+            status=Budget.STATUS_DRAFT,
+            created_by=budget.created_by,
+        )
+
+        clone_lines = []
+        for line in budget.lines.all():
+            if not include_zero_lines and not self._line_has_budget_amount(line):
+                continue
+            clone_lines.append(
+                BudgetLine(
+                    budget=clone_budget,
+                    account_id=line.account_id,
+                    jan=line.jan,
+                    feb=line.feb,
+                    mar=line.mar,
+                    apr=line.apr,
+                    may=line.may,
+                    jun=line.jun,
+                    jul=line.jul,
+                    aug=line.aug,
+                    sep=line.sep,
+                    oct=line.oct,
+                    nov=line.nov,
+                    dec=line.dec,
+                    notes=line.notes,
+                )
+            )
+
+        if clone_lines:
+            BudgetLine.objects.bulk_create(clone_lines)
+        return Response(self.get_serializer(clone_budget).data, status=status.HTTP_201_CREATED)
+
 
 class BudgetVsActualView(APIView):
     permission_classes = [CanAccessAccounting]
@@ -8598,18 +8704,57 @@ class BudgetVsActualView(APIView):
                 property_id=property_id,
                 date_from=report_start,
                 date_to=report_end,
-            ).aggregate(total_debits=Sum("debit_amount"), total_credits=Sum("credit_amount"))
-            debits = line_totals.get("total_debits") or Decimal("0.00")
-            credits = line_totals.get("total_credits") or Decimal("0.00")
+            ).annotate(
+                month=TruncMonth("journal_entry__entry_date"),
+            )
+
+            line_total = line_totals.aggregate(total_debits=Sum("debit_amount"), total_credits=Sum("credit_amount"))
+            debits = line_total.get("total_debits") or Decimal("0.00")
+            credits = line_total.get("total_credits") or Decimal("0.00")
             if line.account.normal_balance == AccountingCategory.NORMAL_BALANCE_CREDIT:
                 actual_amount = credits - debits
             else:
                 actual_amount = debits - credits
 
+            monthly = {}
+            monthly_totals = {}
+            for entry in line_totals.values("month").annotate(
+                total_debits=Sum("debit_amount"),
+                total_credits=Sum("credit_amount"),
+            ):
+                entry_month = entry["month"]
+                if not entry_month:
+                    continue
+                month_idx = entry_month.month
+                entry_debits = entry["total_debits"] or Decimal("0.00")
+                entry_credits = entry["total_credits"] or Decimal("0.00")
+                if line.account.normal_balance == AccountingCategory.NORMAL_BALANCE_CREDIT:
+                    monthly_totals[month_idx] = entry_credits - entry_debits
+                else:
+                    monthly_totals[month_idx] = entry_debits - entry_credits
+
             variance = budget_amount - actual_amount
             variance_pct = Decimal("0.00")
             if budget_amount != Decimal("0.00"):
                 variance_pct = (variance / budget_amount) * Decimal("100")
+
+            for month, field_name in _BUDGET_MONTH_FIELDS:
+                budget_for_month = (
+                    (getattr(line, field_name) or Decimal("0.00"))
+                    if month in month_indices
+                    else Decimal("0.00")
+                )
+                actual_for_month = monthly_totals.get(month, Decimal("0.00"))
+                variance_for_month = budget_for_month - actual_for_month
+                variance_pct_for_month = Decimal("0.00")
+                if budget_for_month != Decimal("0.00"):
+                    variance_pct_for_month = (variance_for_month / budget_for_month) * Decimal("100")
+                monthly[field_name] = {
+                    "budget": _to_float(budget_for_month),
+                    "actual": _to_float(actual_for_month),
+                    "variance": _to_float(variance_for_month),
+                    "variance_pct": _to_float(variance_pct_for_month),
+                }
 
             rows.append(
                 {
@@ -8619,6 +8764,7 @@ class BudgetVsActualView(APIView):
                     "actual_amount": _to_float(actual_amount),
                     "variance": _to_float(variance),
                     "variance_pct": _to_float(variance_pct),
+                    "monthly": monthly,
                 }
             )
 
@@ -9092,7 +9238,10 @@ class AccountingCashflowView(EnterpriseAccountingRequiredMixin, APIView):
             )
 
         today = timezone.now().date()
-        start = date(today.year - 1, today.month, 1)
+        date_from = _parse_date_value(request.query_params.get("date_from"))
+        date_to = _parse_date_value(request.query_params.get("date_to"))
+        start = date_from or date(today.year - 1, today.month, 1)
+        end = date_to or today
         income_account_types = [AccountingCategory.TYPE_INCOME, AccountingCategory.ACCOUNT_TYPE_REVENUE]
         expense_account_types = [AccountingCategory.ACCOUNT_TYPE_EXPENSE]
         decimal_zero = Value(Decimal("0.00"), output_field=DecimalField(max_digits=14, decimal_places=2))
@@ -9106,12 +9255,12 @@ class AccountingCashflowView(EnterpriseAccountingRequiredMixin, APIView):
         )
 
         property_id = _coerce_int(request.query_params.get("property_id"))
-        queryset = _posted_line_queryset(organization, property_id=property_id, date_from=start, date_to=today)
+        queryset = _posted_line_queryset(organization, property_id=property_id, date_from=start, date_to=end)
         if property_id:
             queryset = queryset.filter(property_id=property_id)
 
         cashflow = []
-        for month_key, month_label in _month_labels(start, today):
+        for month_key, month_label in _month_labels(start, end):
             year_value, month_value = month_key.split("-", 1)
             bucket_start = date(int(year_value), int(month_value), 1)
             bucket_end = _month_end(bucket_start)
@@ -9152,9 +9301,18 @@ class AccountingRentRollView(EnterpriseAccountingRequiredMixin, APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
+        month_param = request.query_params.get("month")
+        month_start = None
+        if month_param:
+            try:
+                parsed = datetime.strptime(str(month_param), "%Y-%m")
+                month_start = date(parsed.year, parsed.month, 1)
+            except (TypeError, ValueError):
+                month_start = None
         payload = _build_rent_roll_report_data(
             organization=organization,
             property_id=request.query_params.get("property_id"),
+            month_start=month_start,
         )
         return Response(payload)
 
@@ -9385,38 +9543,65 @@ class GenerateOwnerStatementView(EnterpriseAccountingRequiredMixin, APIView):
         except Property.DoesNotExist:
             return Response({"property_id": "Property not found."}, status=status.HTTP_404_NOT_FOUND)
 
-        queryset = Transaction.objects.filter(
+        lines = _posted_line_queryset(
             organization=organization,
-            property=property_obj,
-            date__gte=period_start,
-            date__lte=period_end,
+            property_id=property_obj.id,
+            date_from=period_start,
+            date_to=period_end,
+        )
+        income_account_types = [AccountingCategory.TYPE_INCOME, AccountingCategory.ACCOUNT_TYPE_REVENUE]
+        expense_account_types = [AccountingCategory.ACCOUNT_TYPE_EXPENSE]
+        decimal_zero = Value(Decimal("0.00"), output_field=DecimalField(max_digits=14, decimal_places=2))
+        income_amount_expr = ExpressionWrapper(
+            F("credit_amount") - F("debit_amount"),
+            output_field=DecimalField(max_digits=14, decimal_places=2),
+        )
+        expense_amount_expr = ExpressionWrapper(
+            F("debit_amount") - F("credit_amount"),
+            output_field=DecimalField(max_digits=14, decimal_places=2),
         )
 
         income_by_category = (
-            queryset.filter(transaction_type=Transaction.TYPE_INCOME)
-            .values("category__name")
-            .annotate(total=Coalesce(Sum("amount"), Value(Decimal("0.00"))))
-            .order_by("category__name")
+            lines.filter(account__account_type__in=income_account_types)
+            .values("account__name")
+            .annotate(total=Coalesce(Sum(income_amount_expr), decimal_zero))
+            .order_by("account__name")
         )
         expense_by_category = (
-            queryset.filter(transaction_type=Transaction.TYPE_EXPENSE)
-            .values("category__name")
-            .annotate(total=Coalesce(Sum("amount"), Value(Decimal("0.00"))))
-            .order_by("category__name")
+            lines.filter(account__account_type__in=expense_account_types)
+            .values("account__name")
+            .annotate(total=Coalesce(Sum(expense_amount_expr), decimal_zero))
+            .order_by("account__name")
         )
 
         total_income = (
-            queryset.filter(transaction_type=Transaction.TYPE_INCOME).aggregate(total=Sum("amount"))[
-                "total"
-            ]
+            lines.filter(account__account_type__in=income_account_types).aggregate(
+                total=Coalesce(Sum(income_amount_expr), decimal_zero)
+            )["total"]
             or Decimal("0.00")
         )
         total_expenses = (
-            queryset.filter(transaction_type=Transaction.TYPE_EXPENSE).aggregate(total=Sum("amount"))[
-                "total"
-            ]
+            lines.filter(account__account_type__in=expense_account_types).aggregate(
+                total=Coalesce(Sum(expense_amount_expr), decimal_zero)
+            )["total"]
             or Decimal("0.00")
         )
+        management_fee_total = (
+            lines.filter(
+                account__account_type__in=expense_account_types,
+                journal_entry__source_type="management_fee",
+            ).aggregate(total=Coalesce(Sum(expense_amount_expr), decimal_zero))["total"]
+            or Decimal("0.00")
+        )
+        expense_rows = [
+            {"category": row["account__name"], "total": _to_float(row["total"])} for row in expense_by_category
+        ]
+        if (
+            management_fee_total > Decimal("0.00")
+            and not any(str(row.get("category")).strip().lower() == "management fees" for row in expense_rows)
+        ):
+            expense_rows.append({"category": "Management Fees", "total": _to_float(management_fee_total)})
+        expense_rows = sorted(expense_rows, key=lambda row: str(row.get("category") or ""))
 
         statement = OwnerStatement.objects.create(
             organization=organization,
@@ -9429,13 +9614,10 @@ class GenerateOwnerStatementView(EnterpriseAccountingRequiredMixin, APIView):
             generated_by=request.user,
             data={
                 "income_by_category": [
-                    {"category": row["category__name"], "total": _to_float(row["total"])}
+                    {"category": row["account__name"], "total": _to_float(row["total"])}
                     for row in income_by_category
                 ],
-                "expenses_by_category": [
-                    {"category": row["category__name"], "total": _to_float(row["total"])}
-                    for row in expense_by_category
-                ],
+                "expenses_by_category": expense_rows,
             },
         )
         return Response(OwnerStatementSerializer(statement).data, status=status.HTTP_201_CREATED)
@@ -9484,10 +9666,14 @@ class ExpenseViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
         serializer.save(created_by=self.request.user, organization=organization)
 
 
-class RentLedgerEntryViewSet(OrganizationQuerySetMixin, viewsets.ReadOnlyModelViewSet):
+class RentLedgerEntryViewSet(
+    EnterpriseAccountingRequiredMixin,
+    OrganizationQuerySetMixin,
+    viewsets.ReadOnlyModelViewSet,
+):
     queryset = RentLedgerEntry.objects.select_related("lease", "payment")
     serializer_class = RentLedgerEntrySerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [CanAccessAccounting]
 
     def get_queryset(self):
         queryset = super().get_queryset()
@@ -9499,8 +9685,144 @@ class RentLedgerEntryViewSet(OrganizationQuerySetMixin, viewsets.ReadOnlyModelVi
                 queryset = queryset.none()
         lease_id = self.request.query_params.get("lease_id")
         if lease_id:
-            queryset = queryset.filter(lease_id=lease_id)
-        return queryset
+            try:
+                queryset = queryset.filter(lease_id=int(lease_id))
+            except (TypeError, ValueError):
+                return queryset.none()
+        date_from_raw = self.request.query_params.get("date_from")
+        if date_from_raw:
+            date_from = _parse_date_value(date_from_raw)
+            if date_from is None:
+                return queryset.none()
+            queryset = queryset.filter(date__gte=date_from)
+        date_to_raw = self.request.query_params.get("date_to")
+        if date_to_raw:
+            date_to = _parse_date_value(date_to_raw)
+            if date_to is None:
+                return queryset.none()
+            queryset = queryset.filter(date__lte=date_to)
+        return queryset.order_by("date", "id")
+
+    @staticmethod
+    def _build_lease_ledger_summary(queryset):
+        summary = {
+            "total_charges": Decimal("0.00"),
+            "total_payments": Decimal("0.00"),
+            "total_late_fees": Decimal("0.00"),
+            "total_credits": Decimal("0.00"),
+            "total_adjustments": Decimal("0.00"),
+            "current_balance": Decimal("0.00"),
+            "deposit_held": Decimal("0.00"),
+        }
+
+        for row in queryset.values("entry_type", "amount"):
+            amount = _to_decimal(row.get("amount"))
+            entry_type = row.get("entry_type")
+            if entry_type == RentLedgerEntry.TYPE_CHARGE:
+                summary["total_charges"] += abs(amount)
+            elif entry_type == RentLedgerEntry.TYPE_PAYMENT:
+                summary["total_payments"] += abs(amount)
+            elif entry_type == RentLedgerEntry.TYPE_LATE_FEE:
+                summary["total_late_fees"] += abs(amount)
+            elif entry_type == RentLedgerEntry.TYPE_CREDIT:
+                summary["total_credits"] += abs(amount)
+            elif entry_type == RentLedgerEntry.TYPE_ADJUSTMENT:
+                summary["total_adjustments"] += abs(amount)
+
+        latest_entry = queryset.order_by("date", "id").last()
+        if latest_entry:
+            summary["current_balance"] = _to_decimal(latest_entry.balance)
+        return summary
+
+    def _build_deposit_payload(self, lease_id, date_from=None, date_to=None):
+        payload = {
+            "entries": [],
+            "balance": Decimal("0.00"),
+        }
+
+        if not lease_id:
+            return payload
+
+        organization = resolve_request_organization(self.request)
+        if not organization:
+            return payload
+
+        queryset = SecurityDepositLedger.objects.filter(
+            organization=organization,
+            lease_id=lease_id,
+        ).order_by("date", "created_at", "id")
+        if date_from:
+            queryset = queryset.filter(date__gte=date_from)
+        if date_to:
+            queryset = queryset.filter(date__lte=date_to)
+
+        entries = list(queryset)
+        if not entries:
+            return payload
+
+        payload["entries"] = [
+            {
+                "id": entry.id,
+                "date": entry.date,
+                "entry_type": entry.entry_type,
+                "description": entry.description,
+                "amount": entry.amount,
+                "balance": entry.balance,
+            }
+            for entry in entries
+        ]
+        payload["balance"] = _to_decimal(entries[-1].balance)
+        return payload
+
+    def list(self, request, *args, **kwargs):
+        include_summary = _coerce_bool(request.query_params.get("include_summary"))
+        include_deposit = _coerce_bool(request.query_params.get("include_deposit"))
+
+        if not include_summary and not include_deposit:
+            return super().list(request, *args, **kwargs)
+
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            response = self.get_paginated_response(serializer.data)
+            payload = dict(response.data)
+        else:
+            serializer = self.get_serializer(queryset, many=True)
+            payload = {"results": serializer.data}
+
+        date_from_raw = request.query_params.get("date_from")
+        date_to_raw = request.query_params.get("date_to")
+        date_from = _parse_date_value(date_from_raw)
+        date_to = _parse_date_value(date_to_raw)
+        is_invalid_date_filter = (bool(date_from_raw) and date_from is None) or (bool(date_to_raw) and date_to is None)
+        lease_id = request.query_params.get("lease_id")
+        if lease_id:
+            try:
+                lease_id = int(lease_id)
+            except (TypeError, ValueError):
+                lease_id = None
+
+        if include_summary:
+            summary = self._build_lease_ledger_summary(queryset)
+            if is_invalid_date_filter:
+                summary["deposit_held"] = Decimal("0.00")
+            else:
+                deposit_payload = self._build_deposit_payload(lease_id, date_from, date_to)
+                summary["deposit_held"] = deposit_payload["balance"]
+            payload["summary"] = summary
+
+        if include_deposit:
+            if is_invalid_date_filter:
+                payload["deposit_entries"] = []
+            else:
+                payload["deposit_entries"] = self._build_deposit_payload(
+                    lease_id,
+                    date_from,
+                    date_to,
+                )["entries"]
+
+        return Response(payload)
 
 
 class LateFeeRuleViewSet(
@@ -9511,6 +9833,408 @@ class LateFeeRuleViewSet(
     queryset = LateFeeRule.objects.all()
     serializer_class = LateFeeRuleSerializer
     permission_classes = [CanAccessAccounting]
+
+
+MANAGEMENT_FEE_EXPENSE_ACCOUNT_CANDIDATES = (
+    ("5500", "Management Fees"),
+)
+MANAGEMENT_FEE_INCOME_ACCOUNT_CANDIDATES = (
+    ("4210", "Management Fee Income"),
+    ("4200", "Late Fee Income"),
+)
+
+
+def _parse_management_fee_month(month_value):
+    if not month_value:
+        raise ValidationError("month is required in YYYY-MM format.")
+    try:
+        parsed = datetime.strptime(str(month_value), "%Y-%m")
+    except (TypeError, ValueError):
+        raise ValidationError("month must be in YYYY-MM format.")
+    return date(parsed.year, parsed.month, 1)
+
+
+def _resolve_management_fee_account(organization, candidates):
+    for account_code, account_name in candidates:
+        account = _resolve_chart_account(
+            organization,
+            account_code=account_code,
+            account_name=account_name,
+        )
+        if account:
+            return account
+    return None
+
+
+def _decimal_map_rows(rows, key_field):
+    result = {}
+    for row in rows:
+        result[row[key_field]] = _to_decimal(row.get("total"))
+    return result
+
+
+def _calculate_management_fee_amount(rule, base_amount):
+    base_amount = _to_decimal(base_amount)
+    if base_amount <= 0:
+        return Decimal("0.00")
+
+    rate = _to_decimal(rule.rate)
+    if rule.fee_type == ManagementFeeRule.TYPE_FLAT:
+        fee_amount = rate
+    elif rule.fee_type in {ManagementFeeRule.TYPE_PERCENT_COLLECTED, ManagementFeeRule.TYPE_PERCENT_GROSS}:
+        fee_amount = (base_amount * rate) / Decimal("100")
+    else:
+        raise ValidationError(f"Unsupported management fee type: {rule.fee_type}")
+
+    minimum_fee = _to_decimal(rule.minimum_fee)
+    if minimum_fee > Decimal("0.00") and fee_amount < minimum_fee:
+        fee_amount = minimum_fee
+
+    return fee_amount.quantize(Decimal("0.01"))
+
+
+def calculate_management_fees(
+    organization,
+    month=None,
+    dry_run=False,
+    property_id=None,
+    user=None,
+):
+    month_start = _parse_management_fee_month(month)
+    month_end = _month_end(month_start)
+    property_id = _coerce_int(property_id)
+
+    if _period_is_locked(organization, month_start):
+        raise ValidationError("Cannot generate management fees in a locked accounting period.")
+
+    _ensure_chart_of_accounts(organization)
+    expense_account = _resolve_management_fee_account(
+        organization,
+        MANAGEMENT_FEE_EXPENSE_ACCOUNT_CANDIDATES,
+    )
+    income_account = _resolve_management_fee_account(
+        organization,
+        MANAGEMENT_FEE_INCOME_ACCOUNT_CANDIDATES,
+    )
+    if not expense_account or not income_account:
+        raise ValidationError(
+            "Required accounts not found. Ensure Management Fees (5500) and "
+            "Management Fee Income (4210 or 4200) accounts exist."
+        )
+
+    rules_query = ManagementFeeRule.objects.filter(
+        organization=organization, is_active=True
+    )
+    if property_id:
+        rules_query = rules_query.filter(property_id=property_id)
+    rules_query = rules_query.filter(
+        Q(effective_start_date__isnull=True) | Q(effective_start_date__lte=month_start),
+        Q(effective_end_date__isnull=True) | Q(effective_end_date__gte=month_start),
+    ).select_related("property")
+    rules = list(rules_query)
+
+    if not rules:
+        return {
+            "month": month_start.strftime("%Y-%m"),
+            "dry_run": bool(dry_run),
+            "applied": 0,
+            "skipped": 0,
+            "total_fees": "0.00",
+            "details": [],
+        }
+
+    property_ids = [rule.property_id for rule in rules]
+    collected_by_property = _decimal_map_rows(
+        Payment.objects.filter(
+            organization=organization,
+            status=Payment.STATUS_COMPLETED,
+            payment_date__gte=month_start,
+            payment_date__lte=month_end,
+            lease__unit__property_id__in=property_ids,
+        )
+        .values("lease__unit__property_id")
+        .annotate(total=Sum("amount"))
+        .values("lease__unit__property_id", "total"),
+        "lease__unit__property_id",
+    )
+    gross_by_property = {}
+    rent_charge_lines = JournalEntryLine.objects.filter(
+        journal_entry__organization=organization,
+        journal_entry__source_type="rent_charge",
+        journal_entry__entry_date__gte=month_start,
+        journal_entry__entry_date__lte=month_end,
+        property_id__in=property_ids,
+    ).filter(Q(account__account_code="4100") | Q(account__name="Rental Income"))
+    rent_charge_totals = rent_charge_lines.values("property_id").annotate(
+        credit_total=Coalesce(Sum("credit_amount"), Value(Decimal("0.00"))),
+        debit_total=Coalesce(Sum("debit_amount"), Value(Decimal("0.00"))),
+    )
+    for row in rent_charge_totals:
+        gross_by_property[row["property_id"]] = (
+            _to_decimal(row["credit_total"]) - _to_decimal(row["debit_total"])
+        )
+
+    existing_entry_rule_ids = set(
+        JournalEntry.objects.filter(
+            organization=organization,
+            source_type="management_fee",
+            status=JournalEntry.STATUS_POSTED,
+            entry_date__year=month_start.year,
+            entry_date__month=month_start.month,
+            source_id__isnull=False,
+        ).values_list("source_id", flat=True)
+    )
+
+    month_label = month_start.strftime("%Y-%m")
+    applied = 0
+    skipped = 0
+    total_fees = Decimal("0.00")
+    details = []
+
+    for rule in rules:
+        property_name = rule.property.name if rule.property else "Unknown Property"
+        fee_detail = {
+            "rule_id": rule.id,
+            "property_id": rule.property_id,
+            "property": property_name,
+            "month": month_label,
+            "fee_type": rule.fee_type,
+            "rate": f"{_to_decimal(rule.rate):.2f}",
+            "minimum_fee": f"{(_to_decimal(rule.minimum_fee) if rule.minimum_fee is not None else Decimal('0.00')).quantize(Decimal('0.01')):.2f}",
+        }
+
+        if (
+            rule.effective_start_date
+            and month_start < rule.effective_start_date
+        ):
+            skipped += 1
+            fee_detail["status"] = "skipped_not_active"
+            details.append(fee_detail)
+            continue
+        if rule.effective_end_date and month_start > rule.effective_end_date:
+            skipped += 1
+            fee_detail["status"] = "skipped_expired"
+            details.append(fee_detail)
+            continue
+
+        if rule.fee_type == ManagementFeeRule.TYPE_PERCENT_COLLECTED:
+            base_amount = collected_by_property.get(rule.property_id, Decimal("0.00"))
+        elif rule.fee_type == ManagementFeeRule.TYPE_PERCENT_GROSS:
+            base_amount = gross_by_property.get(rule.property_id, Decimal("0.00"))
+        elif rule.fee_type == ManagementFeeRule.TYPE_FLAT:
+            base_amount = rule.rate
+        else:
+            skipped += 1
+            fee_detail["status"] = "skipped_invalid_type"
+            details.append(fee_detail)
+            continue
+
+        fee_detail["base_amount"] = f"{_to_decimal(base_amount):.2f}"
+        if rule.id in existing_entry_rule_ids:
+            skipped += 1
+            fee_detail["status"] = "skipped_already_generated"
+            fee_detail["fee_amount"] = "0.00"
+            details.append(fee_detail)
+            continue
+
+        fee_amount = _calculate_management_fee_amount(rule, base_amount)
+        fee_detail["fee_amount"] = f"{fee_amount:.2f}"
+        if fee_amount <= Decimal("0.00"):
+            skipped += 1
+            fee_detail["status"] = "skipped_zero_fee"
+            details.append(fee_detail)
+            continue
+
+        fee_detail["status"] = "would_apply" if dry_run else "applied"
+        if not dry_run:
+            memo = (
+                f"Management fee - {property_name} - {month_label} "
+                f"(rule {rule.id}, type {rule.fee_type})"
+            )
+            entry = _create_posted_journal_entry(
+                organization=organization,
+                entry_date=month_start,
+                memo=memo[:500],
+                lines=[
+                    {
+                        "account_id": expense_account.id,
+                        "debit_amount": fee_amount,
+                        "credit_amount": Decimal("0.00"),
+                        "description": memo[:300],
+                        "property_id": rule.property_id,
+                    },
+                    {
+                        "account_id": income_account.id,
+                        "debit_amount": Decimal("0.00"),
+                        "credit_amount": fee_amount,
+                        "description": memo[:300],
+                        "property_id": rule.property_id,
+                    },
+                ],
+                user=user,
+                source_type="management_fee",
+                source_id=rule.id,
+                status=JournalEntry.STATUS_POSTED,
+            )
+            fee_detail["journal_entry_id"] = entry.id
+
+        applied += 1
+        total_fees += fee_amount
+        details.append(fee_detail)
+
+    return {
+        "month": month_label,
+        "dry_run": bool(dry_run),
+        "applied": applied,
+        "skipped": skipped,
+        "total_fees": f"{total_fees:.2f}",
+        "details": details,
+    }
+
+
+class ManagementFeeRuleViewSet(
+    EnterpriseAccountingRequiredMixin,
+    OrganizationQuerySetMixin,
+    viewsets.ModelViewSet,
+):
+    queryset = ManagementFeeRule.objects.all()
+    serializer_class = ManagementFeeRuleSerializer
+    permission_classes = [CanAccessAccounting]
+
+
+class ManagementFeeGenerateView(EnterpriseAccountingRequiredMixin, APIView):
+    permission_classes = [CanAccessAccounting]
+
+    def post(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response(
+                {"detail": "No organization assigned."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        payload = request.data or {}
+        month = payload.get("month")
+        property_id = payload.get("property_id")
+        dry_run = _coerce_bool(payload.get("dry_run", False))
+        try:
+            result = calculate_management_fees(
+                organization=organization,
+                month=month,
+                dry_run=dry_run,
+                property_id=property_id,
+                user=request.user,
+            )
+        except (DjangoValidationError, ValidationError) as exc:
+            detail = getattr(exc, "detail", None) or getattr(exc, "message", None) or str(exc)
+            return Response({"detail": detail}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(result, status=status.HTTP_200_OK)
+
+
+class ManagementFeeHistoryView(EnterpriseAccountingRequiredMixin, APIView):
+    permission_classes = [CanAccessAccounting]
+
+    @staticmethod
+    def _parse_optional_date(value, field_name):
+        if value is None or str(value).strip() == "":
+            return None
+        parsed = _parse_date_value(value)
+        if not parsed:
+            raise ValidationError({field_name: f"{field_name} must be in YYYY-MM-DD format."})
+        return parsed
+
+    def get(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response(
+                {"detail": "No organization assigned."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        params = request.query_params
+        month = params.get("month")
+        property_id = _coerce_int(params.get("property_id"))
+        rule_id = _coerce_int(params.get("rule_id"))
+        status_filter = (params.get("status") or "").strip().lower()
+        date_from = self._parse_optional_date(params.get("date_from"), "date_from")
+        date_to = self._parse_optional_date(params.get("date_to"), "date_to")
+        if date_from and date_to and date_from > date_to:
+            return Response({"detail": "date_from must be before or equal to date_to."}, status=status.HTTP_400_BAD_REQUEST)
+        if status_filter and status_filter not in {
+            JournalEntry.STATUS_DRAFT,
+            JournalEntry.STATUS_POSTED,
+            JournalEntry.STATUS_REVERSED,
+            JournalEntry.STATUS_VOIDED,
+        }:
+            return Response({"detail": "status must be one of: draft, posted, reversed, voided."}, status=status.HTTP_400_BAD_REQUEST)
+
+        queryset = JournalEntry.objects.filter(
+            organization=organization,
+            source_type="management_fee",
+        ).select_related("property")
+
+        if property_id:
+            queryset = queryset.filter(property_id=property_id)
+        if rule_id:
+            queryset = queryset.filter(source_id=rule_id)
+        if status_filter:
+            queryset = queryset.filter(status=status_filter)
+
+        month_label = None
+        if month:
+            try:
+                month_start = _parse_management_fee_month(month)
+            except ValidationError as exc:
+                return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+            month_end = _month_end(month_start)
+            queryset = queryset.filter(entry_date__gte=month_start, entry_date__lte=month_end)
+            month_label = month_start.strftime("%Y-%m")
+        else:
+            if date_from:
+                queryset = queryset.filter(entry_date__gte=date_from)
+            if date_to:
+                queryset = queryset.filter(entry_date__lte=date_to)
+
+        queryset = queryset.prefetch_related("lines").order_by("-entry_date", "-id")
+
+        details = []
+        total_fees = Decimal("0.00")
+        for entry in queryset:
+            lines = list(entry.lines.all())
+            fee_amount = sum(_to_decimal(line.debit_amount) for line in lines)
+            if fee_amount <= Decimal("0.00"):
+                fee_amount = sum(_to_decimal(line.credit_amount) for line in lines)
+
+            fee_amount = fee_amount.quantize(Decimal("0.01"))
+            total_fees += fee_amount
+            details.append(
+                {
+                    "journal_entry_id": entry.id,
+                    "rule_id": entry.source_id,
+                    "property_id": entry.property_id,
+                    "property": entry.property.name if entry.property else None,
+                    "entry_date": entry.entry_date.isoformat(),
+                    "month": entry.entry_date.strftime("%Y-%m"),
+                    "status": entry.status,
+                    "fee_amount": f"{fee_amount:.2f}",
+                    "memo": entry.memo,
+                }
+            )
+
+        return Response(
+            {
+                "month": month_label,
+                "property_id": property_id,
+                "rule_id": rule_id,
+                "status": status_filter,
+                "date_from": date_from.isoformat() if date_from else None,
+                "date_to": date_to.isoformat() if date_to else None,
+                "total_entries": len(details),
+                "total_fees": f"{total_fees:.2f}",
+                "entries": details,
+            },
+            status=status.HTTP_200_OK,
+        )
 
 
 class GenerateChargesView(EnterpriseAccountingRequiredMixin, APIView):

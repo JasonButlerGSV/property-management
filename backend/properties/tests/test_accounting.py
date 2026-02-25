@@ -17,6 +17,7 @@ from decimal import Decimal
 from django.contrib.auth.models import User
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
+from django.db.models import Sum
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
@@ -25,6 +26,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from properties.models import (
     AccountingCategory,
     AccountingPeriod,
+    Budget,
     Document,
     BankReconciliation,
     ImportedTransaction,
@@ -32,6 +34,7 @@ from properties.models import (
     JournalEntryLine,
     Lease,
     LateFeeRule,
+    ManagementFeeRule,
     Organization,
     ReconciliationMatch,
     OwnerStatement,
@@ -1389,6 +1392,290 @@ class TestGenerateRentCharges(AccountingTestBase):
         self.assertEqual(_to_decimal(updated_row["outstanding_balance"]), Decimal("0.00"))
 
 
+class TestManagementFees(AccountingTestBase):
+    def create_active_lease(self, unit_number="M1", property_obj=None, monthly_rent=Decimal("1500.00")):
+        tenant = Tenant.objects.create(
+            organization=self.organization,
+            first_name="Management",
+            last_name=f"Tenant{unit_number}",
+            email=f"mgmt.{unit_number.lower()}@acme.test",
+            phone="555-2300",
+        )
+        prop = property_obj or self.property
+        unit = Unit.objects.create(
+            property=prop,
+            organization=self.organization,
+            unit_number=unit_number,
+            bedrooms=2,
+            bathrooms=Decimal("1.0"),
+            square_feet=900,
+            rent_amount=monthly_rent,
+            is_available=False,
+        )
+        return Lease.objects.create(
+            unit=unit,
+            tenant=tenant,
+            organization=self.organization,
+            start_date=date(2025, 1, 1),
+            end_date=date(2026, 12, 31),
+            monthly_rent=monthly_rent,
+            security_deposit=monthly_rent,
+            is_active=True,
+        )
+
+    def create_management_fee_rule(
+        self,
+        property_obj=None,
+        fee_type=ManagementFeeRule.TYPE_FLAT,
+        rate=Decimal("0.00"),
+        minimum_fee=None,
+        effective_start_date=None,
+        effective_end_date=None,
+        is_active=True,
+    ):
+        return ManagementFeeRule.objects.create(
+            organization=self.organization,
+            property=property_obj or self.property,
+            fee_type=fee_type,
+            rate=rate,
+            minimum_fee=minimum_fee,
+            is_active=is_active,
+            effective_start_date=effective_start_date,
+            effective_end_date=effective_end_date,
+        )
+
+    def create_payment(self, lease, amount, payment_date):
+        return Payment.objects.create(
+            lease=lease,
+            organization=self.organization,
+            amount=amount,
+            payment_date=payment_date,
+            payment_method=Payment.PAYMENT_METHOD_CASH,
+            status=Payment.STATUS_COMPLETED,
+        )
+
+    def test_seed_chart_of_accounts_includes_management_fee_income_account(self):
+        account = self.get_account("4210")
+        self.assertEqual(account.name, "Management Fee Income")
+        self.assertEqual(account.account_type, AccountingCategory.ACCOUNT_TYPE_REVENUE)
+
+    def test_flat_rule_generates_management_fee_entry(self):
+        self.create_management_fee_rule(fee_type=ManagementFeeRule.TYPE_FLAT, rate=Decimal("75.00"))
+
+        response = self.client.post(
+            "/api/accounting/management-fees/generate/",
+            {"month": "2026-02", "dry_run": False},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+        self.assertEqual(response.data["applied"], 1)
+        self.assertEqual(response.data["skipped"], 0)
+        self.assertEqual(_to_decimal(response.data["total_fees"]), Decimal("75.00"))
+
+        entry = JournalEntry.objects.get(
+            organization=self.organization,
+            source_type="management_fee",
+            source_id__isnull=False,
+            entry_date=date(2026, 2, 1),
+        )
+        account_codes = set(entry.lines.values_list("account__account_code", flat=True))
+        self.assertSetEqual(account_codes, {"5500", "4210"})
+
+        credit_total = entry.lines.filter(account__account_code="4210").aggregate(total=Sum("credit_amount"))["total"] or Decimal("0.00")
+        debit_total = entry.lines.filter(account__account_code="5500").aggregate(total=Sum("debit_amount"))["total"] or Decimal("0.00")
+        self.assertEqual(_to_decimal(credit_total), Decimal("75.00"))
+        self.assertEqual(_to_decimal(debit_total), Decimal("75.00"))
+
+    def test_percent_collected_calculates_from_completed_payments(self):
+        lease = self.create_active_lease(unit_number="M2", monthly_rent=Decimal("1800.00"))
+        self.create_payment(lease=lease, amount=Decimal("101.00"), payment_date=date(2026, 2, 7))
+
+        self.create_management_fee_rule(fee_type=ManagementFeeRule.TYPE_PERCENT_COLLECTED, rate=Decimal("33.33"))
+
+        response = self.client.post(
+            "/api/accounting/management-fees/generate/",
+            {"month": "2026-02", "dry_run": False},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+        self.assertEqual(_to_decimal(response.data["total_fees"]), Decimal("33.63"))
+        self.assertEqual(response.data["details"][0]["base_amount"], "101.00")
+
+        entry = JournalEntry.objects.get(
+            organization=self.organization,
+            source_type="management_fee",
+            source_id__isnull=False,
+            entry_date=date(2026, 2, 1),
+        )
+        debit_total = entry.lines.filter(account__account_code="5500").aggregate(total=Sum("debit_amount"))["total"] or Decimal("0.00")
+        self.assertEqual(_to_decimal(debit_total), Decimal("33.63"))
+
+    def test_percent_gross_calculates_from_rent_charge_base(self):
+        lease = self.create_active_lease(unit_number="M3", monthly_rent=Decimal("1800.00"))
+        charge_response = self.client.post(
+            "/api/accounting/generate-charges/",
+            {"month": "2026-02", "dry_run": False},
+            format="json",
+        )
+        self.assertEqual(charge_response.status_code, status.HTTP_200_OK, charge_response.content)
+
+        self.create_management_fee_rule(fee_type=ManagementFeeRule.TYPE_PERCENT_GROSS, rate=Decimal("10.00"))
+        response = self.client.post(
+            "/api/accounting/management-fees/generate/",
+            {"month": "2026-02", "dry_run": False},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+        self.assertEqual(_to_decimal(response.data["total_fees"]), Decimal("180.00"))
+        self.assertEqual(
+            JournalEntry.objects.filter(
+                organization=self.organization,
+                source_type="management_fee",
+                entry_date=date(2026, 2, 1),
+            ).count(),
+            1,
+        )
+
+    def test_minimum_fee_is_enforced_and_rounding_is_applied(self):
+        lease = self.create_active_lease(unit_number="M4", monthly_rent=Decimal("1500.00"))
+        self.create_payment(lease=lease, amount=Decimal("150.00"), payment_date=date(2026, 3, 10))
+
+        self.create_management_fee_rule(fee_type=ManagementFeeRule.TYPE_PERCENT_COLLECTED, rate=Decimal("10.00"), minimum_fee=Decimal("40.00"))
+        minimum_response = self.client.post(
+            "/api/accounting/management-fees/generate/",
+            {"month": "2026-03", "dry_run": False},
+            format="json",
+        )
+        self.assertEqual(minimum_response.status_code, status.HTTP_200_OK, minimum_response.content)
+        self.assertEqual(_to_decimal(minimum_response.data["total_fees"]), Decimal("40.00"))
+
+        rounding_property = self.create_property("Rounding Property")
+        rounding_lease = self.create_active_lease(
+            unit_number="M5",
+            property_obj=rounding_property,
+            monthly_rent=Decimal("1200.00"),
+        )
+        self.create_payment(lease=rounding_lease, amount=Decimal("101.00"), payment_date=date(2026, 3, 9))
+        self.create_management_fee_rule(
+            property_obj=rounding_property,
+            fee_type=ManagementFeeRule.TYPE_PERCENT_COLLECTED,
+            rate=Decimal("33.33"),
+        )
+        rounding_response = self.client.post(
+            "/api/accounting/management-fees/generate/",
+            {"month": "2026-03", "dry_run": False, "property_id": rounding_property.id},
+            format="json",
+        )
+        self.assertEqual(rounding_response.status_code, status.HTTP_200_OK, rounding_response.content)
+        self.assertEqual(_to_decimal(rounding_response.data["total_fees"]), Decimal("33.66"))
+
+    def test_generate_dry_run_does_not_persist_entries(self):
+        self.create_management_fee_rule(fee_type=ManagementFeeRule.TYPE_FLAT, rate=Decimal("60.00"))
+
+        response = self.client.post(
+            "/api/accounting/management-fees/generate/",
+            {"month": "2026-02", "dry_run": True},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+        self.assertEqual(response.data["dry_run"], True)
+        self.assertEqual(response.data["applied"], 1)
+        self.assertEqual(
+            JournalEntry.objects.filter(
+                organization=self.organization,
+                source_type="management_fee",
+                source_id__isnull=False,
+                entry_date=date(2026, 2, 1),
+            ).count(),
+            0,
+        )
+
+    def test_generate_is_idempotent_for_same_month_and_rule(self):
+        self.create_management_fee_rule(fee_type=ManagementFeeRule.TYPE_FLAT, rate=Decimal("40.00"))
+
+        first = self.client.post(
+            "/api/accounting/management-fees/generate/",
+            {"month": "2026-02", "dry_run": False},
+            format="json",
+        )
+        self.assertEqual(first.status_code, status.HTTP_200_OK, first.content)
+        self.assertEqual(first.data["applied"], 1)
+
+        second = self.client.post(
+            "/api/accounting/management-fees/generate/",
+            {"month": "2026-02", "dry_run": False},
+            format="json",
+        )
+        self.assertEqual(second.status_code, status.HTTP_200_OK, second.content)
+        self.assertEqual(second.data["applied"], 0)
+        self.assertEqual(second.data["skipped"], 1)
+        self.assertEqual(
+            JournalEntry.objects.filter(
+                organization=self.organization,
+                source_type="management_fee",
+                source_id__isnull=False,
+                entry_date=date(2026, 2, 1),
+            ).count(),
+            1,
+        )
+
+    def test_management_fee_history_filters_by_month_and_property(self):
+        first_property = self.create_property("History Property A")
+        second_property = self.create_property("History Property B")
+
+        first_rule = self.create_management_fee_rule(
+            property_obj=first_property,
+            fee_type=ManagementFeeRule.TYPE_FLAT,
+            rate=Decimal("10.00"),
+        )
+        second_rule = self.create_management_fee_rule(
+            property_obj=second_property,
+            fee_type=ManagementFeeRule.TYPE_FLAT,
+            rate=Decimal("20.00"),
+        )
+
+        first_generate = self.client.post(
+            "/api/accounting/management-fees/generate/",
+            {"month": "2026-02", "property_id": first_property.id, "dry_run": False},
+            format="json",
+        )
+        self.assertEqual(first_generate.status_code, status.HTTP_200_OK, first_generate.content)
+
+        second_generate = self.client.post(
+            "/api/accounting/management-fees/generate/",
+            {"month": "2026-02", "property_id": second_property.id, "dry_run": False},
+            format="json",
+        )
+        self.assertEqual(second_generate.status_code, status.HTTP_200_OK, second_generate.content)
+
+        history = self.client.get(
+            "/api/accounting/management-fees/history/",
+            {"month": "2026-02", "property_id": first_property.id},
+            format="json",
+        )
+        self.assertEqual(history.status_code, status.HTTP_200_OK, history.content)
+        self.assertEqual(history.data["total_entries"], 1)
+        self.assertEqual(history.data["entries"][0]["rule_id"], first_rule.id)
+        self.assertTrue(JournalEntry.objects.filter(id=history.data["entries"][0]["journal_entry_id"]).exists())
+
+        all_history = self.client.get(
+            "/api/accounting/management-fees/history/",
+            {"month": "2026-02"},
+            format="json",
+        )
+        self.assertEqual(all_history.status_code, status.HTTP_200_OK, all_history.content)
+        self.assertEqual(all_history.data["total_entries"], 2)
+
+        rule_history = self.client.get(
+            "/api/accounting/management-fees/history/",
+            {"rule_id": second_rule.id},
+            format="json",
+        )
+        self.assertEqual(rule_history.status_code, status.HTTP_200_OK, rule_history.content)
+        self.assertEqual(len(rule_history.data["entries"]), 1)
+        self.assertEqual(rule_history.data["entries"][0]["rule_id"], second_rule.id)
+
+
 class TestSecurityDepositAccounting(AccountingTestBase):
     def create_security_deposit_lease(
         self,
@@ -2442,4 +2729,217 @@ class TestAccountingPlaceholderReconciliation(AccountingTestBase):
         if detail["matches"]:
             self.assertIn("imported_transaction_detail", detail["matches"][0])
             self.assertIn("journal_entry_line_detail", detail["matches"][0])
+
+
+class TestBudgetManagementEnhancements(AccountingTestBase):
+    def create_budget(
+        self,
+        *,
+        name="Budget for 2026",
+        fiscal_year=2026,
+        lines=None,
+        is_active=True,
+    ):
+        payload = {
+            "name": name,
+            "fiscal_year": fiscal_year,
+            "is_active": is_active,
+            "lines": lines or [],
+        }
+        response = self.client.post(
+            "/api/accounting/budgets/",
+            payload,
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
+        return response
+
+    def test_budget_status_lifecycle_and_locked_update_delete_guardrails(self):
+        response = self.create_budget(
+            name="Lifecycle Budget",
+            lines=[
+                {
+                    "account": self.get_account("4100").id,
+                    "jan": "100.00",
+                    "notes": "Base",
+                }
+            ],
+        )
+        budget_id = response.data["id"]
+        self.assertEqual(response.data["status"], Budget.STATUS_DRAFT)
+
+        approve_response = self.client.post(
+            f"/api/accounting/budgets/{budget_id}/approve/",
+            {},
+            format="json",
+        )
+        self.assertEqual(approve_response.status_code, status.HTTP_200_OK, approve_response.content)
+        self.assertEqual(approve_response.data["status"], Budget.STATUS_APPROVED)
+
+        lock_response = self.client.post(
+            f"/api/accounting/budgets/{budget_id}/lock/",
+            {},
+            format="json",
+        )
+        self.assertEqual(lock_response.status_code, status.HTTP_200_OK, lock_response.content)
+        self.assertEqual(lock_response.data["status"], Budget.STATUS_LOCKED)
+
+        locked_update = self.client.patch(
+            f"/api/accounting/budgets/{budget_id}/",
+            {"name": "Attempted Update"},
+            format="json",
+        )
+        self.assertEqual(locked_update.status_code, status.HTTP_400_BAD_REQUEST, locked_update.content)
+
+        locked_delete = self.client.delete(f"/api/accounting/budgets/{budget_id}/")
+        self.assertEqual(locked_delete.status_code, status.HTTP_400_BAD_REQUEST, locked_delete.content)
+
+    def test_budget_clone_next_year_and_include_zero_lines_behavior(self):
+        include_zero_payload = [
+            {
+                "account": self.get_account("4100").id,
+                "jan": "120.00",
+                "feb": "0.00",
+                "notes": "Keep",
+            },
+            {
+                "account": self.get_account("4200").id,
+                "jan": "0.00",
+                "feb": "0.00",
+                "notes": "Skip when filtered",
+            },
+        ]
+        filter_payload = [
+            {
+                "account": self.get_account("4100").id,
+                "jan": "130.00",
+                "feb": "0.00",
+                "notes": "Keep",
+            },
+            {
+                "account": self.get_account("4200").id,
+                "jan": "0.00",
+                "feb": "0.00",
+                "notes": "Skip when filtered",
+            },
+        ]
+
+        source_with_zero = self.create_budget(
+            name="Clone With Zero Test",
+            lines=include_zero_payload,
+        )
+        cloned = self.client.post(
+            f"/api/accounting/budgets/{source_with_zero.data['id']}/clone/",
+            {},
+            format="json",
+        )
+        self.assertEqual(cloned.status_code, status.HTTP_201_CREATED, cloned.content)
+        self.assertEqual(cloned.data["status"], Budget.STATUS_DRAFT)
+        self.assertEqual(cloned.data["fiscal_year"], source_with_zero.data["fiscal_year"] + 1)
+        self.assertEqual(len(cloned.data["lines"]), 2)
+
+        source_without_zero = self.create_budget(
+            name="Clone Filtered Test",
+            lines=filter_payload,
+        )
+        filtered_clone = self.client.post(
+            f"/api/accounting/budgets/{source_without_zero.data['id']}/clone/",
+            {"include_zero_lines": False},
+            format="json",
+        )
+        self.assertEqual(filtered_clone.status_code, status.HTTP_201_CREATED, filtered_clone.content)
+        self.assertEqual(filtered_clone.data["status"], Budget.STATUS_DRAFT)
+        self.assertEqual(
+            filtered_clone.data["fiscal_year"],
+            source_without_zero.data["fiscal_year"] + 1,
+        )
+        self.assertEqual(len(filtered_clone.data["lines"]), 1)
+        self.assertEqual(filtered_clone.data["lines"][0]["account"], self.get_account("4100").id)
+
+    def test_budget_line_validation_rejects_negative_and_cross_organization_account(self):
+        negative = self.client.post(
+            "/api/accounting/budgets/",
+            {
+                "name": "Negative Amount Budget",
+                "fiscal_year": 2026,
+                "lines": [
+                    {
+                        "account": self.get_account("4100").id,
+                        "jan": "-10.00",
+                    }
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(negative.status_code, status.HTTP_400_BAD_REQUEST, negative.content)
+
+        foreign_org_user = User.objects.create_user(
+            username="budget_foreign_user",
+            email="budget.foreign@acme.test",
+            password="ForeignPass123!",
+        )
+        foreign_org = Organization.objects.create(
+            name="Foreign Org",
+            owner=foreign_org_user,
+            plan=Organization.PLAN_ENTERPRISE,
+        )
+        seed_chart_of_accounts(foreign_org)
+        foreign_account = AccountingCategory.objects.get(organization=foreign_org, account_code="1020")
+
+        cross_org = self.client.post(
+            "/api/accounting/budgets/",
+            {
+                "name": "Cross Org Budget",
+                "fiscal_year": 2026,
+                "lines": [
+                    {
+                        "account": foreign_account.id,
+                        "jan": "10.00",
+                    }
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(cross_org.status_code, status.HTTP_400_BAD_REQUEST, cross_org.content)
+
+    def test_budget_vs_actual_includes_monthly_buckets(self):
+        budget_response = self.create_budget(
+            name="Variance Budget",
+            lines=[
+                {
+                    "account": self.get_account("4100").id,
+                    "jan": "100.00",
+                    "feb": "200.00",
+                }
+            ],
+        )
+
+        self.create_reconciliation_journal_entry(
+            entry_date=date(2026, 1, 15),
+            amount=Decimal("40.00"),
+            debit_account_code="1020",
+            credit_account_code="4100",
+            memo="Jan Actual",
+        )
+        self.create_reconciliation_journal_entry(
+            entry_date=date(2026, 2, 20),
+            amount=Decimal("60.00"),
+            debit_account_code="1020",
+            credit_account_code="4100",
+            memo="Feb Actual",
+        )
+
+        report = self.client.get(
+            f"/api/accounting/reports/budget-vs-actual/?budget_id={budget_response.data['id']}&date_from=2026-01-01&date_to=2026-02-28"
+        )
+        self.assertEqual(report.status_code, status.HTTP_200_OK, report.content)
+        row = next((r for r in report.data["rows"] if r["account_code"] == "4100"), None)
+        self.assertIsNotNone(row)
+        self.assertIn("monthly", row)
+        self.assertEqual(row["monthly"]["jan"]["budget"], 100.0)
+        self.assertEqual(row["monthly"]["jan"]["actual"], 40.0)
+        self.assertEqual(row["monthly"]["feb"]["budget"], 200.0)
+        self.assertEqual(row["monthly"]["feb"]["actual"], 60.0)
+        self.assertEqual(row["monthly"]["mar"]["budget"], 0.0)
+        self.assertEqual(row["monthly"]["mar"]["actual"], 0.0)
 

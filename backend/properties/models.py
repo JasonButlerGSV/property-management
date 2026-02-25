@@ -1368,6 +1368,18 @@ class Vendor(models.Model):
         ("pest_control", "Pest Control"),
         ("other", "Other"),
     ]
+    PAYMENT_TERMS_DUE_ON_RECEIPT = "due_on_receipt"
+    PAYMENT_TERMS_NET_15 = "net_15"
+    PAYMENT_TERMS_NET_30 = "net_30"
+    PAYMENT_TERMS_NET_45 = "net_45"
+    PAYMENT_TERMS_NET_60 = "net_60"
+    PAYMENT_TERMS_CHOICES = [
+        (PAYMENT_TERMS_DUE_ON_RECEIPT, "Due On Receipt"),
+        (PAYMENT_TERMS_NET_15, "Net 15"),
+        (PAYMENT_TERMS_NET_30, "Net 30"),
+        (PAYMENT_TERMS_NET_45, "Net 45"),
+        (PAYMENT_TERMS_NET_60, "Net 60"),
+    ]
 
     organization = models.ForeignKey(
         "Organization", on_delete=models.CASCADE, related_name="vendors", null=True, blank=True
@@ -1391,8 +1403,17 @@ class Vendor(models.Model):
     category = models.CharField(max_length=50, choices=VENDOR_CATEGORY_CHOICES, default="other")
     specialty = models.CharField(max_length=100, choices=SPECIALTY_CHOICES, blank=True, default="")
     hourly_rate = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
+    payment_terms = models.CharField(
+        max_length=20, choices=PAYMENT_TERMS_CHOICES, blank=True, default=""
+    )
+    default_expense_account = models.ForeignKey(
+        "AccountingCategory", on_delete=models.SET_NULL, null=True, blank=True, related_name="vendor_defaults"
+    )
     tax_id = models.CharField(max_length=20, blank=True, default="", help_text="EIN or SSN for 1099")
     is_1099_eligible = models.BooleanField(default=False)
+    insurance_expiry = models.DateField(null=True, blank=True)
+    insurance_provider = models.CharField(max_length=200, blank=True, default="")
+    insurance_policy_number = models.CharField(max_length=100, blank=True, default="")
     notes = models.TextField(blank=True, default="")
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -2450,6 +2471,16 @@ class AccountingPeriod(models.Model):
 
 
 class Budget(models.Model):
+    STATUS_DRAFT = "draft"
+    STATUS_APPROVED = "approved"
+    STATUS_LOCKED = "locked"
+
+    STATUS_CHOICES = [
+        (STATUS_DRAFT, "Draft"),
+        (STATUS_APPROVED, "Approved"),
+        (STATUS_LOCKED, "Locked"),
+    ]
+
     organization = models.ForeignKey(
         Organization,
         on_delete=models.CASCADE,
@@ -2465,6 +2496,11 @@ class Budget(models.Model):
         related_name="budgets",
     )
     is_active = models.BooleanField(default=True)
+    status = models.CharField(
+        max_length=12,
+        choices=STATUS_CHOICES,
+        default=STATUS_DRAFT,
+    )
     created_by = models.ForeignKey(
         User,
         on_delete=models.SET_NULL,
@@ -2667,6 +2703,56 @@ class LateFeeRule(models.Model):
 
     def __str__(self):
         return f"LateFeeRule {self.name} ({self.fee_type})"
+
+
+class ManagementFeeRule(models.Model):
+    TYPE_PERCENT_COLLECTED = "percent_collected"
+    TYPE_PERCENT_GROSS = "percent_gross"
+    TYPE_FLAT = "flat"
+    TYPE_CHOICES = [
+        (TYPE_PERCENT_COLLECTED, "Percent of Collected"),
+        (TYPE_PERCENT_GROSS, "Percent of Gross"),
+        (TYPE_FLAT, "Flat Amount"),
+    ]
+
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.CASCADE,
+        related_name="management_fee_rules",
+    )
+    property = models.ForeignKey(
+        Property,
+        on_delete=models.CASCADE,
+        related_name="management_fee_rules",
+    )
+    fee_type = models.CharField(max_length=20, choices=TYPE_CHOICES)
+    rate = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(Decimal("0.00"))])
+    minimum_fee = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(Decimal("0.00"))],
+    )
+    is_active = models.BooleanField(default=True)
+    effective_start_date = models.DateField(null=True, blank=True)
+    effective_end_date = models.DateField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization", "property"],
+                condition=Q(is_active=True),
+                name="uniq_active_management_fee_rule_per_property",
+            ),
+        ]
+
+    def __str__(self):
+        property_name = self.property.name if self.property_id else "Global"
+        return f"ManagementFeeRule #{self.id} ({self.fee_type}) for {property_name}"
 
 
 class OwnerStatement(models.Model):

@@ -16,7 +16,7 @@ from .security_deposit_views import SecurityDepositLedgerViewSet
 from .views import (
   AccountingDashboardView,
   AccountingCashflowView,
-    BudgetVsActualView,
+  BudgetVsActualView,
     AccountingARAgingView,
     AccountingCategoryViewSet,
     BudgetViewSet,
@@ -32,9 +32,11 @@ from .views import (
     DocumentViewSet,
     DocumentTemplateViewSet,
     ExpenseViewSet,
-    GenerateFromTemplateView,
-    GenerateChargesView,
-    BulkEmailTenantsView,
+  GenerateFromTemplateView,
+  GenerateChargesView,
+   ManagementFeeGenerateView,
+   ManagementFeeHistoryView,
+  BulkEmailTenantsView,
     BulkLateFeeView,
     BulkMaintenanceUpdateView,
     BulkLeaseActionView,
@@ -48,9 +50,10 @@ from .views import (
     ReportingBalanceSheetView,
     ReportingGeneralLedgerView,
     ReportingTrialBalanceView,
-    LeaseViewSet,
-    LateFeeRuleViewSet,
-    MaintenanceRequestViewSet,
+  LeaseViewSet,
+  LateFeeRuleViewSet,
+  ManagementFeeRuleViewSet,
+  MaintenanceRequestViewSet,
     OrganizationDetailView,
   OrganizationInviteView,
   OrganizationInvitationsView,
@@ -166,6 +169,7 @@ from .syndication_views import (
     SyndicationPauseView,
     SyndicationSyncView,
 )
+from . import report_pdf_views
 
 router = DefaultRouter()
 router.register("properties", PropertyViewSet, basename="property")
@@ -205,6 +209,11 @@ router.register("documents", DocumentViewSet, basename="document")
 router.register("expenses", ExpenseViewSet, basename="expense")
 router.register("rent-ledger", RentLedgerEntryViewSet, basename="rent-ledger")
 router.register("accounting/late-fee-rules", LateFeeRuleViewSet, basename="late-fee-rule")
+router.register(
+    "accounting/management-fee-rules",
+    ManagementFeeRuleViewSet,
+    basename="management-fee-rule",
+)
 router.register(
     "accounting/security-deposits",
     SecurityDepositLedgerViewSet,
@@ -502,6 +511,16 @@ urlpatterns = [
         name="accounting-bulk-late-fees",
     ),
     path(
+        "accounting/management-fees/generate/",
+        ManagementFeeGenerateView.as_view(),
+        name="accounting-management-fees-generate",
+    ),
+    path(
+        "accounting/management-fees/history/",
+        ManagementFeeHistoryView.as_view(),
+        name="accounting-management-fees-history",
+    ),
+    path(
         "accounting/dashboard/",
         AccountingDashboardView.as_view(),
         name="accounting-dashboard",
@@ -510,6 +529,12 @@ urlpatterns = [
         "accounting/pnl/",
         AccountingPnLView.as_view(),
         name="accounting-pnl",
+    ),
+    # PDF export routes
+    path(
+        "accounting/reports/pnl/pdf/",
+        report_pdf_views.PnLPDFView.as_view(),
+        name="accounting-pnl-pdf",
     ),
     path(
         "accounting/reports/pnl-comparative/",
@@ -552,14 +577,29 @@ urlpatterns = [
         name="accounting-trial-balance",
     ),
     path(
+        "accounting/reports/trial-balance/pdf/",
+        report_pdf_views.TrialBalancePDFView.as_view(),
+        name="accounting-trial-balance-pdf",
+    ),
+    path(
         "accounting/reports/balance-sheet/",
         ReportingBalanceSheetView.as_view(),
         name="accounting-balance-sheet",
     ),
     path(
+        "accounting/reports/balance-sheet/pdf/",
+        report_pdf_views.BalanceSheetPDFView.as_view(),
+        name="accounting-balance-sheet-pdf",
+    ),
+    path(
         "accounting/reports/general-ledger/",
         ReportingGeneralLedgerView.as_view(),
         name="accounting-general-ledger",
+    ),
+    path(
+        "accounting/reports/general-ledger/pdf/",
+        report_pdf_views.GeneralLedgerPDFView.as_view(),
+        name="accounting-general-ledger-pdf",
     ),
     path(
         "accounting/cashflow/",
@@ -572,9 +612,19 @@ urlpatterns = [
         name="accounting-rent-roll",
     ),
     path(
+        "accounting/rent-roll/pdf/",
+        report_pdf_views.RentRollPDFView.as_view(),
+        name="accounting-rent-roll-pdf",
+    ),
+    path(
         "accounting/tax-report/",
         AccountingTaxReportView.as_view(),
         name="accounting-tax-report",
+    ),
+    path(
+        "accounting/tax-report/pdf/",
+        report_pdf_views.TaxSummaryPDFView.as_view(),
+        name="accounting-tax-report-pdf",
     ),
     path(
         "accounting/reports/budget-vs-actual/",
@@ -585,6 +635,11 @@ urlpatterns = [
         "owner/dashboard/",
         OwnerDashboardView.as_view(),
         name="owner-dashboard",
+    ),
+    path(
+        "owner/statements/pdf/",
+        report_pdf_views.OwnerStatementPDFView.as_view(),
+        name="owner-statements-pdf",
     ),
     path(
         "owner/properties/",

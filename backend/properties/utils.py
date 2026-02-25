@@ -1750,6 +1750,12 @@ def seed_chart_of_accounts(organization):
                     "tax_category": "other_income",
                 },
                 {
+                    "account_code": "4210",
+                    "name": "Management Fee Income",
+                    "account_type": AccountingCategory.ACCOUNT_TYPE_REVENUE,
+                    "tax_category": "other_income",
+                },
+                {
                     "account_code": "4300",
                     "name": "Application Fee Income",
                     "account_type": AccountingCategory.ACCOUNT_TYPE_REVENUE,

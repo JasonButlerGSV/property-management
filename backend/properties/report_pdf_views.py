@@ -14,7 +14,9 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import inch
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from .permissions import IsLandlord
+from rest_framework.permissions import IsAuthenticated
+
+from .permissions import CanAccessAccounting, IsLandlordOrOwner
 from .views import (
     _build_balance_sheet_report_data,
     _build_general_ledger_report_data,
@@ -25,6 +27,7 @@ from .views import (
     _build_trial_balance_report_data,
     _coerce_int,
     _parse_date_value,
+    EnterpriseAccountingRequiredMixin,
     resolve_request_organization,
 )
 
@@ -235,8 +238,8 @@ def build_report_pdf(
     return response
 
 
-class PnLPDFView(APIView):
-    permission_classes = [IsLandlord]
+class PnLPDFView(EnterpriseAccountingRequiredMixin, APIView):
+    permission_classes = [CanAccessAccounting]
 
     def get(self, request):
         organization = resolve_request_organization(request)
@@ -286,8 +289,8 @@ class PnLPDFView(APIView):
         return response
 
 
-class BalanceSheetPDFView(APIView):
-    permission_classes = [IsLandlord]
+class BalanceSheetPDFView(EnterpriseAccountingRequiredMixin, APIView):
+    permission_classes = [CanAccessAccounting]
 
     def get(self, request):
         organization = resolve_request_organization(request)
@@ -332,8 +335,8 @@ class BalanceSheetPDFView(APIView):
         return response
 
 
-class TrialBalancePDFView(APIView):
-    permission_classes = [IsLandlord]
+class TrialBalancePDFView(EnterpriseAccountingRequiredMixin, APIView):
+    permission_classes = [CanAccessAccounting]
 
     def get(self, request):
         organization = resolve_request_organization(request)
@@ -387,8 +390,8 @@ class TrialBalancePDFView(APIView):
         return response
 
 
-class GeneralLedgerPDFView(APIView):
-    permission_classes = [IsLandlord]
+class GeneralLedgerPDFView(EnterpriseAccountingRequiredMixin, APIView):
+    permission_classes = [CanAccessAccounting]
 
     def get(self, request):
         organization = resolve_request_organization(request)
@@ -450,8 +453,8 @@ class GeneralLedgerPDFView(APIView):
         return response
 
 
-class RentRollPDFView(APIView):
-    permission_classes = [IsLandlord]
+class RentRollPDFView(EnterpriseAccountingRequiredMixin, APIView):
+    permission_classes = [CanAccessAccounting]
 
     def get(self, request):
         organization = resolve_request_organization(request)
@@ -496,8 +499,8 @@ class RentRollPDFView(APIView):
         return response
 
 
-class TaxSummaryPDFView(APIView):
-    permission_classes = [IsLandlord]
+class TaxSummaryPDFView(EnterpriseAccountingRequiredMixin, APIView):
+    permission_classes = [CanAccessAccounting]
 
     def get(self, request):
         organization = resolve_request_organization(request)
@@ -535,7 +538,7 @@ class TaxSummaryPDFView(APIView):
 
 
 class OwnerStatementPDFView(APIView):
-    permission_classes = [IsLandlord]
+    permission_classes = [IsAuthenticated, IsLandlordOrOwner]
 
     def get(self, request):
         organization = resolve_request_organization(request)

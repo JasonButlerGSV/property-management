@@ -790,7 +790,7 @@ function Accounting() {
     cashflow: { date_from: bounds.start, date_to: bounds.end, property_id: "" },
     trial: { as_of: bounds.today, property_id: "" },
     gl: { date_from: bounds.start, date_to: bounds.end, property_id: "", account_id: "" },
-    rent: { property_id: "" },
+    rent: { property_id: "", month: monthInputValue(new Date()) },
     tax: { year: String(new Date().getFullYear()), property_id: "" },
     owner: { date_from: bounds.start, date_to: bounds.end, property_id: "" },
     pnlComparative: {
@@ -3377,9 +3377,14 @@ const nonHeaderCategoryAccounts = useMemo(
   const balanceEquityRows = parseList(reportData.balance?.equity);
   const cashflowRows = parseList(reportData.cashflow);
   const trialRows = parseList(reportData.trial);
-  const glRows = parseList(reportData.gl?.accounts);
+  const glRows = parseList(reportData.gl?.rows || reportData.gl?.accounts);
   const rentRows = parseList(reportData.rent?.rows || reportData.rent?.data);
-  const taxRows = parseList(reportData.tax?.by_tax_category || reportData.tax);
+  const taxRows = parseList(
+    reportData.tax?.expenses_by_category ||
+      reportData.tax?.by_tax_category ||
+      reportData.tax?.rows ||
+      reportData.tax
+  );
   const ownerRows = parseList(reportData.owner);
   const reportHasData = {
     pnl: !!reportData.pnl && (pnlRevenueRows.length > 0 || pnlExpenseRows.length > 0),
@@ -5949,6 +5954,19 @@ const nonHeaderCategoryAccounts = useMemo(
                 <Typography sx={{ fontWeight: 700, mb: 1 }}>Rent Roll</Typography>
                 <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
                   {reportPropertySelect("rent")}
+                  <TextField
+                    size="small"
+                    label="Month"
+                    type="month"
+                    value={reportFilters.rent?.month || ""}
+                    onChange={(e) =>
+                      setReportFilters((prev) => ({
+                        ...prev,
+                        rent: { ...prev.rent, month: e.target.value },
+                      }))
+                    }
+                    InputLabelProps={{ shrink: true }}
+                  />
                   <Button onClick={() => loadReports("rent")} size="small" variant="contained" sx={{ bgcolor: accent }}>
                     Refresh
                   </Button>
