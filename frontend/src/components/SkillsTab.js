@@ -8,10 +8,21 @@ import {
   DialogContent,
   DialogTitle,
   FormControl,
+  InputAdornment,
   IconButton,
   InputLabel,
   MenuItem,
   Select,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  TableSortLabel,
+  TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Tooltip,
   Typography,
 } from "@mui/material";
@@ -19,6 +30,7 @@ import CloseIcon from "@mui/icons-material/Close";
 import FiberManualRecordIcon from "@mui/icons-material/FiberManualRecord";
 import AddRoundedIcon from "@mui/icons-material/AddRounded";
 import SmartToyIcon from "@mui/icons-material/SmartToy";
+import SearchIcon from "@mui/icons-material/Search";
 import AccountBalanceIcon from "@mui/icons-material/AccountBalance";
 import BuildIcon from "@mui/icons-material/Build";
 import CampaignIcon from "@mui/icons-material/Campaign";
@@ -50,6 +62,8 @@ import EventRepeatIcon from "@mui/icons-material/EventRepeat";
 import EngineeringIcon from "@mui/icons-material/Engineering";
 import PriceCheckIcon from "@mui/icons-material/PriceCheck";
 import ChecklistIcon from "@mui/icons-material/Checklist";
+import ViewListIcon from "@mui/icons-material/ViewList";
+import ViewModuleIcon from "@mui/icons-material/ViewModule";
 import WarningIcon from "@mui/icons-material/Warning";
 import MarkEmailReadIcon from "@mui/icons-material/MarkEmailRead";
 import AccountTreeIcon from "@mui/icons-material/AccountTree";
@@ -99,6 +113,13 @@ const TYPE_CONFIG = {
     color: "#f59e0b",
     bg: "rgba(245,158,11,0.08)",
     description: "Vertical-specific workflow",
+  },
+  custom: {
+    label: "Custom",
+    shortLabel: "CST",
+    color: "#06b6d4",
+    bg: "rgba(6,182,212,0.08)",
+    description: "Workspace-defined skill",
   },
 };
 
@@ -160,6 +181,110 @@ const CHANNEL_FILTER_OPTIONS = [
     label: channel.label,
   })),
 ];
+
+const VIEW_MODE_OPTIONS = [
+  { value: "cards", label: "Cards", icon: ViewModuleIcon },
+  { value: "table", label: "List", icon: ViewListIcon },
+];
+
+const SEARCH_SORTABLE_FIELDS = new Set(["name", "tier", "status", "used_by", "channels"]);
+
+const normalizeSearchText = (value) => `${value === null || value === undefined ? "" : value}`.trim().toLowerCase();
+
+const getStandardSkillSearchText = (skill) => {
+  const fields = [
+    normalizeSearchText(skill?.name),
+    normalizeSearchText(skill?.description),
+    normalizeSearchText(skill?.id),
+    normalizeSearchText(skill?.slug),
+    normalizeSearchText(skill?.code),
+    normalizeSearchText(skill?.category),
+    normalizeSearchText(skill?.layer),
+    normalizeSearchText(skill?.type),
+    normalizeSearchText(skill?.status),
+    normalizeSearchText(getDisplaySkillTier(skill)),
+    normalizeSearchText(skill?.vertical),
+  ];
+
+  if (Array.isArray(skill?.channels)) {
+    fields.push(...skill.channels.map((channel) => normalizeSearchText(channel)));
+  }
+
+  if (normalizeSearchText(skill?.canonical_key)) {
+    fields.push(normalizeSearchText(skill.canonical_key));
+  }
+
+  return fields.filter(Boolean).join(" ");
+};
+
+const getCustomSkillSearchText = (skill) => {
+  const fields = [
+    normalizeSearchText(skill?.name),
+    normalizeSearchText(skill?.description),
+    normalizeSearchText(skill?.id),
+    normalizeSearchText(skill?.slug),
+    normalizeSearchText(skill?.version),
+    normalizeSearchText(skill?.trigger_type),
+    normalizeSearchText(skill?.status),
+    skill?.is_active ? "active" : "inactive",
+  ];
+
+  if (Array.isArray(skill?.channels)) {
+    fields.push(...skill.channels.map((channel) => normalizeSearchText(channel)));
+  }
+
+  return fields.filter(Boolean).join(" ");
+};
+
+const getChannelsForDisplay = (channels) => {
+  if (!Array.isArray(channels)) {
+    return [];
+  }
+
+  return channels
+    .map((channel) => `${channel || ""}`.trim().toLowerCase())
+    .filter(Boolean);
+};
+
+const getUsedByCount = (skill = {}) => {
+  const count = Number(skill.used_by_count);
+  return Number.isFinite(count) ? count : 0;
+};
+
+const getStatusForSkill = (skill, isCustom = false) => {
+  if (isCustom) {
+    return skill?.is_active ? "Active" : "Inactive";
+  }
+  return isSkillAvailable(skill) ? "Active" : "Coming Soon";
+};
+
+const getSortValue = (row, field) => {
+  if (!SEARCH_SORTABLE_FIELDS.has(field)) {
+    return "";
+  }
+
+  if (field === "used_by") {
+    return Number(row.usedByCount) || 0;
+  }
+
+  if (field === "name") {
+    return `${row.name || ""}`.toLowerCase();
+  }
+
+  if (field === "tier") {
+    return `${row.tierLabel || ""}`.toLowerCase();
+  }
+
+  if (field === "status") {
+    return `${row.statusLabel || ""}`.toLowerCase();
+  }
+
+  if (field === "channels") {
+    return `${row.channelsLabel || ""}`.toLowerCase();
+  }
+
+  return "";
+};
 
 const toTitleCase = (value) => {
   if (!value) return value;
@@ -422,6 +547,10 @@ export default function SkillsTab({
 }) {
   const [tierFilter, setTierFilter] = useState("all");
   const [channelFilter, setChannelFilter] = useState("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [viewMode, setViewMode] = useState("cards");
+  const [sortBy, setSortBy] = useState("name");
+  const [sortDirection, setSortDirection] = useState("asc");
   const [selectedSkill, setSelectedSkill] = useState(null);
   const [detailOpen, setDetailOpen] = useState(false);
 
@@ -443,12 +572,7 @@ export default function SkillsTab({
     [skillsData]
   );
 
-  const allSkills = useMemo(
-    () => [...primitives, ...erpSkills, ...industrySkills],
-    [primitives, erpSkills, industrySkills]
-  );
-
-  const filteredSkills = useMemo(() => {
+  const filteredSkillsBase = useMemo(() => {
     const filterByChannel = (skills) => {
       if (channelFilter === "all") return skills;
       return skills.filter(
@@ -479,15 +603,155 @@ export default function SkillsTab({
     };
   }, [tierFilter, channelFilter, primitives, erpSkills, industrySkills]);
 
-  const totalVisible =
-    filteredSkills.primitives.length +
-    filteredSkills.erp.length +
-    filteredSkills.industry.length;
-  const customSkillsCount = customSkills.length;
+  const normalizedSearchQuery = normalizeSearchText(searchQuery);
+
+  const filteredSkills = useMemo(() => {
+    const filterBySearch = (skills) => {
+      if (!normalizedSearchQuery) {
+        return skills;
+      }
+      return skills.filter((skill) => getStandardSkillSearchText(skill).includes(normalizedSearchQuery));
+    };
+
+    return {
+      primitives: filterBySearch(filteredSkillsBase.primitives),
+      erp: filterBySearch(filteredSkillsBase.erp),
+      industry: filterBySearch(filteredSkillsBase.industry),
+    };
+  }, [filteredSkillsBase, normalizedSearchQuery]);
+
   const showCustomSkills = tierFilter === "all" || tierFilter === "custom";
   const showStandardGrid = tierFilter !== "custom";
-  const summaryTotal = allSkills.length + (showCustomSkills ? customSkillsCount : 0);
-  const summaryVisible = tierFilter === "custom" ? customSkillsCount : totalVisible + (showCustomSkills ? customSkillsCount : 0);
+  const filteredCustomSkills = useMemo(() => {
+    if (!showCustomSkills) {
+      return [];
+    }
+    if (!normalizedSearchQuery) {
+      return customSkills;
+    }
+    return customSkills.filter((skill) => getCustomSkillSearchText(skill).includes(normalizedSearchQuery));
+  }, [customSkills, normalizedSearchQuery, showCustomSkills]);
+
+  const totalVisible = filteredSkills.primitives.length + filteredSkills.erp.length + filteredSkills.industry.length;
+  const hasVisibleSkills = totalVisible > 0 || filteredCustomSkills.length > 0;
+  const summaryVisible = totalVisible + filteredCustomSkills.length;
+
+  const tableRows = useMemo(() => {
+    const standardRows = [
+      ...filteredSkills.primitives.map((skill) => {
+        const type = getDisplaySkillTier(skill);
+        const typeConfig = TYPE_CONFIG[type] || TYPE_CONFIG.erp;
+        const channels = getChannelsForDisplay(skill.channels);
+        return {
+          id: skill.id || getCanonicalSkillKey(skill),
+          name: skill.name || "Untitled skill",
+          tierLabel: typeConfig.label || "Library",
+          channels,
+          channelsLabel: channels.length > 0 ? channels.join(", ") : "all channels",
+          statusLabel: getStatusForSkill(skill),
+          usedByCount: getUsedByCount(skill),
+          rawSkill: skill,
+          isCustom: false,
+        };
+      }),
+      ...filteredSkills.erp.map((skill) => {
+        const type = getDisplaySkillTier(skill);
+        const typeConfig = TYPE_CONFIG[type] || TYPE_CONFIG.erp;
+        const channels = getChannelsForDisplay(skill.channels);
+        return {
+          id: skill.id || getCanonicalSkillKey(skill),
+          name: skill.name || "Untitled skill",
+          tierLabel: typeConfig.label || "Library",
+          channels,
+          channelsLabel: channels.length > 0 ? channels.join(", ") : "all channels",
+          statusLabel: getStatusForSkill(skill),
+          usedByCount: getUsedByCount(skill),
+          rawSkill: skill,
+          isCustom: false,
+        };
+      }),
+      ...filteredSkills.industry.map((skill) => {
+        const type = getDisplaySkillTier(skill);
+        const typeConfig = TYPE_CONFIG[type] || TYPE_CONFIG.erp;
+        const channels = getChannelsForDisplay(skill.channels);
+        return {
+          id: skill.id || getCanonicalSkillKey(skill),
+          name: skill.name || "Untitled skill",
+          tierLabel: typeConfig.label || "Library",
+          channels,
+          channelsLabel: channels.length > 0 ? channels.join(", ") : "all channels",
+          statusLabel: getStatusForSkill(skill),
+          usedByCount: getUsedByCount(skill),
+          rawSkill: skill,
+          isCustom: false,
+        };
+      }),
+    ];
+
+    const customRows = showCustomSkills
+      ? filteredCustomSkills.map((skill) => {
+          const channels = getChannelsForDisplay(skill.channels);
+          return {
+            id: skill.id || getCanonicalSkillKey(skill),
+            name: skill.name || "Untitled custom skill",
+            tierLabel: "Custom",
+            channels,
+            channelsLabel: channels.length > 0 ? channels.join(", ") : "all channels",
+            statusLabel: getStatusForSkill(skill, true),
+            usedByCount: getUsedByCount(skill),
+            rawSkill: skill,
+            isCustom: true,
+          };
+        })
+      : [];
+
+    return [...standardRows, ...customRows];
+  }, [filteredSkills, filteredCustomSkills, showCustomSkills]);
+
+  const sortedTableRows = useMemo(() => {
+    if (!tableRows.length) {
+      return [];
+    }
+
+    const direction = sortDirection === "asc" ? 1 : -1;
+    return [...tableRows].sort((a, b) => {
+      const valueA = getSortValue(a, sortBy);
+      const valueB = getSortValue(b, sortBy);
+
+      if (typeof valueA === "number" && typeof valueB === "number") {
+        if (valueA === valueB) {
+          return `${a.name || ""}`.localeCompare(`${b.name || ""}`) * direction;
+        }
+        return (valueA - valueB) * direction;
+      }
+
+      const compare = `${valueA}`.localeCompare(`${valueB}`);
+      if (compare === 0) {
+        return `${a.name || ""}`.localeCompare(`${b.name || ""}`) * direction;
+      }
+      return compare * direction;
+    });
+  }, [tableRows, sortBy, sortDirection]);
+
+  const handleSortRequest = (field) => {
+    if (!SEARCH_SORTABLE_FIELDS.has(field)) {
+      return;
+    }
+    if (sortBy === field) {
+      setSortDirection((value) => (value === "asc" ? "desc" : "asc"));
+      return;
+    }
+    setSortBy(field);
+    setSortDirection("asc");
+  };
+
+  const handleSkillRowClick = (row) => {
+    if (row.isCustom) {
+      onEditSkill?.(row.rawSkill);
+      return;
+    }
+    openSkillDetail(row.rawSkill);
+  };
 
   const openSkillDetail = (skill) => {
     setSelectedSkill(skill);
@@ -661,91 +925,141 @@ export default function SkillsTab({
           mb: 1.5,
         }}
       >
+        <TextField
+          size="small"
+          value={searchQuery}
+          onChange={(event) => setSearchQuery(event.target.value)}
+          placeholder="Search skills..."
+          sx={{ minWidth: 280, flex: 1 }}
+          InputProps={{
+            startAdornment: (
+              <InputAdornment position="start">
+                <SearchIcon sx={{ fontSize: 16, color: "text.secondary" }} />
+              </InputAdornment>
+            ),
+          }}
+        />
+
         <FormControl size="small" sx={{ minWidth: 170 }}>
-            <InputLabel
-              id="skill-tier-filter-label"
-              sx={{
+          <InputLabel
+            id="skill-tier-filter-label"
+            sx={{
+              color: "text.secondary",
+              fontSize: "0.68rem",
+              "&.Mui-focused": {
                 color: "text.secondary",
-                fontSize: "0.68rem",
-                "&.Mui-focused": {
-                  color: "text.secondary",
-                },
-              }}
-            >
-              Skill Tier
-            </InputLabel>
-            <Select
-              value={tierFilter}
-              label="Skill Tier"
-              labelId="skill-tier-filter-label"
-              onChange={(event) => setTierFilter(event.target.value)}
-              sx={{
-                color: "text.primary",
-                fontSize: "0.72rem",
-                "& .MuiOutlinedInput-notchedOutline": { borderColor: "divider" },
-                "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: "text.secondary" },
-                "&.Mui-focused .MuiOutlinedInput-notchedOutline": { borderColor: "text.secondary" },
-                "& .MuiSelect-icon": { color: "text.secondary" },
-              }}
-            >
-              {TIER_FILTER_OPTIONS.map((option) => (
-                <MenuItem key={option.value} value={option.value}>
-                  {option.label}
-                </MenuItem>
+              },
+            }}
+          >
+            Skill Tier
+          </InputLabel>
+          <Select
+            value={tierFilter}
+            label="Skill Tier"
+            labelId="skill-tier-filter-label"
+            onChange={(event) => setTierFilter(event.target.value)}
+            sx={{
+              color: "text.primary",
+              fontSize: "0.72rem",
+              "& .MuiOutlinedInput-notchedOutline": { borderColor: "divider" },
+              "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: "text.secondary" },
+              "&.Mui-focused .MuiOutlinedInput-notchedOutline": { borderColor: "text.secondary" },
+              "& .MuiSelect-icon": { color: "text.secondary" },
+            }}
+          >
+            {TIER_FILTER_OPTIONS.map((option) => (
+              <MenuItem key={option.value} value={option.value}>
+                {option.label}
+              </MenuItem>
             ))}
           </Select>
         </FormControl>
 
         <FormControl size="small" sx={{ minWidth: 190 }}>
-            <InputLabel
-              id="skill-channel-filter-label"
-              sx={{
+          <InputLabel
+            id="skill-channel-filter-label"
+            sx={{
+              color: "text.secondary",
+              fontSize: "0.68rem",
+              "&.Mui-focused": {
                 color: "text.secondary",
-                fontSize: "0.68rem",
-                "&.Mui-focused": {
-                  color: "text.secondary",
-                },
-              }}
-            >
-              Agent Channel
-            </InputLabel>
-            <Select
-              value={channelFilter}
-              label="Agent Channel"
-              labelId="skill-channel-filter-label"
-              onChange={(event) => setChannelFilter(event.target.value)}
-              sx={{
-                color: "text.primary",
-                fontSize: "0.72rem",
-                "& .MuiOutlinedInput-notchedOutline": { borderColor: "divider" },
-                "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: "text.secondary" },
-                "&.Mui-focused .MuiOutlinedInput-notchedOutline": { borderColor: "text.secondary" },
-                "& .MuiSelect-icon": { color: "text.secondary" },
-              }}
-            >
-              {CHANNEL_FILTER_OPTIONS.map((option) => (
-                <MenuItem key={option.value} value={option.value}>
-                  {option.label}
-                </MenuItem>
+              },
+            }}
+          >
+            Agent Channel
+          </InputLabel>
+          <Select
+            value={channelFilter}
+            label="Agent Channel"
+            labelId="skill-channel-filter-label"
+            onChange={(event) => setChannelFilter(event.target.value)}
+            sx={{
+              color: "text.primary",
+              fontSize: "0.72rem",
+              "& .MuiOutlinedInput-notchedOutline": { borderColor: "divider" },
+              "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: "text.secondary" },
+              "&.Mui-focused .MuiOutlinedInput-notchedOutline": { borderColor: "text.secondary" },
+              "& .MuiSelect-icon": { color: "text.secondary" },
+            }}
+          >
+            {CHANNEL_FILTER_OPTIONS.map((option) => (
+              <MenuItem key={option.value} value={option.value}>
+                {option.label}
+              </MenuItem>
             ))}
           </Select>
         </FormControl>
+
+        <ToggleButtonGroup
+          size="small"
+          exclusive
+          value={viewMode}
+          onChange={(event, nextMode) => {
+            if (nextMode) {
+              setViewMode(nextMode);
+            }
+          }}
+          aria-label="skills view mode"
+          sx={{
+            "& .MuiToggleButton-root": {
+              borderColor: "divider",
+              color: "text.secondary",
+              textTransform: "none",
+            },
+          }}
+        >
+          {VIEW_MODE_OPTIONS.map((option) => (
+            <ToggleButton key={option.value} value={option.value} aria-label={option.label} sx={{ px: 1.5 }}>
+              <Box sx={{ display: "flex", alignItems: "center", gap: 0.4 }}>
+                <option.icon sx={{ fontSize: 16 }} />
+                <Typography sx={{ fontSize: "0.7rem" }}>{option.label}</Typography>
+              </Box>
+            </ToggleButton>
+          ))}
+        </ToggleButtonGroup>
       </Box>
 
       <Typography sx={{ fontSize: "0.72rem", color: "text.disabled", mb: 2 }}>
-        {`Showing ${summaryVisible} of ${summaryTotal} skills`}
+        {`Showing ${summaryVisible} skills`}
         {` · ${filteredSkills.primitives.length} reasoning`}
         {` · ${filteredSkills.erp.length} tool use`}
         {` · ${filteredSkills.industry.length} industry workflows`}
-        {showCustomSkills ? ` · ${customSkillsCount} custom` : ""}
+        {showCustomSkills ? ` · ${filteredCustomSkills.length} custom` : ""}
       </Typography>
 
-      {showStandardGrid && (
+      {!hasVisibleSkills && (
+        <Box sx={{ py: 4, textAlign: "center" }}>
+          <Typography sx={{ color: "text.disabled", fontSize: "0.82rem" }}>No skills match your filters.</Typography>
+        </Box>
+      )}
+
+      {hasVisibleSkills && viewMode === "cards" && showStandardGrid && (
         <Box
           sx={{
             display: "grid",
             gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)", md: "repeat(3, 1fr)" },
             gap: 1.5,
+            mb: 2,
           }}
         >
           {filteredSkills.primitives.length > 0 && (
@@ -771,12 +1085,102 @@ export default function SkillsTab({
         </Box>
       )}
 
-      {showStandardGrid && totalVisible === 0 && (
-        <Box sx={{ py: 4, textAlign: "center" }}>
-          <Typography sx={{ color: "text.disabled", fontSize: "0.82rem" }}>
-            No skills available for the selected filters.
-          </Typography>
-        </Box>
+      {hasVisibleSkills && viewMode === "table" && (
+        <TableContainer
+          sx={{
+            border: 1,
+            borderColor: "divider",
+            borderRadius: "10px",
+            overflowX: "auto",
+          }}
+        >
+          <Table size="small">
+            <TableHead>
+              <TableRow>
+                <TableCell>
+                  <TableSortLabel
+                    active={sortBy === "name"}
+                    direction={sortBy === "name" ? sortDirection : "asc"}
+                    onClick={() => handleSortRequest("name")}
+                  >
+                    Name
+                  </TableSortLabel>
+                </TableCell>
+                <TableCell>
+                  <TableSortLabel
+                    active={sortBy === "tier"}
+                    direction={sortBy === "tier" ? sortDirection : "asc"}
+                    onClick={() => handleSortRequest("tier")}
+                  >
+                    Tier
+                  </TableSortLabel>
+                </TableCell>
+                <TableCell>
+                  <TableSortLabel
+                    active={sortBy === "channels"}
+                    direction={sortBy === "channels" ? sortDirection : "asc"}
+                    onClick={() => handleSortRequest("channels")}
+                  >
+                    Channels
+                  </TableSortLabel>
+                </TableCell>
+                <TableCell>
+                  <TableSortLabel
+                    active={sortBy === "status"}
+                    direction={sortBy === "status" ? sortDirection : "asc"}
+                    onClick={() => handleSortRequest("status")}
+                  >
+                    Status
+                  </TableSortLabel>
+                </TableCell>
+                <TableCell align="right">
+                  <TableSortLabel
+                    active={sortBy === "used_by"}
+                    direction={sortBy === "used_by" ? sortDirection : "asc"}
+                    onClick={() => handleSortRequest("used_by")}
+                  >
+                    Used by
+                  </TableSortLabel>
+                </TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {sortedTableRows.map((row) => (
+                <TableRow
+                  key={row.id}
+                  hover
+                  onClick={() => handleSkillRowClick(row)}
+                  sx={{
+                    cursor: "pointer",
+                    "&:last-child td, &:last-child th": { borderBottom: 0 },
+                  }}
+                >
+                  <TableCell>
+                    <Box sx={{ display: "flex", flexDirection: "column", gap: 0.3 }}>
+                      <Typography sx={{ fontSize: "0.78rem", fontWeight: 600 }}>{row.name}</Typography>
+                    </Box>
+                  </TableCell>
+                  <TableCell>
+                    <Typography sx={{ fontSize: "0.75rem" }}>{row.tierLabel}</Typography>
+                  </TableCell>
+                  <TableCell>
+                    <Typography sx={{ fontSize: "0.72rem", color: "text.primary", textTransform: "capitalize" }}>
+                      {row.channels.length > 0 ? row.channels.join(", ") : "all channels"}
+                    </Typography>
+                  </TableCell>
+                  <TableCell>
+                    <Typography sx={{ fontSize: "0.75rem" }}>{row.statusLabel}</Typography>
+                  </TableCell>
+                  <TableCell align="right">
+                    <Typography sx={{ fontSize: "0.75rem" }}>
+                      {row.usedByCount > 0 ? row.usedByCount : "Unassigned"}
+                    </Typography>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
       )}
 
       {selectedSkill && (
@@ -970,14 +1374,14 @@ export default function SkillsTab({
         )}
 
       {/* Custom Skills Section */}
-      {showCustomSkills && (
+      {showCustomSkills && viewMode === "cards" && (
         <Box sx={{ mt: 4 }}>
         <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 1.5 }}>
           <Typography sx={{ fontSize: "0.875rem", fontWeight: 700, color: "text.primary" }}>
             Custom Skills
           </Typography>
           <Chip
-            label={customSkills.length}
+            label={filteredCustomSkills.length}
             size="small"
             sx={{
               height: 18,
@@ -992,7 +1396,7 @@ export default function SkillsTab({
           Skills you've created for your workspace
         </Typography>
         <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(3, 1fr)" }, gap: 1.5 }}>
-          {customSkills.map((skill) => (
+          {filteredCustomSkills.map((skill) => (
             <Box
               key={skill.id}
               onClick={() => onEditSkill?.(skill)}
@@ -1132,7 +1536,7 @@ export default function SkillsTab({
             </Typography>
           </Box>
         </Box>
-        {customSkills.length === 0 && (
+        {filteredCustomSkills.length === 0 && (
           <Typography sx={{ mt: 1.1, fontSize: "0.72rem", color: "text.disabled" }}>
             Create custom skills for your workspace.
           </Typography>
