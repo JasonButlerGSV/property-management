@@ -20,6 +20,7 @@ from rest_framework.views import APIView
 from .agent_skills import (
     execute_skill,
     execute_task,
+    _resolve_skill_registry_key,
     get_execution_skills_for_organization,
     get_tool_definitions,
 )
@@ -324,14 +325,78 @@ def _serialize_anthropic_blocks(content_blocks):
 
 def _summarize_tool_results(results):
     lines = []
-    for result in results:
-        if result.get("success"):
-            payload = result.get("result") if isinstance(result.get("result"), dict) else {}
-            message = payload.get("message") or f"Executed {result.get('skill')}"
-            lines.append(f"{message}")
-        else:
-            lines.append(f"Could not execute {result.get('skill')}: {result.get('error')}")
-    return "\n".join(lines).strip()
+    for raw_result in results:
+        if not isinstance(raw_result, dict):
+            continue
+
+        skill_name = raw_result.get("skill") or "unknown"
+        success = raw_result.get("success")
+        message = ""
+        if success is False:
+            message = str(raw_result.get("error") or raw_result.get("summary") or "Unknown error")
+            lines.append(f"Could not complete {skill_name}: {message}")
+            continue
+
+        payload = dict(raw_result)
+        nested_result = payload.pop("result", {})
+        if isinstance(nested_result, dict):
+            for nested_key, nested_value in nested_result.items():
+                payload.setdefault(nested_key, nested_value)
+
+        payload.pop("success", None)
+        payload.pop("skill", None)
+        payload.pop("params", None)
+        payload.pop("result", None)
+
+        message = str(payload.get("message") or "").strip()
+        if not message and success is not False:
+            message = f"{skill_name} completed."
+        if message:
+            lines.append(message)
+
+        skip_keys = {
+            "error",
+            "errors",
+            "email_warning",
+            "canonical_key",
+            "aliases",
+            "handler",
+            "handler_key",
+            "handler_name",
+            "risk_tier",
+            "chain_mode",
+            "required_primitives",
+            "layer",
+            "applicable_channels",
+            "examples",
+            "origin",
+            "status",
+        }
+
+        data_points = []
+        for key, value in payload.items():
+            if key in skip_keys:
+                continue
+            if value is None or value == "":
+                continue
+            if isinstance(value, dict):
+                continue
+            if isinstance(value, list):
+                if len(value) > 5:
+                    continue
+                if value:
+                    value = ", ".join(str(item) for item in value)
+                else:
+                    continue
+            elif not isinstance(value, (str, int, float, bool)):
+                continue
+            data_points.append(f"{key.replace('_', ' ').title()}: {value}")
+
+        if data_points:
+            lines.append("  - " + "\n  - ".join(data_points))
+
+    summary = "\n\n".join([line for line in lines if line]).strip()
+    return summary or "I looked into this but wasn't able to find specific information. Could you provide more details about what you'd like to know?"
 
 
 def _safe_usage_int(usage, key):
@@ -885,7 +950,7 @@ class AgentChatView(APIView):
                     tool_input = dict(tool_call.get("input", {}))
                     tool_input["_available_skills"] = available_skills
                     raw_tool_name = str(tool_call.get("name", "") or "")
-                    tool_name = resolve_skill_alias(raw_tool_name)
+                    tool_name = _resolve_skill_registry_key(raw_tool_name)
                     result = execute_skill(
                         tool_name,
                         tool_input,
@@ -1060,7 +1125,7 @@ class AgentChatView(APIView):
                 tool_args = dict(tool_call.get("arguments", {}))
                 tool_args["_available_skills"] = available_skills
                 raw_tool_name = str(tool_call.get("name", "") or "")
-                tool_name = resolve_skill_alias(raw_tool_name)
+                tool_name = _resolve_skill_registry_key(raw_tool_name)
                 result = execute_skill(
                     tool_name,
                     tool_args,

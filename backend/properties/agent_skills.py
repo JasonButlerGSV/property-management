@@ -616,7 +616,20 @@ def _normalize_skill_key(skill_key):
 
 
 def _resolve_skill_registry_key(skill_key):
-    return resolve_skill_alias(_normalize_skill_key(skill_key))
+    normalized = _normalize_skill_key(skill_key)
+    resolved = resolve_skill_alias(normalized)
+    if resolved in SKILL_REGISTRY:
+        return resolved
+
+    if "_" in normalized and "." not in normalized:
+        parts = normalized.split("_")
+        for i in range(1, len(parts)):
+            candidate = "_".join(parts[:i]) + "." + "_".join(parts[i:])
+            candidate_resolved = resolve_skill_alias(candidate)
+            if candidate_resolved in SKILL_REGISTRY:
+                return candidate_resolved
+
+    return resolved
 
 
 def _coerce_skill_list(raw_skills):
@@ -5165,6 +5178,22 @@ SKILL_REGISTRY = _build_manifest_driven_registry(_SKILL_REGISTRY_DEFINITIONS)
 
 def get_tool_definitions():
     def _tool_payload(name, definition):
+        safe_name = name.replace(".", "_")
+        alias_list = []
+        for alias in definition.get("aliases", []) or []:
+            if isinstance(alias, str):
+                normalized_alias = alias.strip().lower()
+                if normalized_alias:
+                    alias_list.append(normalized_alias)
+
+        description = definition.get("description", "")
+        if alias_list:
+            alias_fragment = ", ".join(alias_list[:5])
+            if description:
+                description = f"{description} (Also known as: {alias_fragment})"
+            else:
+                description = f"Also known as: {alias_fragment}"
+
         properties = {}
         required = []
         for param_name, param_spec in definition.get("parameters", {}).items():
@@ -5183,8 +5212,8 @@ def get_tool_definitions():
             if param_spec.get("required"):
                 required.append(param_name)
         return {
-            "name": name,
-            "description": definition.get("description", ""),
+            "name": safe_name,
+            "description": description,
             "canonical_key": definition.get("canonical_key", name),
             "aliases": definition.get("aliases", []),
             "handler": definition.get("handler"),
@@ -5204,16 +5233,15 @@ def get_tool_definitions():
         }
 
     tools = []
-    seen = set()
     for name, definition in SKILL_REGISTRY.items():
-        for alias in [name, *(definition.get("aliases", []) or [])]:
-            if not isinstance(alias, str):
-                continue
-            alias = alias.strip().lower()
-            if not alias or alias in seen:
-                continue
-            seen.add(alias)
-            tools.append(_tool_payload(alias, definition))
+        tools.append(_tool_payload(name, definition))
+
+    if len(tools) > 120:
+        logger.warning(
+            "Tool definitions count (%d) approaching API limit of 128. "
+            "Consider pruning the skill registry or filtering tools per request.",
+            len(tools),
+        )
     return tools
 
 

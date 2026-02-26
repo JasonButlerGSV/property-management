@@ -861,7 +861,18 @@ export default function Dashboard() {
   }, [runCommandInCenter]);
 
   const onDiscuss = useCallback((task) => {
-    runCommandInCenter?.(`Task ${task.channel_code} - ${task.title}. Context: ${task.context}`);
+    const prompt = [
+      `I need your advice on this ${task.channel_code || "pending"} task:`,
+      "",
+      `Title: ${task.title || "Untitled task"}`,
+      task.context ? `Context: ${task.context}` : "",
+      task.recommended_action ? `Suggested action: ${task.recommended_action}` : "",
+      "",
+      "What should I do about this? Explain the situation, the risk of inaction, and your recommended next step. Do NOT execute any actions — just advise me.",
+    ]
+      .filter(Boolean)
+      .join("\n");
+    runCommandInCenter?.(prompt);
   }, [runCommandInCenter]);
 
   const onExecute = useCallback(async (taskId) => {
