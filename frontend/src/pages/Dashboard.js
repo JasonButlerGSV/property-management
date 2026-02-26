@@ -23,6 +23,7 @@ import {
   getAgentProfiles,
   getAgentTasks,
 } from "../services/api";
+import Schedule from "./Schedule";
 import "./Dashboard.css";
 
 /* ─── Priority config ─── */
@@ -938,11 +939,7 @@ export default function Dashboard() {
           </div>
 
           {todayTab === "schedule" ? (
-            <div className="ox-schedule-empty">
-              <CalendarMonthOutlinedIcon sx={{ fontSize: 28, color: "#D4D4D8" }} />
-              <span className="ox-schedule-title">Schedule view coming soon</span>
-              <span className="ox-schedule-sub">Your daily agenda and appointments will appear here.</span>
-            </div>
+            <Schedule embedded />
           ) : (
             <div className="ox-leases">
               <div className="ox-lease-header">

@@ -7,17 +7,19 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .mixins import resolve_request_organization
-from .models import Lead, WorkOrder
+from .models import Lead, MaintenanceRequest, WorkOrder
 from .permissions import IsLandlordOrFSOrgAdmin
+from .serializers import ScheduleItemSerializer
 
 
 MAX_WINDOW_DAYS = 120
 DEFAULT_WINDOW_DAYS = 60
 DEFAULT_PAGE_SIZE = 120
 MAX_PAGE_SIZE = 250
+ALLOWED_TYPES = {"tour", "work_order", "maintenance_request"}
 
 
-def _parse_datetime(raw):
+def _parse_datetime(raw, *, is_end_of_day=False):
     if isinstance(raw, datetime):
         parsed = raw
     else:
@@ -31,6 +33,21 @@ def _parse_datetime(raw):
                 parsed = datetime.strptime(normalized, "%Y-%m-%d")
             except (TypeError, ValueError):
                 return None
+        if (
+            parsed
+            and parsed.time() == datetime.min.time()
+            and is_end_of_day
+        ):
+            parsed = datetime(
+                parsed.year,
+                parsed.month,
+                parsed.day,
+                23,
+                59,
+                59,
+                999999,
+                tzinfo=parsed.tzinfo,
+            )
 
     if timezone.is_naive(parsed):
         parsed = timezone.make_aware(parsed)
@@ -58,6 +75,18 @@ def _parse_csv_query_values(raw_values):
             ]
         )
     return values
+
+
+def _dedupe(values):
+    normalized = []
+    seen = set()
+    for value in values:
+        clean = str(value).strip().lower()
+        if not clean or clean in seen:
+            continue
+        seen.add(clean)
+        normalized.append(clean)
+    return normalized
 
 
 def _clamp_positive_int(raw, default, minimum=1, maximum=None):
@@ -145,6 +174,53 @@ def _map_work_order_to_schedule_item(work_order):
     }
 
 
+def _map_maintenance_request_to_schedule_item(request_obj):
+    if not request_obj.scheduled_date:
+        return None
+
+    assignee_name = ""
+    if request_obj.assigned_vendor_id:
+        assignee_name = (
+            f"{getattr(request_obj.assigned_vendor, 'name', '')}".strip()
+            or getattr(request_obj.assigned_vendor, "contact_name", "").strip()
+            or "Vendor"
+        )
+    tenant_name = (
+        f"{request_obj.tenant.first_name} {request_obj.tenant.last_name}".strip()
+        if request_obj.tenant
+        else ""
+    )
+
+    property_name = None
+    if request_obj.unit and request_obj.unit.property_id:
+        property_name = request_obj.unit.property.name
+
+    return {
+        "id": f"maintenance_request:{request_obj.id}",
+        "kind": "maintenance_request",
+        "source_id": request_obj.id,
+        "title": request_obj.title or f"Maintenance Request #{request_obj.id}",
+        "start_at": _to_iso(
+            timezone.make_aware(datetime.combine(request_obj.scheduled_date, datetime.min.time()))
+        ),
+        "end_at": None,
+        "status": request_obj.status,
+        "priority": request_obj.priority,
+        "property_id": request_obj.unit.property_id if request_obj.unit else None,
+        "property_name": property_name,
+        "assignee_name": assignee_name,
+        "vendor_name": request_obj.assigned_vendor.name if request_obj.assigned_vendor else None,
+        "notes": request_obj.description or "",
+        "contact_name": tenant_name or None,
+        "unit": request_obj.unit.unit_number if request_obj.unit else None,
+        "action_urls": {
+            "detail": f"/api/maintenance-requests/{request_obj.id}/",
+            "update": f"/api/maintenance-requests/{request_obj.id}/",
+            "complete": f"/api/maintenance-requests/{request_obj.id}/complete/",
+        },
+    }
+
+
 class ScheduleItemsView(APIView):
     permission_classes = [IsAuthenticated, IsLandlordOrFSOrgAdmin]
 
@@ -172,6 +248,39 @@ class ScheduleItemsView(APIView):
                 conditions |= Q(tour_notes__icontains=term) | Q(notes__icontains=term)
                 conditions |= Q(property__name__icontains=term)
                 conditions |= Q(unit__unit_number__icontains=term)
+            if conditions:
+                queryset = queryset.filter(conditions)
+        return queryset
+
+    def _get_queryset_for_maintenance_requests(
+        self, organization, search_terms, status_filter, priority_filter, property_ids
+    ):
+        queryset = MaintenanceRequest.objects.filter(organization=organization).filter(
+            scheduled_date__isnull=False
+        )
+
+        if property_ids:
+            queryset = queryset.filter(unit__property_id__in=property_ids)
+
+        if status_filter:
+            queryset = queryset.filter(status__in=status_filter)
+        if priority_filter:
+            queryset = queryset.filter(priority__in=priority_filter)
+        if search_terms:
+            conditions = Q()
+            for value in search_terms:
+                term = value.strip()
+                if not term:
+                    continue
+                pattern = f"%{term}%"
+                conditions |= Q(title__icontains=term)
+                conditions |= Q(description__icontains=term)
+                conditions |= Q(category__icontains=term)
+                conditions |= Q(status__icontains=term)
+                conditions |= Q(unit__unit_number__icontains=term)
+                conditions |= Q(unit__property__name__icontains=term)
+                conditions |= Q(tenant__first_name__icontains=term)
+                conditions |= Q(tenant__last_name__icontains=term)
             if conditions:
                 queryset = queryset.filter(conditions)
         return queryset
@@ -232,12 +341,14 @@ class ScheduleItemsView(APIView):
         page = _clamp_positive_int(page_raw, 1, minimum=1)
         page_size = _clamp_positive_int(page_size_raw, DEFAULT_PAGE_SIZE, minimum=1, maximum=MAX_PAGE_SIZE)
 
-        selected_types = {value for value in _parse_csv_query_values(types_raw)}
+        selected_types = {
+            value for value in _parse_csv_query_values(types_raw) if value in ALLOWED_TYPES
+        }
         if not selected_types:
             selected_types = {"tour", "work_order"}
 
-        status_filter = _parse_csv_query_values(status_raw) or []
-        priority_filter = _parse_csv_query_values(priority_raw) or []
+        status_filter = _dedupe(_parse_csv_query_values(status_raw))
+        priority_filter = _dedupe(_parse_csv_query_values(priority_raw))
 
         property_ids = []
         for value in property_raw:
@@ -248,6 +359,11 @@ class ScheduleItemsView(APIView):
                     continue
                 if property_id > 0:
                     property_ids.append(property_id)
+        property_ids = [
+            int(value)
+            for value in _dedupe(property_ids)
+            if str(value).strip().isdigit()
+        ]
 
         search_terms = [
             term.strip()
@@ -255,10 +371,10 @@ class ScheduleItemsView(APIView):
             if term and term.strip()
         ]
 
-        start_at = _parse_datetime(start_raw)
+        start_at = _parse_datetime(start_raw, is_end_of_day=False)
         if not start_at:
             start_at = timezone.localtime(timezone.now()) - timedelta(days=DEFAULT_WINDOW_DAYS)
-        end_at = _parse_datetime(end_raw)
+        end_at = _parse_datetime(end_raw, is_end_of_day=True)
         if not end_at:
             end_at = start_at + timedelta(days=DEFAULT_WINDOW_DAYS)
 
@@ -315,12 +431,41 @@ class ScheduleItemsView(APIView):
                 if payload:
                     items.append(payload)
 
-        items.sort(key=lambda item: item.get("start_at") or "")
+        if "maintenance_request" in selected_types:
+            maintenance_requests = self._get_queryset_for_maintenance_requests(
+                organization=organization,
+                search_terms=search_terms,
+                status_filter=status_filter,
+                priority_filter=priority_filter,
+                property_ids=property_ids,
+            )
+            start_day = start_at.date()
+            end_day = end_at.date()
+            maintenance_requests = maintenance_requests.filter(
+                scheduled_date__gte=start_day,
+                scheduled_date__lte=end_day,
+            ).select_related("unit", "unit__property", "tenant", "assigned_vendor")
+            for request_obj in maintenance_requests:
+                payload = _map_maintenance_request_to_schedule_item(request_obj)
+                if payload:
+                    items.append(payload)
+
+        items.sort(key=lambda item: (item.get("start_at") or "", item.get("id") or ""))
         total = len(items)
-        page = max(page, 1)
-        start_index = (page - 1) * page_size
-        end_index = start_index + page_size
-        page_items = items[start_index:end_index]
+        if total:
+            total_pages = max(1, (total + page_size - 1) // page_size)
+            page = min(max(page, 1), total_pages)
+            start_index = (page - 1) * page_size
+            end_index = start_index + page_size
+            results = ScheduleItemSerializer(
+                items[start_index:end_index],
+                many=True,
+            ).data
+        else:
+            page = 1
+            start_index = 0
+            end_index = 0
+            results = []
 
         return Response(
             {
@@ -329,6 +474,6 @@ class ScheduleItemsView(APIView):
                 "page_size": page_size,
                 "next": page + 1 if end_index < total else None,
                 "previous": page - 1 if page > 1 else None,
-                "results": page_items,
+                "results": results,
             }
         )

@@ -1312,8 +1312,11 @@ class WorkOrderListSerializer(serializers.ModelSerializer):
     vendor_name = serializers.CharField(source="vendor.name", read_only=True)
     vendor_id = serializers.IntegerField(read_only=True)
     property_name = serializers.CharField(source="property.name", read_only=True)
+    property_id = serializers.IntegerField(source="property_id", read_only=True)
     unit_number = serializers.CharField(source="unit.unit_number", read_only=True)
     maintenance_title = serializers.CharField(source="maintenance_request.title", read_only=True)
+    assigned_to_name = serializers.SerializerMethodField()
+    customer_name = serializers.SerializerMethodField()
 
     class Meta:
         model = WorkOrder
@@ -1324,15 +1327,53 @@ class WorkOrderListSerializer(serializers.ModelSerializer):
             "title",
             "vendor_name",
             "vendor_id",
+            "assigned_to_name",
+            "customer_name",
+            "property_id",
             "status",
             "priority",
             "property_name",
             "unit_number",
             "scheduled_date",
+            "scheduled_end",
             "estimated_cost",
             "actual_cost",
             "created_at",
         ]
+
+    def get_assigned_to_name(self, obj):
+        if not obj.assigned_to:
+            return ""
+        name = f"{obj.assigned_to.first_name} {obj.assigned_to.last_name}".strip()
+        return name or getattr(obj.assigned_to, "username", "")
+
+    def get_customer_name(self, obj):
+        customer = getattr(obj, "customer", None)
+        if not customer:
+            return ""
+        full_name = f"{getattr(customer, 'first_name', '')} {getattr(customer, 'last_name', '')}".strip()
+        if full_name:
+            return full_name
+        return getattr(customer, "email", "")
+
+
+class ScheduleItemSerializer(serializers.Serializer):
+    id = serializers.CharField()
+    kind = serializers.CharField()
+    source_id = serializers.IntegerField()
+    title = serializers.CharField()
+    start_at = serializers.DateTimeField()
+    end_at = serializers.DateTimeField(allow_null=True, required=False)
+    status = serializers.CharField(allow_blank=True, allow_null=True, required=False)
+    priority = serializers.CharField(allow_blank=True, allow_null=True, required=False)
+    property_id = serializers.IntegerField(allow_null=True, required=False)
+    property_name = serializers.CharField(allow_blank=True, allow_null=True, required=False)
+    assignee_name = serializers.CharField(allow_blank=True, allow_null=True, required=False)
+    vendor_name = serializers.CharField(allow_blank=True, allow_null=True, required=False)
+    notes = serializers.CharField(allow_blank=True, allow_null=True, required=False)
+    contact_name = serializers.CharField(allow_blank=True, allow_null=True, required=False)
+    unit = serializers.CharField(allow_blank=True, allow_null=True, required=False)
+    action_urls = serializers.DictField(required=False)
 
 
 class WorkOrderCreateSerializer(serializers.ModelSerializer):

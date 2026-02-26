@@ -141,6 +141,7 @@ from .fs_views import (
     PricebookItemViewSet,
 )
 from .lead_views import LeadViewSet
+from .schedule_views import ScheduleItemsView
 from .agent_views import (
     AgentChatHistoryView,
     AgentChatView,
@@ -424,6 +425,11 @@ urlpatterns = [
         "api/blog/<slug:slug>/",
         BlogPostDetailView.as_view(),
         name="blog-detail",
+    ),
+    path(
+        "schedule/items/",
+        ScheduleItemsView.as_view(),
+        name="schedule-items",
     ),
     path(
         "blog/",

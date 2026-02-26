@@ -664,6 +664,8 @@ export const getMaintenanceRequests = () => api.get("maintenance-requests/");
 export const getMaintenanceRequest = (id) => api.get(`maintenance-requests/${id}/`);
 export const createMaintenanceRequest = (data) =>
   api.post("maintenance-requests/", data);
+export const completeMaintenanceRequest = (id) =>
+  api.post(`maintenance-requests/${id}/complete/`);
 export const updateMaintenanceRequest = (id, data) =>
   api.put(`maintenance-requests/${id}/`, data);
 export const patchMaintenanceRequest = (id, data) =>
@@ -690,6 +692,322 @@ export const completeMaintenanceWorkOrder = (id, data = {}) =>
   api.post(`work-orders/${id}/complete/`, data);
 export const addWorkOrderNote = (id, data) => api.post(`work-orders/${id}/add_note/`, data);
 export const getWorkOrderSummary = () => api.get("work-orders/summary/");
+export const mapLeadTourToScheduleItem = (rawLead) => {
+  if (!rawLead || !rawLead.id) return null;
+  const tourDate = rawLead.tour_date;
+  if (!tourDate) return null;
+  const contactName = `${rawLead.first_name || ""} ${rawLead.last_name || ""}`.trim();
+  const assigneeFromLead =
+    rawLead.assigned_to_name ||
+    rawLead.assigned_to ||
+    `${rawLead.assigned_to_first_name || ""} ${rawLead.assigned_to_last_name || ""}`.trim();
+  const propertyId =
+    rawLead.property_id != null ? Number(rawLead.property_id) : Number(rawLead.property?.id || 0) || null;
+
+  return {
+    id: `tour:${rawLead.id}`,
+    kind: "tour",
+    source_id: Number(rawLead.id),
+    title: `Tour - ${contactName || "Prospective Tenant"}`,
+    start_at: tourDate,
+    end_at: null,
+    status: rawLead.stage || rawLead.status || null,
+    priority: rawLead.priority || null,
+    property_id: propertyId,
+    property_name: rawLead.property_name || rawLead.property?.name || null,
+    assignee_name: assigneeFromLead || "",
+    vendor_name: null,
+    notes: rawLead.tour_notes || rawLead.notes || "",
+    contact_name: contactName || null,
+    unit: rawLead.unit?.unit_number || rawLead.unit_number || null,
+    action_urls: {
+      detail: `/api/leads/${rawLead.id}/`,
+      update: `/api/leads/${rawLead.id}/schedule_tour/`,
+      complete: `/api/leads/${rawLead.id}/complete_tour/`,
+    },
+  };
+};
+
+export const mapWorkOrderToScheduleItem = (rawWorkOrder) => {
+  if (!rawWorkOrder || !rawWorkOrder.id) return null;
+  const scheduledDate = rawWorkOrder.scheduled_date;
+  if (!scheduledDate) return null;
+  const assigneeFromOrder =
+    rawWorkOrder.assigned_to_name ||
+    `${rawWorkOrder.assigned_to_first_name || ""} ${rawWorkOrder.assigned_to_last_name || ""}`.trim();
+  const propertyId =
+    rawWorkOrder.property_id != null
+      ? Number(rawWorkOrder.property_id)
+      : Number(rawWorkOrder.property?.id || 0) || null;
+
+  return {
+    id: `work_order:${rawWorkOrder.id}`,
+    kind: "work_order",
+    source_id: Number(rawWorkOrder.id),
+    title: rawWorkOrder.title || `Work Order #${rawWorkOrder.id}`,
+    start_at: scheduledDate,
+    end_at: rawWorkOrder.scheduled_end || rawWorkOrder.end_at || null,
+    status: rawWorkOrder.status || null,
+    priority: rawWorkOrder.priority || null,
+    property_id: propertyId,
+    property_name: rawWorkOrder.property_name || rawWorkOrder.property?.name || null,
+    assignee_name: assigneeFromOrder || "",
+    vendor_name: rawWorkOrder.vendor_name || rawWorkOrder.vendor?.name || null,
+    notes: rawWorkOrder.description || rawWorkOrder.notes || "",
+    contact_name: rawWorkOrder.contact_name || null,
+    unit: rawWorkOrder.unit?.unit_number || rawWorkOrder.unit_number || null,
+    action_urls: {
+      detail: `/api/work-orders/${rawWorkOrder.id}/`,
+      update: `/api/work-orders/${rawWorkOrder.id}/`,
+      complete: `/api/work-orders/${rawWorkOrder.id}/complete/`,
+    },
+  };
+};
+
+export const mapMaintenanceRequestToScheduleItem = (rawRequest) => {
+  if (!rawRequest || !rawRequest.id) return null;
+  const scheduledDate = rawRequest.scheduled_date;
+  if (!scheduledDate) return null;
+
+  const propertyObj = rawRequest.unit?.property;
+  const tenant = rawRequest.tenant || {};
+  const contactName =
+    `${tenant.first_name || ""} ${tenant.last_name || ""}`.trim() ||
+    rawRequest.contact_name ||
+    null;
+  const assigneeFromRequest =
+    rawRequest.assigned_vendor_name ||
+    rawRequest.assigned_vendor?.name ||
+    `${rawRequest.assigned_vendor_first_name || ""} ${rawRequest.assigned_vendor_last_name || ""}`.trim();
+
+  const propertyId =
+    rawRequest.unit?.property_id != null
+      ? Number(rawRequest.unit.property_id)
+      : rawRequest.property_id != null
+      ? Number(rawRequest.property_id)
+      : Number(propertyObj?.id || 0) || null;
+
+  return {
+    id: `maintenance_request:${rawRequest.id}`,
+    kind: "maintenance_request",
+    source_id: Number(rawRequest.id),
+    title: rawRequest.title || `Maintenance Request #${rawRequest.id}`,
+    start_at: scheduledDate,
+    end_at: null,
+    status: rawRequest.status || null,
+    priority: rawRequest.priority || null,
+    property_id: propertyId,
+    property_name: rawRequest.property_name || propertyObj?.name || null,
+    assignee_name: assigneeFromRequest || "",
+    vendor_name: rawRequest.assigned_vendor?.name || rawRequest.assigned_vendor_name || null,
+    notes: rawRequest.description || rawRequest.notes || "",
+    contact_name: contactName || null,
+    unit: rawRequest.unit?.unit_number || rawRequest.unit_number || null,
+    action_urls: {
+      detail: `/api/maintenance-requests/${rawRequest.id}/`,
+      update: `/api/maintenance-requests/${rawRequest.id}/`,
+      complete: `/api/maintenance-requests/${rawRequest.id}/complete/`,
+    },
+  };
+};
+
+const _splitCSVParam = (raw) => {
+  if (!raw) return [];
+  if (Array.isArray(raw)) {
+    return raw
+      .flatMap((entry) =>
+        `${entry}`
+          .split(",")
+          .map((item) => item.trim())
+          .filter(Boolean),
+      )
+      .map((value) => `${value}`);
+  }
+  return `${raw}`
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+};
+
+const _normalizeDate = (value) => {
+  if (!value) return null;
+  const asDate = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(asDate.getTime()) ? null : asDate;
+};
+
+const _formatDateForFilter = (value) => {
+  const date = _normalizeDate(value);
+  if (!date) return "";
+  const pad = (entry) => `${Math.abs(entry)}`.padStart(2, "0");
+  const offsetMinutes = date.getTimezoneOffset();
+  const sign = offsetMinutes <= 0 ? "+" : "-";
+  const absoluteOffset = Math.abs(offsetMinutes);
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(
+    date.getMinutes(),
+  )}:${pad(date.getSeconds())}${sign}${pad(Math.floor(absoluteOffset / 60))}:${pad(absoluteOffset % 60)}`;
+};
+
+const _inDateWindow = (value, start, end) => {
+  const date = _normalizeDate(value);
+  if (!date) return false;
+  if (start && date < start) return false;
+  if (end && date > end) return false;
+  return true;
+};
+
+const _containsSearchTerm = (value, searchTerms) => {
+  if (!searchTerms.length) return true;
+  const haystack = `${value || ""}`.toLowerCase();
+  return searchTerms.every((term) => haystack.includes(term));
+};
+
+const _matchFilterValue = (value, selectedValues, allowEmpty = false) => {
+  if (!selectedValues.length) return true;
+  if (!value && allowEmpty) return selectedValues.includes("unassigned");
+  if (!value) return false;
+  return selectedValues.includes(`${value}`);
+};
+
+export const getScheduleItems = async ({
+  start,
+  end,
+  types = ["tour", "work_order"],
+  status = [],
+  priority = [],
+  property_id = [],
+  search = "",
+  page = 1,
+  page_size = 200,
+} = {}) => {
+  const payload = {
+    start: _formatDateForFilter(start),
+    end: _formatDateForFilter(end),
+    types: _splitCSVParam(types).join(","),
+    status: _splitCSVParam(status).join(","),
+    priority: _splitCSVParam(priority).join(","),
+    property_id: _splitCSVParam(property_id).join(","),
+    search: search || "",
+    page,
+    page_size,
+  };
+
+  if (!payload.start) delete payload.start;
+  if (!payload.end) delete payload.end;
+  if (!payload.types) delete payload.types;
+  if (!payload.status) delete payload.status;
+  if (!payload.priority) delete payload.priority;
+  if (!payload.property_id) delete payload.property_id;
+  if (!payload.search) delete payload.search;
+
+  try {
+    const response = await api.get("schedule/items/", { params: payload });
+    const resultData = response?.data || {};
+    return {
+      count: resultData.count || 0,
+      results: Array.isArray(resultData.results) ? resultData.results : extractList(resultData),
+      next: resultData.next || null,
+      previous: resultData.previous || null,
+      page: resultData.page || page,
+      page_size: resultData.page_size || page_size,
+      raw: resultData,
+    };
+  } catch (error) {
+    const statusCode = error?.response?.status;
+    if (statusCode === 404 || statusCode === 410) {
+      const startDate = _normalizeDate(start);
+      const endDate = _normalizeDate(end);
+      const normalizedTypes = _splitCSVParam(types);
+      const normalizedStatus = _splitCSVParam(status).map((value) => value.toLowerCase());
+      const normalizedPriority = _splitCSVParam(priority).map((value) => value.toLowerCase());
+      const normalizedProperties = _splitCSVParam(property_id)
+        .map((value) => Number(value))
+        .filter((value) => Number.isFinite(value) && value > 0);
+      const normalizedTerms = `${search || ""}`
+        .toLowerCase()
+        .split(" ")
+        .map((term) => term.trim())
+        .filter(Boolean);
+
+      const [leadsResponse, workOrdersResponse, maintenanceResponse] = await Promise.all([
+        normalizedTypes.includes("tour") ? getLeads({ page_size: 400 }) : Promise.resolve({ data: [] }),
+        normalizedTypes.includes("work_order")
+          ? getWorkOrders({ page_size: 400 })
+          : Promise.resolve({ data: [] }),
+        normalizedTypes.includes("maintenance_request")
+          ? getMaintenanceRequests()
+          : Promise.resolve({ data: [] }),
+      ]);
+
+      const leads = normalizedTypes.includes("tour") ? extractList(leadsResponse).filter(Boolean) : [];
+      const workOrders = normalizedTypes.includes("work_order")
+        ? extractList(workOrdersResponse).filter(Boolean)
+        : [];
+      const maintenanceRequests = normalizedTypes.includes("maintenance_request")
+        ? extractList(maintenanceResponse).filter(Boolean)
+        : [];
+
+      const candidates = [];
+      if (normalizedTypes.includes("tour")) {
+        leads.forEach((lead) => {
+          const mapped = mapLeadTourToScheduleItem(lead);
+          if (mapped) {
+            candidates.push(mapped);
+          }
+        });
+      }
+      if (normalizedTypes.includes("work_order")) {
+        workOrders.forEach((workOrder) => {
+          const mapped = mapWorkOrderToScheduleItem(workOrder);
+          if (mapped) {
+            candidates.push(mapped);
+          }
+        });
+      }
+      if (normalizedTypes.includes("maintenance_request")) {
+        maintenanceRequests.forEach((requestItem) => {
+          const mapped = mapMaintenanceRequestToScheduleItem(requestItem);
+          if (mapped) {
+            candidates.push(mapped);
+          }
+        });
+      }
+
+      const fallbackItems = candidates.filter((item) => {
+        const statusMatch = _matchFilterValue(
+          String(item.status || "").toLowerCase(),
+          normalizedStatus.length ? normalizedStatus : [],
+        );
+        const priorityMatch = _matchFilterValue(
+          String(item.priority || "").toLowerCase(),
+          normalizedPriority.length ? normalizedPriority : [],
+        );
+        const propertyMatch = _matchFilterValue(
+          `${item.property_id || ""}`,
+          normalizedProperties.map((value) => `${value}`),
+          true,
+        );
+        const searchMatch =
+          _containsSearchTerm(`${item.title || ""} ${item.notes || ""} ${item.contact_name || ""} ${item.property_name || ""}`, normalizedTerms);
+        const inWindow = _inDateWindow(item.start_at, startDate, endDate);
+        return inWindow && statusMatch && priorityMatch && propertyMatch && searchMatch;
+      });
+
+      const results = fallbackItems.sort(
+        (left, right) => `${left.start_at || ""}`.localeCompare(`${right.start_at || ""}`),
+      );
+
+      return {
+        count: results.length,
+        results,
+        next: null,
+        previous: null,
+        page,
+        page_size,
+      };
+    }
+    throw error;
+  }
+};
 
 export const getPricebookCategories = () => api.get("fs/pricebook/categories/");
 export const createPricebookCategory = (data) => api.post("fs/pricebook/categories/", data);

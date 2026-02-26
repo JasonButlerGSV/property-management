@@ -45,6 +45,7 @@ import TenantForm from "./pages/TenantForm";
 import TenantList from "./pages/TenantList";
 import OrgSettings from "./pages/OrgSettings";
 import Welcome from "./pages/Welcome";
+import Schedule from "./pages/Schedule";
 import Templates from "./pages/Templates";
 import UpgradeRequired from "./pages/UpgradeRequired";
 import ListingPublic from "./pages/ListingPublic";
@@ -433,6 +434,7 @@ function AppContent() {
                   }
                 >
                 <Route path="/dashboard" element={<Dashboard />} />
+                <Route path="/dashboard/schedule" element={<Schedule />} />
                 <Route path="/dashboard-legacy" element={<DashboardLegacy />} />
                 <Route path="/owner/dashboard" element={<OwnerDashboard />} />
                 <Route path="/owner/properties" element={<OwnerProperties />} />

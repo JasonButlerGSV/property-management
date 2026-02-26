@@ -4879,7 +4879,7 @@ class MaintenanceRequestViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet
             return [IsAuthenticated()]
         if self.action == "create":
             return [IsAuthenticated(), IsNotReadOnly()]
-        if self.action in {"update", "partial_update", "assign", "destroy"}:
+        if self.action in {"update", "partial_update", "assign", "complete", "destroy"}:
             return [IsAuthenticated(), IsMaintenanceStaff(), IsNotReadOnly()]
         return [IsAuthenticated()]
 
@@ -5115,6 +5115,28 @@ class MaintenanceRequestViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet
             },
             status=status.HTTP_200_OK,
         )
+
+    @action(detail=True, methods=["post"], url_path="complete")
+    def complete(self, request, pk=None):
+        maintenance_request = self.get_object()
+        if maintenance_request.status == maintenance_request.STATUS_COMPLETED:
+            return Response(
+                {"detail": "Request is already marked as completed."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        previous_status = maintenance_request.status
+        maintenance_request.status = maintenance_request.STATUS_COMPLETED
+        maintenance_request.completed_date = timezone.localdate()
+        update_fields = ["status", "completed_date", "updated_at"]
+        maintenance_request.save(update_fields=update_fields)
+        _append_maintenance_timeline(
+            maintenance_request,
+            status=maintenance_request.status,
+            note=f"Status updated from {previous_status} to {maintenance_request.status}",
+        )
+        maintenance_request.save(update_fields=update_fields + ["timeline"])
+        return Response(MaintenanceRequestSerializer(maintenance_request).data)
 
 class NotificationViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
     queryset = Notification.objects.select_related("recipient")
