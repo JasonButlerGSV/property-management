@@ -1401,8 +1401,8 @@ function Layout({ children }) {
           <Box
             sx={{
               position: "fixed",
-              top: 6,
-              right: 10,
+              top: 24,
+              right: 24,
               zIndex: 50,
             }}
           >

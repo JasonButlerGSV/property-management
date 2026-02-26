@@ -1,15 +1,14 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Autocomplete, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, MenuItem, Select, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
+﻿import { useCallback, useEffect, useMemo, useState } from "react";
+import { Alert, Autocomplete, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, MenuItem, Select, TextField, Typography } from "@mui/material";
+import { useRef } from "react";
 import CalendarMonthIcon from "@mui/icons-material/CalendarMonth";
 import ChevronLeftRoundedIcon from "@mui/icons-material/ChevronLeftRounded";
 import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
 import EventNoteRoundedIcon from "@mui/icons-material/EventNoteRounded";
-import RefreshRoundedIcon from "@mui/icons-material/RefreshRounded";
 import SaveRoundedIcon from "@mui/icons-material/SaveRounded";
-import DoneAllRoundedIcon from "@mui/icons-material/DoneAllRounded";
-import VisibilityRoundedIcon from "@mui/icons-material/VisibilityRounded";
 import ScheduleOutlinedIcon from "@mui/icons-material/ScheduleOutlined";
-import PlaylistAddCheckIcon from "@mui/icons-material/PlaylistAddCheck";
+import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
+import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import {
   completeMaintenanceWorkOrder,
   completeMaintenanceRequest,
@@ -20,7 +19,7 @@ import {
   scheduleTour,
   updateWorkOrder,
 } from "../services/api";
-import { accentTint, getNeutral, getProduct, priority as priorityTokens, status as statusTokens } from "../onyx-tokens";
+import { getNeutral, getProduct, priority as priorityTokens, status as statusTokens } from "../onyx-tokens";
 import { useThemeMode } from "../services/themeContext";
 import "./Schedule.css";
 
@@ -36,10 +35,12 @@ const KIND_OPTIONS = [
   { value: "maintenance_request", label: "Requests" },
 ];
 
-const WEEK_DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const MONTH_DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const STATUS_DEFAULTS = ["scheduled", "assigned", "accepted", "in_progress", "completed", "cancelled", "canceled", "rejected", "open", "pending"];
 const DEFAULT_EMPTY_WINDOW_MESSAGE = "No schedule items match this view.";
+const WEEK_START_HOUR = 7;
+const WEEK_END_HOUR = 19;
+const WEEK_HOUR_HEIGHT = 48;
 
 const DAYS_WITHOUT_TIME = /^\d{4}-\d{2}-\d{2}$/;
 const toClean = (value) => `${value || ""}`.trim();
@@ -286,15 +287,15 @@ const isStatusCompleted = (rawStatus) => {
 const priorityStyle = (raw) => {
   const value = toNormalized(raw);
   if (["urgent", "critical", "critical_urgent"].includes(value)) {
-    return { color: priorityTokens.urgent.color, label: "Urgent", fallback: "urgent" };
+    return { color: priorityTokens.urgent.color, label: "Urgent", fallback: "urgent", bar: "3px" };
   }
   if (["high", "emergency"].includes(value)) {
-    return { color: priorityTokens.high.color, label: "High", fallback: "high" };
+    return { color: priorityTokens.high.color, label: "High", fallback: "high", bar: "3px" };
   }
   if (["low", "minor"].includes(value)) {
-    return { color: priorityTokens.low.color, label: "Low", fallback: "low" };
+    return { color: priorityTokens.low.color, label: "Low", fallback: "low", bar: "0px" };
   }
-  return { color: priorityTokens.medium.color, label: "Medium", fallback: "medium" };
+  return { color: priorityTokens.medium.color, label: "Medium", fallback: "medium", bar: "2px" };
 };
 
 const kindName = (value) => {
@@ -320,8 +321,8 @@ function Schedule({ embedded = false } = {}) {
   const [saving, setSaving] = useState("");
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
-  const [statusFilters, setStatusFilters] = useState([]);
-  const [priorityFilters, setPriorityFilters] = useState([]);
+  const [statusFilters] = useState([]);
+  const [priorityFilters] = useState([]);
   const [selectedPropertyIds, setSelectedPropertyIds] = useState([]);
   const [selectedTypes, setSelectedTypes] = useState(new Set(KIND_OPTIONS.map((option) => option.value)));
   const [selectedItem, setSelectedItem] = useState(null);
@@ -330,28 +331,34 @@ function Schedule({ embedded = false } = {}) {
   const [rescheduleTime, setRescheduleTime] = useState("09:00");
   const [rescheduleError, setRescheduleError] = useState("");
   const [statusUpdateValue, setStatusUpdateValue] = useState("");
+  const timeGridBodyRef = useRef(null);
 
   const today = useMemo(() => startOfDay(new Date()), []);
   const styleVars = useMemo(() => {
-    const muted = accentTint(productColors.hex, 8);
-    const chip = accentTint(productColors.hex, 16);
+    const muted = neutralColors.muted || neutralColors.surface;
+    const surfaceHover = neutralColors.surfaceHover || neutralColors.surface;
+    const borderStrong = neutralColors.borderStrong || neutralColors.border;
+    const borderSubtle = neutralColors.borderSubtle || neutralColors.border;
     return {
       "--pm-page": neutralColors.page,
       "--pm-surface": neutralColors.surface,
-      "--pm-surface-soft": neutralColors.muted,
+      "--pm-muted": muted,
+      "--pm-surface-soft": muted,
+      "--pm-surface-hover": surfaceHover,
       "--pm-border": neutralColors.border,
+      "--pm-border-strong": borderStrong,
+      "--pm-border-subtle": borderSubtle,
       "--pm-text": neutralColors.textPrimary,
       "--pm-text-secondary": neutralColors.textSecondary,
       "--pm-text-tertiary": neutralColors.textTertiary,
+      "--pm-text-disabled": neutralColors.textDisabled,
       "--pm-accent-primary": productColors.hex,
-      "--pm-accent-muted": muted,
       "--pm-item-priority": neutralColors.textSecondary,
-      "--pm-item-kind": productColors.hex,
+      "--pm-item-kind": neutralColors.textPrimary,
       "--pm-item-status-text": neutralColors.textPrimary,
       "--pm-item-status-bg": neutralColors.surface,
       "--pm-item-status-border": neutralColors.border,
       "--pm-status-error": statusTokens.error.color,
-      "--chip-accent": chip,
     };
   }, [neutralColors, productColors]);
 
@@ -367,11 +374,18 @@ function Schedule({ embedded = false } = {}) {
       };
     }
     const monthStartDate = monthStart(anchorDate);
-    const monthGridStart = startOfWeek(monthStartDate);
-    const days = Array.from({ length: 42 }, (_, index) => addDays(monthGridStart, index));
+    const monthGridStart = new Date(monthStartDate);
+    monthGridStart.setDate(monthGridStart.getDate() - monthGridStart.getDay());
+
+    const monthGridEnd = new Date(monthEnd(anchorDate));
+    const daysAfterEnd = 6 - monthGridEnd.getDay();
+    monthGridEnd.setDate(monthGridEnd.getDate() + daysAfterEnd);
+
+    const totalDays = Math.round((monthGridEnd - monthGridStart) / (1000 * 60 * 60 * 24)) + 1;
+    const days = Array.from({ length: totalDays }, (_, index) => addDays(monthGridStart, index));
     return {
-      start: monthStartDate,
-      end: monthEnd(anchorDate),
+      start: monthGridStart,
+      end: monthGridEnd,
       days,
       monthStart: monthStartDate,
       label: formatMonth(monthStartDate),
@@ -417,14 +431,6 @@ function Schedule({ embedded = false } = {}) {
     }));
   }, [items]);
 
-  const priorityOptions = useMemo(() => {
-    const values = new Set(["urgent", "high", "medium", "low", ...items.map((item) => toNormalized(item.priority))]);
-    return dedupe(values).map((value) => ({
-      value,
-      label: `${value.charAt(0).toUpperCase()}${value.slice(1).replace("_", " ")}`,
-    }));
-  }, [items]);
-
   const loadProperties = useCallback(async () => {
     try {
       const response = await getProperties();
@@ -439,10 +445,12 @@ function Schedule({ embedded = false } = {}) {
   const loadItems = useCallback(async () => {
     setLoading(true);
     setError("");
+    const requestStart = toLocalDateTimeWithOffset(viewWindow.start);
+    const requestEnd = toLocalDateTimeWithOffset(viewWindow.end);
     try {
       const requestParams = {
-        start: viewWindow.start,
-        end: viewWindow.end,
+        start: requestStart,
+        end: requestEnd,
         types: Array.from(selectedTypes),
         status: statusFilters,
         priority: priorityFilters,
@@ -506,16 +514,6 @@ function Schedule({ embedded = false } = {}) {
     return () => clearTimeout(handle);
   }, [loadItems]);
 
-  useEffect(() => {
-    const currentId = selectedItem?.id;
-    if (!currentId || items.length === 0) {
-      setSelectedItem(items[0] || null);
-      return;
-    }
-    const found = items.find((item) => item.id === currentId);
-    setSelectedItem(found || items[0] || null);
-  }, [items, selectedItem?.id]);
-
   const parsedItems = useMemo(() => {
     return items
       .map((item) => {
@@ -531,7 +529,7 @@ function Schedule({ embedded = false } = {}) {
           dayKey: asDateKey(start),
         };
       })
-      .filter((item) => item && item._startAt >= viewWindow.start && item._startAt <= viewWindow.end)
+      .filter((item) => item && Number(item._startAt) >= Number(viewWindow.start) && Number(item._startAt) <= Number(viewWindow.end))
       .sort((left, right) => Number(left._startAt) - Number(right._startAt));
   }, [items, viewWindow.end, viewWindow.start]);
 
@@ -547,6 +545,31 @@ function Schedule({ embedded = false } = {}) {
   }, [parsedItems]);
 
   const scheduleSummary = useMemo(() => formatCountLabel(parsedItems.length), [parsedItems.length]);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+  }, []);
+
+  useEffect(() => {
+    const currentId = selectedItem?.id;
+    if (!currentId) {
+      setSelectedItem(null);
+      return;
+    }
+    const found = parsedItems.find((item) => item.id === currentId);
+    setSelectedItem(found || null);
+  }, [parsedItems, selectedItem?.id]);
+
+  useEffect(() => {
+    if (viewMode !== "week") return;
+    const body = timeGridBodyRef.current;
+    if (!body) return;
+    const currentHour = new Date().getHours();
+    const scrollTo = Math.max(0, (currentHour - WEEK_START_HOUR - 1) * WEEK_HOUR_HEIGHT);
+    window.requestAnimationFrame(() => {
+      body.scrollTop = scrollTo;
+    });
+  }, [viewMode, anchorDate]);
 
   const goToday = useCallback(() => setAnchorDate(today), [today]);
   const goPrevious = useCallback(() => {
@@ -699,76 +722,56 @@ function Schedule({ embedded = false } = {}) {
   );
 
   const renderScheduleCard = useCallback(
-    (item, compact = false) => {
-      const kindMeta = kindStyle(item._kind, productColors.hex);
-      const status = statusStyle(item._status);
-      const isCompleted = isStatusCompleted(item._status);
+    (item) => {
       const pStyle = priorityStyle(item._priority);
       const isSelected = selectedItem?.id === item.id;
-
       return (
         <button
           key={item.id}
           type="button"
-          className="pm-schedule-item"
+          className={`pm-schedule-item ${isSelected ? "pm-schedule-item-selected" : ""}`}
           style={{
             "--pm-item-priority": pStyle.color,
-            "--pm-item-kind": kindMeta.color,
-            "--pm-item-status-bg": status.bg,
-            "--pm-item-status-border": status.border,
-            "--pm-item-status-text": status.color,
+            "--pm-item-priority-width": pStyle.bar,
             justifyContent: "flex-start",
-            marginBottom: compact ? 0 : 4,
           }}
           onClick={() => chooseItem(item)}
         >
           <span className="pm-schedule-item-time">
-            {item._endAt && Number(item._endAt) > Number(item._startAt)
-              ? `${formatTime(item._startAt)} - ${formatTime(item._endAt)}`
-              : formatTime(item._startAt)}
+            {formatTime(item._startAt)}
           </span>
           <span className="pm-schedule-item-title" title={item.title}>
             {item.title}
           </span>
-          <div className="pm-schedule-item-meta">
-            <span>{kindMeta.label}</span>
-            <span>{item.property_name || "Unassigned property"}</span>
-            <span>{pStyle.label}</span>
-          </div>
-          <span className="pm-schedule-item-status">{status.label}</span>
-          {isSelected ? (
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
-              <Button
-                size="small"
-                variant="outlined"
-                disabled={isCompleted}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  openReschedule(item);
-                }}
-              >
-                Reschedule
-              </Button>
-              {(item._kind === "tour" || item._kind === "work_order" || item._kind === "maintenance_request") && !isCompleted && (
-                <Button
-                  size="small"
-                  color="success"
-                  variant="contained"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    void markComplete(item);
-                  }}
-                  startIcon={<PlaylistAddCheckIcon fontSize="small" />}
-                >
-                  Complete
-                </Button>
-              )}
-            </div>
-          ) : null}
+          <span className="pm-schedule-item-meta pm-schedule-item-property" title={item.property_name || "Unassigned property"}>
+            {item.property_name || "Unassigned property"}
+          </span>
         </button>
       );
     },
-    [chooseItem, markComplete, openReschedule, selectedItem],
+    [chooseItem, selectedItem?.id],
+  );
+
+  const renderMonthEvent = useCallback(
+    (item) => {
+      const pStyle = priorityStyle(item._priority);
+      const isSelected = selectedItem?.id === item.id;
+      return (
+        <button
+          key={item.id}
+          type="button"
+          className={`pm-schedule-month-event ${isSelected ? "pm-schedule-month-event-selected" : ""}`}
+          style={{ "--pm-item-priority": pStyle.color, "--pm-item-priority-width": pStyle.bar }}
+          onClick={() => chooseItem(item)}
+        >
+          <span className="pm-schedule-month-event-time">{formatTime(item._startAt)}</span>
+          <span className="pm-schedule-month-event-title" title={item.title}>
+            {item.title}
+          </span>
+        </button>
+      );
+    },
+    [chooseItem, selectedItem?.id],
   );
 
   const renderMonth = () => {
@@ -803,8 +806,8 @@ function Schedule({ embedded = false } = {}) {
                 className={`pm-schedule-month-day ${isCurrent ? "" : "pm-schedule-month-day-muted"} ${isToday ? "pm-schedule-month-day-today" : ""}`}
               >
                 <span className="pm-schedule-month-day-number">{date.getDate()}</span>
-                <div className="pm-schedule-month-events">
-                  {preview.map((item) => renderScheduleCard(item, true))}
+              <div className="pm-schedule-month-events">
+                  {preview.map((item) => renderMonthEvent(item))}
                   {dayItems.length > preview.length ? (
                     <span className="pm-schedule-month-overflow">+{dayItems.length - preview.length} more</span>
                   ) : null}
@@ -817,26 +820,96 @@ function Schedule({ embedded = false } = {}) {
     );
   };
 
-  const renderWeek = () => (
-    <div className="pm-schedule-week-grid">
-      {(viewWindow.week || []).map((date) => {
-        const dayKey = asDateKey(date);
-        const dayItems = (itemsByDay.get(dayKey) || []).sort((a, b) => Number(a._startAt) - Number(b._startAt));
-        const isToday = dayKey === asDateKey(today);
-        return (
-          <div key={dayKey} className={`pm-schedule-week-col ${isToday ? "pm-schedule-week-col-today" : ""}`}>
-            <div className="pm-schedule-week-col-label">
-              {WEEK_DAY_LABELS[date.getDay() === 0 ? 6 : date.getDay() - 1]} <strong>{date.getDate()}</strong>
-            </div>
-            <div className="pm-schedule-week-col-list">
-              {dayItems.length === 0 ? <span className="pm-schedule-week-empty">No items</span> : null}
-              {dayItems.map((item) => renderScheduleCard(item, true))}
-            </div>
+  const renderWeek = () => {
+    const hours = Array.from({ length: WEEK_END_HOUR - WEEK_START_HOUR }, (_, index) => WEEK_START_HOUR + index);
+    const week = viewWindow.week || [];
+    const weekDays = week.map((date) => {
+      const dayKey = asDateKey(date);
+      return {
+        date,
+        dayKey,
+        isToday: dayKey === asDateKey(today),
+        items: (itemsByDay.get(dayKey) || [])
+          .slice()
+          .sort((a, b) => Number(a._startAt) - Number(b._startAt)),
+      };
+    });
+    const totalHeight = (WEEK_END_HOUR - WEEK_START_HOUR) * WEEK_HOUR_HEIGHT;
+
+    return (
+      <div className="pm-schedule-timegrid">
+        <div className="pm-schedule-timegrid-header">
+          <div className="pm-schedule-timegrid-gutter" />
+          {weekDays.map(({ date, isToday }) => {
+            const dayName = new Intl.DateTimeFormat("en-US", { weekday: "short" }).format(date);
+            return (
+              <div key={asDateKey(date)} className={`pm-schedule-timegrid-day-header ${isToday ? "pm-schedule-timegrid-day-today" : ""}`}>
+                <span className="pm-schedule-timegrid-day-name">{dayName}</span>
+                <span className={`pm-schedule-timegrid-day-number ${isToday ? "pm-schedule-timegrid-today-number" : ""}`}>{date.getDate()}</span>
+              </div>
+            );
+          })}
+        </div>
+        <div className="pm-schedule-timegrid-body" ref={timeGridBodyRef} style={{ maxHeight: 520 }}>
+          <div className="pm-schedule-timegrid-gutter">
+            {hours.map((hour) => (
+              <div key={hour} className="pm-schedule-timegrid-hour-label" style={{ height: WEEK_HOUR_HEIGHT }}>
+                <span>{hour === 12 ? "12 PM" : hour > 12 ? `${hour - 12} PM` : `${hour} AM`}</span>
+              </div>
+            ))}
           </div>
-        );
-      })}
-    </div>
-  );
+          {weekDays.map(({ date, dayKey, isToday, items }) => (
+            <div
+              key={dayKey}
+              className={`pm-schedule-timegrid-col ${isToday ? "pm-schedule-timegrid-col-today" : ""}`}
+              style={{ height: totalHeight, position: "relative" }}
+            >
+              {hours.map((hour) => (
+                <div
+                  key={hour}
+                  className="pm-schedule-timegrid-gridline"
+                  style={{ top: (hour - WEEK_START_HOUR) * WEEK_HOUR_HEIGHT, height: WEEK_HOUR_HEIGHT }}
+                />
+              ))}
+              {items.map((item) => {
+                const itemHour = item._startAt.getHours();
+                const itemMinute = item._startAt.getMinutes();
+                const topOffset = (itemHour - WEEK_START_HOUR + itemMinute / 60) * WEEK_HOUR_HEIGHT;
+                const rawDuration =
+                  item._endAt && Number(item._endAt) > Number(item._startAt)
+                    ? (Number(item._endAt) - Number(item._startAt)) / (1000 * 60 * 60)
+                    : 0.75;
+                const height = Math.max(24, rawDuration * WEEK_HOUR_HEIGHT);
+                if (topOffset < 0 || topOffset >= totalHeight) {
+                  return null;
+                }
+                const pStyle = priorityStyle(item._priority);
+                const isSelected = selectedItem?.id === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`pm-schedule-timegrid-event ${isSelected ? "pm-schedule-timegrid-event-selected" : ""}`}
+                    style={{
+                      top: Math.max(0, topOffset),
+                      height: Math.min(height, totalHeight - topOffset),
+                      "--pm-item-priority": pStyle.color,
+                    }}
+                    onClick={() => chooseItem(item)}
+                  >
+                    <span className="pm-schedule-timegrid-event-time">{formatTime(item._startAt)}</span>
+                    <span className="pm-schedule-timegrid-event-title" title={item.title}>
+                      {item.title}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  };
 
   const renderAgenda = () => {
     const dayKeys = Array.from(itemsByDay.keys()).sort((left, right) => left.localeCompare(right));
@@ -847,9 +920,9 @@ function Schedule({ embedded = false } = {}) {
           const list = (itemsByDay.get(key) || []).slice().sort((a, b) => Number(a._startAt) - Number(b._startAt));
           const date = asDate(key);
           return (
-            <div key={key} className="pm-schedule-agenda-day">
+          <div key={key} className="pm-schedule-agenda-day">
               <div className="pm-schedule-agenda-day-label">{date ? formatShortDate(date) : key}</div>
-              <div className="pm-schedule-agenda-items">{list.map((item) => renderScheduleCard(item, false))}</div>
+              <div className="pm-schedule-agenda-items">{list.map((item) => renderScheduleCard(item))}</div>
             </div>
           );
         })}
@@ -870,7 +943,7 @@ function Schedule({ embedded = false } = {}) {
           <Typography color="error" sx={{ fontSize: 13 }}>
             {error}
           </Typography>
-          <Button size="small" onClick={() => void loadItems()} startIcon={<RefreshRoundedIcon />}>
+          <Button size="small" onClick={() => void loadItems()}>
             Retry
           </Button>
         </div>
@@ -888,9 +961,13 @@ function Schedule({ embedded = false } = {}) {
             ? renderWeek()
             : renderAgenda();
 
-  const selectedKind = kindStyle(selectedItem?._kind, productColors.hex);
-  const selectedStatus = statusStyle(selectedItem?._status);
-  const selectedPriority = priorityStyle(selectedItem?._priority);
+  const selectedKindKey = selectedItem ? toNormalized(selectedItem._kind || selectedItem.kind) : "";
+  const selectedStatusKey = selectedItem ? toNormalized(selectedItem._status || selectedItem.status) : "";
+  const selectedPriorityKey = selectedItem ? toNormalized(selectedItem._priority || selectedItem.priority) : "";
+  const selectedKind = kindStyle(selectedKindKey, productColors.hex);
+  const selectedStatus = statusStyle(selectedStatusKey);
+  const selectedPriority = priorityStyle(selectedPriorityKey);
+  const selectedItemStartAt = selectedItem ? asDate(selectedItem._startAt || selectedItem.start_at) : null;
 
   return (
     <section className={`pm-schedule-page ${embedded ? "pm-schedule-page-embedded" : ""}`} style={styleVars}>
@@ -898,50 +975,59 @@ function Schedule({ embedded = false } = {}) {
         <div className="pm-schedule-title-wrap">
           <div>
             <Typography variant="h6" className="pm-schedule-title">
-              PM Schedule
+              Schedule
             </Typography>
             <Typography className="pm-schedule-subtitle">{today.toLocaleDateString("en-US", { dateStyle: "full" })}</Typography>
           </div>
-          <Button className="pm-schedule-btn" size="small" onClick={() => void loadItems()} startIcon={<RefreshRoundedIcon />} disabled={loading}>
-            Refresh
-          </Button>
         </div>
 
         <div className="pm-schedule-toolbar-row">
           <div className="pm-schedule-navigator">
-            <Button size="small" className="pm-schedule-btn" onClick={goToday}>
+            <Button
+              size="small"
+              className="pm-schedule-btn"
+              onClick={goToday}
+              sx={{
+                color: neutralColors.textPrimary,
+                borderColor: neutralColors.border,
+                "&:hover": {
+                  backgroundColor: neutralColors.surfaceHover || neutralColors.surface,
+                  borderColor: neutralColors.borderStrong || neutralColors.border,
+                },
+              }}
+            >
               Today
             </Button>
-            <IconButton size="small" className="pm-schedule-btn-icon" onClick={goPrevious}>
+            <IconButton
+              size="small"
+              className="pm-schedule-btn-icon"
+              onClick={goPrevious}
+              sx={{
+                "&:hover": {
+                  backgroundColor: neutralColors.surfaceHover || neutralColors.surface,
+                },
+              }}
+            >
               <ChevronLeftRoundedIcon fontSize="small" />
             </IconButton>
-            <IconButton size="small" className="pm-schedule-btn-icon" onClick={goNext}>
+            <IconButton
+              size="small"
+              className="pm-schedule-btn-icon"
+              onClick={goNext}
+              sx={{
+                "&:hover": {
+                  backgroundColor: neutralColors.surfaceHover || neutralColors.surface,
+                },
+              }}
+            >
               <ChevronRightRoundedIcon fontSize="small" />
             </IconButton>
-            <CalendarMonthIcon fontSize="small" sx={{ color: "text.secondary" }} />
+            <CalendarMonthIcon fontSize="small" sx={{ color: neutralColors.textTertiary }} />
           </div>
-          <Typography className="pm-schedule-range-label" sx={{ color: "text.secondary" }}>
-            {viewWindow.label}
-          </Typography>
-          <ToggleButtonGroup
-            className="pm-schedule-view-switch"
-            size="small"
-            value={viewMode}
-            exclusive
-            onChange={(event, value) => {
-              if (value) setViewMode(value);
-            }}
-          >
-            {VIEW_OPTIONS.map((option) => (
-              <ToggleButton key={option.value} value={option.value} className="pm-schedule-toggle">
-                {option.label}
-              </ToggleButton>
-            ))}
-          </ToggleButtonGroup>
         </div>
 
         <div className="pm-schedule-filters">
-          <div className="pm-schedule-filter-block">
+          <div className="pm-schedule-filter-chip-group">
             {KIND_OPTIONS.map((option) => {
               const checked = selectedTypes.has(option.value);
               return (
@@ -949,14 +1035,36 @@ function Schedule({ embedded = false } = {}) {
                   key={option.value}
                   size="small"
                   label={option.label}
-                  color={checked ? "primary" : "default"}
                   variant={checked ? "filled" : "outlined"}
-                  className="pm-schedule-filter-chip"
+                  sx={
+                    checked
+                      ? {
+                          backgroundColor: `${neutralColors.textPrimary} !important`,
+                          color: "#fff !important",
+                          borderColor: `${neutralColors.textPrimary} !important`,
+                          "& .MuiChip-label": {
+                            color: "#fff",
+                          },
+                          "&:hover": {
+                            backgroundColor: `${neutralColors.textSecondary} !important`,
+                          },
+                        }
+                      : {
+                          borderColor: neutralColors.border,
+                          color: neutralColors.textSecondary,
+                          backgroundColor: "transparent",
+                          "&:hover": {
+                            backgroundColor: neutralColors.surfaceHover || neutralColors.surface,
+                            borderColor: neutralColors.borderStrong || neutralColors.border,
+                          },
+                        }
+                  }
                   onClick={() => toggleKind(option.value)}
                 />
               );
             })}
           </div>
+          <span className="pm-schedule-filter-divider" />
           <Autocomplete
             className="pm-schedule-filter-field"
             multiple
@@ -968,204 +1076,155 @@ function Schedule({ embedded = false } = {}) {
             renderInput={(params) => <TextField {...params} size="small" label="Properties" />}
             renderTags={() => null}
           />
-          <Select
-            className="pm-schedule-filter-field"
-            size="small"
-            value={statusFilters}
-            multiple
-            displayEmpty
-            onChange={(event) => {
-              const value = event.target.value || [];
-              setStatusFilters(Array.isArray(value) ? value : [value]);
-            }}
-            renderValue={(selected) => (selected.length ? selected.join(", ") : "All statuses")}
-          >
-            {statusOptions.map((entry) => (
-              <MenuItem key={entry.value} value={entry.value}>
-                {entry.label}
-              </MenuItem>
-            ))}
-          </Select>
-          <Select
-            className="pm-schedule-filter-field"
-            size="small"
-            value={priorityFilters}
-            multiple
-            displayEmpty
-            onChange={(event) => {
-              const value = event.target.value || [];
-              setPriorityFilters(Array.isArray(value) ? value : [value]);
-            }}
-            renderValue={(selected) => (selected.length ? selected.join(", ") : "All priorities")}
-          >
-            {priorityOptions.map((entry) => (
-              <MenuItem key={entry.value} value={entry.value}>
-                {entry.label}
-              </MenuItem>
-            ))}
-          </Select>
           <TextField
-            className="pm-schedule-filter-field"
+            className="pm-schedule-filter-field pm-schedule-search-field"
             size="small"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            label="Search"
             placeholder="Search contact, property, notes"
             InputProps={{
               startAdornment: <ScheduleOutlinedIcon sx={{ mr: 1, color: neutralColors.textTertiary, fontSize: 16 }} />,
+              endAdornment: search ? (
+                <IconButton size="small" onClick={() => setSearch("")} sx={{ color: neutralColors.textTertiary, p: 0.5 }}>
+                  <CloseRoundedIcon fontSize="small" />
+                </IconButton>
+              ) : null,
             }}
           />
-          <Button
-            className="pm-schedule-clear-btn"
-            size="small"
-            onClick={() => {
-              setStatusFilters([]);
-              setPriorityFilters([]);
-              setSelectedPropertyIds([]);
-              setSearch("");
-            }}
-          >
-            Clear
-          </Button>
+          <div className="pm-schedule-view-pills pm-schedule-view-pills-inline">
+            {VIEW_OPTIONS.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                className={`pm-schedule-view-pill ${viewMode === option.value ? "pm-schedule-view-pill-active" : ""}`}
+                onClick={() => setViewMode(option.value)}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+          <span className="pm-schedule-item-count">{scheduleSummary}</span>
         </div>
 
-        <div className="pm-schedule-layout">
+        <div className={`pm-schedule-layout ${selectedItem ? "pm-schedule-layout-with-sidebar" : ""}`}>
           <div className="pm-schedule-board">
+            <div className="pm-schedule-board-header">
+              <span className="pm-schedule-board-date-label">{viewWindow.label}</span>
+            </div>
             {renderedBoard}
           </div>
 
-          {embedded ? null : (
+          {selectedItem && !embedded ? (
             <aside className="pm-schedule-details">
-              {selectedItem ? (
-                <>
-                  <div className="pm-schedule-detail-head">
-                    <div>
-                      <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
-                        {selectedItem.title}
-                      </Typography>
-                      <Typography sx={{ fontSize: 12, color: "text.secondary", mt: 0.3 }}>
-                        {selectedItem._startAt ? formatDateTimeDisplay(selectedItem._startAt) : "--"}
-                      </Typography>
-                    </div>
-                    <Button
-                      size="small"
-                      startIcon={<VisibilityRoundedIcon />}
-                      onClick={() => {
-                        if (selectedItem.action_urls?.detail) {
-                          window.open(selectedItem.action_urls.detail, "_blank", "noopener,noreferrer");
-                        }
-                      }}
-                    >
-                      API
-                    </Button>
-                  </div>
+              <div className="pm-schedule-detail-head">
+                <div>
+                  <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+                    {selectedItem.title}
+                  </Typography>
+                  <Typography sx={{ fontSize: 12, color: "text.secondary", mt: 0.3 }}>
+                    {selectedItemStartAt ? formatDateTimeDisplay(selectedItemStartAt) : "--"}
+                  </Typography>
+                </div>
+                <IconButton
+                  size="small"
+                  className="pm-schedule-detail-close"
+                  onClick={() => setSelectedItem(null)}
+                  sx={{ color: neutralColors.textTertiary }}
+                >
+                  <CloseRoundedIcon fontSize="small" />
+                </IconButton>
+              </div>
 
-                  <div className="pm-schedule-detail-chips">
-                    <span
-                      className="pm-schedule-kind-chip"
-                      style={{ color: selectedKind.color, borderColor: selectedKind.color }}
-                    >
-                        {selectedKind.label}
-                    </span>
-                    <span
-                      className="pm-schedule-kind-chip"
-                      style={{ color: selectedPriority.color, borderColor: selectedPriority.color }}
-                    >
-                      {selectedPriority.label}
-                    </span>
-                    <span
-                      className="pm-schedule-kind-chip"
-                      style={{ color: selectedStatus.color, borderColor: selectedStatus.color }}
-                    >
-                      {selectedStatus.label}
-                    </span>
-                  </div>
+              <Typography sx={{ fontSize: 11.5, color: neutralColors.textTertiary, mt: 0.5 }}>
+                {selectedKind.label} · {selectedPriority.label} · {selectedStatus.label}
+              </Typography>
 
+              <div className="pm-schedule-detail-body">
+                <div className="pm-schedule-detail-meta">
+                  <div>
+                    <strong>Property:</strong> {selectedItem.property_name || "Unassigned"}
+                  </div>
+                  <div>
+                    <strong>Unit:</strong> {selectedItem.unit || "No unit"}
+                  </div>
+                  <div>
+                    <strong>Contact:</strong> {selectedItem.contact_name || "No contact"}
+                  </div>
+                  <div>
+                    <strong>Assignee:</strong> {selectedItem.assignee_name || "Unassigned"}
+                  </div>
+                  <div>
+                    <strong>Vendor:</strong> {selectedItem.vendor_name || "N/A"}
+                  </div>
+                </div>
+                <div className="pm-schedule-detail-notes">{selectedItem.notes || "No notes."}</div>
+
+                {(selectedItem._kind === "work_order" || selectedItem._kind === "maintenance_request") ? (
                   <div className="pm-schedule-detail-meta">
-                    <div>
-                      <strong>Property:</strong> {selectedItem.property_name || "Unassigned"}
-                    </div>
-                    <div>
-                      <strong>Unit:</strong> {selectedItem.unit || "No unit"}
-                    </div>
-                    <div>
-                      <strong>Contact:</strong> {selectedItem.contact_name || "No contact"}
-                    </div>
-                    <div>
-                      <strong>Assignee:</strong> {selectedItem.assignee_name || "Unassigned"}
-                    </div>
-                    <div>
-                      <strong>Vendor:</strong> {selectedItem.vendor_name || "N/A"}
-                    </div>
-                  </div>
-
-                  <div className="pm-schedule-detail-notes">{selectedItem.notes || "No notes."}</div>
-
-                   {(selectedItem._kind === "work_order" || selectedItem._kind === "maintenance_request") ? (
-                    <div className="pm-schedule-detail-meta">
-                      <strong>Update status</strong>
-                      <Select
-                        size="small"
-                        value={statusUpdateValue || selectedItem._status}
-                        onChange={(event) => setStatusUpdateValue(event.target.value)}
-                        displayEmpty
-                      >
-                        {statusOptions.map((entry) => (
-                          <MenuItem key={entry.value} value={entry.value}>
-                            {entry.label}
-                          </MenuItem>
-                        ))}
-                      </Select>
-                     <Button
-                       size="small"
-                       variant="outlined"
-                       startIcon={<SaveRoundedIcon />}
-                       disabled={
-                         isStatusCompleted(selectedItem._status) ||
-                         !statusUpdateValue ||
-                         statusUpdateValue === selectedItem._status
-                       }
-                       onClick={() => void setItemStatus(selectedItem, statusUpdateValue)}
-                     >
-                        Save
-                      </Button>
-                    </div>
-                  ) : null}
-
-                  <div className="pm-schedule-detail-actions">
+                    <strong>Update status</strong>
+                    <Select
+                      size="small"
+                      value={statusUpdateValue || selectedStatusKey}
+                      onChange={(event) => setStatusUpdateValue(event.target.value)}
+                      displayEmpty
+                    >
+                      {statusOptions.map((entry) => (
+                        <MenuItem key={entry.value} value={entry.value}>
+                          {entry.label}
+                        </MenuItem>
+                      ))}
+                    </Select>
                     <Button
                       size="small"
                       variant="outlined"
-                      startIcon={<EventNoteRoundedIcon />}
-                      disabled={isStatusCompleted(selectedItem._status)}
-                      onClick={() => openReschedule(selectedItem)}
+                      startIcon={<SaveRoundedIcon />}
+                      disabled={
+                        isStatusCompleted(selectedStatusKey) ||
+                        !statusUpdateValue ||
+                        statusUpdateValue === selectedStatusKey
+                      }
+                      onClick={() => void setItemStatus(selectedItem, statusUpdateValue)}
                     >
-                      Reschedule
+                      Save
                     </Button>
-                    {(selectedItem._kind === "tour" || selectedItem._kind === "work_order" || selectedItem._kind === "maintenance_request") && !isStatusCompleted(selectedItem._status) && (
-                      <Button
-                        size="small"
-                        variant="contained"
-                        color="success"
-                        startIcon={<DoneAllRoundedIcon />}
-                        disabled={Boolean(saving)}
-                        onClick={() => void markComplete(selectedItem)}
-                      >
-                        Complete
-                      </Button>
-                    )}
                   </div>
-                </>
-              ) : (
-                <div className="pm-schedule-detail-empty">
-                  <Typography sx={{ fontSize: 12 }}>{DEFAULT_EMPTY_WINDOW_MESSAGE}</Typography>
-                </div>
-              )}
+                ) : null}
+              </div>
+
+              <div className="pm-schedule-detail-actions">
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={<EventNoteRoundedIcon />}
+                  disabled={isStatusCompleted(selectedStatusKey)}
+                  onClick={() => openReschedule(selectedItem)}
+                  sx={{
+                    borderColor: neutralColors.border,
+                    color: neutralColors.textSecondary,
+                    "&:hover": {
+                      borderColor: neutralColors.borderStrong || neutralColors.border,
+                      backgroundColor: neutralColors.surfaceHover || neutralColors.surface,
+                    },
+                  }}
+                >
+                  Reschedule
+                </Button>
+                {(selectedItem._kind === "tour" || selectedItem._kind === "work_order" || selectedItem._kind === "maintenance_request") &&
+                !isStatusCompleted(selectedStatusKey) ? (
+                  <Button
+                    size="small"
+                    variant="contained"
+                    color="success"
+                    startIcon={<CheckRoundedIcon />}
+                    disabled={Boolean(saving)}
+                    onClick={() => void markComplete(selectedItem)}
+                  >
+                    Complete
+                  </Button>
+                ) : null}
+              </div>
             </aside>
-          )}
-        </div>
-        <div style={{ color: neutralColors.textTertiary, fontSize: 12 }}>
-          {scheduleSummary}. {selectedTypes.size} source{selectedTypes.size === 1 ? "" : "s"} selected.
+          ) : null}
         </div>
       </div>
 
@@ -1210,3 +1269,5 @@ function Schedule({ embedded = false } = {}) {
 }
 
 export default Schedule;
+
+

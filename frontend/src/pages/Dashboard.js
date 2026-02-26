@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import CalendarMonthOutlinedIcon from "@mui/icons-material/CalendarMonthOutlined";
 import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
-import DiamondRoundedIcon from "@mui/icons-material/DiamondRounded";
 import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
 import SmartToyIcon from "@mui/icons-material/SmartToy";
@@ -22,54 +21,38 @@ import {
   extractList,
   getAgentProfiles,
   getAgentTasks,
+  getScheduleItems,
 } from "../services/api";
-import Schedule from "./Schedule";
 import "./Dashboard.css";
 
 /* ─── Priority config ─── */
 const PRIORITY_META = {
   urgent: {
     color: "#DC2626",
-    bg: "#FEF2F2",
-    bgHover: "#FEE2E2",
-    titleColor: "#991B1B",
-    titleWeight: 660,
-    expandBorder: "#FECACA",
-    actionBg: "#DC2626",
-    actionHover: "#B91C1C",
+    bold: true,
+    redText: true,
+    rowBg: "#FEFBFB",
     order: 0,
   },
   high: {
-    color: "#F59E0B",
-    bg: "#FFFBEB",
-    bgHover: "#FEF3C7",
-    titleColor: "#78350F",
-    titleWeight: 600,
-    expandBorder: "#FDE68A",
-    actionBg: "#D97706",
-    actionHover: "#B45309",
+    color: "#DC2626",
+    bold: true,
+    redText: false,
+    rowBg: "transparent",
     order: 1,
   },
   medium: {
-    color: "#D4D4D8",
-    bg: "transparent",
-    bgHover: "rgba(0,0,0,0.012)",
-    titleColor: "#18181B",
-    titleWeight: 500,
-    expandBorder: "#EBEBEF",
-    actionBg: "#18181B",
-    actionHover: "#27272A",
+    color: "#EAB308",
+    bold: false,
+    redText: false,
+    rowBg: "transparent",
     order: 2,
   },
   low: {
-    color: "#E4E4E7",
-    bg: "transparent",
-    bgHover: "rgba(0,0,0,0.012)",
-    titleColor: "#52525B",
-    titleWeight: 500,
-    expandBorder: "#EBEBEF",
-    actionBg: "#52525B",
-    actionHover: "#3F3F46",
+    color: "#3B82F6",
+    bold: false,
+    redText: false,
+    rowBg: "transparent",
     order: 3,
   },
 };
@@ -465,6 +448,26 @@ const LEASE_ROWS = [
   { unit: "22B Oakwood", tenant: "Priya Sharma", expires: "Mar 14", daysRemaining: 17, status: "Negotiating" },
 ];
 
+const TODAY_SCHEDULE_TYPES = ["tour", "work_order", "maintenance_request"];
+const SCHEDULE_KIND_META = {
+  tour: {
+    label: "Tour",
+    Icon: CalendarMonthOutlinedIcon,
+  },
+  work_order: {
+    label: "Work Order",
+    Icon: BuildRoundedIcon,
+  },
+  maintenance_request: {
+    label: "Request",
+    Icon: HandymanIcon,
+  },
+  default: {
+    label: "Item",
+    Icon: CalendarMonthOutlinedIcon,
+  },
+};
+
 /* ─── Helpers ─── */
 const formatRelativeTime = (isoDate) => {
   try {
@@ -477,6 +480,41 @@ const formatRelativeTime = (isoDate) => {
   } catch {
     return "";
   }
+};
+
+const startOfDay = (value = new Date()) => {
+  const date = new Date(value);
+  date.setHours(0, 0, 0, 0);
+  return date;
+};
+
+const endOfDay = (value = new Date()) => {
+  const date = new Date(value);
+  date.setHours(23, 59, 59, 999);
+  return date;
+};
+
+const normalizeScheduleKind = (value) => `${value || "item"}`.trim().toLowerCase();
+const formatScheduleTime = (value) => {
+  const date = value ? new Date(value) : null;
+  if (!date || Number.isNaN(date.getTime())) {
+    return "";
+  }
+  return new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }).format(date);
+};
+
+const getScheduleKindMeta = (kind) => SCHEDULE_KIND_META[normalizeScheduleKind(kind)] || SCHEDULE_KIND_META.default;
+
+const parseNextPage = (value) => {
+  if (!value || typeof value !== "string") {
+    return null;
+  }
+  const match = value.match(/[?&]page=(\d+)/);
+  if (!match) {
+    return null;
+  }
+  const nextPage = Number.parseInt(match[1], 10);
+  return Number.isNaN(nextPage) || nextPage <= 0 ? null : nextPage;
 };
 
 const greetingForTime = () => {
@@ -501,7 +539,6 @@ function TaskRow({
   onDiscuss,
   isFading,
   isExecuting,
-  channelColorMap = {},
 }) {
   const pri = normalizePriority(task.priority);
   const meta = PRIORITY_META[pri];
@@ -517,34 +554,36 @@ function TaskRow({
     }
   }, [expanded]);
 
-  const channelColor = channelColorMap?.[task.channel_code] || "#71717A";
   const displayChannelCode = (task.channel_code || "GEN").toUpperCase();
 
   return (
     <div
       className={`tr ${expanded ? "tr-expanded" : ""} ${isFading ? "tr-fading" : ""} ${isExecuting ? "tr-executing" : ""}`}
+      role="button"
+      tabIndex={0}
+      onClick={onToggle}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) {
+          return;
+        }
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onToggle();
+        }
+      }}
       style={{
         background: isExecuting
-          ? "rgba(34,197,94,.12)"
-          : expanded
-            ? meta.bg === "transparent" ? "#FAFAFB" : meta.bg
-            : meta.bg,
-        borderLeftColor: expanded ? meta.color : "transparent",
-      }}
-      onMouseEnter={(e) => {
-        if (!expanded && !isExecuting) e.currentTarget.style.background = meta.bgHover;
-      }}
-      onMouseLeave={(e) => {
-        if (!expanded && !isExecuting) e.currentTarget.style.background = meta.bg;
+          ? "rgba(34,197,94,.08)"
+          : meta.rowBg,
       }}
     >
       {/* Collapsed row — always visible */}
-      <div className="tr-main" onClick={onToggle} role="button" tabIndex={0}>
+      <div className="tr-main">
         <span className={`tr-dot ${isUrgent ? "tr-dot-urgent" : ""}`} style={{ background: meta.color }}>
           {isUrgent && <span className="tr-dot-pulse" style={{ background: meta.color }} />}
         </span>
-          <span className="tr-code" style={{ color: channelColor }}>{displayChannelCode}</span>
-        <span className="tr-title" style={{ color: meta.titleColor, fontWeight: meta.titleWeight }}>
+          <span className="tr-code">{displayChannelCode}</span>
+        <span className="tr-title" style={{ color: meta.redText ? meta.color : "#18181B", fontWeight: meta.bold ? 700 : 500 }}>
           {task.title}
         </span>
         {task.ai_generated && (
@@ -560,16 +599,12 @@ function TaskRow({
         />
       </div>
 
-      {/* Subtitle — hidden when expanded */}
-      {!expanded && <div className="tr-sub">{task.subtitle}</div>}
-
       {/* Expandable detail panel */}
       <div
         className="tr-detail"
         style={{
           maxHeight: expanded ? contentHeight : 0,
           opacity: expanded ? 1 : 0,
-          borderTopColor: expanded ? meta.expandBorder : "transparent",
         }}
       >
         <div ref={contentRef} className="tr-detail-inner">
@@ -580,7 +615,7 @@ function TaskRow({
 
           <div className="tr-section">
             <span className="tr-section-label">
-              <AutoAwesomeRoundedIcon sx={{ fontSize: 9, color: "#7C3AED" }} />
+              <AutoAwesomeRoundedIcon sx={{ fontSize: 9, color: "#18181B" }} />
               RECOMMENDED ACTION
             </span>
             <p className="tr-action-card">{task.recommended_action}</p>
@@ -589,9 +624,6 @@ function TaskRow({
           <div className="tr-actions">
             <button
               className="tr-btn tr-btn-primary"
-              style={{ background: meta.actionBg }}
-              onMouseEnter={(e) => { e.currentTarget.style.background = meta.actionHover; }}
-              onMouseLeave={(e) => { e.currentTarget.style.background = meta.actionBg; }}
               onClick={(e) => { e.stopPropagation(); onExecute(task.id); }}
               disabled={isFading}
             >
@@ -610,7 +642,7 @@ function TaskRow({
               onClick={(e) => { e.stopPropagation(); onDiscuss(task); }}
               disabled={isFading}
             >
-              <DiamondRoundedIcon sx={{ fontSize: 10 }} />
+              <OnyxStone color="#18181B" size={10} />
               Discuss with Onyx
             </button>
           </div>
@@ -634,6 +666,9 @@ export default function Dashboard() {
   const [executingId, setExecutingId] = useState(null);
   const [fadingId, setFadingId] = useState(null);
   const [todayTab, setTodayTab] = useState("leases");
+  const [todayScheduleItems, setTodayScheduleItems] = useState([]);
+  const [todayScheduleLoading, setTodayScheduleLoading] = useState(false);
+  const [todayScheduleError, setTodayScheduleError] = useState("");
 
   // Clock update
   useEffect(() => {
@@ -720,17 +755,81 @@ export default function Dashboard() {
     }
   }, [activeProfileChannels, activeChannel]);
 
+  const loadTodayScheduleItems = useCallback(async () => {
+    setTodayScheduleLoading(true);
+    setTodayScheduleError("");
+    const requestStart = startOfDay(new Date());
+    const requestEnd = endOfDay(new Date());
+
+    try {
+      let page = 1;
+      let totalCalls = 0;
+      const allItems = [];
+      const pageSize = 250;
+      const requestParams = {
+        start: requestStart,
+        end: requestEnd,
+        types: TODAY_SCHEDULE_TYPES,
+        page_size: pageSize,
+      };
+
+      while (true) {
+        totalCalls += 1;
+        if (totalCalls > 128) {
+          throw new Error("Pagination cap exceeded while loading today's schedule.");
+        }
+
+        const response = await getScheduleItems({ ...requestParams, page });
+        const batch = Array.isArray(response?.results) ? response.results : [];
+        allItems.push(...batch);
+
+        const doneByCount =
+          typeof response?.count === "number" &&
+          typeof response?.page_size === "number" &&
+          allItems.length >= response.count;
+
+        const nextPage = parseNextPage(response?.next);
+        if (nextPage && nextPage > page) {
+          page = nextPage;
+          continue;
+        }
+
+        if (!doneByCount && batch.length === requestParams.page_size) {
+          page += 1;
+          continue;
+        }
+        break;
+      }
+
+      const normalizedItems = allItems
+        .map((item) => {
+          if (!item || !item.start_at) return null;
+          const start = new Date(item.start_at);
+          if (Number.isNaN(start.getTime())) return null;
+          return { ...item, _startAt: start };
+        })
+        .filter(Boolean)
+        .sort((left, right) => left._startAt.getTime() - right._startAt.getTime());
+
+      setTodayScheduleItems(normalizedItems);
+    } catch (error) {
+      console.error("Failed to load today's schedule", error);
+      setTodayScheduleError("Unable to load today’s schedule right now.");
+      setTodayScheduleItems([]);
+    } finally {
+      setTodayScheduleLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (todayTab === "schedule") {
+      void loadTodayScheduleItems();
+    }
+  }, [loadTodayScheduleItems, todayTab]);
+
   const greeting = useMemo(() => greetingForTime(), [now]);
   const dateStr = now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
   const timeStr = now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: true });
-
-  const channelColorMap = useMemo(() => {
-    const map = {};
-    activeProfileChannels.forEach((channel) => {
-      map[channel.code] = channel.color;
-    });
-    return map;
-  }, [activeProfileChannels]);
 
   const channelCounts = useMemo(() => {
     const counts = {};
@@ -845,7 +944,7 @@ export default function Dashboard() {
                   borderColor: active ? `${ch.color}28` : "transparent",
                 }}
               >
-                <Icon sx={{ fontSize: 20, color: active ? ch.color : "#A1A1AA" }} />
+                <Icon sx={{ fontSize: 17, color: active ? ch.color : "#A1A1AA" }} />
                 {count > 0 && (
                   <span className="ox-agent-badge" style={{ background: active ? ch.color : "#52525B" }}>
                     {count}
@@ -895,7 +994,7 @@ export default function Dashboard() {
                 <span>All clear — no pending tasks{activeChannel ? " for this agent" : ""}.</span>
               </div>
             ) : (
-              visibleTasks.map((task) => (
+              visibleTasks.slice(0, 10).map((task) => (
                 <TaskRow
                   key={task.id}
                   task={task}
@@ -906,7 +1005,6 @@ export default function Dashboard() {
                   onDiscuss={onDiscuss}
                   isFading={fadingId === task.id}
                   isExecuting={executingId === task.id}
-                  channelColorMap={channelColorMap}
                 />
               ))
             )}
@@ -939,7 +1037,44 @@ export default function Dashboard() {
           </div>
 
           {todayTab === "schedule" ? (
-            <Schedule embedded />
+            <div className="ox-schedule-list">
+              {todayScheduleLoading ? (
+                <div className="ox-empty">
+                  <CheckRoundedIcon sx={{ fontSize: 18, color: "#71717A" }} />
+                  <span>Loading today’s schedule...</span>
+                </div>
+              ) : todayScheduleError ? (
+                <div className="ox-empty">
+                  <span style={{ color: "#DC2626" }}>{todayScheduleError}</span>
+                </div>
+              ) : todayScheduleItems.length === 0 ? (
+                <div className="ox-schedule-empty">
+                  <CalendarMonthOutlinedIcon sx={{ fontSize: 18, color: "#A1A1AA" }} />
+                  <span>Nothing scheduled for today</span>
+                </div>
+              ) : (
+                todayScheduleItems.map((item) => {
+                  const kindMeta = getScheduleKindMeta(item.kind);
+                  const Icon = kindMeta.Icon;
+                  return (
+                    <div className="ox-schedule-item" key={item.id}>
+                      <span className="ox-schedule-time">{formatScheduleTime(item._startAt)}</span>
+                      <span className="ox-schedule-type">
+                        <Icon sx={{ fontSize: 14, color: "#A1A1AA" }} />
+                        {kindMeta.label}
+                      </span>
+                      <div className="ox-schedule-info">
+                        <div className="ox-schedule-item-title" title={item.title}>{item.title || "Schedule item"}</div>
+                        <div className="ox-schedule-meta">
+                          {item.property_name || "Unassigned property"}
+                          {item.unit ? ` • Unit ${item.unit}` : ""}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
           ) : (
             <div className="ox-leases">
               <div className="ox-lease-header">
