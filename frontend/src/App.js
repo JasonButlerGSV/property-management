@@ -16,6 +16,7 @@ import Layout from "./components/Layout";
 import { HelmetProvider } from "react-helmet-async";
 import ProtectedRoute from "./components/ProtectedRoute";
 import Dashboard from "./pages/Dashboard";
+import DashboardLegacy from "./pages/dashboard-backup-pre-redesign/Dashboard";
 import Documents from "./pages/Documents";
 import Accounting from "./pages/Accounting";
 import Banking from "./components/Banking";
@@ -432,6 +433,7 @@ function AppContent() {
                   }
                 >
                 <Route path="/dashboard" element={<Dashboard />} />
+                <Route path="/dashboard-legacy" element={<DashboardLegacy />} />
                 <Route path="/owner/dashboard" element={<OwnerDashboard />} />
                 <Route path="/owner/properties" element={<OwnerProperties />} />
                 <Route path="/owner/financials" element={<OwnerFinancials />} />

@@ -1,4 +1,5 @@
-import Dashboard, { FS_AGENT_FEED_CONFIG } from "../Dashboard";
+import Dashboard from "../Dashboard";
+import { FS_AGENT_FEED_CONFIG } from "../dashboard-backup-pre-redesign/Dashboard";
 
 const FS_METRICS = [
   { label: "Active Jobs", value: "0" },
