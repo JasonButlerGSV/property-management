@@ -59,6 +59,7 @@ PLAID_CLIENT_ID = os.environ.get("PLAID_CLIENT_ID", "").strip()
 PLAID_SECRET = os.environ.get("PLAID_SECRET", "").strip()
 PLAID_ENV = os.environ.get("PLAID_ENV", "sandbox").strip().lower()  # sandbox, development, or production
 PASSWORD_RESET_TIMEOUT = int(os.environ.get("PASSWORD_RESET_TIMEOUT", "3600"))
+ENABLE_FINANCIAL_TOOL_SKILLS = os.environ.get("ENABLE_FINANCIAL_TOOL_SKILLS", "False").lower() in {"1", "true", "yes", "on"}
 
 
 # Application definition

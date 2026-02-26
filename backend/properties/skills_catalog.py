@@ -1,6 +1,14 @@
 from typing import Optional
+from django.conf import settings
 
 from .agent_skills import SKILL_REGISTRY
+from .official_skill_manifest import (
+    get_aliases_for_key,
+    get_manifest_entry,
+    OFFICIAL_SKILL_ALIASES,
+    resolve_skill_alias,
+)
+ENABLE_FINANCIAL_TOOL_SKILLS = bool(getattr(settings, "ENABLE_FINANCIAL_TOOL_SKILLS", False))
 
 
 # Static skill catalog definitions
@@ -118,7 +126,7 @@ ERP_TOOL_SKILLS = [
         "layer": "tool_use",
     },
     {
-        "id": "send_notice",
+        "id": "pm.send_notice",
         "name": "Send Notice",
         "description": "Generate and send notices for tenant updates and compliance events.",
         "category": "Communication",
@@ -142,7 +150,43 @@ ERP_TOOL_SKILLS = [
         "layer": "tool_use",
     },
     {
-        "id": "email_tenants",
+        "id": "message.mark_read",
+        "name": "Mark Message as Read",
+        "description": "Mark a sent or received message as read.",
+        "category": "Communication",
+        "type": "erp",
+        "channels": [],
+        "status": "active",
+        "requires_ai": False,
+        "icon": "MarkEmailRead",
+        "layer": "tool_use",
+    },
+    {
+        "id": "message.reply",
+        "name": "Reply to Message",
+        "description": "Reply to a message and create a message thread.",
+        "category": "Communication",
+        "type": "erp",
+        "channels": [],
+        "status": "active",
+        "requires_ai": False,
+        "icon": "Reply",
+        "layer": "tool_use",
+    },
+    {
+        "id": "notification.mark_all_read",
+        "name": "Mark All Notifications Read",
+        "description": "Mark all unread notifications as read for the current user.",
+        "category": "Communication",
+        "type": "erp",
+        "channels": [],
+        "status": "active",
+        "requires_ai": False,
+        "icon": "DoneAll",
+        "layer": "tool_use",
+    },
+    {
+        "id": "pm.email_tenants",
         "name": "Email Tenants",
         "description": "Send bulk email to selected tenants.",
         "category": "Communication",
@@ -153,12 +197,268 @@ ERP_TOOL_SKILLS = [
         "icon": "Email",
         "layer": "tool_use",
     },
+    {
+        "id": "lead.add_activity",
+        "name": "Lead Add Activity",
+        "description": "Log an activity on a lead record.",
+        "category": "Sales",
+        "type": "erp",
+        "channels": ["sales"],
+        "status": "active",
+        "requires_ai": False,
+        "icon": "NoteAdd",
+        "layer": "tool_use",
+    },
+    {
+        "id": "lead.schedule_tour",
+        "name": "Schedule Lead Tour",
+        "description": "Schedule an in-person or virtual tour for a lead.",
+        "category": "Sales",
+        "type": "erp",
+        "channels": ["sales"],
+        "status": "active",
+        "requires_ai": False,
+        "icon": "CalendarMonth",
+        "layer": "tool_use",
+    },
+    {
+        "id": "lead.complete_tour",
+        "name": "Complete Lead Tour",
+        "description": "Mark a lead tour as completed.",
+        "category": "Sales",
+        "type": "erp",
+        "channels": ["sales"],
+        "status": "active",
+        "requires_ai": False,
+        "icon": "Checklist",
+        "layer": "tool_use",
+    },
+    {
+        "id": "lead.mark_lost",
+        "name": "Mark Lead Lost",
+        "description": "Mark a lead as lost and save the reason.",
+        "category": "Sales",
+        "type": "erp",
+        "channels": ["sales"],
+        "status": "active",
+        "requires_ai": False,
+        "icon": "Cancel",
+        "layer": "tool_use",
+    },
+    {
+        "id": "lead.convert_to_application",
+        "name": "Convert Lead to Application",
+        "description": "Move a lead to applied status and record conversion activity.",
+        "category": "Sales",
+        "type": "erp",
+        "channels": ["sales"],
+        "status": "active",
+        "requires_ai": False,
+        "icon": "HowToReg",
+        "layer": "tool_use",
+    },
+    {
+        "id": "maintenance.work_order_complete",
+        "name": "Complete Work Order",
+        "description": "Mark a maintenance work order as complete.",
+        "category": "Operations",
+        "type": "erp",
+        "channels": ["operations"],
+        "status": "active",
+        "requires_ai": False,
+        "icon": "Checklist",
+        "layer": "tool_use",
+    },
+    {
+        "id": "maintenance.assign",
+        "name": "Assign Maintenance Request",
+        "description": "Assign a vendor to a maintenance request and move it toward execution.",
+        "category": "Operations",
+        "type": "erp",
+        "channels": ["operations"],
+        "status": "active",
+        "requires_ai": False,
+        "icon": "AssignmentInd",
+        "layer": "tool_use",
+    },
+    {
+        "id": "maintenance.start_work",
+        "name": "Start Work Order",
+        "description": "Mark a maintenance work order as in progress.",
+        "category": "Operations",
+        "type": "erp",
+        "channels": ["operations"],
+        "status": "active",
+        "requires_ai": False,
+        "icon": "PlayCircle",
+        "layer": "tool_use",
+    },
+    {
+        "id": "maintenance.work_order_add_note",
+        "name": "Add Work Order Note",
+        "description": "Add an internal note to a maintenance work order.",
+        "category": "Operations",
+        "type": "erp",
+        "channels": ["operations"],
+        "status": "active",
+        "requires_ai": False,
+        "icon": "EditNote",
+        "layer": "tool_use",
+    },
+    {
+        "id": "vendor.work_order_accept",
+        "name": "Accept Work Order",
+        "description": "Accept an assigned vendor work order.",
+        "category": "Operations",
+        "type": "erp",
+        "channels": ["operations"],
+        "status": "active",
+        "requires_ai": False,
+        "icon": "ThumbUp",
+        "layer": "tool_use",
+    },
+    {
+        "id": "vendor.work_order_start",
+        "name": "Start Work Order",
+        "description": "Start work on an assigned vendor work order.",
+        "category": "Operations",
+        "type": "erp",
+        "channels": ["operations"],
+        "status": "active",
+        "requires_ai": False,
+        "icon": "PlayCircle",
+        "layer": "tool_use",
+    },
+    {
+        "id": "vendor.work_order_complete",
+        "name": "Complete Vendor Work Order",
+        "description": "Complete an assigned vendor work order.",
+        "category": "Operations",
+        "type": "erp",
+        "channels": ["operations"],
+        "status": "active",
+        "requires_ai": False,
+        "icon": "Checklist",
+        "layer": "tool_use",
+    },
+    {
+        "id": "vendor.work_order_reject",
+        "name": "Reject Work Order",
+        "description": "Reject an assigned vendor work order.",
+        "category": "Operations",
+        "type": "erp",
+        "channels": ["operations"],
+        "status": "active",
+        "requires_ai": False,
+        "icon": "Cancel",
+        "layer": "tool_use",
+    },
+    {
+        "id": "vendor.work_order_add_note",
+        "name": "Add Vendor Work Order Note",
+        "description": "Add a note to an assigned vendor work order.",
+        "category": "Operations",
+        "type": "erp",
+        "channels": ["operations"],
+        "status": "active",
+        "requires_ai": False,
+        "icon": "EditNote",
+        "layer": "tool_use",
+    },
+    {
+        "id": "accounting.security_deposit_receive",
+        "name": "Security Deposit Receive",
+        "description": "Record and post a security deposit receipt.",
+        "category": "Accounting",
+        "type": "erp",
+        "channels": ["finance"],
+        "status": "active",
+        "requires_ai": False,
+        "icon": "AttachMoney",
+        "layer": "tool_use",
+    },
+    {
+        "id": "accounting.security_deposit_return",
+        "name": "Security Deposit Return",
+        "description": "Process and post a security deposit return.",
+        "category": "Accounting",
+        "type": "erp",
+        "channels": ["finance"],
+        "status": "active",
+        "requires_ai": False,
+        "icon": "MoneyOff",
+        "layer": "tool_use",
+    },
+    {
+        "id": "accounting.security_deposit_add_deduction",
+        "name": "Add Security Deposit Deduction",
+        "description": "Add a deduction line to a security deposit disposition.",
+        "category": "Accounting",
+        "type": "erp",
+        "channels": ["finance"],
+        "status": "active",
+        "requires_ai": False,
+        "icon": "MoneyOff",
+        "layer": "tool_use",
+    },
+    {
+        "id": "accounting.security_deposit_finalize",
+        "name": "Finalize Security Deposit",
+        "description": "Finalize a security deposit disposition.",
+        "category": "Accounting",
+        "type": "erp",
+        "channels": ["finance"],
+        "status": "active",
+        "requires_ai": False,
+        "icon": "TaskAlt",
+        "layer": "tool_use",
+    },
+    {
+        "id": "billing.bill_approve",
+        "name": "Approve Bill",
+        "description": "Approve a bill so it can be paid.",
+        "category": "Finance",
+        "type": "erp",
+        "channels": ["finance"],
+        "status": "active",
+        "requires_ai": False,
+        "icon": "Gavel",
+        "layer": "tool_use",
+    },
+    {
+        "id": "billing.bill_pay",
+        "name": "Pay Bill",
+        "description": "Record a payment against a bill and post a payment journal entry.",
+        "category": "Finance",
+        "type": "erp",
+        "channels": ["finance"],
+        "status": "active",
+        "requires_ai": False,
+        "icon": "Payments",
+        "layer": "tool_use",
+    },
+    {
+        "id": "billing.bill_cancel",
+        "name": "Cancel Bill",
+        "description": "Cancel a bill that should no longer be processed.",
+        "category": "Finance",
+        "type": "erp",
+        "channels": ["finance"],
+        "status": "active",
+        "requires_ai": False,
+        "icon": "Block",
+        "layer": "tool_use",
+    },
 ]
 
 
-SKILL_ALIASES = {
-    "email_send": "send_notice",
-}
+SKILL_ALIASES = OFFICIAL_SKILL_ALIASES
+
+
+def _skill_aliases_for_key(canonical_key):
+    canonical = _resolve_skill_registry_key(canonical_key)
+    aliases = get_aliases_for_key(canonical)
+    return [alias for alias in aliases if alias != canonical]
 
 
 def _normalize_skill_key(skill_key):
@@ -169,7 +469,7 @@ def _normalize_skill_key(skill_key):
 
 def _normalize_alias_key(skill_key):
     normalized = _normalize_skill_key(skill_key).lower()
-    return SKILL_ALIASES.get(normalized, normalized)
+    return resolve_skill_alias(normalized)
 
 
 def _resolve_skill_registry_key(skill_key):
@@ -197,27 +497,46 @@ def _resolve_skill_layer(skill_key):
     for skill in [*PRIMITIVE_SKILLS, *ERP_SKILLS, *INDUSTRY_SKILLS]:
         catalog_key = _resolve_skill_registry_key(_normalize_skill_key(skill.get("id")))
         if catalog_key == normalized_key:
+            manifest_entry = get_manifest_entry(normalized_key)
+            if manifest_entry.get("layer"):
+                return manifest_entry.get("layer")
             return _skill_layer_default(skill)
+    manifest_entry = get_manifest_entry(normalized_key)
+    if manifest_entry.get("layer"):
+        return manifest_entry.get("layer")
     return "tool_use"
+
+
+def _is_financial_tool_skill_available(skill_key):
+    if ENABLE_FINANCIAL_TOOL_SKILLS:
+        return True
+    if skill_key in {
+        "billing.bill_approve",
+        "billing.bill_pay",
+        "billing.bill_cancel",
+    }:
+        return False
+    manifest_entry = get_manifest_entry(skill_key) or {}
+    return manifest_entry.get("risk_tier", "standard") != "high"
 
 
 ERP_SKILLS = [
     *ERP_TOOL_SKILLS,
     {
-        "id": "record_payment",
-        "name": "Record Payment",
-        "description": "Record a rent payment for a tenant lease account.",
+        "id": "finance.record_income",
+        "name": "Record Income",
+        "description": "Record a general income transaction and post journal entries.",
         "category": "Finance",
         "type": "erp",
         "channels": ["finance"],
         "status": "active",
         "requires_ai": False,
-        "icon": "Receipt",
+        "icon": "ReceiptLong",
     },
     {
-        "id": "apply_late_fee",
-        "name": "Apply Late Fee",
-        "description": "Apply a late fee to a lease.",
+        "id": "finance.record_expense",
+        "name": "Record Expense",
+        "description": "Record an expense transaction and post journal entries.",
         "category": "Finance",
         "type": "erp",
         "channels": ["finance"],
@@ -226,15 +545,92 @@ ERP_SKILLS = [
         "icon": "Warning",
     },
     {
-        "id": "generate_rent_charges",
-        "name": "Generate Rent Charges",
-        "description": "Generate monthly rent charges for all active leases.",
+        "id": "finance.record_transfer",
+        "name": "Record Transfer",
+        "description": "Transfer funds between two accounting accounts.",
         "category": "Finance",
         "type": "erp",
         "channels": ["finance"],
         "status": "active",
         "requires_ai": False,
-        "icon": "Receipt",
+        "icon": "SwapHoriz",
+    },
+    {
+        "id": "finance.generate_report_pdf",
+        "name": "Generate Report PDF",
+        "description": "Generate a finance report payload for export or PDF rendering.",
+        "category": "Finance",
+        "type": "erp",
+        "channels": ["finance"],
+        "status": "active",
+        "requires_ai": False,
+        "icon": "FileCopy",
+    },
+    {
+        "id": "finance.lock_period",
+        "name": "Lock Period",
+        "description": "Lock or unlock an accounting period.",
+        "category": "Finance",
+        "type": "erp",
+        "channels": ["finance"],
+        "status": "active",
+        "requires_ai": False,
+        "icon": "Lock",
+    },
+    {
+        "id": "operations.update_ticket_status",
+        "name": "Update Ticket Status",
+        "description": "Update a maintenance request or work order status.",
+        "category": "Operations",
+        "type": "erp",
+        "channels": ["operations"],
+        "status": "active",
+        "requires_ai": False,
+        "icon": "Checklist",
+    },
+    {
+        "id": "operations.update_ticket_priority",
+        "name": "Update Ticket Priority",
+        "description": "Update the priority for a maintenance request or work order.",
+        "category": "Operations",
+        "type": "erp",
+        "channels": ["operations"],
+        "status": "active",
+        "requires_ai": False,
+        "icon": "Flag",
+    },
+    {
+        "id": "operations.assign_resource",
+        "name": "Assign Resource",
+        "description": "Assign a resource to a ticket or workflow item.",
+        "category": "Operations",
+        "type": "erp",
+        "channels": ["operations"],
+        "status": "active",
+        "requires_ai": False,
+        "icon": "Badge",
+    },
+    {
+        "id": "operations.create_ticket",
+        "name": "Create Ticket",
+        "description": "Create an operations ticket item.",
+        "category": "Operations",
+        "type": "erp",
+        "channels": ["operations"],
+        "status": "active",
+        "requires_ai": False,
+        "icon": "PlaylistAdd",
+    },
+    {
+        "id": "operations.flag_for_review",
+        "name": "Flag for Review",
+        "description": "Flag an item for manual review by operations leadership.",
+        "category": "Operations",
+        "type": "erp",
+        "channels": ["operations"],
+        "status": "active",
+        "requires_ai": False,
+        "icon": "Flag",
     },
     {
         "id": "get_revenue_summary",
@@ -303,17 +699,6 @@ ERP_SKILLS = [
         "icon": "WarningAmber",
     },
     {
-        "id": "assign_vendor",
-        "name": "Assign Vendor",
-        "description": "Assign a vendor to a maintenance request.",
-        "category": "Operations",
-        "type": "erp",
-        "channels": ["operations"],
-        "status": "active",
-        "requires_ai": False,
-        "icon": "Build",
-    },
-    {
         "id": "create_journal_entry",
         "name": "Create Journal Entry",
         "description": "Create a balanced double-entry journal entry.",
@@ -323,50 +708,6 @@ ERP_SKILLS = [
         "status": "active",
         "requires_ai": False,
         "icon": "Receipt",
-    },
-    {
-        "id": "update_maintenance_status",
-        "name": "Update Maintenance Status",
-        "description": "Update the status of a maintenance request.",
-        "category": "Operations",
-        "type": "erp",
-        "channels": ["operations"],
-        "status": "active",
-        "requires_ai": False,
-        "icon": "Build",
-    },
-    {
-        "id": "update_maintenance_priority",
-        "name": "Update Maintenance Priority",
-        "description": "Update the priority of a maintenance request.",
-        "category": "Operations",
-        "type": "erp",
-        "channels": ["operations"],
-        "status": "active",
-        "requires_ai": False,
-        "icon": "Build",
-    },
-    {
-        "id": "create_work_order",
-        "name": "Create Work Order",
-        "description": "Create a work order from a maintenance request and assign a vendor.",
-        "category": "Operations",
-        "type": "erp",
-        "channels": ["operations"],
-        "status": "active",
-        "requires_ai": False,
-        "icon": "Checklist",
-    },
-    {
-        "id": "send_rent_reminder_bulk",
-        "name": "Send Rent Reminders",
-        "description": "Send payment reminders to all tenants with outstanding balances.",
-        "category": "Finance",
-        "type": "erp",
-        "channels": ["finance"],
-        "status": "active",
-        "requires_ai": False,
-        "icon": "MarkEmailRead",
     },
     {
         "id": "work_order_triage",
@@ -591,7 +932,43 @@ INDUSTRY_SKILLS = [
         "icon": "TrendingUp",
     },
     {
-        "id": "get_overdue_tenants",
+        "id": "pm.record_payment",
+        "name": "Record Payment",
+        "description": "Record a rent payment for a tenant lease account.",
+        "category": "Collections",
+        "type": "industry",
+        "channels": ["finance"],
+        "vertical": "pm",
+        "status": "active",
+        "requires_ai": False,
+        "icon": "Receipt",
+    },
+    {
+        "id": "pm.apply_late_fee",
+        "name": "Apply Late Fee",
+        "description": "Apply a late fee to a lease.",
+        "category": "Collections",
+        "type": "industry",
+        "channels": ["finance"],
+        "vertical": "pm",
+        "status": "active",
+        "requires_ai": False,
+        "icon": "Warning",
+    },
+    {
+        "id": "pm.generate_rent_charges",
+        "name": "Generate Rent Charges",
+        "description": "Generate monthly rent charges for all active leases.",
+        "category": "Collections",
+        "type": "industry",
+        "channels": ["finance"],
+        "vertical": "pm",
+        "status": "active",
+        "requires_ai": False,
+        "icon": "Receipt",
+    },
+    {
+        "id": "pm.get_overdue_tenants",
         "name": "Get Overdue Tenants",
         "description": "List tenants with outstanding balances and delinquency patterns.",
         "category": "Collections",
@@ -699,9 +1076,33 @@ INDUSTRY_SKILLS = [
         "icon": "Description",
     },
     {
-        "id": "flag_for_review",
-        "name": "Flag for Review",
-        "description": "Flag an item for manual landlord review via notification.",
+        "id": "pm.assign_vendor",
+        "name": "Assign Vendor",
+        "description": "Assign a vendor to a maintenance request.",
+        "category": "Operations",
+        "type": "industry",
+        "channels": ["operations"],
+        "vertical": "pm",
+        "status": "active",
+        "requires_ai": False,
+        "icon": "Build",
+    },
+    {
+        "id": "pm.update_maintenance_status",
+        "name": "Update Maintenance Status",
+        "description": "Update the status of a maintenance request.",
+        "category": "Operations",
+        "type": "industry",
+        "channels": ["operations"],
+        "vertical": "pm",
+        "status": "active",
+        "requires_ai": False,
+        "icon": "Checklist",
+    },
+    {
+        "id": "pm.update_maintenance_priority",
+        "name": "Update Maintenance Priority",
+        "description": "Update the priority of a maintenance request.",
         "category": "Operations",
         "type": "industry",
         "channels": ["operations"],
@@ -709,6 +1110,30 @@ INDUSTRY_SKILLS = [
         "status": "active",
         "requires_ai": False,
         "icon": "Flag",
+    },
+    {
+        "id": "pm.create_work_order",
+        "name": "Create Work Order",
+        "description": "Create a work order from a maintenance request and assign a vendor.",
+        "category": "Operations",
+        "type": "industry",
+        "channels": ["operations"],
+        "vertical": "pm",
+        "status": "active",
+        "requires_ai": False,
+        "icon": "Checklist",
+    },
+    {
+        "id": "pm.send_rent_reminders",
+        "name": "Send Rent Reminders",
+        "description": "Send payment reminders to tenants with outstanding balances.",
+        "category": "Collections",
+        "type": "industry",
+        "channels": ["finance"],
+        "vertical": "pm",
+        "status": "active",
+        "requires_ai": False,
+        "icon": "MarkEmailRead",
     },
     {
         "id": "syndication_monitor",
@@ -759,36 +1184,64 @@ CHANNEL_SKILL_MAP = {
         "send_screening_consent",
         "send_screening_consent_bulk",
         "send_lease_document",
+        "lead.add_activity",
+        "lead.schedule_tour",
+        "lead.complete_tour",
+        "lead.mark_lost",
+        "lead.convert_to_application",
     ],
     "operations": [
         "work_order_triage",
-        "assign_vendor",
+        "operations.update_ticket_status",
+        "operations.update_ticket_priority",
+        "operations.assign_resource",
+        "operations.create_ticket",
+        "operations.flag_for_review",
+        "pm.assign_vendor",
+        "pm.update_maintenance_status",
+        "pm.update_maintenance_priority",
+        "pm.create_work_order",
         "schedule_optimizer",
         "document_expiry_check",
         "maintenance_prioritizer",
         "property_inspection",
         "get_property_summary",
         "get_vacancy_rate",
-        "update_maintenance_status",
-        "update_maintenance_priority",
-        "create_work_order",
-        "flag_for_review",
+        "maintenance.work_order_complete",
+        "maintenance.work_order_add_note",
+        "vendor.work_order_accept",
+        "vendor.work_order_start",
+        "vendor.work_order_complete",
+        "vendor.work_order_reject",
+        "vendor.work_order_add_note",
     ],
     "finance": [
-        "record_payment",
+        "billing.bill_approve",
+        "billing.bill_pay",
+        "billing.bill_cancel",
+        "finance.record_income",
+        "finance.record_expense",
+        "finance.record_transfer",
+        "finance.generate_report_pdf",
+        "finance.lock_period",
         "expense_categorizer",
         "get_revenue_summary",
-        "apply_late_fee",
-        "generate_rent_charges",
+        "pm.record_payment",
+        "pm.apply_late_fee",
+        "pm.generate_rent_charges",
         "reconciliation_helper",
         "owner_report_narrator",
         "collection_drafter",
         "payment_risk_predictor",
-        "get_overdue_tenants",
+        "pm.get_overdue_tenants",
+        "pm.send_rent_reminders",
         "late_payment_detector",
         "rent_roll_reconciliation",
         "create_journal_entry",
-        "send_rent_reminder_bulk",
+        "accounting.security_deposit_receive",
+        "accounting.security_deposit_return",
+        "accounting.security_deposit_add_deduction",
+        "accounting.security_deposit_finalize",
     ],
     "hr": [
         "compliance_monitor",
@@ -815,6 +1268,11 @@ def is_skill_available(skill_key):
         return False
     if _resolve_skill_layer(resolved_key) == "reasoning":
         return True
+    manifest_entry = _manifest_metadata(resolved_key)
+    if manifest_entry.get("status") in {"stub", "planned", "wire", "coming_soon"}:
+        return False
+    if not _is_financial_tool_skill_available(resolved_key):
+        return False
     return resolved_key in SKILL_REGISTRY
 
 
@@ -849,6 +1307,34 @@ def _find_skill_definition(skill_key):
     return None
 
 
+def _manifest_metadata(skill_key):
+    return get_manifest_entry(_resolve_skill_registry_key(skill_key)) or {}
+
+
+def _required_primitives_for_skill(skill_key):
+    manifest_entry = _manifest_metadata(skill_key)
+    required_primitives = manifest_entry.get("required_primitives", [])
+    if not isinstance(required_primitives, list):
+        return []
+    normalized = []
+    seen = set()
+    for required_key in required_primitives:
+        normalized_key = _resolve_skill_registry_key(required_key)
+        if not normalized_key or normalized_key in seen:
+            continue
+        seen.add(normalized_key)
+        normalized.append(normalized_key)
+    return normalized
+
+
+def _chain_mode_for_skill(skill_key):
+    manifest_entry = _manifest_metadata(skill_key)
+    chain_mode = manifest_entry.get("chain_mode", "best_effort")
+    if chain_mode not in {"best_effort", "transactional"}:
+        return "best_effort"
+    return chain_mode
+
+
 def _is_skill_available_for_channel(skill_key, normalized_channel):
     if not normalized_channel:
         return True
@@ -867,10 +1353,24 @@ def _apply_status(skill):
     payload = dict(skill)
     skill_key = _normalize_skill_key(skill.get("id"))
     canonical_key = _resolve_skill_registry_key(skill_key)
+    payload["id"] = canonical_key or skill_key
     payload["canonical_key"] = canonical_key
-    layer = _skill_layer_default(skill)
+    payload["aliases"] = _skill_aliases_for_key(canonical_key)
+    layer = _manifest_metadata(canonical_key).get("layer") or _skill_layer_default(skill)
+    manifest_entry = _manifest_metadata(canonical_key)
+    payload["chain_mode"] = _chain_mode_for_skill(canonical_key)
+    payload["required_primitives"] = _required_primitives_for_skill(canonical_key)
     payload["layer"] = layer
+    payload["risk_tier"] = manifest_entry.get("risk_tier", "standard")
+    payload["applicable_channels"] = manifest_entry.get("applicable_channels", [])
+    payload["examples"] = manifest_entry.get("examples", [])
+    payload["handler"] = manifest_entry.get("handler_key") or manifest_entry.get("handler")
     payload["origin"] = "model_capability" if layer == "reasoning" else "tool_registry"
+    manifest_status = str(manifest_entry.get("status", "")).strip().lower()
+    if manifest_status in {"stub", "planned", "wire", "coming_soon"}:
+        payload["status"] = "coming_soon"
+        payload["available"] = False
+        return payload
     payload["status"] = "active" if is_skill_available(skill_key) else "coming_soon"
     payload["available"] = payload["status"] == "active"
     return payload
@@ -900,13 +1400,21 @@ def get_skills_catalog():
         "channels": CHANNELS,
     }
 
-def normalize_agent_profile_skills(skills, *, channel: Optional[str] = None):
+def normalize_agent_profile_skills(skills, *, channel: Optional[str] = None, return_diagnostics: bool = False):
     primitive_keys = get_primitive_skill_ids()
     primitive_set = {skill_key for skill_key in primitive_keys if skill_key}
     incoming = skills if isinstance(skills, list) else []
     normalized_candidates = list(incoming)
     normalized_channel = _normalize_skill_key(channel)
     normalized_channel = normalized_channel.lower() if normalized_channel else ""
+    diagnostics = {
+        "received": [],
+        "alias_hits": {},
+        "unknown_keys": [],
+        "dropped_unavailable": [],
+        "dropped_channel_restriction": [],
+        "dropped_primitive": [],
+    }
 
     if normalized_channel:
         for skill_key in CHANNEL_SKILL_MAP.get(normalized_channel, []):
@@ -922,20 +1430,44 @@ def normalize_agent_profile_skills(skills, *, channel: Optional[str] = None):
         normalized.append(skill_key)
 
     for item in normalized_candidates:
-        key = _normalize_skill_key(item)
-        key = _resolve_skill_registry_key(key)
-        if not key or key in seen:
+        raw_key = _normalize_skill_key(item)
+        if not raw_key:
             continue
-        if key in primitive_set:
-            seen.add(key)
-            normalized.append(key)
+        diagnostics["received"].append(raw_key)
+        key = _resolve_skill_registry_key(raw_key)
+        if not key:
+            diagnostics["unknown_keys"].append(raw_key)
+            continue
+        if key != raw_key:
+            diagnostics["alias_hits"][raw_key] = key
+        if key in seen:
+            diagnostics["dropped_primitive"].append(raw_key)
             continue
         if not is_skill_available(key):
+            diagnostics["dropped_unavailable"].append(raw_key)
+            continue
+        if key in primitive_set:
+            diagnostics["dropped_primitive"].append(raw_key)
             continue
         if not _is_skill_available_for_channel(key, normalized_channel):
+            diagnostics["dropped_channel_restriction"].append(raw_key)
             continue
-        seen.add(key)
-        normalized.append(key)
+        if key not in seen:
+            seen.add(key)
+            normalized.append(key)
+        required = _required_primitives_for_skill(key)
+        if _manifest_metadata(key).get("layer") != "industry":
+            continue
+        for req in required:
+            if req and req not in seen and is_skill_available(req):
+                seen.add(req)
+                normalized.append(req)
+
+    diagnostics["final"] = list(normalized)
+    diagnostics["final_count"] = len(normalized)
+
+    if return_diagnostics:
+        return normalized, diagnostics
 
     return normalized
 

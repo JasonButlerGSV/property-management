@@ -3326,6 +3326,7 @@ class AgentActivityLog(models.Model):
         ("action_executed", "Action Executed"),
         ("action_failed", "Action Failed"),
         ("skill_triggered", "Skill Triggered"),
+        ("alias_resolved", "Alias Resolved"),
     ]
 
     organization = models.ForeignKey(

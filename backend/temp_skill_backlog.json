@@ -1,0 +1,3123 @@
+﻿{
+  "mutating_action_endpoints": [
+    {
+      "route": "api/^leases/(?P<pk>[^/.]+)/accept-renewal/$",
+      "method": "POST",
+      "action": "accept_renewal",
+      "view_class": "LeaseViewSet",
+      "namespace": "lease",
+      "candidate_keys": [
+        "lease.accept_renewal",
+        "accept_renewal"
+      ],
+      "primary_candidate": "lease.accept_renewal",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^leases/(?P<pk>[^/.]+)/accept-renewal\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "accept_renewal",
+      "view_class": "LeaseViewSet",
+      "namespace": "lease",
+      "candidate_keys": [
+        "lease.accept_renewal",
+        "accept_renewal"
+      ],
+      "primary_candidate": "lease.accept_renewal",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^leases/(?P<pk>[^/.]+)/decline-renewal/$",
+      "method": "POST",
+      "action": "decline_renewal",
+      "view_class": "LeaseViewSet",
+      "namespace": "lease",
+      "candidate_keys": [
+        "lease.decline_renewal",
+        "decline_renewal"
+      ],
+      "primary_candidate": "lease.decline_renewal",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^leases/(?P<pk>[^/.]+)/decline-renewal\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "decline_renewal",
+      "view_class": "LeaseViewSet",
+      "namespace": "lease",
+      "candidate_keys": [
+        "lease.decline_renewal",
+        "decline_renewal"
+      ],
+      "primary_candidate": "lease.decline_renewal",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^leases/(?P<pk>[^/.]+)/generate-document/$",
+      "method": "POST",
+      "action": "generate_document",
+      "view_class": "LeaseViewSet",
+      "namespace": "lease",
+      "candidate_keys": [
+        "lease.generate_document",
+        "generate_document"
+      ],
+      "primary_candidate": "lease.generate_document",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^leases/(?P<pk>[^/.]+)/generate-document\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "generate_document",
+      "view_class": "LeaseViewSet",
+      "namespace": "lease",
+      "candidate_keys": [
+        "lease.generate_document",
+        "generate_document"
+      ],
+      "primary_candidate": "lease.generate_document",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^leases/(?P<pk>[^/.]+)/landlord-sign/$",
+      "method": "POST",
+      "action": "landlord_sign",
+      "view_class": "LeaseViewSet",
+      "namespace": "lease",
+      "candidate_keys": [
+        "lease.landlord_sign",
+        "landlord_sign"
+      ],
+      "primary_candidate": "lease.landlord_sign",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^leases/(?P<pk>[^/.]+)/landlord-sign\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "landlord_sign",
+      "view_class": "LeaseViewSet",
+      "namespace": "lease",
+      "candidate_keys": [
+        "lease.landlord_sign",
+        "landlord_sign"
+      ],
+      "primary_candidate": "lease.landlord_sign",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^leases/(?P<pk>[^/.]+)/move-out/$",
+      "method": "POST",
+      "action": "move_out",
+      "view_class": "LeaseViewSet",
+      "namespace": "lease",
+      "candidate_keys": [
+        "lease.move_out",
+        "move_out"
+      ],
+      "primary_candidate": "lease.move_out",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^leases/(?P<pk>[^/.]+)/move-out\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "move_out",
+      "view_class": "LeaseViewSet",
+      "namespace": "lease",
+      "candidate_keys": [
+        "lease.move_out",
+        "move_out"
+      ],
+      "primary_candidate": "lease.move_out",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^leases/(?P<pk>[^/.]+)/offer-renewal/$",
+      "method": "POST",
+      "action": "offer_renewal",
+      "view_class": "LeaseViewSet",
+      "namespace": "lease",
+      "candidate_keys": [
+        "lease.offer_renewal",
+        "offer_renewal"
+      ],
+      "primary_candidate": "lease.offer_renewal",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^leases/(?P<pk>[^/.]+)/offer-renewal\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "offer_renewal",
+      "view_class": "LeaseViewSet",
+      "namespace": "lease",
+      "candidate_keys": [
+        "lease.offer_renewal",
+        "offer_renewal"
+      ],
+      "primary_candidate": "lease.offer_renewal",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^leases/(?P<pk>[^/.]+)/request-renewal/$",
+      "method": "POST",
+      "action": "request_renewal",
+      "view_class": "LeaseViewSet",
+      "namespace": "lease",
+      "candidate_keys": [
+        "lease.request_renewal",
+        "request_renewal"
+      ],
+      "primary_candidate": "lease.request_renewal",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^leases/(?P<pk>[^/.]+)/request-renewal\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "request_renewal",
+      "view_class": "LeaseViewSet",
+      "namespace": "lease",
+      "candidate_keys": [
+        "lease.request_renewal",
+        "request_renewal"
+      ],
+      "primary_candidate": "lease.request_renewal",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^leases/(?P<pk>[^/.]+)/send-for-signing/$",
+      "method": "POST",
+      "action": "send_for_signing",
+      "view_class": "LeaseViewSet",
+      "namespace": "lease",
+      "candidate_keys": [
+        "lease.send_for_signing",
+        "send_for_signing"
+      ],
+      "primary_candidate": "lease.send_for_signing",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^leases/(?P<pk>[^/.]+)/send-for-signing\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "send_for_signing",
+      "view_class": "LeaseViewSet",
+      "namespace": "lease",
+      "candidate_keys": [
+        "lease.send_for_signing",
+        "send_for_signing"
+      ],
+      "primary_candidate": "lease.send_for_signing",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/journal-entries/(?P<pk>[^/.]+)/post/$",
+      "method": "POST",
+      "action": "post_entry",
+      "view_class": "JournalEntryViewSet",
+      "namespace": "journal",
+      "candidate_keys": [
+        "journal.post_entry",
+        "post_entry"
+      ],
+      "primary_candidate": "journal.post_entry",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/journal-entries/(?P<pk>[^/.]+)/post\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "post_entry",
+      "view_class": "JournalEntryViewSet",
+      "namespace": "journal",
+      "candidate_keys": [
+        "journal.post_entry",
+        "post_entry"
+      ],
+      "primary_candidate": "journal.post_entry",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/journal-entries/(?P<pk>[^/.]+)/reverse/$",
+      "method": "POST",
+      "action": "reverse_entry",
+      "view_class": "JournalEntryViewSet",
+      "namespace": "journal",
+      "candidate_keys": [
+        "journal.reverse_entry",
+        "reverse_entry"
+      ],
+      "primary_candidate": "journal.reverse_entry",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/journal-entries/(?P<pk>[^/.]+)/reverse\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "reverse_entry",
+      "view_class": "JournalEntryViewSet",
+      "namespace": "journal",
+      "candidate_keys": [
+        "journal.reverse_entry",
+        "reverse_entry"
+      ],
+      "primary_candidate": "journal.reverse_entry",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/journal-entries/(?P<pk>[^/.]+)/void/$",
+      "method": "POST",
+      "action": "void_entry",
+      "view_class": "JournalEntryViewSet",
+      "namespace": "journal",
+      "candidate_keys": [
+        "journal.void_entry",
+        "void_entry"
+      ],
+      "primary_candidate": "journal.void_entry",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/journal-entries/(?P<pk>[^/.]+)/void\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "void_entry",
+      "view_class": "JournalEntryViewSet",
+      "namespace": "journal",
+      "candidate_keys": [
+        "journal.void_entry",
+        "void_entry"
+      ],
+      "primary_candidate": "journal.void_entry",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/distributions/preview/$",
+      "method": "POST",
+      "action": "preview",
+      "view_class": "OwnerDistributionViewSet",
+      "namespace": "owner",
+      "candidate_keys": [
+        "owner.preview",
+        "preview"
+      ],
+      "primary_candidate": "owner.preview",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/distributions/preview\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "preview",
+      "view_class": "OwnerDistributionViewSet",
+      "namespace": "owner",
+      "candidate_keys": [
+        "owner.preview",
+        "preview"
+      ],
+      "primary_candidate": "owner.preview",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/distributions/(?P<pk>[^/.]+)/cancel/$",
+      "method": "POST",
+      "action": "cancel_distribution",
+      "view_class": "OwnerDistributionViewSet",
+      "namespace": "owner",
+      "candidate_keys": [
+        "owner.cancel_distribution",
+        "cancel_distribution"
+      ],
+      "primary_candidate": "owner.cancel_distribution",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/distributions/(?P<pk>[^/.]+)/cancel\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "cancel_distribution",
+      "view_class": "OwnerDistributionViewSet",
+      "namespace": "owner",
+      "candidate_keys": [
+        "owner.cancel_distribution",
+        "cancel_distribution"
+      ],
+      "primary_candidate": "owner.cancel_distribution",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/distributions/(?P<pk>[^/.]+)/post/$",
+      "method": "POST",
+      "action": "post_distribution",
+      "view_class": "OwnerDistributionViewSet",
+      "namespace": "owner",
+      "candidate_keys": [
+        "owner.post_distribution",
+        "post_distribution"
+      ],
+      "primary_candidate": "owner.post_distribution",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/distributions/(?P<pk>[^/.]+)/post\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "post_distribution",
+      "view_class": "OwnerDistributionViewSet",
+      "namespace": "owner",
+      "candidate_keys": [
+        "owner.post_distribution",
+        "post_distribution"
+      ],
+      "primary_candidate": "owner.post_distribution",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/periods/(?P<pk>[^/.]+)/lock/$",
+      "method": "POST",
+      "action": "lock",
+      "view_class": "AccountingPeriodViewSet",
+      "namespace": "accounting",
+      "candidate_keys": [
+        "accounting.lock",
+        "lock"
+      ],
+      "primary_candidate": "accounting.lock",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/periods/(?P<pk>[^/.]+)/lock\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "lock",
+      "view_class": "AccountingPeriodViewSet",
+      "namespace": "accounting",
+      "candidate_keys": [
+        "accounting.lock",
+        "lock"
+      ],
+      "primary_candidate": "accounting.lock",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/periods/(?P<pk>[^/.]+)/unlock/$",
+      "method": "POST",
+      "action": "unlock",
+      "view_class": "AccountingPeriodViewSet",
+      "namespace": "accounting",
+      "candidate_keys": [
+        "accounting.unlock",
+        "unlock"
+      ],
+      "primary_candidate": "accounting.unlock",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/periods/(?P<pk>[^/.]+)/unlock\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "unlock",
+      "view_class": "AccountingPeriodViewSet",
+      "namespace": "accounting",
+      "candidate_keys": [
+        "accounting.unlock",
+        "unlock"
+      ],
+      "primary_candidate": "accounting.unlock",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/budgets/(?P<pk>[^/.]+)/approve/$",
+      "method": "POST",
+      "action": "approve",
+      "view_class": "BudgetViewSet",
+      "namespace": "budget",
+      "candidate_keys": [
+        "budget.approve",
+        "approve"
+      ],
+      "primary_candidate": "budget.approve",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/budgets/(?P<pk>[^/.]+)/approve\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "approve",
+      "view_class": "BudgetViewSet",
+      "namespace": "budget",
+      "candidate_keys": [
+        "budget.approve",
+        "approve"
+      ],
+      "primary_candidate": "budget.approve",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/budgets/(?P<pk>[^/.]+)/clone/$",
+      "method": "POST",
+      "action": "clone",
+      "view_class": "BudgetViewSet",
+      "namespace": "budget",
+      "candidate_keys": [
+        "budget.clone",
+        "clone"
+      ],
+      "primary_candidate": "budget.clone",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/budgets/(?P<pk>[^/.]+)/clone\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "clone",
+      "view_class": "BudgetViewSet",
+      "namespace": "budget",
+      "candidate_keys": [
+        "budget.clone",
+        "clone"
+      ],
+      "primary_candidate": "budget.clone",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/budgets/(?P<pk>[^/.]+)/lock/$",
+      "method": "POST",
+      "action": "lock",
+      "view_class": "BudgetViewSet",
+      "namespace": "budget",
+      "candidate_keys": [
+        "budget.lock",
+        "lock"
+      ],
+      "primary_candidate": "budget.lock",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/budgets/(?P<pk>[^/.]+)/lock\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "lock",
+      "view_class": "BudgetViewSet",
+      "namespace": "budget",
+      "candidate_keys": [
+        "budget.lock",
+        "lock"
+      ],
+      "primary_candidate": "budget.lock",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/recurring/run-all/$",
+      "method": "POST",
+      "action": "run_all",
+      "view_class": "RecurringTransactionViewSet",
+      "namespace": "recurring",
+      "candidate_keys": [
+        "recurring.run_all",
+        "run_all"
+      ],
+      "primary_candidate": "recurring.run_all",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/recurring/run-all\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "run_all",
+      "view_class": "RecurringTransactionViewSet",
+      "namespace": "recurring",
+      "candidate_keys": [
+        "recurring.run_all",
+        "run_all"
+      ],
+      "primary_candidate": "recurring.run_all",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/recurring/(?P<pk>[^/.]+)/preview/$",
+      "method": "POST",
+      "action": "preview",
+      "view_class": "RecurringTransactionViewSet",
+      "namespace": "recurring",
+      "candidate_keys": [
+        "recurring.preview",
+        "preview"
+      ],
+      "primary_candidate": "recurring.preview",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/recurring/(?P<pk>[^/.]+)/preview\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "preview",
+      "view_class": "RecurringTransactionViewSet",
+      "namespace": "recurring",
+      "candidate_keys": [
+        "recurring.preview",
+        "preview"
+      ],
+      "primary_candidate": "recurring.preview",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/recurring/(?P<pk>[^/.]+)/run/$",
+      "method": "POST",
+      "action": "run",
+      "view_class": "RecurringTransactionViewSet",
+      "namespace": "recurring",
+      "candidate_keys": [
+        "recurring.run",
+        "run"
+      ],
+      "primary_candidate": "recurring.run",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/recurring/(?P<pk>[^/.]+)/run\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "run",
+      "view_class": "RecurringTransactionViewSet",
+      "namespace": "recurring",
+      "candidate_keys": [
+        "recurring.run",
+        "run"
+      ],
+      "primary_candidate": "recurring.run",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/classification-rules/create-from-transaction/$",
+      "method": "POST",
+      "action": "create_from_transaction",
+      "view_class": "ClassificationRuleViewSet",
+      "namespace": "classification",
+      "candidate_keys": [
+        "classification.create_from_transaction",
+        "create_from_transaction"
+      ],
+      "primary_candidate": "classification.create_from_transaction",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/classification-rules/create-from-transaction\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "create_from_transaction",
+      "view_class": "ClassificationRuleViewSet",
+      "namespace": "classification",
+      "candidate_keys": [
+        "classification.create_from_transaction",
+        "create_from_transaction"
+      ],
+      "primary_candidate": "classification.create_from_transaction",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/classification-rules/test/$",
+      "method": "POST",
+      "action": "test_rules",
+      "view_class": "ClassificationRuleViewSet",
+      "namespace": "classification",
+      "candidate_keys": [
+        "classification.test_rules",
+        "test_rules"
+      ],
+      "primary_candidate": "classification.test_rules",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/classification-rules/test\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "test_rules",
+      "view_class": "ClassificationRuleViewSet",
+      "namespace": "classification",
+      "candidate_keys": [
+        "classification.test_rules",
+        "test_rules"
+      ],
+      "primary_candidate": "classification.test_rules",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/imports/(?P<pk>[^/.]+)/book/$",
+      "method": "POST",
+      "action": "book",
+      "view_class": "TransactionImportViewSet",
+      "namespace": "transaction",
+      "candidate_keys": [
+        "transaction.book",
+        "book"
+      ],
+      "primary_candidate": "transaction.book",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/imports/(?P<pk>[^/.]+)/book\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "book",
+      "view_class": "TransactionImportViewSet",
+      "namespace": "transaction",
+      "candidate_keys": [
+        "transaction.book",
+        "book"
+      ],
+      "primary_candidate": "transaction.book",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/imports/(?P<pk>[^/.]+)/confirm-mapping/$",
+      "method": "POST",
+      "action": "confirm_mapping",
+      "view_class": "TransactionImportViewSet",
+      "namespace": "transaction",
+      "candidate_keys": [
+        "transaction.confirm_mapping",
+        "confirm_mapping"
+      ],
+      "primary_candidate": "transaction.confirm_mapping",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/imports/(?P<pk>[^/.]+)/confirm-mapping\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "confirm_mapping",
+      "view_class": "TransactionImportViewSet",
+      "namespace": "transaction",
+      "candidate_keys": [
+        "transaction.confirm_mapping",
+        "confirm_mapping"
+      ],
+      "primary_candidate": "transaction.confirm_mapping",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/imported-transactions/bulk-approve/$",
+      "method": "POST",
+      "action": "bulk_approve",
+      "view_class": "ImportedTransactionViewSet",
+      "namespace": "imported",
+      "candidate_keys": [
+        "imported.bulk_approve",
+        "bulk_approve"
+      ],
+      "primary_candidate": "imported.bulk_approve",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/imported-transactions/bulk-approve\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "bulk_approve",
+      "view_class": "ImportedTransactionViewSet",
+      "namespace": "imported",
+      "candidate_keys": [
+        "imported.bulk_approve",
+        "bulk_approve"
+      ],
+      "primary_candidate": "imported.bulk_approve",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/reconciliations/(?P<pk>[^/.]+)/add-match/$",
+      "method": "POST",
+      "action": "add_match",
+      "view_class": "BankReconciliationViewSet",
+      "namespace": "bank",
+      "candidate_keys": [
+        "bank.add_match",
+        "add_match"
+      ],
+      "primary_candidate": "bank.add_match",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/reconciliations/(?P<pk>[^/.]+)/add-match\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "add_match",
+      "view_class": "BankReconciliationViewSet",
+      "namespace": "bank",
+      "candidate_keys": [
+        "bank.add_match",
+        "add_match"
+      ],
+      "primary_candidate": "bank.add_match",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/reconciliations/(?P<pk>[^/.]+)/auto-match/$",
+      "method": "POST",
+      "action": "auto_match",
+      "view_class": "BankReconciliationViewSet",
+      "namespace": "bank",
+      "candidate_keys": [
+        "bank.auto_match",
+        "auto_match"
+      ],
+      "primary_candidate": "bank.auto_match",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/reconciliations/(?P<pk>[^/.]+)/auto-match\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "auto_match",
+      "view_class": "BankReconciliationViewSet",
+      "namespace": "bank",
+      "candidate_keys": [
+        "bank.auto_match",
+        "auto_match"
+      ],
+      "primary_candidate": "bank.auto_match",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/reconciliations/(?P<pk>[^/.]+)/close/$",
+      "method": "POST",
+      "action": "close",
+      "view_class": "BankReconciliationViewSet",
+      "namespace": "bank",
+      "candidate_keys": [
+        "bank.close",
+        "close"
+      ],
+      "primary_candidate": "bank.close",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/reconciliations/(?P<pk>[^/.]+)/close\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "close",
+      "view_class": "BankReconciliationViewSet",
+      "namespace": "bank",
+      "candidate_keys": [
+        "bank.close",
+        "close"
+      ],
+      "primary_candidate": "bank.close",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/reconciliations/(?P<pk>[^/.]+)/complete/$",
+      "method": "POST",
+      "action": "complete",
+      "view_class": "BankReconciliationViewSet",
+      "namespace": "bank",
+      "candidate_keys": [
+        "bank.complete",
+        "complete"
+      ],
+      "primary_candidate": "bank.complete",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/reconciliations/(?P<pk>[^/.]+)/complete\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "complete",
+      "view_class": "BankReconciliationViewSet",
+      "namespace": "bank",
+      "candidate_keys": [
+        "bank.complete",
+        "complete"
+      ],
+      "primary_candidate": "bank.complete",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/reconciliations/(?P<pk>[^/.]+)/exclude/$",
+      "method": "POST",
+      "action": "exclude",
+      "view_class": "BankReconciliationViewSet",
+      "namespace": "bank",
+      "candidate_keys": [
+        "bank.exclude",
+        "exclude"
+      ],
+      "primary_candidate": "bank.exclude",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/reconciliations/(?P<pk>[^/.]+)/exclude\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "exclude",
+      "view_class": "BankReconciliationViewSet",
+      "namespace": "bank",
+      "candidate_keys": [
+        "bank.exclude",
+        "exclude"
+      ],
+      "primary_candidate": "bank.exclude",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/reconciliations/(?P<pk>[^/.]+)/finish/$",
+      "method": "POST",
+      "action": "finish",
+      "view_class": "BankReconciliationViewSet",
+      "namespace": "bank",
+      "candidate_keys": [
+        "bank.finish",
+        "finish"
+      ],
+      "primary_candidate": "bank.finish",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/reconciliations/(?P<pk>[^/.]+)/finish\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "finish",
+      "view_class": "BankReconciliationViewSet",
+      "namespace": "bank",
+      "candidate_keys": [
+        "bank.finish",
+        "finish"
+      ],
+      "primary_candidate": "bank.finish",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/reconciliations/(?P<pk>[^/.]+)/match/$",
+      "method": "POST",
+      "action": "match",
+      "view_class": "BankReconciliationViewSet",
+      "namespace": "bank",
+      "candidate_keys": [
+        "bank.match",
+        "match"
+      ],
+      "primary_candidate": "bank.match",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/reconciliations/(?P<pk>[^/.]+)/match\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "match",
+      "view_class": "BankReconciliationViewSet",
+      "namespace": "bank",
+      "candidate_keys": [
+        "bank.match",
+        "match"
+      ],
+      "primary_candidate": "bank.match",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/reconciliations/(?P<pk>[^/.]+)/remove-match/$",
+      "method": "POST",
+      "action": "remove_match",
+      "view_class": "BankReconciliationViewSet",
+      "namespace": "bank",
+      "candidate_keys": [
+        "bank.remove_match",
+        "remove_match"
+      ],
+      "primary_candidate": "bank.remove_match",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/reconciliations/(?P<pk>[^/.]+)/remove-match\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "remove_match",
+      "view_class": "BankReconciliationViewSet",
+      "namespace": "bank",
+      "candidate_keys": [
+        "bank.remove_match",
+        "remove_match"
+      ],
+      "primary_candidate": "bank.remove_match",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/reconciliations/(?P<pk>[^/.]+)/unmatch/$",
+      "method": "POST",
+      "action": "unmatch",
+      "view_class": "BankReconciliationViewSet",
+      "namespace": "bank",
+      "candidate_keys": [
+        "bank.unmatch",
+        "unmatch"
+      ],
+      "primary_candidate": "bank.unmatch",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/reconciliations/(?P<pk>[^/.]+)/unmatch\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "unmatch",
+      "view_class": "BankReconciliationViewSet",
+      "namespace": "bank",
+      "candidate_keys": [
+        "bank.unmatch",
+        "unmatch"
+      ],
+      "primary_candidate": "bank.unmatch",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^banking/reconciliations/(?P<pk>[^/.]+)/add-match/$",
+      "method": "POST",
+      "action": "add_match",
+      "view_class": "BankReconciliationViewSet",
+      "namespace": "bank",
+      "candidate_keys": [
+        "bank.add_match",
+        "add_match"
+      ],
+      "primary_candidate": "bank.add_match",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^banking/reconciliations/(?P<pk>[^/.]+)/add-match\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "add_match",
+      "view_class": "BankReconciliationViewSet",
+      "namespace": "bank",
+      "candidate_keys": [
+        "bank.add_match",
+        "add_match"
+      ],
+      "primary_candidate": "bank.add_match",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^banking/reconciliations/(?P<pk>[^/.]+)/auto-match/$",
+      "method": "POST",
+      "action": "auto_match",
+      "view_class": "BankReconciliationViewSet",
+      "namespace": "bank",
+      "candidate_keys": [
+        "bank.auto_match",
+        "auto_match"
+      ],
+      "primary_candidate": "bank.auto_match",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^banking/reconciliations/(?P<pk>[^/.]+)/auto-match\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "auto_match",
+      "view_class": "BankReconciliationViewSet",
+      "namespace": "bank",
+      "candidate_keys": [
+        "bank.auto_match",
+        "auto_match"
+      ],
+      "primary_candidate": "bank.auto_match",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^banking/reconciliations/(?P<pk>[^/.]+)/close/$",
+      "method": "POST",
+      "action": "close",
+      "view_class": "BankReconciliationViewSet",
+      "namespace": "bank",
+      "candidate_keys": [
+        "bank.close",
+        "close"
+      ],
+      "primary_candidate": "bank.close",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^banking/reconciliations/(?P<pk>[^/.]+)/close\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "close",
+      "view_class": "BankReconciliationViewSet",
+      "namespace": "bank",
+      "candidate_keys": [
+        "bank.close",
+        "close"
+      ],
+      "primary_candidate": "bank.close",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^banking/reconciliations/(?P<pk>[^/.]+)/complete/$",
+      "method": "POST",
+      "action": "complete",
+      "view_class": "BankReconciliationViewSet",
+      "namespace": "bank",
+      "candidate_keys": [
+        "bank.complete",
+        "complete"
+      ],
+      "primary_candidate": "bank.complete",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^banking/reconciliations/(?P<pk>[^/.]+)/complete\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "complete",
+      "view_class": "BankReconciliationViewSet",
+      "namespace": "bank",
+      "candidate_keys": [
+        "bank.complete",
+        "complete"
+      ],
+      "primary_candidate": "bank.complete",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^banking/reconciliations/(?P<pk>[^/.]+)/exclude/$",
+      "method": "POST",
+      "action": "exclude",
+      "view_class": "BankReconciliationViewSet",
+      "namespace": "bank",
+      "candidate_keys": [
+        "bank.exclude",
+        "exclude"
+      ],
+      "primary_candidate": "bank.exclude",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^banking/reconciliations/(?P<pk>[^/.]+)/exclude\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "exclude",
+      "view_class": "BankReconciliationViewSet",
+      "namespace": "bank",
+      "candidate_keys": [
+        "bank.exclude",
+        "exclude"
+      ],
+      "primary_candidate": "bank.exclude",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^banking/reconciliations/(?P<pk>[^/.]+)/finish/$",
+      "method": "POST",
+      "action": "finish",
+      "view_class": "BankReconciliationViewSet",
+      "namespace": "bank",
+      "candidate_keys": [
+        "bank.finish",
+        "finish"
+      ],
+      "primary_candidate": "bank.finish",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^banking/reconciliations/(?P<pk>[^/.]+)/finish\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "finish",
+      "view_class": "BankReconciliationViewSet",
+      "namespace": "bank",
+      "candidate_keys": [
+        "bank.finish",
+        "finish"
+      ],
+      "primary_candidate": "bank.finish",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^banking/reconciliations/(?P<pk>[^/.]+)/match/$",
+      "method": "POST",
+      "action": "match",
+      "view_class": "BankReconciliationViewSet",
+      "namespace": "bank",
+      "candidate_keys": [
+        "bank.match",
+        "match"
+      ],
+      "primary_candidate": "bank.match",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^banking/reconciliations/(?P<pk>[^/.]+)/match\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "match",
+      "view_class": "BankReconciliationViewSet",
+      "namespace": "bank",
+      "candidate_keys": [
+        "bank.match",
+        "match"
+      ],
+      "primary_candidate": "bank.match",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^banking/reconciliations/(?P<pk>[^/.]+)/remove-match/$",
+      "method": "POST",
+      "action": "remove_match",
+      "view_class": "BankReconciliationViewSet",
+      "namespace": "bank",
+      "candidate_keys": [
+        "bank.remove_match",
+        "remove_match"
+      ],
+      "primary_candidate": "bank.remove_match",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^banking/reconciliations/(?P<pk>[^/.]+)/remove-match\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "remove_match",
+      "view_class": "BankReconciliationViewSet",
+      "namespace": "bank",
+      "candidate_keys": [
+        "bank.remove_match",
+        "remove_match"
+      ],
+      "primary_candidate": "bank.remove_match",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^banking/reconciliations/(?P<pk>[^/.]+)/unmatch/$",
+      "method": "POST",
+      "action": "unmatch",
+      "view_class": "BankReconciliationViewSet",
+      "namespace": "bank",
+      "candidate_keys": [
+        "bank.unmatch",
+        "unmatch"
+      ],
+      "primary_candidate": "bank.unmatch",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^banking/reconciliations/(?P<pk>[^/.]+)/unmatch\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "unmatch",
+      "view_class": "BankReconciliationViewSet",
+      "namespace": "bank",
+      "candidate_keys": [
+        "bank.unmatch",
+        "unmatch"
+      ],
+      "primary_candidate": "bank.unmatch",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^notifications/mark-all-read/$",
+      "method": "PATCH",
+      "action": "mark_all_read",
+      "view_class": "NotificationViewSet",
+      "namespace": "notification",
+      "candidate_keys": [
+        "notification.mark_all_read",
+        "mark_all_read"
+      ],
+      "primary_candidate": "notification.mark_all_read",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^notifications/mark-all-read\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "PATCH",
+      "action": "mark_all_read",
+      "view_class": "NotificationViewSet",
+      "namespace": "notification",
+      "candidate_keys": [
+        "notification.mark_all_read",
+        "mark_all_read"
+      ],
+      "primary_candidate": "notification.mark_all_read",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^messages/(?P<pk>[^/.]+)/mark-read/$",
+      "method": "PATCH",
+      "action": "mark_read",
+      "view_class": "MessageViewSet",
+      "namespace": "message",
+      "candidate_keys": [
+        "message.mark_read",
+        "mark_read"
+      ],
+      "primary_candidate": "message.mark_read",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^messages/(?P<pk>[^/.]+)/mark-read\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "PATCH",
+      "action": "mark_read",
+      "view_class": "MessageViewSet",
+      "namespace": "message",
+      "candidate_keys": [
+        "message.mark_read",
+        "mark_read"
+      ],
+      "primary_candidate": "message.mark_read",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^messages/(?P<pk>[^/.]+)/reply/$",
+      "method": "POST",
+      "action": "reply",
+      "view_class": "MessageViewSet",
+      "namespace": "message",
+      "candidate_keys": [
+        "message.reply",
+        "reply"
+      ],
+      "primary_candidate": "message.reply",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^messages/(?P<pk>[^/.]+)/reply\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "reply",
+      "view_class": "MessageViewSet",
+      "namespace": "message",
+      "candidate_keys": [
+        "message.reply",
+        "reply"
+      ],
+      "primary_candidate": "message.reply",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^screenings/(?P<pk>[^/.]+)/run-screening/$",
+      "method": "POST",
+      "action": "run_screening",
+      "view_class": "ScreeningRequestViewSet",
+      "namespace": "screening",
+      "candidate_keys": [
+        "screening.run_screening",
+        "run_screening"
+      ],
+      "primary_candidate": "screening.run_screening",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^screenings/(?P<pk>[^/.]+)/run-screening\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "run_screening",
+      "view_class": "ScreeningRequestViewSet",
+      "namespace": "screening",
+      "candidate_keys": [
+        "screening.run_screening",
+        "run_screening"
+      ],
+      "primary_candidate": "screening.run_screening",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^screenings/(?P<pk>[^/.]+)/send-consent/$",
+      "method": "POST",
+      "action": "send_consent",
+      "view_class": "ScreeningRequestViewSet",
+      "namespace": "screening",
+      "candidate_keys": [
+        "screening.send_consent",
+        "send_consent"
+      ],
+      "primary_candidate": "screening.send_consent",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^screenings/(?P<pk>[^/.]+)/send-consent\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "send_consent",
+      "view_class": "ScreeningRequestViewSet",
+      "namespace": "screening",
+      "candidate_keys": [
+        "screening.send_consent",
+        "send_consent"
+      ],
+      "primary_candidate": "screening.send_consent",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^accounting/security-deposits/receive/$",
+      "method": "POST",
+      "action": "receive",
+      "view_class": "SecurityDepositLedgerViewSet",
+      "namespace": "accounting",
+      "candidate_keys": [
+        "accounting.receive",
+        "receive"
+      ],
+      "primary_candidate": "accounting.receive",
+      "coverage": {
+        "covered": true,
+        "matched_registry_keys": [
+          "accounting.security_deposit_receive"
+        ]
+      }
+    },
+    {
+      "route": "api/^accounting/security-deposits/receive\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "receive",
+      "view_class": "SecurityDepositLedgerViewSet",
+      "namespace": "accounting",
+      "candidate_keys": [
+        "accounting.receive",
+        "receive"
+      ],
+      "primary_candidate": "accounting.receive",
+      "coverage": {
+        "covered": true,
+        "matched_registry_keys": [
+          "accounting.security_deposit_receive"
+        ]
+      }
+    },
+    {
+      "route": "api/^accounting/security-deposits/return/$",
+      "method": "POST",
+      "action": "return_",
+      "view_class": "SecurityDepositLedgerViewSet",
+      "namespace": "accounting",
+      "candidate_keys": [
+        "accounting.return_",
+        "return_"
+      ],
+      "primary_candidate": "accounting.return_",
+      "coverage": {
+        "covered": true,
+        "matched_registry_keys": [
+          "accounting.security_deposit_return"
+        ]
+      }
+    },
+    {
+      "route": "api/^accounting/security-deposits/return\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "return_",
+      "view_class": "SecurityDepositLedgerViewSet",
+      "namespace": "accounting",
+      "candidate_keys": [
+        "accounting.return_",
+        "return_"
+      ],
+      "primary_candidate": "accounting.return_",
+      "coverage": {
+        "covered": true,
+        "matched_registry_keys": [
+          "accounting.security_deposit_return"
+        ]
+      }
+    },
+    {
+      "route": "api/^dispositions/(?P<pk>[^/.]+)/add-deduction/$",
+      "method": "POST",
+      "action": "add_deduction",
+      "view_class": "SecurityDepositDispositionViewSet",
+      "namespace": "accounting",
+      "candidate_keys": [
+        "accounting.add_deduction",
+        "add_deduction"
+      ],
+      "primary_candidate": "accounting.add_deduction",
+      "coverage": {
+        "covered": true,
+        "matched_registry_keys": [
+          "accounting.security_deposit_add_deduction"
+        ]
+      }
+    },
+    {
+      "route": "api/^dispositions/(?P<pk>[^/.]+)/add-deduction\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "add_deduction",
+      "view_class": "SecurityDepositDispositionViewSet",
+      "namespace": "accounting",
+      "candidate_keys": [
+        "accounting.add_deduction",
+        "add_deduction"
+      ],
+      "primary_candidate": "accounting.add_deduction",
+      "coverage": {
+        "covered": true,
+        "matched_registry_keys": [
+          "accounting.security_deposit_add_deduction"
+        ]
+      }
+    },
+    {
+      "route": "api/^dispositions/(?P<pk>[^/.]+)/finalize/$",
+      "method": "POST",
+      "action": "finalize",
+      "view_class": "SecurityDepositDispositionViewSet",
+      "namespace": "accounting",
+      "candidate_keys": [
+        "accounting.finalize",
+        "finalize"
+      ],
+      "primary_candidate": "accounting.finalize",
+      "coverage": {
+        "covered": true,
+        "matched_registry_keys": [
+          "accounting.security_deposit_finalize"
+        ]
+      }
+    },
+    {
+      "route": "api/^dispositions/(?P<pk>[^/.]+)/finalize\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "finalize",
+      "view_class": "SecurityDepositDispositionViewSet",
+      "namespace": "accounting",
+      "candidate_keys": [
+        "accounting.finalize",
+        "finalize"
+      ],
+      "primary_candidate": "accounting.finalize",
+      "coverage": {
+        "covered": true,
+        "matched_registry_keys": [
+          "accounting.security_deposit_finalize"
+        ]
+      }
+    },
+    {
+      "route": "api/^bills/(?P<pk>[^/.]+)/approve/$",
+      "method": "POST",
+      "action": "approve",
+      "view_class": "BillViewSet",
+      "namespace": "billing",
+      "candidate_keys": [
+        "billing.approve",
+        "approve"
+      ],
+      "primary_candidate": "billing.approve",
+      "coverage": {
+        "covered": true,
+        "matched_registry_keys": [
+          "billing.bill_approve"
+        ]
+      }
+    },
+    {
+      "route": "api/^bills/(?P<pk>[^/.]+)/approve\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "approve",
+      "view_class": "BillViewSet",
+      "namespace": "billing",
+      "candidate_keys": [
+        "billing.approve",
+        "approve"
+      ],
+      "primary_candidate": "billing.approve",
+      "coverage": {
+        "covered": true,
+        "matched_registry_keys": [
+          "billing.bill_approve"
+        ]
+      }
+    },
+    {
+      "route": "api/^bills/(?P<pk>[^/.]+)/cancel/$",
+      "method": "POST",
+      "action": "cancel",
+      "view_class": "BillViewSet",
+      "namespace": "billing",
+      "candidate_keys": [
+        "billing.cancel",
+        "cancel"
+      ],
+      "primary_candidate": "billing.cancel",
+      "coverage": {
+        "covered": true,
+        "matched_registry_keys": [
+          "billing.bill_cancel"
+        ]
+      }
+    },
+    {
+      "route": "api/^bills/(?P<pk>[^/.]+)/cancel\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "cancel",
+      "view_class": "BillViewSet",
+      "namespace": "billing",
+      "candidate_keys": [
+        "billing.cancel",
+        "cancel"
+      ],
+      "primary_candidate": "billing.cancel",
+      "coverage": {
+        "covered": true,
+        "matched_registry_keys": [
+          "billing.bill_cancel"
+        ]
+      }
+    },
+    {
+      "route": "api/^bills/(?P<pk>[^/.]+)/pay/$",
+      "method": "POST",
+      "action": "pay",
+      "view_class": "BillViewSet",
+      "namespace": "billing",
+      "candidate_keys": [
+        "billing.pay",
+        "pay"
+      ],
+      "primary_candidate": "billing.pay",
+      "coverage": {
+        "covered": true,
+        "matched_registry_keys": [
+          "billing.bill_pay"
+        ]
+      }
+    },
+    {
+      "route": "api/^bills/(?P<pk>[^/.]+)/pay\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "pay",
+      "view_class": "BillViewSet",
+      "namespace": "billing",
+      "candidate_keys": [
+        "billing.pay",
+        "pay"
+      ],
+      "primary_candidate": "billing.pay",
+      "coverage": {
+        "covered": true,
+        "matched_registry_keys": [
+          "billing.bill_pay"
+        ]
+      }
+    },
+    {
+      "route": "api/^leads/(?P<pk>[^/.]+)/add_activity/$",
+      "method": "POST",
+      "action": "add_activity",
+      "view_class": "LeadViewSet",
+      "namespace": "lead",
+      "candidate_keys": [
+        "lead.add_activity",
+        "add_activity"
+      ],
+      "primary_candidate": "lead.add_activity",
+      "coverage": {
+        "covered": true,
+        "matched_registry_keys": [
+          "lead.add_activity"
+        ]
+      }
+    },
+    {
+      "route": "api/^leads/(?P<pk>[^/.]+)/add_activity\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "add_activity",
+      "view_class": "LeadViewSet",
+      "namespace": "lead",
+      "candidate_keys": [
+        "lead.add_activity",
+        "add_activity"
+      ],
+      "primary_candidate": "lead.add_activity",
+      "coverage": {
+        "covered": true,
+        "matched_registry_keys": [
+          "lead.add_activity"
+        ]
+      }
+    },
+    {
+      "route": "api/^leads/(?P<pk>[^/.]+)/complete_tour/$",
+      "method": "POST",
+      "action": "complete_tour",
+      "view_class": "LeadViewSet",
+      "namespace": "lead",
+      "candidate_keys": [
+        "lead.complete_tour",
+        "complete_tour"
+      ],
+      "primary_candidate": "lead.complete_tour",
+      "coverage": {
+        "covered": true,
+        "matched_registry_keys": [
+          "lead.complete_tour"
+        ]
+      }
+    },
+    {
+      "route": "api/^leads/(?P<pk>[^/.]+)/complete_tour\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "complete_tour",
+      "view_class": "LeadViewSet",
+      "namespace": "lead",
+      "candidate_keys": [
+        "lead.complete_tour",
+        "complete_tour"
+      ],
+      "primary_candidate": "lead.complete_tour",
+      "coverage": {
+        "covered": true,
+        "matched_registry_keys": [
+          "lead.complete_tour"
+        ]
+      }
+    },
+    {
+      "route": "api/^leads/(?P<pk>[^/.]+)/convert_to_application/$",
+      "method": "POST",
+      "action": "convert_to_application",
+      "view_class": "LeadViewSet",
+      "namespace": "lead",
+      "candidate_keys": [
+        "lead.convert_to_application",
+        "convert_to_application"
+      ],
+      "primary_candidate": "lead.convert_to_application",
+      "coverage": {
+        "covered": true,
+        "matched_registry_keys": [
+          "lead.convert_to_application"
+        ]
+      }
+    },
+    {
+      "route": "api/^leads/(?P<pk>[^/.]+)/convert_to_application\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "convert_to_application",
+      "view_class": "LeadViewSet",
+      "namespace": "lead",
+      "candidate_keys": [
+        "lead.convert_to_application",
+        "convert_to_application"
+      ],
+      "primary_candidate": "lead.convert_to_application",
+      "coverage": {
+        "covered": true,
+        "matched_registry_keys": [
+          "lead.convert_to_application"
+        ]
+      }
+    },
+    {
+      "route": "api/^leads/(?P<pk>[^/.]+)/mark_lost/$",
+      "method": "POST",
+      "action": "mark_lost",
+      "view_class": "LeadViewSet",
+      "namespace": "lead",
+      "candidate_keys": [
+        "lead.mark_lost",
+        "mark_lost"
+      ],
+      "primary_candidate": "lead.mark_lost",
+      "coverage": {
+        "covered": true,
+        "matched_registry_keys": [
+          "lead.mark_lost"
+        ]
+      }
+    },
+    {
+      "route": "api/^leads/(?P<pk>[^/.]+)/mark_lost\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "mark_lost",
+      "view_class": "LeadViewSet",
+      "namespace": "lead",
+      "candidate_keys": [
+        "lead.mark_lost",
+        "mark_lost"
+      ],
+      "primary_candidate": "lead.mark_lost",
+      "coverage": {
+        "covered": true,
+        "matched_registry_keys": [
+          "lead.mark_lost"
+        ]
+      }
+    },
+    {
+      "route": "api/^leads/(?P<pk>[^/.]+)/schedule_tour/$",
+      "method": "POST",
+      "action": "schedule_tour",
+      "view_class": "LeadViewSet",
+      "namespace": "lead",
+      "candidate_keys": [
+        "lead.schedule_tour",
+        "schedule_tour"
+      ],
+      "primary_candidate": "lead.schedule_tour",
+      "coverage": {
+        "covered": true,
+        "matched_registry_keys": [
+          "lead.schedule_tour"
+        ]
+      }
+    },
+    {
+      "route": "api/^leads/(?P<pk>[^/.]+)/schedule_tour\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "schedule_tour",
+      "view_class": "LeadViewSet",
+      "namespace": "lead",
+      "candidate_keys": [
+        "lead.schedule_tour",
+        "schedule_tour"
+      ],
+      "primary_candidate": "lead.schedule_tour",
+      "coverage": {
+        "covered": true,
+        "matched_registry_keys": [
+          "lead.schedule_tour"
+        ]
+      }
+    },
+    {
+      "route": "api/^maintenance-requests/(?P<pk>[^/.]+)/assign/$",
+      "method": "POST",
+      "action": "assign",
+      "view_class": "MaintenanceRequestViewSet",
+      "namespace": "maintenance",
+      "candidate_keys": [
+        "maintenance.assign",
+        "assign"
+      ],
+      "primary_candidate": "maintenance.assign",
+      "coverage": {
+        "covered": true,
+        "matched_registry_keys": [
+          "maintenance.assign"
+        ]
+      }
+    },
+    {
+      "route": "api/^maintenance-requests/(?P<pk>[^/.]+)/assign\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "assign",
+      "view_class": "MaintenanceRequestViewSet",
+      "namespace": "maintenance",
+      "candidate_keys": [
+        "maintenance.assign",
+        "assign"
+      ],
+      "primary_candidate": "maintenance.assign",
+      "coverage": {
+        "covered": true,
+        "matched_registry_keys": [
+          "maintenance.assign"
+        ]
+      }
+    },
+    {
+      "route": "api/^work-orders/(?P<pk>[^/.]+)/add-note/$",
+      "method": "POST",
+      "action": "add_note",
+      "view_class": "WorkOrderViewSet",
+      "namespace": "maintenance",
+      "candidate_keys": [
+        "maintenance.add_note",
+        "add_note"
+      ],
+      "primary_candidate": "maintenance.add_note",
+      "coverage": {
+        "covered": true,
+        "matched_registry_keys": [
+          "maintenance.work_order_add_note"
+        ]
+      }
+    },
+    {
+      "route": "api/^work-orders/(?P<pk>[^/.]+)/add-note\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "add_note",
+      "view_class": "WorkOrderViewSet",
+      "namespace": "maintenance",
+      "candidate_keys": [
+        "maintenance.add_note",
+        "add_note"
+      ],
+      "primary_candidate": "maintenance.add_note",
+      "coverage": {
+        "covered": true,
+        "matched_registry_keys": [
+          "maintenance.work_order_add_note"
+        ]
+      }
+    },
+    {
+      "route": "api/^work-orders/(?P<pk>[^/.]+)/complete/$",
+      "method": "POST",
+      "action": "complete",
+      "view_class": "WorkOrderViewSet",
+      "namespace": "maintenance",
+      "candidate_keys": [
+        "maintenance.complete",
+        "complete"
+      ],
+      "primary_candidate": "maintenance.complete",
+      "coverage": {
+        "covered": true,
+        "matched_registry_keys": [
+          "maintenance.work_order_complete"
+        ]
+      }
+    },
+    {
+      "route": "api/^work-orders/(?P<pk>[^/.]+)/complete\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "complete",
+      "view_class": "WorkOrderViewSet",
+      "namespace": "maintenance",
+      "candidate_keys": [
+        "maintenance.complete",
+        "complete"
+      ],
+      "primary_candidate": "maintenance.complete",
+      "coverage": {
+        "covered": true,
+        "matched_registry_keys": [
+          "maintenance.work_order_complete"
+        ]
+      }
+    },
+    {
+      "route": "api/^fs/work-orders/(?P<pk>[^/.]+)/assign/$",
+      "method": "POST",
+      "action": "assign",
+      "view_class": "FSWorkOrderViewSet",
+      "namespace": "maintenance",
+      "candidate_keys": [
+        "maintenance.assign",
+        "assign"
+      ],
+      "primary_candidate": "maintenance.assign",
+      "coverage": {
+        "covered": true,
+        "matched_registry_keys": [
+          "maintenance.assign"
+        ]
+      }
+    },
+    {
+      "route": "api/^fs/work-orders/(?P<pk>[^/.]+)/assign\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "assign",
+      "view_class": "FSWorkOrderViewSet",
+      "namespace": "maintenance",
+      "candidate_keys": [
+        "maintenance.assign",
+        "assign"
+      ],
+      "primary_candidate": "maintenance.assign",
+      "coverage": {
+        "covered": true,
+        "matched_registry_keys": [
+          "maintenance.assign"
+        ]
+      }
+    },
+    {
+      "route": "api/^fs/work-orders/(?P<pk>[^/.]+)/complete/$",
+      "method": "POST",
+      "action": "complete",
+      "view_class": "FSWorkOrderViewSet",
+      "namespace": "maintenance",
+      "candidate_keys": [
+        "maintenance.complete",
+        "complete"
+      ],
+      "primary_candidate": "maintenance.complete",
+      "coverage": {
+        "covered": true,
+        "matched_registry_keys": [
+          "maintenance.work_order_complete"
+        ]
+      }
+    },
+    {
+      "route": "api/^fs/work-orders/(?P<pk>[^/.]+)/complete\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "complete",
+      "view_class": "FSWorkOrderViewSet",
+      "namespace": "maintenance",
+      "candidate_keys": [
+        "maintenance.complete",
+        "complete"
+      ],
+      "primary_candidate": "maintenance.complete",
+      "coverage": {
+        "covered": true,
+        "matched_registry_keys": [
+          "maintenance.work_order_complete"
+        ]
+      }
+    },
+    {
+      "route": "api/^fs/work-orders/(?P<pk>[^/.]+)/start-work/$",
+      "method": "POST",
+      "action": "start_work",
+      "view_class": "FSWorkOrderViewSet",
+      "namespace": "maintenance",
+      "candidate_keys": [
+        "maintenance.start_work",
+        "start_work"
+      ],
+      "primary_candidate": "maintenance.start_work",
+      "coverage": {
+        "covered": true,
+        "matched_registry_keys": [
+          "maintenance.start_work"
+        ]
+      }
+    },
+    {
+      "route": "api/^fs/work-orders/(?P<pk>[^/.]+)/start-work\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "start_work",
+      "view_class": "FSWorkOrderViewSet",
+      "namespace": "maintenance",
+      "candidate_keys": [
+        "maintenance.start_work",
+        "start_work"
+      ],
+      "primary_candidate": "maintenance.start_work",
+      "coverage": {
+        "covered": true,
+        "matched_registry_keys": [
+          "maintenance.start_work"
+        ]
+      }
+    },
+    {
+      "route": "api/^fs/reviews/request-review/$",
+      "method": "POST",
+      "action": "request_review",
+      "view_class": "ReviewViewSet",
+      "namespace": "review",
+      "candidate_keys": [
+        "review.request_review",
+        "request_review"
+      ],
+      "primary_candidate": "review.request_review",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^fs/reviews/request-review\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "request_review",
+      "view_class": "ReviewViewSet",
+      "namespace": "review",
+      "candidate_keys": [
+        "review.request_review",
+        "request_review"
+      ],
+      "primary_candidate": "review.request_review",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^fs/reviews/(?P<pk>[^/.]+)/respond/$",
+      "method": "POST",
+      "action": "respond",
+      "view_class": "ReviewViewSet",
+      "namespace": "review",
+      "candidate_keys": [
+        "review.respond",
+        "respond"
+      ],
+      "primary_candidate": "review.respond",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^fs/reviews/(?P<pk>[^/.]+)/respond\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "respond",
+      "view_class": "ReviewViewSet",
+      "namespace": "review",
+      "candidate_keys": [
+        "review.respond",
+        "respond"
+      ],
+      "primary_candidate": "review.respond",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^fs/campaigns/(?P<pk>[^/.]+)/duplicate/$",
+      "method": "POST",
+      "action": "duplicate",
+      "view_class": "CampaignViewSet",
+      "namespace": "campaign",
+      "candidate_keys": [
+        "campaign.duplicate",
+        "duplicate"
+      ],
+      "primary_candidate": "campaign.duplicate",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^fs/campaigns/(?P<pk>[^/.]+)/duplicate\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "duplicate",
+      "view_class": "CampaignViewSet",
+      "namespace": "campaign",
+      "candidate_keys": [
+        "campaign.duplicate",
+        "duplicate"
+      ],
+      "primary_candidate": "campaign.duplicate",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^fs/campaigns/(?P<pk>[^/.]+)/send/$",
+      "method": "POST",
+      "action": "send",
+      "view_class": "CampaignViewSet",
+      "namespace": "campaign",
+      "candidate_keys": [
+        "campaign.send",
+        "send"
+      ],
+      "primary_candidate": "campaign.send",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^fs/campaigns/(?P<pk>[^/.]+)/send\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "send",
+      "view_class": "CampaignViewSet",
+      "namespace": "campaign",
+      "candidate_keys": [
+        "campaign.send",
+        "send"
+      ],
+      "primary_candidate": "campaign.send",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^fs/estimates/(?P<pk>[^/.]+)/add-line/$",
+      "method": "POST",
+      "action": "add_line",
+      "view_class": "EstimateViewSet",
+      "namespace": "estimate",
+      "candidate_keys": [
+        "estimate.add_line",
+        "add_line"
+      ],
+      "primary_candidate": "estimate.add_line",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^fs/estimates/(?P<pk>[^/.]+)/add-line\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "add_line",
+      "view_class": "EstimateViewSet",
+      "namespace": "estimate",
+      "candidate_keys": [
+        "estimate.add_line",
+        "add_line"
+      ],
+      "primary_candidate": "estimate.add_line",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^fs/estimates/(?P<pk>[^/.]+)/approve/$",
+      "method": "POST",
+      "action": "approve",
+      "view_class": "EstimateViewSet",
+      "namespace": "estimate",
+      "candidate_keys": [
+        "estimate.approve",
+        "approve"
+      ],
+      "primary_candidate": "estimate.approve",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^fs/estimates/(?P<pk>[^/.]+)/approve\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "approve",
+      "view_class": "EstimateViewSet",
+      "namespace": "estimate",
+      "candidate_keys": [
+        "estimate.approve",
+        "approve"
+      ],
+      "primary_candidate": "estimate.approve",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^fs/estimates/(?P<pk>[^/.]+)/convert-to-job/$",
+      "method": "POST",
+      "action": "convert_to_job",
+      "view_class": "EstimateViewSet",
+      "namespace": "estimate",
+      "candidate_keys": [
+        "estimate.convert_to_job",
+        "convert_to_job"
+      ],
+      "primary_candidate": "estimate.convert_to_job",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^fs/estimates/(?P<pk>[^/.]+)/convert-to-job\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "convert_to_job",
+      "view_class": "EstimateViewSet",
+      "namespace": "estimate",
+      "candidate_keys": [
+        "estimate.convert_to_job",
+        "convert_to_job"
+      ],
+      "primary_candidate": "estimate.convert_to_job",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^fs/estimates/(?P<pk>[^/.]+)/decline/$",
+      "method": "POST",
+      "action": "decline",
+      "view_class": "EstimateViewSet",
+      "namespace": "estimate",
+      "candidate_keys": [
+        "estimate.decline",
+        "decline"
+      ],
+      "primary_candidate": "estimate.decline",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^fs/estimates/(?P<pk>[^/.]+)/decline\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "decline",
+      "view_class": "EstimateViewSet",
+      "namespace": "estimate",
+      "candidate_keys": [
+        "estimate.decline",
+        "decline"
+      ],
+      "primary_candidate": "estimate.decline",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^fs/estimates/(?P<pk>[^/.]+)/remove-line/$",
+      "method": "DELETE",
+      "action": "remove_line",
+      "view_class": "EstimateViewSet",
+      "namespace": "estimate",
+      "candidate_keys": [
+        "estimate.remove_line",
+        "remove_line"
+      ],
+      "primary_candidate": "estimate.remove_line",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^fs/estimates/(?P<pk>[^/.]+)/remove-line\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "DELETE",
+      "action": "remove_line",
+      "view_class": "EstimateViewSet",
+      "namespace": "estimate",
+      "candidate_keys": [
+        "estimate.remove_line",
+        "remove_line"
+      ],
+      "primary_candidate": "estimate.remove_line",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^fs/estimates/(?P<pk>[^/.]+)/send/$",
+      "method": "POST",
+      "action": "send",
+      "view_class": "EstimateViewSet",
+      "namespace": "estimate",
+      "candidate_keys": [
+        "estimate.send",
+        "send"
+      ],
+      "primary_candidate": "estimate.send",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^fs/estimates/(?P<pk>[^/.]+)/send\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "send",
+      "view_class": "EstimateViewSet",
+      "namespace": "estimate",
+      "candidate_keys": [
+        "estimate.send",
+        "send"
+      ],
+      "primary_candidate": "estimate.send",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^fs/service-agreements/(?P<pk>[^/.]+)/activate/$",
+      "method": "POST",
+      "action": "activate",
+      "view_class": "ServiceAgreementViewSet",
+      "namespace": "service",
+      "candidate_keys": [
+        "service.activate",
+        "activate"
+      ],
+      "primary_candidate": "service.activate",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^fs/service-agreements/(?P<pk>[^/.]+)/activate\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "activate",
+      "view_class": "ServiceAgreementViewSet",
+      "namespace": "service",
+      "candidate_keys": [
+        "service.activate",
+        "activate"
+      ],
+      "primary_candidate": "service.activate",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^fs/service-agreements/(?P<pk>[^/.]+)/add-line/$",
+      "method": "POST",
+      "action": "add_line",
+      "view_class": "ServiceAgreementViewSet",
+      "namespace": "service",
+      "candidate_keys": [
+        "service.add_line",
+        "add_line"
+      ],
+      "primary_candidate": "service.add_line",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^fs/service-agreements/(?P<pk>[^/.]+)/add-line\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "add_line",
+      "view_class": "ServiceAgreementViewSet",
+      "namespace": "service",
+      "candidate_keys": [
+        "service.add_line",
+        "add_line"
+      ],
+      "primary_candidate": "service.add_line",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^fs/service-agreements/(?P<pk>[^/.]+)/cancel/$",
+      "method": "POST",
+      "action": "cancel",
+      "view_class": "ServiceAgreementViewSet",
+      "namespace": "service",
+      "candidate_keys": [
+        "service.cancel",
+        "cancel"
+      ],
+      "primary_candidate": "service.cancel",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^fs/service-agreements/(?P<pk>[^/.]+)/cancel\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "cancel",
+      "view_class": "ServiceAgreementViewSet",
+      "namespace": "service",
+      "candidate_keys": [
+        "service.cancel",
+        "cancel"
+      ],
+      "primary_candidate": "service.cancel",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^fs/service-agreements/(?P<pk>[^/.]+)/pause/$",
+      "method": "POST",
+      "action": "pause",
+      "view_class": "ServiceAgreementViewSet",
+      "namespace": "service",
+      "candidate_keys": [
+        "service.pause",
+        "pause"
+      ],
+      "primary_candidate": "service.pause",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^fs/service-agreements/(?P<pk>[^/.]+)/pause\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "pause",
+      "view_class": "ServiceAgreementViewSet",
+      "namespace": "service",
+      "candidate_keys": [
+        "service.pause",
+        "pause"
+      ],
+      "primary_candidate": "service.pause",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^fs/service-agreements/(?P<pk>[^/.]+)/remove-line/(?P<line_id>[0-9]+)/$",
+      "method": "DELETE",
+      "action": "remove_line",
+      "view_class": "ServiceAgreementViewSet",
+      "namespace": "service",
+      "candidate_keys": [
+        "service.remove_line",
+        "remove_line"
+      ],
+      "primary_candidate": "service.remove_line",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^fs/service-agreements/(?P<pk>[^/.]+)/remove-line/(?P<line_id>[0-9]+)\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "DELETE",
+      "action": "remove_line",
+      "view_class": "ServiceAgreementViewSet",
+      "namespace": "service",
+      "candidate_keys": [
+        "service.remove_line",
+        "remove_line"
+      ],
+      "primary_candidate": "service.remove_line",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^fs/service-agreements/(?P<pk>[^/.]+)/resume/$",
+      "method": "POST",
+      "action": "resume",
+      "view_class": "ServiceAgreementViewSet",
+      "namespace": "service",
+      "candidate_keys": [
+        "service.resume",
+        "resume"
+      ],
+      "primary_candidate": "service.resume",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^fs/service-agreements/(?P<pk>[^/.]+)/resume\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "resume",
+      "view_class": "ServiceAgreementViewSet",
+      "namespace": "service",
+      "candidate_keys": [
+        "service.resume",
+        "resume"
+      ],
+      "primary_candidate": "service.resume",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^applications/(?P<pk>[^/.]+)/approve/$",
+      "method": "POST",
+      "action": "approve",
+      "view_class": "RentalApplicationViewSet",
+      "namespace": "rental",
+      "candidate_keys": [
+        "rental.approve",
+        "approve"
+      ],
+      "primary_candidate": "rental.approve",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^applications/(?P<pk>[^/.]+)/approve\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "approve",
+      "view_class": "RentalApplicationViewSet",
+      "namespace": "rental",
+      "candidate_keys": [
+        "rental.approve",
+        "approve"
+      ],
+      "primary_candidate": "rental.approve",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^applications/(?P<pk>[^/.]+)/create-lease/$",
+      "method": "POST",
+      "action": "create_lease",
+      "view_class": "RentalApplicationViewSet",
+      "namespace": "rental",
+      "candidate_keys": [
+        "rental.create_lease",
+        "create_lease"
+      ],
+      "primary_candidate": "rental.create_lease",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^applications/(?P<pk>[^/.]+)/create-lease\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "create_lease",
+      "view_class": "RentalApplicationViewSet",
+      "namespace": "rental",
+      "candidate_keys": [
+        "rental.create_lease",
+        "create_lease"
+      ],
+      "primary_candidate": "rental.create_lease",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^applications/(?P<pk>[^/.]+)/deny/$",
+      "method": "POST",
+      "action": "deny",
+      "view_class": "RentalApplicationViewSet",
+      "namespace": "rental",
+      "candidate_keys": [
+        "rental.deny",
+        "deny"
+      ],
+      "primary_candidate": "rental.deny",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^applications/(?P<pk>[^/.]+)/deny\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "deny",
+      "view_class": "RentalApplicationViewSet",
+      "namespace": "rental",
+      "candidate_keys": [
+        "rental.deny",
+        "deny"
+      ],
+      "primary_candidate": "rental.deny",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^applications/(?P<pk>[^/.]+)/run-screening/$",
+      "method": "POST",
+      "action": "run_screening",
+      "view_class": "RentalApplicationViewSet",
+      "namespace": "rental",
+      "candidate_keys": [
+        "rental.run_screening",
+        "run_screening"
+      ],
+      "primary_candidate": "rental.run_screening",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    },
+    {
+      "route": "api/^applications/(?P<pk>[^/.]+)/run-screening\\.(?P<format>[a-z0-9]+)/?$",
+      "method": "POST",
+      "action": "run_screening",
+      "view_class": "RentalApplicationViewSet",
+      "namespace": "rental",
+      "candidate_keys": [
+        "rental.run_screening",
+        "run_screening"
+      ],
+      "primary_candidate": "rental.run_screening",
+      "coverage": {
+        "covered": false,
+        "matched_registry_keys": []
+      }
+    }
+  ],
+  "covered_mutation_actions": [
+    "accounting.security_deposit_add_deduction",
+    "accounting.security_deposit_finalize",
+    "accounting.security_deposit_receive",
+    "accounting.security_deposit_return",
+    "billing.bill_approve",
+    "billing.bill_cancel",
+    "billing.bill_pay",
+    "lead.add_activity",
+    "lead.complete_tour",
+    "lead.convert_to_application",
+    "lead.mark_lost",
+    "lead.schedule_tour",
+    "maintenance.assign",
+    "maintenance.start_work",
+    "maintenance.work_order_add_note",
+    "maintenance.work_order_complete"
+  ],
+  "unregistered_mutation_actions": [
+    "accept_renewal",
+    "accounting.lock",
+    "accounting.unlock",
+    "activate",
+    "add_line",
+    "add_match",
+    "approve",
+    "auto_match",
+    "bank.add_match",
+    "bank.auto_match",
+    "bank.close",
+    "bank.complete",
+    "bank.exclude",
+    "bank.finish",
+    "bank.match",
+    "bank.remove_match",
+    "bank.unmatch",
+    "book",
+    "budget.approve",
+    "budget.clone",
+    "budget.lock",
+    "bulk_approve",
+    "campaign.duplicate",
+    "campaign.send",
+    "cancel",
+    "cancel_distribution",
+    "classification.create_from_transaction",
+    "classification.test_rules",
+    "clone",
+    "close",
+    "complete",
+    "confirm_mapping",
+    "convert_to_job",
+    "create_from_transaction",
+    "create_lease",
+    "decline",
+    "decline_renewal",
+    "deny",
+    "duplicate",
+    "estimate.add_line",
+    "estimate.approve",
+    "estimate.convert_to_job",
+    "estimate.decline",
+    "estimate.remove_line",
+    "estimate.send",
+    "exclude",
+    "finish",
+    "generate_document",
+    "imported.bulk_approve",
+    "journal.post_entry",
+    "journal.reverse_entry",
+    "journal.void_entry",
+    "landlord_sign",
+    "lease.accept_renewal",
+    "lease.decline_renewal",
+    "lease.generate_document",
+    "lease.landlord_sign",
+    "lease.move_out",
+    "lease.offer_renewal",
+    "lease.request_renewal",
+    "lease.send_for_signing",
+    "lock",
+    "mark_all_read",
+    "mark_read",
+    "match",
+    "message.mark_read",
+    "message.reply",
+    "move_out",
+    "notification.mark_all_read",
+    "offer_renewal",
+    "owner.cancel_distribution",
+    "owner.post_distribution",
+    "owner.preview",
+    "pause",
+    "post_distribution",
+    "post_entry",
+    "preview",
+    "recurring.preview",
+    "recurring.run",
+    "recurring.run_all",
+    "remove_line",
+    "remove_match",
+    "rental.approve",
+    "rental.create_lease",
+    "rental.deny",
+    "rental.run_screening",
+    "reply",
+    "request_renewal",
+    "request_review",
+    "respond",
+    "resume",
+    "reverse_entry",
+    "review.request_review",
+    "review.respond",
+    "run",
+    "run_all",
+    "run_screening",
+    "screening.run_screening",
+    "screening.send_consent",
+    "send",
+    "send_consent",
+    "send_for_signing",
+    "service.activate",
+    "service.add_line",
+    "service.cancel",
+    "service.pause",
+    "service.remove_line",
+    "service.resume",
+    "test_rules",
+    "transaction.book",
+    "transaction.confirm_mapping",
+    "unlock",
+    "unmatch",
+    "void_entry"
+  ],
+  "orphaned_registry_actions": [
+    "approve_application",
+    "create_journal_entry",
+    "create_listing",
+    "create_listings_bulk",
+    "create_notification",
+    "expense_categorizer",
+    "finance.generate_report_pdf",
+    "finance.lock_period",
+    "finance.record_expense",
+    "finance.record_income",
+    "finance.record_transfer",
+    "find_applications",
+    "get_property_summary",
+    "get_revenue_summary",
+    "get_vacancy_rate",
+    "operations.assign_resource",
+    "operations.create_ticket",
+    "operations.flag_for_review",
+    "operations.update_ticket_priority",
+    "operations.update_ticket_status",
+    "pipeline_insights",
+    "pm.apply_late_fee",
+    "pm.assign_vendor",
+    "pm.create_work_order",
+    "pm.email_tenants",
+    "pm.generate_rent_charges",
+    "pm.get_overdue_tenants",
+    "pm.record_payment",
+    "pm.send_notice",
+    "pm.send_rent_reminders",
+    "pm.update_maintenance_priority",
+    "pm.update_maintenance_status",
+    "send_lease_document",
+    "send_message",
+    "send_renewal_offer",
+    "send_screening_consent",
+    "send_screening_consent_bulk",
+    "vendor.work_order_accept",
+    "vendor.work_order_add_note",
+    "vendor.work_order_complete",
+    "vendor.work_order_reject",
+    "vendor.work_order_start"
+  ],
+  "conflicting_keys": [
+    {
+      "canonical_key": "maintenance.assign",
+      "endpoints": [
+        "POST api/^fs/work-orders/(?p<pk>[^/.]+)/assign",
+        "POST api/^maintenance-requests/(?p<pk>[^/.]+)/assign"
+      ]
+    },
+    {
+      "canonical_key": "maintenance.work_order_complete",
+      "endpoints": [
+        "POST api/^fs/work-orders/(?p<pk>[^/.]+)/complete",
+        "POST api/^work-orders/(?p<pk>[^/.]+)/complete"
+      ]
+    }
+  ],
+  "alias_hit_counts": {
+    "accounting.add_deduction": 6,
+    "accounting.finalize": 6,
+    "accounting.receive": 6,
+    "accounting.return_": 6,
+    "billing.approve": 6,
+    "billing.cancel": 6,
+    "billing.pay": 6,
+    "maintenance.add_note": 6,
+    "maintenance.complete": 12
+  },
+  "legacy_manifest_keys": [
+    "approve_application",
+    "create_journal_entry",
+    "create_listing",
+    "create_listings_bulk",
+    "create_notification",
+    "expense_categorizer",
+    "find_applications",
+    "get_property_summary",
+    "get_revenue_summary",
+    "get_vacancy_rate",
+    "pipeline_insights",
+    "send_lease_document",
+    "send_message",
+    "send_renewal_offer",
+    "send_screening_consent",
+    "send_screening_consent_bulk"
+  ],
+  "summary": {
+    "mutating_endpoint_actions": 176,
+    "covered_count": 16,
+    "unregistered_count": 114,
+    "registry_size": 58,
+    "orphaned_count": 42,
+    "conflict_count": 2
+  }
+}

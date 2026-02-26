@@ -17,11 +17,16 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .agent_skills import execute_task
+from .agent_skills import (
+    execute_skill,
+    execute_task,
+    get_execution_skills_for_organization,
+    get_tool_definitions,
+)
 from .agent_scanner import AgentScanner, channel_to_skill
-from .agent_skills import execute_skill, get_tool_definitions
 from .agent_utils import ensure_agent_skills
 from .mixins import resolve_request_organization
+from .official_skill_manifest import resolve_skill_alias
 from .models import (
     AIUsageLog,
     AgentChatMessage,
@@ -120,6 +125,24 @@ def _agent_task_queryset(organization):
     if not _agent_task_metadata_column_exists():
         queryset = queryset.defer("metadata")
     return queryset
+
+
+def _resolve_agent_task_channel_aliases(channel):
+    normalized = str(channel or "").strip().lower()
+    if not normalized:
+        return []
+
+    alias_map = {
+        "hr": ["hr", "compliance", "cmp"],
+        "compliance": ["compliance", "hr", "cmp"],
+        "cmp": ["compliance", "hr", "cmp"],
+    }
+
+    aliases = alias_map.get(normalized)
+    if not aliases:
+        return [normalized]
+
+    return aliases
 
 
 def _rate_limit_exceeded_response():
@@ -813,6 +836,7 @@ class AgentChatView(APIView):
             settings, "ANTHROPIC_API_KEY", ""
         )
         tools = get_tool_definitions()
+        available_skills = get_execution_skills_for_organization(organization)
 
         if anthropic_key:
             try:
@@ -858,14 +882,17 @@ class AgentChatView(APIView):
                 tool_results = []
                 tool_result_blocks = []
                 for tool_call in tool_calls:
+                    tool_input = dict(tool_call.get("input", {}))
+                    tool_input["_available_skills"] = available_skills
+                    raw_tool_name = str(tool_call.get("name", "") or "")
+                    tool_name = resolve_skill_alias(raw_tool_name)
                     result = execute_skill(
-                        tool_call["name"],
-                        tool_call.get("input", {}),
+                        tool_name,
+                        tool_input,
                         organization,
                         user,
                     )
                     actor = self.request.user.get_full_name() or self.request.user.username or "user"
-                    tool_name = tool_call["name"]
                     tool_params = tool_call.get("input", {})
                     try:
                         AgentActivityLog.objects.create(
@@ -876,6 +903,7 @@ class AgentChatView(APIView):
                             target_id=tool_name,
                             metadata={
                                 "skill_name": tool_name,
+                                "raw_skill_name": raw_tool_name,
                                 "source": "chat",
                                 "params": {k: str(v)[:100] for k, v in (tool_params or {}).items()},
                             },
@@ -1029,14 +1057,17 @@ class AgentChatView(APIView):
 
             tool_results = []
             for tool_call in tool_calls:
+                tool_args = dict(tool_call.get("arguments", {}))
+                tool_args["_available_skills"] = available_skills
+                raw_tool_name = str(tool_call.get("name", "") or "")
+                tool_name = resolve_skill_alias(raw_tool_name)
                 result = execute_skill(
-                    tool_call["name"],
-                    tool_call["arguments"],
+                    tool_name,
+                    tool_args,
                     organization,
                     user,
                 )
                 actor = self.request.user.get_full_name() or self.request.user.username or "user"
-                tool_name = tool_call["name"]
                 tool_params = tool_call.get("arguments", {})
                 try:
                     AgentActivityLog.objects.create(
@@ -1047,6 +1078,7 @@ class AgentChatView(APIView):
                         target_id=tool_name,
                         metadata={
                             "skill_name": tool_name,
+                            "raw_skill_name": raw_tool_name,
                             "source": "chat",
                             "params": {k: str(v)[:100] for k, v in (tool_params or {}).items()},
                         },
@@ -1248,7 +1280,11 @@ class AgentTaskListView(APIView):
         if skill_type:
             queryset = queryset.filter(skill__skill_type=skill_type)
         if channel:
-            queryset = queryset.filter(Q(skill__skill_type=channel) | Q(proposed_action__channel=channel))
+            channel_values = _resolve_agent_task_channel_aliases(channel)
+            queryset = queryset.filter(
+                Q(skill__skill_type__in=channel_values) |
+                Q(proposed_action__channel__in=channel_values)
+            )
 
         tasks = queryset.order_by("-created_at")
         paginator = self.pagination_class()
@@ -1557,9 +1593,16 @@ class AgentTaskExecuteActionView(APIView):
             return Response({"error": "Selected action is invalid."}, status=status.HTTP_400_BAD_REQUEST)
 
         actor = self.request.user.get_full_name() or self.request.user.username or "user"
-        skill_name = action.get("skill") or action.get("action")
+        raw_skill_name = action.get("skill") or action.get("action")
+        skill_name = (
+            resolve_skill_alias(raw_skill_name)
+            if isinstance(raw_skill_name, str)
+            else ""
+        )
         params = action.get("params") if isinstance(action.get("params"), dict) else {}
-        result = execute_skill(skill_name, params, organization, request.user)
+        tool_args = dict(params or {})
+        tool_args["_available_skills"] = get_execution_skills_for_organization(organization)
+        result = execute_skill(skill_name, tool_args, organization, request.user)
         result_dict = result if isinstance(result, dict) else {}
         action_type = (action.get("action") or action.get("skill") or "").strip()
         if not action_type and skill_name:
