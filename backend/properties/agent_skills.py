@@ -18,6 +18,7 @@ from .emails import (
     send_lease_fully_executed,
 )
 from .email_utils import send_bulk_tenant_message, send_lease_welcome_email
+from .agent_memory import MEMORY_TYPE_INTERACTION, MEMORY_TYPE_REASONING, store_memory
 from .official_skill_manifest import (
     get_aliases_for_key,
     get_manifest_entry,
@@ -823,6 +824,223 @@ def _coerce_handler_result(raw_result, resolved_skill_name, normalized_params):
     payload["success"] = True
     payload["result"] = _json_safe(raw_result)
     return payload
+
+
+_AGENT_MEMORY_SKILL_MAP = {
+    "pm.send_notice": [MEMORY_TYPE_INTERACTION],
+    "send_notice": [MEMORY_TYPE_INTERACTION],
+    "send_reminder": [MEMORY_TYPE_INTERACTION],
+    "send_late_notice": [MEMORY_TYPE_INTERACTION],
+    "pm.send_rent_reminders": [MEMORY_TYPE_INTERACTION],
+    "pm.record_payment": [MEMORY_TYPE_INTERACTION, MEMORY_TYPE_REASONING],
+    "pm.apply_late_fee": [MEMORY_TYPE_INTERACTION, MEMORY_TYPE_REASONING],
+    "send_message": [MEMORY_TYPE_INTERACTION],
+    "execute_send_message": [MEMORY_TYPE_INTERACTION],
+    "pm.send_message": [MEMORY_TYPE_INTERACTION],
+    "send_renewal_offer": [MEMORY_TYPE_INTERACTION, MEMORY_TYPE_REASONING],
+    "lease.offer_renewal": [MEMORY_TYPE_INTERACTION, MEMORY_TYPE_REASONING],
+    "lease.request_renewal": [MEMORY_TYPE_INTERACTION, MEMORY_TYPE_REASONING],
+    "lease.accept_renewal": [MEMORY_TYPE_INTERACTION, MEMORY_TYPE_REASONING],
+    "lease.decline_renewal": [MEMORY_TYPE_INTERACTION, MEMORY_TYPE_REASONING],
+    "send_lease_renewal_notice": [MEMORY_TYPE_INTERACTION, MEMORY_TYPE_REASONING],
+}
+
+_AGENT_MEMORY_ENTITIES = {"tenant", "lease", "maintenance_request"}
+
+
+def _agent_memory_action_types(action_name):
+    normalized = str(action_name or "").strip().lower()
+    return _AGENT_MEMORY_SKILL_MAP.get(normalized, [])
+
+
+def _agent_memory_entity_type(entity_type):
+    normalized = str(entity_type or "").strip().lower()
+    if normalized == "request":
+        return "maintenance_request"
+    if normalized == "mr":
+        return "maintenance_request"
+    return normalized
+
+
+def _agent_memory_entity_id(entity_id):
+    if entity_id is None:
+        return None
+    value = str(entity_id).strip()
+    return value if value else None
+
+
+def _append_memory_entity(entities, entity_type, entity_id):
+    normalized_type = _agent_memory_entity_type(entity_type)
+    normalized_id = _agent_memory_entity_id(entity_id)
+    if not normalized_type or not normalized_id:
+        return
+    if normalized_type not in _AGENT_MEMORY_ENTITIES:
+        return
+    key = (normalized_type, normalized_id)
+    if key not in entities:
+        entities.add(key)
+
+
+def _extract_agent_memory_entities_from_context_data(context_data):
+    entities = set()
+    if not isinstance(context_data, dict):
+        return []
+
+    tenant = context_data.get("tenant")
+    lease = context_data.get("lease")
+    maintenance_request = context_data.get("maintenance_request")
+
+    if tenant is not None:
+        _append_memory_entity(entities, "tenant", getattr(tenant, "id", None))
+    if lease is not None:
+        _append_memory_entity(entities, "lease", getattr(lease, "id", None))
+    if maintenance_request is not None:
+        _append_memory_entity(entities, "maintenance_request", getattr(maintenance_request, "id", None))
+
+    related_type = context_data.get("related_object_type")
+    related_id = context_data.get("related_object_id")
+    if related_type and related_id:
+        _append_memory_entity(entities, related_type, related_id)
+
+    return list(entities)
+
+
+def _resolve_skill_entities_from_params(organization, params):
+    resolved = _resolve_custom_skill_context(organization, params if isinstance(params, dict) else {})
+    entities = _extract_agent_memory_entities_from_context_data(resolved)
+
+    if not isinstance(params, dict):
+        return entities
+
+    candidate_keys = (
+        ("tenant", "tenant"),
+        ("tenant_id", "tenant"),
+        ("lease", "lease"),
+        ("lease_id", "lease"),
+        ("maintenance_request", "maintenance_request"),
+        ("maintenance_request_id", "maintenance_request"),
+        ("request_id", "maintenance_request"),
+    )
+    for key, entity_type in candidate_keys:
+        value = params.get(key)
+        if value:
+            _append_memory_entity(entities, entity_type, _coerce_int(value))
+
+    return list(entities)
+
+
+def _resolve_task_entities_from_task(task):
+    if not task:
+        return []
+    entities = set()
+    details = _get_action_details(task)
+    organization = getattr(task, "organization", None)
+    entities.update(_resolve_skill_entities_from_params(organization, details))
+
+    related_type = _agent_memory_entity_type(getattr(task, "related_object_type", ""))
+    related_id = getattr(task, "related_object_id", None)
+    if related_type and related_id:
+        _append_memory_entity(entities, related_type, related_id)
+
+    return list(entities)
+
+
+def _build_memory_content(action_type, params, result, actor):
+    actor_name = getattr(actor, "get_full_name", None)
+    actor_label = ""
+    if callable(actor_name):
+        actor_label = actor_name() or ""
+    elif actor is not None:
+        actor_label = getattr(actor, "username", "") or ""
+    actor_label = str(actor_label).strip()
+    action_label = str(action_type or "").strip() or "agent action"
+    target_bits = []
+    if isinstance(result, dict):
+        for key, label in (
+            ("tenant", "tenant"),
+            ("tenant_id", "tenant_id"),
+            ("lease", "lease"),
+            ("lease_id", "lease_id"),
+            ("maintenance_request", "request"),
+            ("maintenance_request_id", "request_id"),
+            ("request_id", "request_id"),
+        ):
+            value = result.get(key)
+            if value:
+                target_bits.append(f"{label}={value}")
+    result_summary = _agent_memory_result_summary(result)
+    if actor_label:
+        return f"{actor_label} executed {action_label}" + (
+            f" with {', '.join(target_bits)}" if target_bits else ""
+        ) + (f": {result_summary}" if result_summary else "")
+    return f"{action_label}" + (f" ({', '.join(target_bits)})" if target_bits else "") + (
+        f": {result_summary}" if result_summary else ""
+    )
+
+
+def _agent_memory_result_summary(result):
+    if isinstance(result, dict):
+        if str(result.get("message", "")).strip():
+            return str(result.get("message")).strip()
+        if str(result.get("summary", "")).strip():
+            return str(result.get("summary")).strip()
+        if str(result.get("result", "")).strip():
+            return str(result.get("result")).strip()
+        return ""
+    if result is None:
+        return ""
+    return str(result).strip()
+
+
+def _write_skill_memory(organization, action_type, params, result, actor=None, source="agent_skill", task=None):
+    try:
+        memory_types = _agent_memory_action_types(action_type)
+        if not memory_types:
+            return False
+        if organization is None:
+            return False
+        if not isinstance(result, dict) or result.get("success") is False:
+            return False
+
+        entities = []
+        if task is not None:
+            entities = _resolve_task_entities_from_task(task)
+        else:
+            entities = _resolve_skill_entities_from_params(organization, params)
+        if not entities:
+            return False
+
+        summary = _agent_memory_result_summary(result)
+        content = _build_memory_content(action_type, params, result, actor)
+        payload = {"action": action_type, "result": _json_safe(result)}
+        if isinstance(params, dict):
+            payload["params"] = _json_safe(params)
+        if task is not None:
+            payload["task_id"] = getattr(task, "id", None)
+
+        for entity_type, entity_id in entities:
+            for memory_type in memory_types:
+                store_memory(
+                    organization=organization,
+                    entity_type=entity_type,
+                    entity_id=entity_id,
+                    content=content,
+                    memory_type=memory_type,
+                    channel="chat",
+                    source=source,
+                    summary=(summary or content)[:300],
+                    confidence=0.94,
+                    created_by=actor if actor and getattr(actor, "id", None) else None,
+                    payload=payload,
+                )
+        return True
+    except Exception:
+        logger.exception(
+            "Failed to write agent memory for action=%s organization=%s",
+            action_type,
+            getattr(organization, "id", None),
+        )
+        return False
 
 
 def _financial_skill_status_enabled():
@@ -5299,6 +5517,15 @@ def execute_skill(skill_name, params, organization, user):
             else:
                 result, normalized = _invoke()
                 response = _coerce_handler_result(result, resolved_skill_name, normalized)
+            if isinstance(response, dict) and response.get("success") is not False:
+                _write_skill_memory(
+                    organization=organization,
+                    action_type=resolved_skill_name,
+                    params=normalized,
+                    result=response,
+                    actor=user,
+                    source="agent_skill",
+                )
             return response
         except Exception as exc:
             return {
@@ -5320,12 +5547,21 @@ def execute_skill(skill_name, params, organization, user):
         result = _execute_custom_skill(custom_skill, params, organization, user)
         if isinstance(result, dict) and "success" in result and set(result.keys()) <= {"success", "message"}:
             return result
-        return {
+        response = {
             "success": True,
             "skill": skill_name,
             "params": _json_safe(params if isinstance(params, dict) else {}),
             "result": _json_safe(result),
         }
+        _write_skill_memory(
+            organization=organization,
+            action_type=resolved_skill_name,
+            params=params,
+            result=response,
+            actor=user,
+            source="agent_skill",
+        )
+        return response
     except Exception as exc:
         return {
             "success": False,
@@ -5439,12 +5675,12 @@ def execute_task(task):
         "create_task": execute_create_task_only,
         "create_listing": execute_create_listing,
         "create_listings_bulk": execute_create_listings_bulk,
-    "send_screening_consent": execute_send_screening_consent,
-    "send_screening_consent_bulk": execute_send_screening_consent_bulk,
-    "message.mark_read": execute_message_mark_read,
-    "message.reply": execute_message_reply,
-    "notification.mark_all_read": execute_notification_mark_all_read,
-    "send_lease_document": execute_send_lease_document,
+        "send_screening_consent": execute_send_screening_consent,
+        "send_screening_consent_bulk": execute_send_screening_consent_bulk,
+        "message.mark_read": execute_message_mark_read,
+        "message.reply": execute_message_reply,
+        "notification.mark_all_read": execute_notification_mark_all_read,
+        "send_lease_document": execute_send_lease_document,
         "create_journal_entry": execute_create_journal_entry,
         "send_late_notice": execute_send_notice,
         "send_reminder": execute_send_notice,
@@ -5454,7 +5690,7 @@ def execute_task(task):
 
     if action_type not in skill_adapted_executors:
         return True, {
-        "message": (
+            "message": (
                 f'Task completed. Action type "{action_type or "unspecified"}" '
                 "noted for manual follow-up."
             )
@@ -5479,6 +5715,16 @@ def execute_task(task):
         else:
             result = handler(organization=organization, user=user, **details)
         success = result.get("success", True) if isinstance(result, dict) else True
+        if success and isinstance(result, dict):
+            _write_skill_memory(
+                organization=organization,
+                action_type=action_type,
+                params=details,
+                result=result,
+                actor=user,
+                source="agent_task",
+                task=task,
+            )
         return success, result
     except Exception as e:
         return False, {"error": str(e)}

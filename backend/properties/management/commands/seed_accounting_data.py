@@ -1,3 +1,4 @@
+import random
 from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
@@ -27,13 +28,64 @@ from properties.models import (
 from properties.signals import recalculate_lease_balances
 from properties.utils import seed_chart_of_accounts
 
+from . import seed_utils
+
 
 class Command(BaseCommand):
     help = "Seed realistic accounting and transaction data for the demo-pm organization."
 
+    def add_arguments(self, parser):
+        parser.add_argument(
+            "--username",
+            type=str,
+            default=None,
+            help="Optional user to choose the target organization.",
+        )
+        parser.add_argument(
+            "--seed",
+            type=int,
+            default=seed_utils.DEFAULT_SEED,
+            help="Deterministic random seed for repeatable accounting data.",
+        )
+        parser.add_argument(
+            "--scale",
+            type=str,
+            default="standard",
+            choices=sorted(seed_utils.DEMO_PRESETS.keys()),
+            help="Demo scale preset.",
+        )
+        parser.add_argument(
+            "--years",
+            type=int,
+            help="Accounting transaction history year depth.",
+        )
+        parser.add_argument(
+            "--start-year",
+            type=int,
+            help="Accounting history start year.",
+        )
+        parser.add_argument(
+            "--end-year",
+            type=int,
+            help="Accounting history end year.",
+        )
+        parser.add_argument(
+            "--append",
+            action="store_true",
+            help="Append seeded accounting rows instead of clearing prior seed rows.",
+        )
+
     def handle(self, *args, **options):
-        org = self._resolve_org()
-        actor = User.objects.get(username="demo-pm")
+        profile = seed_utils.build_demo_profile(options)
+        random.seed(profile["seed"])
+        start_year = int(profile["start_year"])
+        end_year = int(profile["end_year"])
+
+        org = self._resolve_org(username=options.get("username"))
+        actor = self._resolve_actor(org=org, username=options.get("username"))
+
+        if not profile.get("append"):
+            self._reset_seeded_accounting_rows(org)
 
         seed_chart_of_accounts(org)
         self._ensure_chart_codes(org)
@@ -45,7 +97,7 @@ class Command(BaseCommand):
                 "No active leases found. Unable to generate rent activity without active leases."
             )
 
-        months = self._month_starts()
+        months = self._month_starts(start_year=start_year, end_year=end_year)
         collected_by_property_month = defaultdict(Decimal)
 
         summary = {
@@ -85,8 +137,18 @@ class Command(BaseCommand):
             org, actor, properties.first()
         )
         summary["transactions"] += self._seed_legacy_transactions(org, actor)
-        summary["periods"] = self._seed_accounting_periods(org, actor)
-        feature_summary = self._seed_demo_accounting_features(org, actor, properties.first())
+        summary["periods"] = self._seed_accounting_periods(
+            org,
+            actor,
+            start_year=start_year,
+            end_year=end_year,
+        )
+        feature_summary = self._seed_demo_accounting_features(
+            org,
+            actor,
+            properties.first(),
+            fiscal_year=end_year,
+        )
         summary["budgets"] += feature_summary["budgets"]
         summary["budget_lines"] += feature_summary["budget_lines"]
         summary["recurring_transactions"] += feature_summary["recurring_transactions"]
@@ -100,7 +162,9 @@ class Command(BaseCommand):
                 f"journal_entries={summary['journal_entries']}, "
                 f"rent_ledger_entries={summary['rent_ledger_entries']}, "
                 f"transactions={summary['transactions']}, "
-                f"periods={summary['periods']}"
+                f"periods={summary['periods']}, "
+                f"years={start_year}-{end_year}, "
+                f"seed={profile['seed']}"
             )
         )
         self.stdout.write(
@@ -115,25 +179,75 @@ class Command(BaseCommand):
             )
         )
 
-    def _resolve_org(self):
-        user = User.objects.get(username="demo-pm")
-        profile = UserProfile.objects.filter(user=user).first()
+    def _resolve_org(self, username=None):
+        target_user = None
+        if username:
+            target_user = User.objects.filter(username=username).first()
+            if not target_user:
+                raise CommandError(f"User '{username}' not found.")
+        else:
+            target_user = User.objects.filter(username="demo-pm").first()
+            if not target_user:
+                target_user = User.objects.filter(profile__organization__isnull=False).order_by("id").first()
+
+        if not target_user:
+            raise CommandError("No user with organization found for accounting seed target.")
+
+        profile = UserProfile.objects.filter(user=target_user).first()
         if not profile or not profile.organization:
-            raise CommandError("demo-pm user is missing an organization.")
+            raise CommandError(f"User '{target_user.username}' is missing an organization.")
         return profile.organization
+
+    def _resolve_actor(self, org, username=None):
+        if username:
+            actor = User.objects.filter(username=username).first()
+            if actor:
+                return actor
+
+        actor = User.objects.filter(username="demo-pm", profile__organization=org).first()
+        if actor:
+            return actor
+        actor = org.owner
+        if actor:
+            return actor
+        actor = User.objects.filter(profile__organization=org).order_by("id").first()
+        if actor:
+            return actor
+        actor = User.objects.filter(is_superuser=True).order_by("id").first()
+        if actor:
+            return actor
+        raise CommandError("Unable to resolve an actor user for accounting seeds.")
+
+    def _reset_seeded_accounting_rows(self, organization):
+        seed_sources = [
+            "seed_accounting_data",
+            "seed_accounting_data_late",
+            "seed_accounting_data_expense",
+            "seed_accounting_data_transfer",
+            "seed_accounting_data_reversal",
+            "seed_accounting_data_void",
+            "seed_accounting_data_bill",
+        ]
+        JournalEntry.objects.filter(
+            organization=organization,
+            source_type__in=seed_sources,
+        ).delete()
+        Transaction.objects.filter(
+            organization=organization,
+            description__startswith="Seeded legacy transaction",
+        ).delete()
+        RentLedgerEntry.objects.filter(
+            organization=organization,
+            description__contains="-",
+        ).filter(
+            description__icontains="Rent",
+        ).delete()
 
     def _money(self, value):
         return Decimal(value).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
-    def _month_starts(self):
-        return [
-            date(2025, 9, 1),
-            date(2025, 10, 1),
-            date(2025, 11, 1),
-            date(2025, 12, 1),
-            date(2026, 1, 1),
-            date(2026, 2, 1),
-        ]
+    def _month_starts(self, start_year, end_year):
+        return seed_utils.month_starts_between(start_year, end_year)
 
     def _category_type(self, account_type):
         if account_type == AccountingCategory.ACCOUNT_TYPE_REVENUE:
@@ -1005,14 +1119,27 @@ class Command(BaseCommand):
 
         return created
 
-    def _seed_demo_accounting_features(self, organization, actor, property_obj):
+    def _seed_demo_accounting_features(self, organization, actor, property_obj, fiscal_year):
         if not property_obj:
             property_obj = Property.objects.filter(organization=organization).first()
 
-        budget_summary = self._seed_demo_budgets(organization, actor)
-        recurring_summary = self._seed_demo_recurring_transactions(organization, actor)
-        bill_summary = self._seed_demo_bills(organization, actor, property_obj)
-        template_summary = self._seed_journal_entry_templates(organization, actor)
+        budget_summary = self._seed_demo_budgets(organization, actor, fiscal_year=fiscal_year)
+        recurring_summary = self._seed_demo_recurring_transactions(
+            organization,
+            actor,
+            fiscal_year=fiscal_year,
+        )
+        bill_summary = self._seed_demo_bills(
+            organization,
+            actor,
+            property_obj,
+            fiscal_year=fiscal_year,
+        )
+        template_summary = self._seed_journal_entry_templates(
+            organization,
+            actor,
+            fiscal_year=fiscal_year,
+        )
 
         return {
             "budgets": budget_summary["budgets"],
@@ -1023,12 +1150,12 @@ class Command(BaseCommand):
             "journal_entry_templates": template_summary["journal_entry_templates"],
         }
 
-    def _seed_demo_budgets(self, organization, actor):
-        budget_name = "2026 Annual Operating Budget"
+    def _seed_demo_budgets(self, organization, actor, fiscal_year):
+        budget_name = f"{fiscal_year} Annual Operating Budget"
         budget, budget_created = Budget.objects.get_or_create(
             organization=organization,
             name=budget_name,
-            fiscal_year=2026,
+            fiscal_year=fiscal_year,
             defaults={"is_active": True, "created_by": actor},
         )
         if not budget.is_active:
@@ -1064,8 +1191,8 @@ class Command(BaseCommand):
             "budget_lines": budget_lines,
         }
 
-    def _seed_demo_recurring_transactions(self, organization, actor):
-        run_date = date(2026, 3, 1)
+    def _seed_demo_recurring_transactions(self, organization, actor, fiscal_year):
+        run_date = date(fiscal_year, 3, 1)
         recurring_items = [
             {
                 "name": "Monthly Mortgage Payment",
@@ -1156,7 +1283,7 @@ class Command(BaseCommand):
 
         return {"recurring_transactions": count}
 
-    def _seed_demo_bills(self, organization, actor, property_obj):
+    def _seed_demo_bills(self, organization, actor, property_obj, fiscal_year):
         if not property_obj:
             property_obj = Property.objects.filter(organization=organization).first()
 
@@ -1185,8 +1312,8 @@ class Command(BaseCommand):
                 "expense_account": account_repairs,
                 "amount": Decimal("850.00"),
                 "status": "paid",
-                "bill_date": date(2026, 2, 1),
-                "due_date": date(2026, 2, 15),
+                "bill_date": date(fiscal_year, 2, 1),
+                "due_date": date(fiscal_year, 2, 15),
                 "has_linked_je": True,
             },
             {
@@ -1198,8 +1325,8 @@ class Command(BaseCommand):
                 "expense_account": account_repairs,
                 "amount": Decimal("325.00"),
                 "status": "approved",
-                "bill_date": date(2026, 2, 5),
-                "due_date": date(2026, 3, 5),
+                "bill_date": date(fiscal_year, 2, 5),
+                "due_date": date(fiscal_year, 3, 5),
                 "has_linked_je": False,
             },
             {
@@ -1211,8 +1338,8 @@ class Command(BaseCommand):
                 "expense_account": account_utilities,
                 "amount": Decimal("600.00"),
                 "status": "pending",
-                "bill_date": date(2026, 2, 9),
-                "due_date": date(2026, 3, 9),
+                "bill_date": date(fiscal_year, 2, 9),
+                "due_date": date(fiscal_year, 3, 9),
                 "has_linked_je": False,
             },
             {
@@ -1224,8 +1351,8 @@ class Command(BaseCommand):
                 "expense_account": account_utilities,
                 "amount": Decimal("275.00"),
                 "status": "draft",
-                "bill_date": date(2026, 2, 11),
-                "due_date": date(2026, 2, 28),
+                "bill_date": date(fiscal_year, 2, 11),
+                "due_date": date(fiscal_year, 2, 28),
                 "has_linked_je": False,
             },
             {
@@ -1237,8 +1364,8 @@ class Command(BaseCommand):
                 "expense_account": account_repairs,
                 "amount": Decimal("2400.00"),
                 "status": "paid",
-                "bill_date": date(2026, 2, 14),
-                "due_date": date(2026, 3, 14),
+                "bill_date": date(fiscal_year, 2, 14),
+                "due_date": date(fiscal_year, 3, 14),
                 "has_linked_je": True,
             },
         ]
@@ -1330,8 +1457,8 @@ class Command(BaseCommand):
             "bill_journals": bill_journals,
         }
 
-    def _seed_journal_entry_templates(self, organization, actor):
-        template_date = date(2026, 3, 1)
+    def _seed_journal_entry_templates(self, organization, actor, fiscal_year):
+        template_date = date(fiscal_year, 3, 1)
         account_insurance = self._resolve_chart_account(organization, "5200", ["Insurance"])
         account_payable = self._resolve_chart_account(organization, "2010", ["Accounts Payable"])
         account_security = self._resolve_chart_account(
@@ -1408,10 +1535,10 @@ class Command(BaseCommand):
 
         return {"journal_entry_templates": count}
 
-    def _seed_accounting_periods(self, organization, actor):
+    def _seed_accounting_periods(self, organization, actor, start_year, end_year):
         periods = [
-            (date(2025, 9, 1), date(2025, 9, 30), True),
-            (date(2026, 2, 1), date(2026, 2, 28), False),
+            (date(start_year, 1, 1), date(start_year, 1, 31), True),
+            (date(end_year, 12, 1), date(end_year, 12, 31), False),
         ]
         created_count = 0
         for period_start, period_end, locked in periods:

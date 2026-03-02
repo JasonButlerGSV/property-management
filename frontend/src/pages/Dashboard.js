@@ -20,9 +20,11 @@ import {
   executeAgentTask,
   extractList,
   getAgentProfiles,
-  getAgentTasks,
   getScheduleItems,
 } from "../services/api";
+import { normalizeAgentTask as normalizeAgentTaskShared, sortTasksByPriority } from "../agentTasks/taskUtils";
+import { loadActionableTasks } from "../agentTasks/taskData";
+import { loadChannelRegistry } from "../agentTasks/channelRegistry";
 import "./Dashboard.css";
 
 /* ─── Priority config ─── */
@@ -133,7 +135,7 @@ const AGENT_CHANNEL_COLORS = {
   custom: "#64748B",
 };
 
-const ACTIVE_TASK_STATUSES = new Set(["pending", "awaiting_input", "running"]);
+const ACTIVE_TASK_STATUSES = new Set(["pending", "awaiting_input", "approved", "executing", "running"]);
 
 const normalizeDashboardChannelCode = (code) => {
   const normalized = `${code || ""}`.trim().toLowerCase();
@@ -305,22 +307,32 @@ const resolveDashboardChannelIcon = (value) => {
   return AGENT_CHANNEL_ICON_MAP[resolved] || AGENT_CHANNEL_ICON_MAP.custom;
 };
 
-const buildDashboardChannel = (profile) => {
+const buildDashboardChannel = (profile, registryByKey = {}) => {
+  const profileChannelKey = normalizeDashboardChannelCode(profile?.channel_key || profile?.channelKey || "");
   const channel = extractProfileChannel(profile);
   const normalized = normalizeDashboardChannelCode(channel);
   const inferredChannel = inferProfileChannelFromText(profile);
   const resolvedChannel =
-    normalized === "custom" || (normalized === "hr" && inferredChannel === "compliance")
+    profileChannelKey !== "custom"
+      ? profileChannelKey
+      : normalized === "custom" || (normalized === "hr" && inferredChannel === "compliance")
       ? inferredChannel
       : normalized;
-  const profileLabel = buildDisplayLabel(resolvedChannel);
+  const registryEntry = registryByKey[resolvedChannel];
+  const profileLabel = registryEntry?.label || buildDisplayLabel(resolvedChannel);
   const nameLabel = cleanProfileLabel(profile?.name);
   const profileColor = profile?.icon_color || "";
   return {
     code: resolvedChannel || "custom",
+    channel_key: resolvedChannel || "custom",
     label: nameLabel || profileLabel,
     icon: resolveDashboardChannelIcon(resolvedChannel),
-    color: profileColor || AGENT_CHANNEL_COLORS[resolvedChannel] || AGENT_CHANNEL_COLORS[normalized] || "#64748b",
+    color:
+      registryEntry?.color ||
+      profileColor ||
+      AGENT_CHANNEL_COLORS[resolvedChannel] ||
+      AGENT_CHANNEL_COLORS[normalized] ||
+      "#64748b",
     profileId: profile?.id,
   };
 };
@@ -659,6 +671,7 @@ export default function Dashboard() {
   const [now, setNow] = useState(() => new Date());
   const [activeChannel, setActiveChannel] = useState(null);
   const [activeProfileChannels, setActiveProfileChannels] = useState([]);
+  const [channelRegistryByKey, setChannelRegistryByKey] = useState({});
   const [tasks, setTasks] = useState([]);
   const [taskLoading, setTaskLoading] = useState(false);
   const [taskError, setTaskError] = useState("");
@@ -686,13 +699,14 @@ export default function Dashboard() {
 
   const loadActiveProfileChannels = useCallback(async () => {
     try {
-      const response = await getAgentProfiles();
+      const [response, registry] = await Promise.all([getAgentProfiles(), loadChannelRegistry()]);
       const profiles = extractList(response);
+      setChannelRegistryByKey(registry?.byKey || {});
       const activeProfiles = Array.isArray(profiles)
         ? profiles.filter(isActiveProfile)
         : [];
       const next = activeProfiles
-        .map((profile) => buildDashboardChannel(profile))
+        .map((profile) => buildDashboardChannel(profile, registry?.byKey || {}))
         .filter((entry) => entry && Boolean(entry.code))
         .sort((a, b) => {
           const labelA = `${a.label || ""}`.toLowerCase();
@@ -711,26 +725,7 @@ export default function Dashboard() {
     setTaskLoading(true);
     setTaskError("");
     try {
-      const statusRequests = ["pending", "awaiting_input", "running"].map((status) => getAgentTasks({ status }));
-      const responses = await Promise.all(statusRequests);
-      const dedupe = new Map();
-
-      responses.forEach((response) => {
-        const payload = extractList(response);
-        if (!Array.isArray(payload)) {
-          return;
-        }
-        payload.forEach((task) => {
-          const normalized = normalizeAgentTask(task);
-          if (!normalized) return;
-          if (!dedupe.has(normalized.id)) {
-            dedupe.set(normalized.id, normalized);
-          }
-        });
-      });
-
-      const normalizedTasks = Array.from(dedupe.values());
-      normalizedTasks.sort((a, b) => PRIORITY_META[a.priority].order - PRIORITY_META[b.priority].order);
+      const normalizedTasks = await loadActionableTasks({ pageSize: 100 });
       setTasks(normalizedTasks);
     } catch (error) {
       console.error("Failed to load agent tasks", error);
@@ -835,7 +830,7 @@ export default function Dashboard() {
     const counts = {};
     activeProfileChannels.forEach((ch) => { counts[ch.code] = 0; });
     tasks.forEach((t) => {
-      const code = normalizeDashboardChannelCode(t.channel_code);
+      const code = normalizeDashboardChannelCode(t.channel_key || t.channel_code || t.channel);
       if (counts[code] !== undefined) counts[code]++;
     });
     return counts;
@@ -844,7 +839,7 @@ export default function Dashboard() {
   const visibleTasks = useMemo(() => {
     let filtered = tasks.filter((task) => ACTIVE_TASK_STATUSES.has(`${task.status || "pending"}`.toLowerCase()));
     if (activeChannel) {
-      filtered = filtered.filter((t) => normalizeDashboardChannelCode(t.channel_code || "") === activeChannel);
+      filtered = filtered.filter((t) => normalizeDashboardChannelCode(t.channel_key || t.channel_code || t.channel || "") === activeChannel);
     }
     filtered.sort((a, b) => PRIORITY_META[a.priority].order - PRIORITY_META[b.priority].order);
     return filtered;

@@ -1,7 +1,11 @@
 import random
-from datetime import date, timedelta
+from collections import Counter, defaultdict, deque
+from contextlib import nullcontext
+from datetime import date, datetime, timedelta
 from decimal import Decimal
+from math import ceil
 
+from . import seed_utils
 from django.contrib.auth.models import User
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
@@ -22,6 +26,7 @@ from properties.models import (
     LateFeeRule,
     Lease,
     Lead,
+    LeadActivity,
     MaintenanceRequest,
     Message,
     Notification,
@@ -33,8 +38,10 @@ from properties.models import (
     RentalApplication,
     ScreeningRequest,
     Tenant,
+    Vendor,
     Unit,
     UserProfile,
+    WorkOrder,
 )
 from properties.signals import recalculate_lease_balances
 
@@ -50,6 +57,56 @@ AGENT_CHANNEL_SKILL_MAP = {
     "maintenance": "operations",
     "bookkeeping": "finance",
     "compliance": "hr",
+}
+
+AGENT_TASK_CHANNELS = (
+    "collections",
+    "leasing",
+    "maintenance",
+    "bookkeeping",
+    "compliance",
+    "marketing",
+)
+
+AGENT_TASK_CHANNEL_ALIASES = {
+    "marketing": "marketing",
+    "sales": "leasing",
+    "leasing": "leasing",
+    "operations": "maintenance",
+    "maintenance": "maintenance",
+    "itsm": "maintenance",
+    "finance": "bookkeeping",
+    "bookkeeping": "bookkeeping",
+    "collections": "collections",
+    "hr": "compliance",
+    "compliance": "compliance",
+}
+
+AGENT_TASK_MIX_WEIGHTS = {
+    "balanced": {
+        "collections": 1.0,
+        "leasing": 1.0,
+        "maintenance": 1.0,
+        "bookkeeping": 1.0,
+        "compliance": 1.0,
+        "marketing": 1.0,
+    },
+    "ops_weighted": {
+        "collections": 1.2,
+        "leasing": 0.9,
+        "maintenance": 1.8,
+        "bookkeeping": 1.4,
+        "compliance": 1.5,
+        "marketing": 0.8,
+    },
+    "marketing_weighted": {
+        "collections": 1.0,
+        "leasing": 1.2,
+        "maintenance": 0.9,
+        "bookkeeping": 0.8,
+        "compliance": 0.9,
+        "marketing": 2.4,
+    },
 }
 
 STOCK_PROPERTY_PHOTOS = [
@@ -74,14 +131,161 @@ class Command(BaseCommand):
             help="Seed data into the organization owned/used by this user.",
             default=None,
         )
+        parser.add_argument(
+            "--append",
+            action="store_true",
+            help="Append generated data instead of clearing existing demo data.",
+        )
+        parser.add_argument(
+            "--seed",
+            type=int,
+            default=seed_utils.DEFAULT_SEED,
+            help="Deterministic random seed for repeatable demo data.",
+        )
+        parser.add_argument(
+            "--scale",
+            type=str,
+            default="standard",
+            choices=sorted(seed_utils.DEMO_PRESETS.keys()),
+            help="Demo scale preset.",
+        )
+        parser.add_argument(
+            "--years",
+            type=int,
+            help="Transaction history year depth.",
+        )
+        parser.add_argument(
+            "--start-year",
+            type=int,
+            help="Transaction and ledger history start year.",
+        )
+        parser.add_argument(
+            "--end-year",
+            type=int,
+            help="Transaction and ledger history end year.",
+        )
+        parser.add_argument(
+            "--properties",
+            type=int,
+            help="Target number of properties for seed generation.",
+        )
+        parser.add_argument(
+            "--units-per-property",
+            type=int,
+            help="Units per property (or average when combined with scaling).",
+        )
+        parser.add_argument(
+            "--tenant-multiplier",
+            type=float,
+            help="Tenant-count multiplier.",
+        )
+        parser.add_argument(
+            "--lead-count",
+            type=int,
+            help="Number of leads to generate.",
+        )
+        parser.add_argument(
+            "--application-count",
+            type=int,
+            help="Number of rental applications to generate.",
+        )
+        parser.add_argument(
+            "--message-thread-count",
+            type=int,
+            help="Number of message threads to create.",
+        )
+        parser.add_argument(
+            "--message-per-thread",
+            type=int,
+            help="Messages per thread for generated tenants conversations.",
+        )
+        parser.add_argument(
+            "--message-per-thread-min",
+            type=int,
+            help="Minimum messages per thread when --message-per-thread is omitted.",
+        )
+        parser.add_argument(
+            "--message-per-thread-max",
+            type=int,
+            help="Maximum messages per thread when --message-per-thread is omitted.",
+        )
+        parser.add_argument(
+            "--conversion-rate",
+            type=float,
+            default=0.4,
+            help="Target percent of generated leads converted to applications.",
+        )
+        parser.add_argument(
+            "--maintenance-request-count",
+            type=int,
+            help="Maintenance requests to generate.",
+        )
+        parser.add_argument(
+            "--payment-month-count",
+            type=int,
+            help="Max months of payment activity per lease.",
+        )
+        parser.add_argument(
+            "--agent-task-total",
+            type=int,
+            help="Target count of scanner-seeded command-center tasks.",
+        )
+        parser.add_argument(
+            "--agent-task-mix",
+            type=str,
+            choices=["balanced", "ops_weighted", "marketing_weighted"],
+            help="Channel mix profile for scanner-seeded command-center tasks.",
+        )
+        parser.add_argument(
+            "--agent-task-min-per-channel",
+            type=int,
+            help="Minimum scanner task count per channel when available.",
+        )
+        parser.add_argument(
+            "--atomic",
+            action="store_true",
+            help="Wrap the full seed run in a single database transaction.",
+        )
 
     def handle(self, *args, **options):
-        target_username = options.get("username")
-
-        random.seed(42)
+        options = {**options}
+        options["append"] = bool(options.get("append", False))
+        profile = seed_utils.build_demo_profile(options)
+        random.seed(profile["seed"])
         today = timezone.now().date()
+        target_username = options.get("username")
+        target_start_year, target_end_year = profile["start_year"], profile["end_year"]
+        use_atomic = bool(options.get("atomic")) or profile.get("scale") != "heavy"
+        message_per_thread = options.get("message_per_thread")
+        conversion_rate = options.get("conversion_rate", 0.4)
+        conversion_rate = max(0.0, min(1.0, float(conversion_rate)))
+        if message_per_thread is None:
+            message_per_thread = profile.get("message_per_thread")
+        if message_per_thread is None:
+            message_per_thread = random.randint(
+                profile.get("message_per_thread_min", 3),
+                profile.get("message_per_thread_max", 6),
+            )
+        if not message_per_thread:
+            message_per_thread = 1
+        target_tenant_count = None
+        agent_task_total = max(0, int(profile.get("agent_task_total") or 0))
+        agent_task_mix = str(profile.get("agent_task_mix") or "balanced").strip().lower()
+        if agent_task_mix not in AGENT_TASK_MIX_WEIGHTS:
+            agent_task_mix = "balanced"
+        agent_task_min_per_channel = max(
+            0,
+            int(profile.get("agent_task_min_per_channel") or 0),
+        )
 
-        with transaction.atomic():
+        if not use_atomic:
+            self.stdout.write(
+                self.style.WARNING(
+                    "Running seed_data without outer transaction for large-volume stability."
+                )
+            )
+        transaction_context = transaction.atomic() if use_atomic else nullcontext()
+        with transaction_context:
             actor, organization = self._resolve_seed_target(target_username)
             self.stdout.write(
                 f"Using seed actor: {actor.username} ({actor.email})"
@@ -90,13 +294,22 @@ class Command(BaseCommand):
                 f"Using seed organization: {organization.name} ({organization.slug})"
             )
 
-            self.stdout.write("Clearing existing demo data (keeping superusers)...")
-            self._clear_existing_data(organization)
+            self.stdout.write(self.style.NOTICE(seed_utils.format_profile_summary(profile)))
+            if not profile.get("append"):
+                self.stdout.write("Clearing existing demo data (keeping superusers)...")
+                self._clear_existing_data(organization)
 
-            properties = self._create_properties(organization)
+            properties = self._create_properties(
+                organization,
+                target_count=profile["properties"],
+            )
             self.stdout.write(self.style.SUCCESS(f"Created {len(properties)} properties"))
 
-            units = self._create_units(properties, organization)
+            units = self._create_units(
+                properties,
+                organization,
+                units_per_property=profile.get("units_per_property", 4),
+            )
             occupied_units = [u for u in units if not u.is_available]
             self.stdout.write(
                 self.style.SUCCESS(
@@ -104,7 +317,16 @@ class Command(BaseCommand):
                 )
             )
 
-            tenants = self._create_tenants(organization)
+            if profile.get("tenant_multiplier") is not None:
+                target_tenant_count = max(
+                    12,
+                    int(round(len(units) * float(profile.get("tenant_multiplier", 1.0)))),
+                )
+
+            tenants = self._create_tenants(
+                organization,
+                target_count=target_tenant_count,
+            )
             self.stdout.write(self.style.SUCCESS(f"Created {len(tenants)} tenants"))
 
             tenant_users = self._create_tenant_users(tenants, organization)
@@ -121,7 +343,14 @@ class Command(BaseCommand):
             self._create_late_fee_rules(properties, organization)
             self.stdout.write(self.style.SUCCESS("Created late fee rules for organization"))
 
-            payments = self._create_payments(leases, today, organization)
+            payments = self._create_payments(
+                leases,
+                today,
+                organization,
+                month_count=profile.get("payment_month_count"),
+                start_year=target_start_year,
+                end_year=target_end_year,
+            )
             completed_payments = [p for p in payments if p.status == Payment.STATUS_COMPLETED]
             failed_payments = [p for p in payments if p.status == Payment.STATUS_FAILED]
             self.stdout.write(
@@ -132,16 +361,37 @@ class Command(BaseCommand):
             )
 
             maintenance_requests = self._create_maintenance_requests(
-                units, leases, tenants, organization, today
+                units,
+                leases,
+                tenants,
+                organization,
+                today,
+                request_count=profile["maintenance_request_count"],
+                start_year=target_start_year,
+                end_year=target_end_year,
             )
             self.stdout.write(
                 self.style.SUCCESS(
                     f"Created {len(maintenance_requests)} maintenance requests"
                 )
             )
+            generated_work_orders = self._create_work_orders_from_requests(
+                maintenance_requests,
+                organization=organization,
+                actor=actor,
+            )
+            self.stdout.write(
+                self.style.SUCCESS(
+                    f"Created {len(generated_work_orders)} work orders from maintenance requests"
+                )
+            )
 
             charge_count, late_fee_count = self._create_rent_ledger_entries(
-                active_leases, today, organization
+                active_leases,
+                today,
+                organization,
+                start_year=target_start_year,
+                end_year=target_end_year,
             )
             self.stdout.write(
                 self.style.SUCCESS(
@@ -169,7 +419,49 @@ class Command(BaseCommand):
                 self.style.SUCCESS(f"Created {len(notifications)} notifications")
             )
 
-            messages = self._create_messages(actor, tenant_users, organization, today)
+            rental_applications = self._create_rental_applications(
+                units,
+                organization,
+                actor,
+                target_count=profile["application_count"],
+            )
+            self.stdout.write(
+                self.style.SUCCESS(
+                    f"Created {len(rental_applications)} rental applications"
+                )
+            )
+
+            leads = self._create_leads(
+                properties,
+                units,
+                organization,
+                today,
+                actor=actor,
+                target_count=profile["lead_count"],
+                applications=rental_applications,
+                conversion_rate=conversion_rate,
+            )
+            self.stdout.write(self.style.SUCCESS(f"Created {len(leads)} leads"))
+
+            work_orders = list(
+                WorkOrder.objects.filter(organization=organization)
+                .select_related("property", "unit", "vendor", "assigned_to")
+                .order_by("-id")[: max(12, profile.get("work_order_count", 30))]
+            )
+            messages = self._create_messages(
+                actor,
+                tenant_users,
+                tenants,
+                organization,
+                today,
+                applications=rental_applications,
+                leads=leads,
+                maintenance_requests=maintenance_requests,
+                lease_samples=active_leases,
+                thread_count=profile.get("message_thread_count"),
+                message_per_thread=message_per_thread,
+                work_orders=work_orders,
+            )
             self.stdout.write(self.style.SUCCESS(f"Created {len(messages)} messages"))
 
             accounting_entries = self._create_accounting_journal_entries(
@@ -196,18 +488,6 @@ class Command(BaseCommand):
                     f"Seeded {len(imported_transactions)} imported bank transactions"
                 )
             )
-
-            rental_applications = self._create_rental_applications(
-                units, organization, actor
-            )
-            self.stdout.write(
-                self.style.SUCCESS(
-                    f"Created {len(rental_applications)} rental applications"
-                )
-            )
-
-            leads = self._create_leads(properties, units, organization, today)
-            self.stdout.write(self.style.SUCCESS(f"Created {len(leads)} leads"))
 
             from properties.agent_scanner import AgentScanner
             from properties.agent_utils import ensure_agent_skills
@@ -311,13 +591,59 @@ class Command(BaseCommand):
             )
 
             scanned_tasks = AgentScanner(organization).scan_all()
-            persisted_tasks = _persist_scanned_tasks(organization, actor, scanned_tasks)
+            normalized_scanned_tasks = []
+            for task_data in scanned_tasks:
+                normalized_task = self._normalize_task_channel(task_data)
+                if normalized_task:
+                    normalized_scanned_tasks.append(normalized_task)
+
+            pre_rebalance_counts = self._channel_counts_for_tasks(normalized_scanned_tasks)
+            self.stdout.write(
+                "Scanner channel distribution (pre-rebalance): "
+                f"{self._format_channel_counts(pre_rebalance_counts)}"
+            )
+
+            rebalanced_scanned_tasks, deficits = self._rebalance_scanned_tasks(
+                normalized_scanned_tasks,
+                total=agent_task_total,
+                mix=agent_task_mix,
+                min_per_channel=agent_task_min_per_channel,
+            )
+            post_rebalance_counts = self._channel_counts_for_tasks(rebalanced_scanned_tasks)
+            self.stdout.write(
+                "Scanner channel distribution (post-rebalance): "
+                f"{self._format_channel_counts(post_rebalance_counts)}"
+            )
+            if deficits:
+                deficit_summary = ", ".join(
+                    f"{channel}:{shortfall}"
+                    for channel, shortfall in deficits.items()
+                    if shortfall > 0
+                )
+                if deficit_summary:
+                    self.stdout.write(
+                        self.style.WARNING(
+                            "Scanner channel minimum shortfalls: "
+                            f"{deficit_summary}"
+                        )
+                    )
+
+            interleaved_scanned_tasks = self._interleave_tasks_by_channel(rebalanced_scanned_tasks)
+            persisted_tasks = _persist_scanned_tasks(
+                organization,
+                actor,
+                interleaved_scanned_tasks,
+            )
+            self._stagger_agent_task_timestamps(persisted_tasks)
+            persisted_counts = self._channel_counts_for_tasks(persisted_tasks)
             self.stdout.write(
                 self.style.SUCCESS(
-                    f"Scanned {len(scanned_tasks)} tasks and persisted "
-                    f"{len(persisted_tasks)} new tasks"
+                    f"Scanned {len(scanned_tasks)} tasks, selected {len(interleaved_scanned_tasks)}, "
+                    f"persisted {len(persisted_tasks)} new tasks | "
+                    f"channels: {self._format_channel_counts(persisted_counts)}"
                 )
             )
+            self._write_agent_task_status_summary(organization)
 
         # Ensure demo-pm user points to the seed organization
         from django.contrib.auth.models import User as AuthUser
@@ -341,6 +667,10 @@ class Command(BaseCommand):
 
         Message.objects.filter(organization=organization).delete()
         Notification.objects.filter(organization=organization).delete()
+        WorkOrder.objects.filter(
+            organization=organization,
+            vendor_notes__icontains="Generated from seeded maintenance request context.",
+        ).delete()
         Lead.objects.filter(organization=organization).delete()
         RentLedgerEntry.objects.filter(organization=organization).delete()
         Expense.objects.filter(organization=organization).delete()
@@ -450,6 +780,30 @@ class Command(BaseCommand):
         profile.save(update_fields=["organization"])
         return admin, organization
 
+    def _write_agent_task_status_summary(self, organization):
+        tracked_statuses = [
+            "pending",
+            "awaiting_input",
+            "approved",
+            "executing",
+            "completed",
+            "dismissed",
+            "failed",
+            "auto_resolved",
+        ]
+        counts = {
+            status: AgentTask.objects.filter(
+                organization=organization,
+                status=status,
+            ).count()
+            for status in tracked_statuses
+        }
+        total = sum(counts.values())
+        summary = ", ".join(f"{status}={counts[status]}" for status in tracked_statuses)
+        self.stdout.write(
+            f"Agent task status counts ({organization.slug}): total={total} | {summary}"
+        )
+
     def _create_curated_agent_tasks(self, organization, actor):
         skill_by_name = {skill.name: skill for skill in organization.agent_skills.all()}
         base_created_at = timezone.now()
@@ -511,6 +865,7 @@ class Command(BaseCommand):
                     "Previous landlord reference positive."
                 ),
                 "channel": "leasing",
+                "status": "awaiting_input",
                 "suggested_actions": [
                     {"label": "Approve Application", "action": "approve_application"},
                     {"label": "Send Message", "action": "send_message"},
@@ -583,6 +938,7 @@ class Command(BaseCommand):
                     "compliance records."
                 ),
                 "channel": "compliance",
+                "status": "awaiting_input",
                 "suggested_actions": [
                     {"label": "View Property Summary", "action": "get_property_summary"},
                 ],
@@ -609,7 +965,7 @@ class Command(BaseCommand):
                 skill=skill_by_name.get(payload["skill_name"]),
                 title=payload["title"],
                 description=payload["description"],
-                status="pending",
+                status=payload.get("status", "pending"),
                 priority=payload["priority"],
                 proposed_action={
                     "channel": payload["channel"],
@@ -628,7 +984,7 @@ class Command(BaseCommand):
 
         return created_tasks
 
-    def _create_properties(self, organization):
+    def _create_properties(self, organization, target_count=None):
         property_seed = [
             {
                 "name": "Riverside Apartments",
@@ -928,8 +1284,63 @@ class Command(BaseCommand):
             },
         ]
 
+        desired_count = int(target_count) if target_count else len(property_seed)
+        if desired_count <= 0:
+            desired_count = len(property_seed)
+
+        property_data = list(property_seed)
+        if len(property_data) < desired_count:
+            extras_needed = desired_count - len(property_data)
+            property_types = [
+                Property.PROPERTY_TYPE_MULTIFAMILY,
+                Property.PROPERTY_TYPE_COMMERCIAL,
+                Property.PROPERTY_TYPE_SHORT_TERM_RENTAL,
+            ]
+            for index in range(extras_needed):
+                extra_index = len(property_data) + index + 1
+                property_data.append(
+                    {
+                        "name": f"Expansion Portfolio {extra_index}",
+                        "address_line1": f"{2000 + extra_index} Market Street",
+                        "city": "Knoxville",
+                        "state": "TN",
+                        "zip_code": f"379{10 + (extra_index % 20):02d}",
+                        "property_type": property_types[extra_index % len(property_types)],
+                        "year_built": 2000 + (extra_index % 20),
+                        "lot_size_sqft": 6500 + (extra_index * 10),
+                        "total_building_sqft": 14000 + (extra_index * 120),
+                        "stories": 2 + (extra_index % 4),
+                        "parking_spaces": 10 + (extra_index % 20),
+                        "amenities": ["Parking", "Laundry", "Pet Friendly"],
+                        "owner_name": "Demo Properties LLC",
+                        "owner_entity_type": Property.OWNER_ENTITY_TYPE_LLC,
+                        "owner_email": "leasing@demoproperties.com",
+                        "owner_phone": "(865) 555-0110",
+                        "management_fee_pct": self._money("8.00"),
+                        "management_start_date": date(2023, 1, 1),
+                        "management_end_date": None,
+                        "insurance_provider": "State Farm",
+                        "insurance_policy_number": f"DP-EX-{extra_index:04d}",
+                        "insurance_expiration": date(2028, 1, 1),
+                        "insurance_coverage_amount": self._money("1000000.00"),
+                        "insurance_annual_premium": self._money("12500.00"),
+                        "tax_parcel_number": f"TNS-EX-{extra_index:04d}",
+                        "tax_assessed_value": self._money("3800000.00"),
+                        "tax_annual_amount": self._money("28000.00"),
+                        "utilities_config": {
+                            "water": "tenant",
+                            "electric": "tenant",
+                            "gas": "tenant",
+                            "trash": "tenant",
+                            "internet": "tenant",
+                        },
+                        "internal_notes": "Synthetic expansion property created by scaling profile.",
+                    }
+                )
+
+        property_data = property_data[:desired_count]
         properties = []
-        for payload in property_seed:
+        for payload in property_data:
             description = (
                 "Modern mixed-use asset with strong occupancy and convenient Knoxville access."
                 if payload["property_type"] == Property.PROPERTY_TYPE_COMMERCIAL
@@ -944,8 +1355,22 @@ class Command(BaseCommand):
             )
         return properties
 
-    def _create_units(self, properties, organization):
-        units_per_property = [5, 4, 4, 5, 4, 3, 4, 4]
+    def _create_units(self, properties, organization, units_per_property=4):
+        if isinstance(units_per_property, int):
+            unit_count = max(1, int(units_per_property))
+            units_per_property = [unit_count for _ in properties]
+        else:
+            counts = []
+            for payload in units_per_property or []:
+                count = int(payload) if payload and int(payload) > 0 else 4
+                counts.append(count)
+            if not counts:
+                counts = [4 for _ in properties]
+            if counts:
+                while len(counts) < len(properties):
+                    counts.append(counts[-1])
+            units_per_property = counts
+
         units = []
         for prop, count in zip(properties, units_per_property):
             for idx in range(1, count + 1):
@@ -989,7 +1414,7 @@ class Command(BaseCommand):
             unit.save(update_fields=["is_available"])
         return units
 
-    def _create_tenants(self, organization):
+    def _create_tenants(self, organization, target_count=None):
         tenant_data = [
             ("Liam", "Carter"),
             ("Olivia", "Bennett"),
@@ -1023,8 +1448,22 @@ class Command(BaseCommand):
             ("Lily", "Owens"),
         ]
 
+        if target_count is None or target_count <= 0:
+            target_count = len(tenant_data)
+        else:
+            target_count = int(target_count)
         tenants = []
-        for idx, (first_name, last_name) in enumerate(tenant_data, start=1):
+
+        generated_first_names = ["Aiden", "Rowan", "Sage", "Parker", "Avery", "Rory", "Jordan", "Casey"]
+        generated_last_names = ["Miller", "Brooks", "Harrison", "Wells", "Reed", "Grant", "Foster", "Mason"]
+
+        if target_count > len(tenant_data):
+            for idx in range(len(tenant_data), target_count):
+                first_name = generated_first_names[idx % len(generated_first_names)]
+                last_name = generated_last_names[(idx // len(generated_first_names)) % len(generated_last_names)]
+                tenant_data.append((first_name, f"{last_name}{idx}"))
+
+        for idx, (first_name, last_name) in enumerate(tenant_data[:target_count], start=1):
             tenants.append(
                 Tenant.objects.create(
                     organization=organization,
@@ -1123,63 +1562,129 @@ class Command(BaseCommand):
                 **config,
             )
 
-    def _create_payments(self, leases, today, organization):
+    def _create_payments(self, leases, today, organization, month_count=None, start_year=None, end_year=None):
         payments = []
-        failed_budget = 3
+        failed_budget = max(1, int(len(leases) * 0.18))
+        refund_budget = max(1, int(len(leases) * 0.08))
         method_choices = [
-            Payment.PAYMENT_METHOD_BANK_TRANSFER,
             Payment.PAYMENT_METHOD_BANK_TRANSFER,
             Payment.PAYMENT_METHOD_BANK_TRANSFER,
             Payment.PAYMENT_METHOD_CREDIT_CARD,
             Payment.PAYMENT_METHOD_CHECK,
             Payment.PAYMENT_METHOD_CASH,
         ]
-        for lease in leases:
-            start_month = date(lease.start_date.year, lease.start_date.month, 1)
-            current_month = date(today.year, today.month, 1)
-            month_cursor = current_month
-            month_count = random.randint(6, 12)
-            lease_months = []
-            while month_cursor >= start_month and len(lease_months) < month_count:
-                lease_months.append(month_cursor)
-                month_cursor = self._prev_month(month_cursor)
-            lease_months.reverse()
 
-            for month_start in lease_months:
-                due_date = self._lease_due_date(lease.start_date.day, month_start)
-                if random.random() < 0.12:
-                    if failed_budget > 0 and random.random() < 0.45:
-                        failed_budget -= 1
-                        payments.append(
-                            Payment.objects.create(
-                                lease=lease,
-                                organization=organization,
-                                amount=lease.monthly_rent,
-                                payment_date=due_date + timedelta(days=random.randint(0, 7)),
-                                payment_method=random.choice(method_choices),
-                                status=Payment.STATUS_FAILED,
-                                notes="Insufficient funds",
-                            )
-                        )
+        if start_year and end_year:
+            window_start = date(int(start_year), 1, 1)
+            window_end = date(int(end_year), 12, 1)
+            months_in_window = []
+            cursor = window_start
+            while cursor <= window_end:
+                months_in_window.append(cursor)
+                cursor = self._next_month(cursor)
+        else:
+            if not month_count:
+                month_count = 12
+            month_count = max(1, int(month_count))
+            cursor = date(today.year, today.month, 1)
+            months_in_window = []
+            for _ in range(month_count):
+                months_in_window.append(cursor)
+                cursor = self._prev_month(cursor)
+            months_in_window.reverse()
+
+        for lease in leases:
+            lease_start = date(lease.start_date.year, lease.start_date.month, 1)
+            lease_end = (
+                date(lease.end_date.year, lease.end_date.month, 1)
+                if lease.end_date
+                else months_in_window[-1]
+            )
+
+            for month_start in months_in_window:
+                if month_start < lease_start or month_start > lease_end:
                     continue
 
-                late = random.random() < 0.18
-                offset_days = random.randint(6, 14) if late else random.randint(0, 2)
-                payments.append(
-                    Payment.objects.create(
-                        lease=lease,
-                        organization=organization,
-                        amount=lease.monthly_rent,
-                        payment_date=due_date + timedelta(days=offset_days),
-                        payment_method=random.choice(method_choices),
-                        status=Payment.STATUS_COMPLETED,
-                        stripe_payment_intent_id=f"pi_seed_{lease.id}_{month_start.year}{month_start.month:02d}",
-                        notes="Paid online" if random.random() > 0.5 else "",
+                due_date = self._lease_due_date(lease.start_date.day, month_start)
+                payment_roll = random.random()
+
+                if payment_roll < 0.05 and failed_budget > 0:
+                    failed_budget -= 1
+                    payments.append(
+                        Payment.objects.create(
+                            lease=lease,
+                            organization=organization,
+                            amount=lease.monthly_rent,
+                            payment_date=due_date + timedelta(days=random.randint(-3, 5)),
+                            payment_method=random.choice(method_choices),
+                            status=Payment.STATUS_FAILED,
+                            notes="Card declined with insufficient funds.",
+                        )
                     )
+                    continue
+
+                if due_date > today + timedelta(days=10):
+                    payments.append(
+                        Payment.objects.create(
+                            lease=lease,
+                            organization=organization,
+                            amount=lease.monthly_rent,
+                            payment_date=due_date,
+                            payment_method=random.choice(method_choices),
+                            status=Payment.STATUS_PENDING,
+                            notes="Awaiting tenant payment",
+                        )
+                    )
+                    continue
+
+                is_refund = payment_roll >= 0.95 and refund_budget > 0
+                if is_refund:
+                    refund_budget -= 1
+                    amount = -self._money(lease.monthly_rent * Decimal("0.2"))
+                    payment_status = Payment.STATUS_REFUNDED
+                    offset_days = -random.randint(1, 4)
+                    payment_notes = "Partial refund for overpayment adjustment."
+                else:
+                    late = random.random() < 0.22
+                    amount = lease.monthly_rent
+                    offset_days = random.randint(4, 18) if late else random.randint(-4, 4)
+                    payment_status = Payment.STATUS_COMPLETED
+                    payment_notes = (
+                        "Late payment received."
+                        if late
+                        else ("Paid by AutoPay." if random.random() > 0.55 else "Paid online.")
+                    )
+
+                payment_date = due_date + timedelta(days=offset_days)
+                payment = Payment.objects.create(
+                    lease=lease,
+                    organization=organization,
+                    amount=amount,
+                    payment_date=payment_date,
+                    payment_method=random.choice(method_choices),
+                    status=payment_status,
+                    stripe_payment_intent_id=(
+                        f"pi_seed_{lease.id}_{month_start.year}{month_start.month:02d}"
+                        if payment_status != Payment.STATUS_REFUNDED
+                        else f"pi_refund_seed_{lease.id}_{month_start.year}{month_start.month:02d}"
+                    ),
+                    notes=payment_notes,
                 )
+                payments.append(payment)
+
         return payments
 
-    def _create_maintenance_requests(self, units, leases, tenants, organization, today):
+    def _create_maintenance_requests(
+        self,
+        units,
+        leases,
+        tenants,
+        organization,
+        today,
+        request_count=30,
+        start_year=None,
+        end_year=None,
+    ):
         request_templates = [
             ("Leaking faucet in kitchen", "Water dripping continuously under sink."),
             ("AC not cooling", "Air conditioner runs but does not cool apartment."),
@@ -1198,36 +1703,156 @@ class Command(BaseCommand):
             MaintenanceRequest.PRIORITY_HIGH,
             MaintenanceRequest.PRIORITY_EMERGENCY,
         ]
-        statuses = [
-            MaintenanceRequest.STATUS_SUBMITTED,
-            MaintenanceRequest.STATUS_IN_PROGRESS,
-            MaintenanceRequest.STATUS_COMPLETED,
-            MaintenanceRequest.STATUS_CANCELLED,
+        categories = [
+            MaintenanceRequest.CATEGORY_PLUMBING,
+            MaintenanceRequest.CATEGORY_ELECTRICAL,
+            MaintenanceRequest.CATEGORY_HVAC,
+            MaintenanceRequest.CATEGORY_CLEANING,
+            MaintenanceRequest.CATEGORY_OTHER,
         ]
+        status_distribution = [
+            (MaintenanceRequest.STATUS_SUBMITTED, 0.38),
+            (MaintenanceRequest.STATUS_ACKNOWLEDGED, 0.20),
+            (MaintenanceRequest.STATUS_IN_PROGRESS, 0.22),
+            (MaintenanceRequest.STATUS_COMPLETED, 0.15),
+            (MaintenanceRequest.STATUS_CANCELLED, 0.05),
+        ]
+
+        if start_year and end_year:
+            start_window = date(int(start_year), 1, 1)
+            end_window = date(int(end_year), 12, 31)
+        else:
+            start_window = today - timedelta(days=365)
+            end_window = today + timedelta(days=365)
+
+        def random_request_date():
+            day_span = max(1, (end_window - start_window).days)
+            offset = random.randint(0, day_span)
+            return start_window + timedelta(days=offset)
 
         leases_by_unit_id = {lease.unit_id: lease for lease in leases}
         requests = []
-        for _ in range(random.randint(15, 20)):
+        target_request_count = max(1, int(request_count))
+        vendor_pool = list(Vendor.objects.filter(organization=organization))
+
+        for _ in range(target_request_count):
             unit = random.choice(units)
             lease = leases_by_unit_id.get(unit.id)
             tenant = lease.tenant if lease else random.choice(tenants)
             title, desc = random.choice(request_templates)
+            status = random.choices(
+                population=[entry[0] for entry in status_distribution],
+                weights=[entry[1] for entry in status_distribution],
+                k=1,
+            )[0]
+            scheduled_date = random_request_date()
+            completed_date = None
+            actual_cost = None
+            if status == MaintenanceRequest.STATUS_COMPLETED:
+                completed_date = scheduled_date + timedelta(days=random.randint(1, 9))
+                actual_cost = self._money(random.randint(95, 620))
+            elif status == MaintenanceRequest.STATUS_CANCELLED:
+                completed_date = None
+                actual_cost = None
+
+            category = random.choice(categories)
+            estimated_cost = self._money(random.randint(75, 420))
+            assignee = random.choice(vendor_pool) if vendor_pool else None
             requests.append(
                 MaintenanceRequest.objects.create(
                     unit=unit,
                     tenant=tenant,
                     organization=organization,
+                    category=category,
                     title=title,
                     description=desc,
-                    priority=random.choice(priorities),
-                    status=random.choice(statuses),
+                    priority=random.choices(priorities, weights=[0.2, 0.45, 0.25, 0.1], k=1)[0],
+                    status=status,
+                    assigned_vendor=assignee,
+                    scheduled_date=scheduled_date,
+                    completed_date=completed_date,
+                    estimated_cost=estimated_cost,
+                    actual_cost=actual_cost,
+                    timeline=[
+                        {
+                            "event": "created",
+                            "when": scheduled_date.isoformat(),
+                            "status": status,
+                        }
+                    ],
                 )
             )
         return requests
 
-    def _create_rent_ledger_entries(self, active_leases, today, organization):
+    def _create_work_orders_from_requests(self, maintenance_requests, organization, actor):
+        if not maintenance_requests:
+            return []
+
+        created_work_orders = []
+        statuses = [
+            WorkOrder.STATUS_ASSIGNED,
+            WorkOrder.STATUS_IN_PROGRESS,
+            WorkOrder.STATUS_COMPLETED,
+        ]
+        priorities = [
+            WorkOrder.PRIORITY_LOW,
+            WorkOrder.PRIORITY_MEDIUM,
+            WorkOrder.PRIORITY_HIGH,
+            WorkOrder.PRIORITY_EMERGENCY,
+        ]
+        for idx, request in enumerate(maintenance_requests[: max(8, len(maintenance_requests) // 3)]):
+            status = random.choices(statuses, weights=[0.30, 0.42, 0.28], k=1)[0]
+            scheduled_dt = timezone.make_aware(
+                datetime.combine(
+                    request.scheduled_date or timezone.now().date(),
+                    datetime.min.time(),
+                )
+            ) + timedelta(hours=9 + (idx % 7))
+            created_work_orders.append(
+                WorkOrder.objects.create(
+                    organization=organization,
+                    maintenance_request=request,
+                    assigned_to=actor if random.random() < 0.35 else None,
+                    vendor=request.assigned_vendor,
+                    title=f"WO - {request.title}",
+                    description=request.description,
+                    priority=random.choice(priorities),
+                    status=status,
+                    job_type=random.choice(
+                        [
+                            WorkOrder.JOB_TYPE_REPAIR,
+                            WorkOrder.JOB_TYPE_MAINTENANCE,
+                            WorkOrder.JOB_TYPE_SERVICE,
+                        ]
+                    ),
+                    estimated_duration_minutes=random.choice([60, 90, 120, 180]),
+                    scheduled_date=scheduled_dt,
+                    scheduled_end=scheduled_dt + timedelta(hours=2),
+                    completed_date=(
+                        scheduled_dt + timedelta(hours=3)
+                        if status == WorkOrder.STATUS_COMPLETED
+                        else None
+                    ),
+                    completion_notes=(
+                        "Completed and invoice draft prepared."
+                        if status == WorkOrder.STATUS_COMPLETED
+                        else ""
+                    ),
+                    estimated_cost=request.estimated_cost,
+                    actual_cost=request.actual_cost if status == WorkOrder.STATUS_COMPLETED else None,
+                    property=request.unit.property if request.unit else None,
+                    unit=request.unit,
+                    vendor_notes="Generated from seeded maintenance request context.",
+                    landlord_notes="Follow-up required within 48 hours.",
+                )
+            )
+        return created_work_orders
+
+    def _create_rent_ledger_entries(self, active_leases, today, organization, start_year=None, end_year=None):
         charge_count = 0
         late_fee_count = 0
+        adjustment_count = 0
+        refund_count = 0
 
         completed_by_lease_month = {}
         completed = Payment.objects.filter(
@@ -1239,58 +1864,110 @@ class Command(BaseCommand):
             if key not in completed_by_lease_month:
                 completed_by_lease_month[key] = payment
 
+        if start_year and end_year:
+            window_start = date(int(start_year), 1, 1)
+            window_end = date(int(end_year), 12, 1)
+        else:
+            window_start = date(today.year, 1, 1)
+            window_end = date(today.year, 12, 1)
+
         for lease in active_leases:
             start_month = date(lease.start_date.year, lease.start_date.month, 1)
-            end_month = date(today.year, today.month, 1)
-            month_cursor = start_month
-            while month_cursor <= end_month:
+            lease_end = (
+                date(lease.end_date.year, lease.end_date.month, 1)
+                if lease.end_date
+                else window_end
+            )
+            month_cursor = max(start_month, window_start)
+            month_cursor = min(month_cursor, window_end)
+            end_cursor = min(lease_end, window_end)
+
+            while month_cursor <= end_cursor:
                 due_date = self._lease_due_date(lease.start_date.day, month_cursor)
                 description = due_date.strftime("%B %Y Rent")
-                if not RentLedgerEntry.objects.filter(
+                charge, created = RentLedgerEntry.objects.get_or_create(
                     lease=lease,
                     organization=organization,
                     entry_type=RentLedgerEntry.TYPE_CHARGE,
-                    date=due_date,
                     description=description,
-                ).exists():
-                    RentLedgerEntry.objects.create(
-                        lease=lease,
-                        organization=organization,
-                        entry_type=RentLedgerEntry.TYPE_CHARGE,
-                        description=description,
-                        amount=lease.monthly_rent,
-                        balance=Decimal("0.00"),
-                        date=due_date,
-                    )
-                    charge_count += 1
+                    date=due_date,
+                    defaults={
+                        "amount": lease.monthly_rent,
+                        "balance": Decimal("0.00"),
+                    },
+                )
+                charge_count += int(created)
 
                 payment = completed_by_lease_month.get((lease.id, month_cursor.year, month_cursor.month))
                 if payment and payment.payment_date > (due_date + timedelta(days=5)):
                     late_fee_amount = self._money(lease.monthly_rent * Decimal("0.05"))
                     late_fee_desc = due_date.strftime("%B %Y Late Fee")
-                    if not RentLedgerEntry.objects.filter(
+                    _, created = RentLedgerEntry.objects.get_or_create(
                         lease=lease,
                         organization=organization,
                         entry_type=RentLedgerEntry.TYPE_LATE_FEE,
-                        date=payment.payment_date,
                         description=late_fee_desc,
-                    ).exists():
-                        RentLedgerEntry.objects.create(
-                            lease=lease,
-                            organization=organization,
-                            entry_type=RentLedgerEntry.TYPE_LATE_FEE,
-                            description=late_fee_desc,
-                            amount=late_fee_amount,
-                            balance=Decimal("0.00"),
-                            date=payment.payment_date,
-                        )
-                        late_fee_count += 1
+                        date=payment.payment_date,
+                        defaults={
+                            "amount": late_fee_amount,
+                            "balance": Decimal("0.00"),
+                        },
+                    )
+                    late_fee_count += int(created)
+
+                if random.random() < 0.09:
+                    utility_desc = due_date.strftime("%B %Y Utilities")
+                    utility_amount = self._money(lease.monthly_rent * Decimal("0.06"))
+                    _, created = RentLedgerEntry.objects.get_or_create(
+                        lease=lease,
+                        organization=organization,
+                        entry_type=RentLedgerEntry.TYPE_CHARGE,
+                        description=utility_desc,
+                        date=due_date + timedelta(days=2),
+                        defaults={
+                            "amount": utility_amount,
+                            "balance": Decimal("0.00"),
+                        },
+                    )
+                    adjustment_count += int(created)
+
+                if random.random() < 0.03:
+                    reverse_desc = due_date.strftime("%B %Y Adjustment")
+                    adjust_amount = self._money(Decimal("0.00") - Decimal(random.randint(20, 120)))
+                    _, created = RentLedgerEntry.objects.get_or_create(
+                        lease=lease,
+                        organization=organization,
+                        entry_type=RentLedgerEntry.TYPE_ADJUSTMENT,
+                        description=reverse_desc,
+                        date=due_date + timedelta(days=4),
+                        defaults={
+                            "amount": adjust_amount,
+                            "balance": Decimal("0.00"),
+                        },
+                    )
+                    adjustment_count += int(created)
+
+                if random.random() < 0.03:
+                    refund_desc = due_date.strftime("%B %Y Security Deposit Refund")
+                    refund_amount = self._money(Decimal("0.00") - Decimal(random.randint(80, 200)))
+                    _, created = RentLedgerEntry.objects.get_or_create(
+                        lease=lease,
+                        organization=organization,
+                        entry_type=RentLedgerEntry.TYPE_ADJUSTMENT,
+                        description=refund_desc,
+                        date=due_date + timedelta(days=5),
+                        defaults={
+                            "amount": refund_amount,
+                            "balance": Decimal("0.00"),
+                        },
+                    )
+                    refund_count += int(created)
 
                 month_cursor = self._next_month(month_cursor)
 
             recalculate_lease_balances(lease.id)
 
-        return charge_count, late_fee_count
+        return charge_count, late_fee_count + adjustment_count + refund_count
     def _create_documents(self, actor, properties, units, tenants, leases, organization):
         doc_seed = [
             ("Lease Agreement - Unit 101.pdf", Document.TYPE_LEASE_AGREEMENT),
@@ -1521,85 +2198,155 @@ class Command(BaseCommand):
             )
         return notifications
 
-    def _create_messages(self, landlord, tenant_users, organization, today):
-        if not tenant_users:
+    def _create_messages(
+        self,
+        landlord,
+        tenant_users,
+        tenants,
+        organization,
+        today,
+        applications=None,
+        leads=None,
+        maintenance_requests=None,
+        lease_samples=None,
+        work_orders=None,
+        thread_count=60,
+        message_per_thread=4,
+    ):
+        if not tenant_users and not tenants:
             return []
 
+        applications = list(applications or [])
+        leads = list(leads or [])
+        maintenance_requests = list(maintenance_requests or [])
+        lease_samples = list(lease_samples or [])
+        work_orders = list(work_orders or [])
+        tenant_pool = list(tenants or [])
+        if not tenant_pool:
+            tenant_pool = [entry.tenant for entry in lease_samples if getattr(entry, "tenant", None)]
+
+        thread_count = max(1, int(thread_count))
+        message_per_thread = max(1, int(message_per_thread))
+
+        context_templates = [
+            ("leads", leads, "Lead follow-up"),
+            ("applications", applications, "Application update"),
+            ("maintenance_requests", maintenance_requests, "Maintenance follow-up"),
+            ("work_orders", work_orders, "Work order update"),
+            ("leases", lease_samples, "Lease update"),
+            ("tenants", tenant_pool, "General notice"),
+        ]
+
         messages = []
-        tenant_count = len(tenant_users)
+        for thread_idx in range(thread_count):
+            thread_owner = random.choice(tenant_pool) if tenant_pool else None
+            thread_user = random.choice(tenant_users) if tenant_users else None
+            if not thread_user:
+                continue
 
-        tenant_one = tenant_users[0]
-        tenant_two = tenant_users[1 % tenant_count]
-        tenant_three = tenant_users[2 % tenant_count]
+            use_tenant_recipient = thread_idx % 4 == 0 and thread_owner is not None
+            tenant_context = random.choice(context_templates)
+            context_name, context_items, title_prefix = tenant_context
 
-        maintenance = self._ensure_message(
-            organization=organization,
-            sender=landlord,
-            recipient=tenant_one,
-            subject="Maintenance update",
-            body=(
-                "Hi, plumber is scheduled for tomorrow at 9:30 AM for the hot water "
-                "line issue in Unit 204."
-            ),
-            is_read=True,
-        )
-        messages.append(maintenance)
+            context_item = None
+            if context_items:
+                context_item = random.choice(context_items)
+            if context_name in {"leases", "maintenance_requests"} and context_item is None:
+                context_item = random.choice(lease_samples) if lease_samples else None
 
-        maintenance_reply = self._ensure_message(
-            organization=organization,
-            sender=tenant_one,
-            recipient=landlord,
-            subject="Re: Maintenance update",
-            body=(
-                "Received, thanks for the timing. I'll be out of town until Thursday "
-                "afternoon, but tenant will be home."
-            ),
-            is_read=True,
-            parent=maintenance,
-        )
-        messages.append(maintenance_reply)
+            subject_context = title_prefix
+            if context_name == "leads" and context_item is not None:
+                subject_context = f"{context_item.full_name or 'Lead'} follow-up"
+            elif context_name == "applications" and context_item is not None:
+                subject_context = f"Application #{context_item.id}"
+            elif context_name == "maintenance_requests" and context_item is not None:
+                subject_context = f"Maintenance request #{context_item.id}"
+            elif context_name == "work_orders" and context_item is not None:
+                subject_context = f"Work order #{context_item.id}"
+            elif context_name == "leases" and context_item is not None:
+                subject_context = f"Lease #{context_item.id}"
 
-        messages.append(
-            self._ensure_message(
-                organization=organization,
-                sender=landlord,
-                recipient=tenant_two,
-                subject="Lease renewal reminder",
-                body=(
-                    "Just a reminder that your lease renewal window opens next month. "
-                    "Please let me know if you are interested in a 12-month extension."
-                ),
-                is_read=False,
-            )
-        )
+            turns = random.randint(3, max(3, message_per_thread))
+            thread_parent = None
+            for exchange_idx in range(turns):
+                if exchange_idx % 2 == 0:
+                    sender = landlord
+                    if use_tenant_recipient and thread_owner and random.random() < 0.35:
+                        recipient = None
+                        recipient_tenant = thread_owner
+                    else:
+                        recipient = thread_user
+                        recipient_tenant = None
+                    intro = "Hi"
+                else:
+                    sender = thread_user
+                    recipient = landlord
+                    recipient_tenant = None
+                    if thread_owner:
+                        intro = f"{thread_owner.first_name or 'Tenant'}"
+                    else:
+                        intro = "Tenant"
 
-        messages.append(
-            self._ensure_message(
-                organization=organization,
-                sender=landlord,
-                recipient=tenant_three,
-                subject="Package delivery notice",
-                body=(
-                    "A package for your unit is at the front desk and can be picked up "
-                    "using the tenant portal."
-                ),
-                is_read=False,
-            )
-        )
+                message_body = (
+                    f"{intro}, this is an update for {subject_context.lower()}."
+                    f" Scheduled sync around {today + timedelta(days=random.randint(-20, 20))}."
+                )
+                if context_name == "maintenance_requests" and context_item is not None:
+                    message_body = (
+                        f"{intro}, maintenance request '{context_item.title}' is "
+                        f"currently in '{context_item.status}' status."
+                    )
+                elif context_name == "work_orders" and context_item is not None:
+                    message_body = (
+                        f"{intro}, work order '{context_item.title}' has status "
+                        f"{context_item.status} and priority {context_item.priority}."
+                    )
+                elif context_name == "applications" and context_item is not None:
+                    message_body = (
+                        f"{intro}, application for {context_item.first_name} {context_item.last_name} "
+                        f"is currently '{context_item.status}'."
+                    )
+                elif context_name == "leads" and context_item is not None:
+                    message_body = (
+                        f"{intro}, lead {context_item.first_name} {context_item.last_name} "
+                        f"is currently at '{context_item.stage}'."
+                    )
+                elif context_name == "leases" and context_item is not None:
+                    lease_state = "active" if context_item.is_active else "inactive"
+                    message_body = (
+                        f"{intro}, lease for unit {context_item.unit.unit_number} "
+                        f"is currently '{lease_state}'."
+                    )
 
-        messages.append(
-            self._ensure_message(
-                organization=organization,
-                sender=tenant_two,
-                recipient=landlord,
-                subject="Rent payment confirmation",
-                body=(
-                    "I just uploaded a copy of my rent transfer confirmation for last month."
-                ),
-                is_read=True,
-                parent=None,
-            )
-        )
+                message = self._ensure_message(
+                    organization=organization,
+                    sender=sender,
+                    recipient=recipient,
+                    recipient_tenant=recipient_tenant,
+                    subject=f"Re: {subject_context}",
+                    body=message_body,
+                    is_read=True,
+                    parent=thread_parent,
+                )
+                thread_parent = message
+                messages.append(message)
+
+                if exchange_idx == 0 and context_name == "leads" and context_item is not None:
+                    follow_up = self._ensure_message(
+                        organization=organization,
+                        sender=landlord,
+                        recipient=thread_user,
+                        recipient_tenant=None,
+                        subject=f"Next step: {subject_context}",
+                        body=(
+                            "Thanks for your time. I have updated the follow-up details in the "
+                            "pipeline and left notes for the next agent."
+                        ),
+                        is_read=random.choice([True, False]),
+                        parent=message,
+                    )
+                    messages.append(follow_up)
+                    thread_parent = follow_up
 
         return messages
 
@@ -1611,12 +2358,14 @@ class Command(BaseCommand):
         subject,
         body,
         is_read,
+        recipient_tenant=None,
         parent=None,
     ):
         message, created = Message.objects.get_or_create(
             organization=organization,
             sender=sender,
             recipient=recipient,
+            recipient_tenant=recipient_tenant,
             subject=subject,
             body=body,
             defaults={"is_read": is_read, "parent": parent},
@@ -1974,426 +2723,498 @@ class Command(BaseCommand):
         transaction_import.save(update_fields=["uploaded_by", "status", "row_count"])
         return seeded_transactions
 
-    def _create_rental_applications(self, units, organization, actor):
+    def _create_rental_applications(self, units, organization, actor, target_count=30):
+        if not units:
+            return []
+
+        application_count = max(1, int(target_count or 1))
         available_units = [unit for unit in units if unit.is_available]
-        unit_pool = available_units if len(available_units) >= 6 else units
-        selected_units = unit_pool[:6]
-
-        if len(selected_units) < 6:
-            used_ids = {unit.id for unit in selected_units}
-            for unit in units:
-                if unit.id in used_ids:
-                    continue
-                selected_units.append(unit)
-                used_ids.add(unit.id)
-                if len(selected_units) == 6:
-                    break
-
-        application_seed = [
-            {
-                "first_name": "Jordan",
-                "last_name": "Palmer",
-                "email": "jordan.palmer@example.com",
-                "phone": "(865) 312-4410",
-                "date_of_birth": date(1996, 4, 18),
-                "ssn_last4": "2184",
-                "current_address": "2450 Gleason Drive",
-                "current_city": "Knoxville",
-                "current_state": "TN",
-                "current_zip": "37919",
-                "current_landlord_name": "Elm Ridge Apartments",
-                "current_landlord_phone": "(865) 555-7811",
-                "current_rent": 1325,
-                "reason_for_moving": "Relocating closer to work in West Knoxville.",
-                "employer_name": "Tennessee Health Group",
-                "employer_phone": "(865) 555-1100",
-                "job_title": "Medical Billing Specialist",
-                "monthly_income": 4650,
-                "employment_length": "2 years 4 months",
-                "num_occupants": 2,
-                "has_pets": True,
-                "pet_description": "One indoor tabby cat",
-                "additional_notes": "Can move in within 30 days.",
-                "references": [
-                    {"name": "Megan Holt", "relationship": "Supervisor", "phone": "(865) 555-4421"},
-                    {"name": "Caleb Dunn", "relationship": "Former landlord", "phone": "(865) 555-9084"},
-                ],
-            },
-            {
-                "first_name": "Natalie",
-                "last_name": "Vasquez",
-                "email": "natalie.vasquez@example.com",
-                "phone": "(865) 403-2277",
-                "date_of_birth": date(1993, 9, 2),
-                "ssn_last4": "7730",
-                "current_address": "811 Northshore Town Center",
-                "current_city": "Knoxville",
-                "current_state": "TN",
-                "current_zip": "37919",
-                "current_landlord_name": "Northshore Flats",
-                "current_landlord_phone": "(865) 555-3021",
-                "current_rent": 1490,
-                "reason_for_moving": "Needs a second bedroom for remote work setup.",
-                "employer_name": "Pilot Company",
-                "employer_phone": "(865) 555-7113",
-                "job_title": "Accounting Analyst",
-                "monthly_income": 5900,
-                "employment_length": "3 years",
-                "num_occupants": 1,
-                "has_pets": False,
-                "pet_description": "",
-                "additional_notes": "Prefers top-floor unit.",
-                "references": [
-                    {"name": "Luke Morgan", "relationship": "Manager", "phone": "(865) 555-2174"},
-                    {"name": "Alyssa Fox", "relationship": "Colleague", "phone": "(865) 555-3302"},
-                ],
-            },
-            {
-                "first_name": "Trevor",
-                "last_name": "Nguyen",
-                "email": "trevor.nguyen@example.com",
-                "phone": "(865) 277-1198",
-                "date_of_birth": date(1989, 12, 14),
-                "ssn_last4": "9031",
-                "current_address": "607 Lonas Drive",
-                "current_city": "Knoxville",
-                "current_state": "TN",
-                "current_zip": "37909",
-                "current_landlord_name": "Lonas Place",
-                "current_landlord_phone": "(865) 555-9805",
-                "current_rent": 1185,
-                "reason_for_moving": "Current lease is ending and wants a longer term.",
-                "employer_name": "Siemens Mobility",
-                "employer_phone": "(865) 555-4482",
-                "job_title": "Project Coordinator",
-                "monthly_income": 5200,
-                "employment_length": "18 months",
-                "num_occupants": 2,
-                "has_pets": False,
-                "pet_description": "",
-                "additional_notes": "",
-                "references": [
-                    {"name": "Karen Fields", "relationship": "Former landlord", "phone": "(865) 555-2012"},
-                ],
-            },
-            {
-                "first_name": "Sydney",
-                "last_name": "Brock",
-                "email": "sydney.brock@example.com",
-                "phone": "(865) 345-6710",
-                "date_of_birth": date(1998, 6, 29),
-                "ssn_last4": "6618",
-                "current_address": "1020 Forest Heights Road",
-                "current_city": "Knoxville",
-                "current_state": "TN",
-                "current_zip": "37923",
-                "current_landlord_name": "Forest Heights Apartments",
-                "current_landlord_phone": "(865) 555-7618",
-                "current_rent": 1250,
-                "reason_for_moving": "Seeking shorter commute to downtown.",
-                "employer_name": "Knox County Schools",
-                "employer_phone": "(865) 555-6630",
-                "job_title": "Elementary Teacher",
-                "monthly_income": 4800,
-                "employment_length": "4 years",
-                "num_occupants": 1,
-                "has_pets": True,
-                "pet_description": "Small 12 lb mixed-breed dog",
-                "additional_notes": "Would like pet-friendly green space.",
-                "references": [
-                    {"name": "Donna Taylor", "relationship": "Supervisor", "phone": "(865) 555-9214"},
-                ],
-            },
-            {
-                "first_name": "Marcus",
-                "last_name": "Ellison",
-                "email": "marcus.ellison@example.com",
-                "phone": "(865) 291-0885",
-                "date_of_birth": date(1991, 1, 7),
-                "ssn_last4": "4475",
-                "current_address": "458 Greenway Drive",
-                "current_city": "Maryville",
-                "current_state": "TN",
-                "current_zip": "37803",
-                "current_landlord_name": "Greenway Townhomes",
-                "current_landlord_phone": "(865) 555-4982",
-                "current_rent": 1395,
-                "reason_for_moving": "Moving back to Knoxville for promotion.",
-                "employer_name": "Clayton Homes",
-                "employer_phone": "(865) 555-3078",
-                "job_title": "Regional Sales Manager",
-                "monthly_income": 7350,
-                "employment_length": "5 years",
-                "num_occupants": 3,
-                "has_pets": False,
-                "pet_description": "",
-                "additional_notes": "Needs parking for two vehicles.",
-                "references": [
-                    {"name": "Rita Goff", "relationship": "Landlord", "phone": "(865) 555-7741"},
-                    {"name": "Andre Bell", "relationship": "Coworker", "phone": "(865) 555-1190"},
-                ],
-            },
-            {
-                "first_name": "Brianna",
-                "last_name": "Cole",
-                "email": "brianna.cole@example.com",
-                "phone": "(865) 433-0051",
-                "date_of_birth": date(1995, 11, 23),
-                "ssn_last4": "3259",
-                "current_address": "1902 Montvale Station Road",
-                "current_city": "Knoxville",
-                "current_state": "TN",
-                "current_zip": "37922",
-                "current_landlord_name": "Montvale Station",
-                "current_landlord_phone": "(865) 555-6689",
-                "current_rent": 1440,
-                "reason_for_moving": "Looking for a quieter neighborhood and more storage.",
-                "employer_name": "Regal Cinemas HQ",
-                "employer_phone": "(865) 555-2250",
-                "job_title": "HR Generalist",
-                "monthly_income": 5600,
-                "employment_length": "2 years 9 months",
-                "num_occupants": 2,
-                "has_pets": False,
-                "pet_description": "",
-                "additional_notes": "",
-                "references": [
-                    {"name": "Jenna Ross", "relationship": "Supervisor", "phone": "(865) 555-0455"},
-                    {"name": "Paulina Mays", "relationship": "Neighbor", "phone": "(865) 555-7008"},
-                ],
-            },
+        unit_pool = available_units if available_units else units
+        first_names = [
+            "Jordan", "Natalie", "Trevor", "Sydney", "Marcus", "Brianna",
+            "Avery", "Noah", "Maya", "Elijah", "Riley", "Olivia",
         ]
-
-        status_cycle = [
-            RentalApplication.STATUS_SUBMITTED,
-            RentalApplication.STATUS_SUBMITTED,
-            RentalApplication.STATUS_UNDER_REVIEW,
-            RentalApplication.STATUS_UNDER_REVIEW,
-            RentalApplication.STATUS_APPROVED,
-            RentalApplication.STATUS_APPROVED,
+        last_names = [
+            "Palmer", "Vasquez", "Nguyen", "Brock", "Ellison", "Cole",
+            "Morgan", "Foster", "Price", "Carter", "Patel", "Diaz",
+        ]
+        status_weights = [
+            (RentalApplication.STATUS_SUBMITTED, 0.32),
+            (RentalApplication.STATUS_UNDER_REVIEW, 0.30),
+            (RentalApplication.STATUS_APPROVED, 0.24),
+            (RentalApplication.STATUS_DENIED, 0.10),
+            (RentalApplication.STATUS_WITHDRAWN, 0.04),
         ]
 
         applications = []
-        for idx, seed in enumerate(application_seed):
-            status = status_cycle[idx]
+        now = timezone.now()
+        for idx in range(application_count):
+            first_name = random.choice(first_names)
+            last_name = random.choice(last_names)
+            status = random.choices(
+                [entry[0] for entry in status_weights],
+                weights=[entry[1] for entry in status_weights],
+                k=1,
+            )[0]
             has_review = status in {
                 RentalApplication.STATUS_UNDER_REVIEW,
                 RentalApplication.STATUS_APPROVED,
+                RentalApplication.STATUS_DENIED,
             }
-            unit = selected_units[idx]
+            unit = unit_pool[idx % len(unit_pool)]
+            move_reason = random.choice(
+                [
+                    "Relocating for work.",
+                    "Need additional bedroom space.",
+                    "Looking for shorter commute.",
+                    "Current lease is ending.",
+                    "Prefer quieter neighborhood.",
+                ]
+            )
+            monthly_income = random.randint(3600, 8200)
+            current_rent = random.randint(1050, 2250)
             applications.append(
                 RentalApplication.objects.create(
                     unit=unit,
                     organization=organization,
                     status=status,
-                    first_name=seed["first_name"],
-                    last_name=seed["last_name"],
-                    email=seed["email"],
-                    phone=seed["phone"],
-                    date_of_birth=seed["date_of_birth"],
-                    ssn_last4=seed["ssn_last4"],
-                    current_address=seed["current_address"],
-                    current_city=seed["current_city"],
-                    current_state=seed["current_state"],
-                    current_zip=seed["current_zip"],
-                    current_landlord_name=seed["current_landlord_name"],
-                    current_landlord_phone=seed["current_landlord_phone"],
-                    current_rent=self._money(seed["current_rent"]),
-                    reason_for_moving=seed["reason_for_moving"],
-                    employer_name=seed["employer_name"],
-                    employer_phone=seed["employer_phone"],
-                    job_title=seed["job_title"],
-                    monthly_income=self._money(seed["monthly_income"]),
-                    employment_length=seed["employment_length"],
-                    num_occupants=seed["num_occupants"],
-                    has_pets=seed["has_pets"],
-                    pet_description=seed["pet_description"],
+                    first_name=first_name,
+                    last_name=last_name,
+                    email=seed_utils.unique_email("application", first_name, last_name, idx + 1),
+                    phone=f"(865) {random.randint(200, 999)}-{random.randint(1000, 9999)}",
+                    date_of_birth=date(1984 + (idx % 16), (idx % 12) + 1, (idx % 27) + 1),
+                    ssn_last4=f"{random.randint(0, 9999):04d}",
+                    current_address=f"{300 + idx} Market Street",
+                    current_city="Knoxville",
+                    current_state="TN",
+                    current_zip=f"379{10 + (idx % 20):02d}",
+                    current_landlord_name=random.choice(
+                        ["Elm Ridge Apartments", "Northshore Flats", "Ridge View Homes", "Maple Commons"]
+                    ),
+                    current_landlord_phone=f"(865) 555-{random.randint(1000, 9999)}",
+                    current_rent=self._money(current_rent),
+                    reason_for_moving=move_reason,
+                    employer_name=random.choice(
+                        ["Pilot Company", "Clayton Homes", "Knox County Schools", "University Health"]
+                    ),
+                    employer_phone=f"(865) 555-{random.randint(1000, 9999)}",
+                    job_title=random.choice(
+                        ["Project Coordinator", "Teacher", "Nurse", "Sales Manager", "Analyst"]
+                    ),
+                    monthly_income=self._money(monthly_income),
+                    employment_length=f"{1 + (idx % 7)} years",
+                    num_occupants=1 + (idx % 3),
+                    has_pets=(idx % 4 == 0),
+                    pet_description=("One indoor cat" if idx % 4 == 0 else ""),
                     has_been_evicted=False,
-                    has_criminal_history=False,
-                    additional_notes=seed["additional_notes"],
-                    references=seed["references"],
+                    has_criminal_history=(idx % 23 == 0),
+                    additional_notes="Generated demo application with references and review notes.",
+                    references=[
+                        {
+                            "name": f"Reference {idx + 1}",
+                            "relationship": "Supervisor",
+                            "phone": f"(865) 555-{random.randint(1000, 9999)}",
+                        },
+                        {
+                            "name": f"Landlord {idx + 1}",
+                            "relationship": "Former landlord",
+                            "phone": f"(865) 555-{random.randint(1000, 9999)}",
+                        },
+                    ],
                     consent_background_check=True,
                     consent_credit_check=True,
-                    electronic_signature=f"{seed['first_name']} {seed['last_name']}",
-                    signature_date=timezone.now() - timedelta(days=idx + 1),
+                    electronic_signature=f"{first_name} {last_name}",
+                    signature_date=now - timedelta(days=idx + 1),
                     reviewed_by=actor if has_review else None,
                     review_notes=(
                         "Income and rental history verified. Ready for final decision."
                         if status == RentalApplication.STATUS_UNDER_REVIEW
                         else "Approved after successful background and income review."
                         if status == RentalApplication.STATUS_APPROVED
+                        else "Application denied after verification review."
+                        if status == RentalApplication.STATUS_DENIED
                         else ""
                     ),
                 )
             )
         return applications
 
-    def _create_leads(self, properties, units, organization, today):
+    def _create_leads(
+        self,
+        properties,
+        units,
+        organization,
+        today,
+        actor=None,
+        target_count=100,
+        applications=None,
+        conversion_rate=0.4,
+    ):
+        if not properties and not units:
+            return []
+
         now = timezone.now()
+        applications = list(applications or [])
+        lead_count = max(1, int(target_count or 1))
+        conversion_rate = max(0.0, min(1.0, float(conversion_rate)))
         available_units = [unit for unit in units if unit.is_available]
         unit_pool = available_units if available_units else units
-
-        lead_seed = [
-            {
-                "first_name": "Ethan",
-                "last_name": "Riley",
-                "email": "ethan.riley@example.com",
-                "phone": "(865) 555-1180",
-                "source": Lead.SOURCE_LISTING,
-                "stage": Lead.STAGE_NEW,
-                "priority": Lead.PRIORITY_WARM,
-                "last_activity_days": 6,
-                "bedrooms_needed": 1,
-                "budget_min": 1100,
-                "budget_max": 1450,
-            },
-            {
-                "first_name": "Chloe",
-                "last_name": "Sanders",
-                "email": "chloe.sanders@example.com",
-                "phone": "(865) 555-2209",
-                "source": Lead.SOURCE_ZILLOW,
-                "stage": Lead.STAGE_CONTACTED,
-                "priority": Lead.PRIORITY_HOT,
-                "last_activity_days": 9,
-                "bedrooms_needed": 2,
-                "budget_min": 1400,
-                "budget_max": 1850,
-            },
-            {
-                "first_name": "Aaron",
-                "last_name": "Norris",
-                "email": "aaron.norris@example.com",
-                "phone": "(865) 555-9902",
-                "source": Lead.SOURCE_REFERRAL,
-                "stage": Lead.STAGE_TOUR_SCHEDULED,
-                "priority": Lead.PRIORITY_HOT,
-                "last_activity_days": 2,
-                "bedrooms_needed": 2,
-                "budget_min": 1300,
-                "budget_max": 1750,
-            },
-            {
-                "first_name": "Madison",
-                "last_name": "Diaz",
-                "email": "madison.diaz@example.com",
-                "phone": "(865) 555-4099",
-                "source": Lead.SOURCE_WALK_IN,
-                "stage": Lead.STAGE_TOUR_COMPLETED,
-                "priority": Lead.PRIORITY_WARM,
-                "last_activity_days": 11,
-                "bedrooms_needed": 1,
-                "budget_min": 1000,
-                "budget_max": 1400,
-            },
-            {
-                "first_name": "Logan",
-                "last_name": "Pierce",
-                "email": "logan.pierce@example.com",
-                "phone": "(865) 555-7361",
-                "source": Lead.SOURCE_PHONE,
-                "stage": Lead.STAGE_NEW,
-                "priority": Lead.PRIORITY_COLD,
-                "last_activity_days": 1,
-                "bedrooms_needed": 3,
-                "budget_min": 1650,
-                "budget_max": 2200,
-            },
-            {
-                "first_name": "Jasmine",
-                "last_name": "Patel",
-                "email": "jasmine.patel@example.com",
-                "phone": "(865) 555-5122",
-                "source": Lead.SOURCE_LISTING,
-                "stage": Lead.STAGE_CONTACTED,
-                "priority": Lead.PRIORITY_WARM,
-                "last_activity_days": 7,
-                "bedrooms_needed": 2,
-                "budget_min": 1250,
-                "budget_max": 1700,
-            },
-            {
-                "first_name": "Connor",
-                "last_name": "Shepherd",
-                "email": "connor.shepherd@example.com",
-                "phone": "(865) 555-6420",
-                "source": Lead.SOURCE_ZILLOW,
-                "stage": Lead.STAGE_TOUR_SCHEDULED,
-                "priority": Lead.PRIORITY_HOT,
-                "last_activity_days": 3,
-                "bedrooms_needed": 1,
-                "budget_min": 1200,
-                "budget_max": 1550,
-            },
-            {
-                "first_name": "Hailey",
-                "last_name": "Fleming",
-                "email": "hailey.fleming@example.com",
-                "phone": "(865) 555-8804",
-                "source": Lead.SOURCE_REFERRAL,
-                "stage": Lead.STAGE_TOUR_COMPLETED,
-                "priority": Lead.PRIORITY_WARM,
-                "last_activity_days": 14,
-                "bedrooms_needed": 2,
-                "budget_min": 1500,
-                "budget_max": 1950,
-            },
+        property_pool = list(properties) or [unit.property for unit in unit_pool if unit.property]
+        first_names = [
+            "Ethan", "Chloe", "Aaron", "Madison", "Logan", "Jasmine",
+            "Connor", "Hailey", "Avery", "Noah", "Mia", "Elijah",
+        ]
+        last_names = [
+            "Riley", "Sanders", "Norris", "Diaz", "Pierce", "Patel",
+            "Shepherd", "Fleming", "Morgan", "Carter", "Bennett", "Price",
+        ]
+        source_weights = [
+            (Lead.SOURCE_LISTING, 0.34),
+            (Lead.SOURCE_REFERRAL, 0.22),
+            (Lead.SOURCE_WALK_IN, 0.14),
+            (Lead.SOURCE_ZILLOW, 0.16),
+            (Lead.SOURCE_PHONE, 0.14),
+        ]
+        base_stage_weights = [
+            (Lead.STAGE_NEW, 0.38),
+            (Lead.STAGE_CONTACTED, 0.22),
+            (Lead.STAGE_TOUR_SCHEDULED, 0.16),
+            (Lead.STAGE_TOUR_COMPLETED, 0.14),
+            (Lead.STAGE_LOST, 0.10),
         ]
 
+        converted_target = min(lead_count, int(round(lead_count * conversion_rate)))
         leads = []
-        for idx, seed in enumerate(lead_seed):
-            assigned_unit = unit_pool[idx] if idx % 2 == 0 and idx < len(unit_pool) else None
+        for idx in range(lead_count):
+            first_name = random.choice(first_names)
+            last_name = random.choice(last_names)
+            assigned_unit = (
+                unit_pool[idx % len(unit_pool)]
+                if unit_pool and (idx % 2 == 0 or idx < converted_target)
+                else None
+            )
             assigned_property = (
                 assigned_unit.property
                 if assigned_unit
-                else properties[idx % len(properties)]
-                if idx % 3 == 0
-                else None
+                else property_pool[idx % len(property_pool)] if property_pool else None
             )
-            stage = seed["stage"]
-            last_activity_at = now - timedelta(days=seed["last_activity_days"])
+            stage = (
+                Lead.STAGE_APPLIED
+                if idx < converted_target
+                else random.choices(
+                    [entry[0] for entry in base_stage_weights],
+                    weights=[entry[1] for entry in base_stage_weights],
+                    k=1,
+                )[0]
+            )
 
             tour_date = None
             if stage == Lead.STAGE_TOUR_SCHEDULED:
-                tour_date = now + timedelta(days=2 + (idx % 3))
+                tour_date = now + timedelta(days=random.randint(1, 10))
             elif stage == Lead.STAGE_TOUR_COMPLETED:
-                tour_date = now - timedelta(days=1 + (idx % 2))
+                tour_date = now - timedelta(days=random.randint(1, 10))
 
-            last_contacted_at = (
-                last_activity_at - timedelta(days=1)
-                if stage in {Lead.STAGE_CONTACTED, Lead.STAGE_TOUR_SCHEDULED, Lead.STAGE_TOUR_COMPLETED}
-                else None
-            )
+            app_ref = applications[idx % len(applications)] if (applications and idx < converted_target) else None
+            priority = random.choices(
+                [Lead.PRIORITY_COLD, Lead.PRIORITY_WARM, Lead.PRIORITY_HOT],
+                weights=[0.20, 0.50, 0.30],
+                k=1,
+            )[0]
+            desired_move_in = today + timedelta(days=random.randint(7, 70))
+            last_activity_at = now - timedelta(days=random.randint(0, 16))
 
-            leads.append(
-                Lead.objects.create(
-                    organization=organization,
-                    first_name=seed["first_name"],
-                    last_name=seed["last_name"],
-                    email=seed["email"],
-                    phone=seed["phone"],
-                    source=seed["source"],
-                    stage=stage,
-                    priority=seed["priority"],
-                    property=assigned_property,
-                    unit=assigned_unit,
-                    desired_move_in=today + timedelta(days=15 + idx * 3),
-                    budget_min=self._money(seed["budget_min"]),
-                    budget_max=self._money(seed["budget_max"]),
-                    bedrooms_needed=seed["bedrooms_needed"],
-                    tour_date=tour_date,
-                    notes="Seeded marketing lead for leasing pipeline demo.",
-                    next_follow_up=now + timedelta(days=1 + (idx % 4)),
-                    last_activity_at=last_activity_at,
-                    last_contacted_at=last_contacted_at,
-                )
+            lead = Lead.objects.create(
+                organization=organization,
+                first_name=first_name,
+                last_name=last_name,
+                email=seed_utils.unique_email("lead", first_name, last_name, idx + 1),
+                phone=f"(865) {random.randint(200, 999)}-{random.randint(1000, 9999)}",
+                source=random.choices(
+                    [entry[0] for entry in source_weights],
+                    weights=[entry[1] for entry in source_weights],
+                    k=1,
+                )[0],
+                stage=stage,
+                priority=priority,
+                property=assigned_property,
+                unit=assigned_unit,
+                desired_move_in=desired_move_in,
+                budget_min=self._money(random.randint(950, 2100)),
+                budget_max=self._money(random.randint(1300, 2800)),
+                bedrooms_needed=random.choice([1, 2, 3]),
+                application=app_ref,
+                tour_date=tour_date,
+                tour_notes="Tour details captured for seeded lead timeline." if tour_date else "",
+                notes="Seeded marketing lead for leasing pipeline demo.",
+                next_follow_up=now + timedelta(days=random.randint(1, 8)),
+                last_activity_at=last_activity_at,
+                assigned_to=actor,
+                last_contacted_at=last_activity_at - timedelta(days=random.randint(0, 2)),
+                lost_reason=(
+                    random.choice(
+                        [
+                            "Found another apartment",
+                            "Budget mismatch",
+                            "Timeline changed",
+                        ]
+                    )
+                    if stage == Lead.STAGE_LOST
+                    else ""
+                ),
             )
+            self._create_lead_activity_history(lead, stage, actor=actor)
+            leads.append(lead)
         return leads
+
+    def _create_lead_activity_history(self, lead, stage, actor=None):
+        stage_label = dict(Lead.STAGE_CHOICES).get(stage, stage)
+        LeadActivity.objects.create(
+            lead=lead,
+            activity_type=LeadActivity.ACTIVITY_TYPE_NOTE,
+            created_by=actor,
+            subject="Initial inquiry",
+            description="Lead created from seeded intake pipeline.",
+            body="",
+        )
+        LeadActivity.objects.create(
+            lead=lead,
+            activity_type=random.choice(
+                [LeadActivity.ACTIVITY_TYPE_EMAIL_SENT, LeadActivity.ACTIVITY_TYPE_PHONE_CALL]
+            ),
+            created_by=actor,
+            subject="Follow-up",
+            description="First follow-up touchpoint recorded.",
+            body="",
+        )
+        if stage != Lead.STAGE_NEW:
+            LeadActivity.objects.create(
+                lead=lead,
+                activity_type=LeadActivity.ACTIVITY_TYPE_STAGE_CHANGE,
+                created_by=actor,
+                subject="Stage change",
+                description=f"Lead moved to {stage_label}.",
+                body="",
+            )
+        if stage in {Lead.STAGE_TOUR_SCHEDULED, Lead.STAGE_TOUR_COMPLETED}:
+            LeadActivity.objects.create(
+                lead=lead,
+                activity_type=LeadActivity.ACTIVITY_TYPE_TOUR_SCHEDULED,
+                created_by=actor,
+                subject="Tour scheduled",
+                description=f"Tour scheduled for {lead.tour_date}.",
+                body="",
+            )
+        if stage == Lead.STAGE_TOUR_COMPLETED:
+            LeadActivity.objects.create(
+                lead=lead,
+                activity_type=LeadActivity.ACTIVITY_TYPE_TOUR_COMPLETED,
+                created_by=actor,
+                subject="Tour completed",
+                description="Tour completed and notes captured.",
+                body="",
+            )
+        if stage == Lead.STAGE_APPLIED:
+            LeadActivity.objects.create(
+                lead=lead,
+                activity_type=LeadActivity.ACTIVITY_TYPE_APPLICATION_SUBMITTED,
+                created_by=actor,
+                subject="Application submitted",
+                description="Lead converted to application pipeline.",
+                body="",
+            )
+        if stage == Lead.STAGE_LOST:
+            LeadActivity.objects.create(
+                lead=lead,
+                activity_type=LeadActivity.ACTIVITY_TYPE_FOLLOW_UP,
+                created_by=actor,
+                subject="Lost reason",
+                description=f"Lost reason: {lead.lost_reason or 'Not provided'}",
+                body="",
+            )
 
     def _next_month(self, month_start):
         if month_start.month == 12:
             return date(month_start.year + 1, 1, 1)
         return date(month_start.year, month_start.month + 1, 1)
+
+    def _normalize_task_channel(self, task_dict):
+        if not isinstance(task_dict, dict):
+            return None
+        normalized = dict(task_dict)
+        raw_channel = str(normalized.get("channel") or "").strip().lower()
+        if raw_channel in AGENT_TASK_CHANNELS:
+            normalized["channel"] = raw_channel
+            return normalized
+
+        title = str(normalized.get("title") or "").lower()
+        description = str(normalized.get("description") or "").lower()
+        combined_text = f"{title} {description}"
+
+        canonical = AGENT_TASK_CHANNEL_ALIASES.get(raw_channel)
+        if canonical == "bookkeeping" and any(
+            term in combined_text
+            for term in ("collect", "past due", "arrears", "delinquent", "late rent", "payment plan")
+        ):
+            canonical = "collections"
+        if canonical is None:
+            canonical = self._infer_agent_task_channel(combined_text)
+        if canonical not in AGENT_TASK_CHANNELS:
+            return None
+        normalized["channel"] = canonical
+        return normalized
+
+    def _infer_agent_task_channel(self, text):
+        text = (text or "").lower()
+        if any(term in text for term in ("collect", "past due", "arrears", "delinquent", "late fee", "payment plan")):
+            return "collections"
+        if any(term in text for term in ("tour", "lease", "application", "showing", "move-in", "prospect")):
+            return "leasing"
+        if any(term in text for term in ("maintenance", "repair", "hvac", "plumbing", "electrical", "work order", "vendor")):
+            return "maintenance"
+        if any(term in text for term in ("ledger", "journal", "reconcile", "expense", "invoice", "bill", "bookkeeping")):
+            return "bookkeeping"
+        if any(term in text for term in ("compliance", "audit", "inspection", "policy", "insurance", "license", "legal")):
+            return "compliance"
+        return "marketing"
+
+    def _channel_counts_for_tasks(self, tasks):
+        counts = Counter({channel: 0 for channel in AGENT_TASK_CHANNELS})
+        for task in tasks or []:
+            channel = None
+            if isinstance(task, dict):
+                channel = str(task.get("channel") or "").strip().lower()
+            else:
+                proposed_action = getattr(task, "proposed_action", None)
+                if isinstance(proposed_action, dict):
+                    channel = str(proposed_action.get("channel") or "").strip().lower()
+            if channel in AGENT_TASK_CHANNELS:
+                counts[channel] += 1
+        return counts
+
+    def _format_channel_counts(self, counts):
+        return ", ".join(f"{channel}:{int(counts.get(channel, 0))}" for channel in AGENT_TASK_CHANNELS)
+
+    def _rebalance_scanned_tasks(self, scanned_tasks, total, mix, min_per_channel):
+        if not scanned_tasks:
+            return [], {}
+
+        grouped = {channel: deque() for channel in AGENT_TASK_CHANNELS}
+        for task in scanned_tasks:
+            channel = str(task.get("channel") or "").strip().lower()
+            if channel in grouped:
+                grouped[channel].append(task)
+
+        available_counts = {channel: len(tasks) for channel, tasks in grouped.items()}
+        available_total = sum(available_counts.values())
+        if available_total <= 0:
+            return [], {}
+
+        target_total = max(0, int(total or 0))
+        if target_total <= 0:
+            target_total = available_total
+        target_total = min(target_total, available_total)
+
+        mix_key = (mix or "balanced").strip().lower()
+        weights = AGENT_TASK_MIX_WEIGHTS.get(mix_key, AGENT_TASK_MIX_WEIGHTS["balanced"])
+        weight_sum = sum(weights.get(channel, 0.0) for channel in AGENT_TASK_CHANNELS) or 1.0
+        quotas = {
+            channel: int((target_total * float(weights.get(channel, 0.0))) / weight_sum)
+            for channel in AGENT_TASK_CHANNELS
+        }
+        remainder = target_total - sum(quotas.values())
+        if remainder > 0:
+            for channel in sorted(AGENT_TASK_CHANNELS, key=lambda name: (-weights.get(name, 0.0), name)):
+                if remainder <= 0:
+                    break
+                quotas[channel] += 1
+                remainder -= 1
+
+        tolerance = 1
+        if mix_key == "balanced":
+            balanced_cap = ceil(target_total / len(AGENT_TASK_CHANNELS)) + tolerance
+            caps = {
+                channel: min(available_counts[channel], balanced_cap)
+                for channel in AGENT_TASK_CHANNELS
+            }
+        else:
+            caps = {
+                channel: min(available_counts[channel], quotas[channel] + tolerance)
+                for channel in AGENT_TASK_CHANNELS
+            }
+
+        selected = []
+        selected_counts = Counter()
+        minimum = max(0, int(min_per_channel or 0))
+        deficits = {}
+
+        for channel in AGENT_TASK_CHANNELS:
+            available = available_counts.get(channel, 0)
+            if minimum > available:
+                deficits[channel] = minimum - available
+            floor_take = min(minimum, available, target_total - len(selected))
+            for _ in range(floor_take):
+                selected.append(grouped[channel].popleft())
+                selected_counts[channel] += 1
+
+        while len(selected) < target_total:
+            candidates = [
+                channel
+                for channel in AGENT_TASK_CHANNELS
+                if grouped[channel] and selected_counts[channel] < caps[channel]
+            ]
+            if not candidates:
+                break
+            channel = min(
+                candidates,
+                key=lambda name: (
+                    selected_counts[name] / max(1, quotas.get(name, 0)),
+                    selected_counts[name],
+                    name,
+                ),
+            )
+            selected.append(grouped[channel].popleft())
+            selected_counts[channel] += 1
+
+        while len(selected) < target_total:
+            candidates = [channel for channel in AGENT_TASK_CHANNELS if grouped[channel]]
+            if not candidates:
+                break
+            channel = min(candidates, key=lambda name: (selected_counts[name], name))
+            selected.append(grouped[channel].popleft())
+            selected_counts[channel] += 1
+
+        return selected, deficits
+
+    def _interleave_tasks_by_channel(self, tasks):
+        if not tasks:
+            return []
+        grouped = defaultdict(deque)
+        for task in tasks:
+            channel = str(task.get("channel") or "").strip().lower()
+            if channel in AGENT_TASK_CHANNELS:
+                grouped[channel].append(task)
+
+        channel_queue = deque(
+            sorted(
+                [channel for channel in AGENT_TASK_CHANNELS if grouped.get(channel)],
+                key=lambda name: (-len(grouped[name]), name),
+            )
+        )
+        interleaved = []
+        while channel_queue:
+            channel = channel_queue.popleft()
+            interleaved.append(grouped[channel].popleft())
+            if grouped[channel]:
+                channel_queue.append(channel)
+        return interleaved
+
+    def _stagger_agent_task_timestamps(self, persisted_tasks):
+        if not persisted_tasks:
+            return
+        current = timezone.now()
+        for offset, task in enumerate(persisted_tasks):
+            timestamp = current - timedelta(seconds=offset)
+            AgentTask.objects.filter(pk=task.pk).update(created_at=timestamp, updated_at=timestamp)
 
     def _prev_month(self, month_start):
         if month_start.month == 1:

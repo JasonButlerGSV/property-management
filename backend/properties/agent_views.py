@@ -1,12 +1,13 @@
 import json
 import logging
 import os
+import re
 from datetime import timedelta
 from decimal import Decimal
 from functools import lru_cache
 
 from django.conf import settings
-from django.db import connection
+from django.db import connection, transaction
 from django.db.models import Count, Q, Sum
 from django.utils import timezone
 from django.utils.text import slugify
@@ -24,14 +25,17 @@ from .agent_skills import (
     get_execution_skills_for_organization,
     get_tool_definitions,
 )
+from .agent_memory import build_agent_memory_block, get_memories_for_entities
 from .agent_scanner import AgentScanner, channel_to_skill
 from .agent_utils import ensure_agent_skills
+from .agent_events import EVENT_TYPE_CHANNEL_MAP
 from .mixins import resolve_request_organization
 from .official_skill_manifest import resolve_skill_alias
 from .models import (
     AIUsageLog,
     AgentChatMessage,
     AgentActivityLog,
+    AgentChannelDefinition,
     AgentProfile,
     AgentSkill,
     CustomSkill,
@@ -42,19 +46,49 @@ from .models import (
     Property,
     RentalApplication,
     RentLedgerEntry,
+    StepRun,
     Tenant,
     Unit,
+    Workflow,
+    WorkflowRun,
+    WorkflowStep,
 )
 from .permissions import IsLandlord
 from .serializers import (
     AgentActivityLogSerializer,
+    AgentChannelDefinitionSerializer,
     AgentChatMessageSerializer,
     AgentSkillSerializer,
+    AgentTaskBatchActionSerializer,
     AgentTaskSerializer,
     CustomSkillSerializer,
+    WorkflowRunDetailSerializer,
+    WorkflowRunListSerializer,
+    WorkflowSerializer,
 )
 
 logger = logging.getLogger(__name__)
+
+CURATED_WORKFLOW_EVENT_PRESETS = [
+    {
+        "event_type": "lease.signed",
+        "label": "Lease Signed",
+        "description": "Starts when a lease is signed.",
+        "channel": "leasing",
+    },
+    {
+        "event_type": "collections.overdue_rent",
+        "label": "Overdue Rent",
+        "description": "Starts when rent becomes overdue.",
+        "channel": "collections",
+    },
+    {
+        "event_type": "leasing.lease_expiring_soon",
+        "label": "Lease Expiring Soon",
+        "description": "Starts when a lease is nearing expiration.",
+        "channel": "leasing",
+    },
+]
 
 AI_NOT_CONFIGURED_MESSAGE = "AI processing is not configured. Tasks and scanning are still available."
 AI_FAILURE_MESSAGE = "I'm having trouble connecting right now. Please try again in a moment."
@@ -81,6 +115,86 @@ Portfolio: {property_count} properties, {unit_count} units, {tenant_count} tenan
 ACTIVE_TASK_STATUSES = ["pending", "awaiting_input", "approved", "executing"]
 TASK_DISMISS_ACTION = {"label": "Dismiss", "type": "dismiss"}
 
+DEFAULT_AGENT_CHANNEL_DEFINITIONS = [
+    {
+        "channel_key": "collections",
+        "domain_key": "finance",
+        "label": "Collections",
+        "code": "COL",
+        "icon": "CollectionsBookmark",
+        "color": "#3b82f6",
+        "is_active": True,
+        "sort_order": 1,
+        "aliases": ["collections", "collection", "col", "finance"],
+    },
+    {
+        "channel_key": "bookkeeping",
+        "domain_key": "finance",
+        "label": "Bookkeeping",
+        "code": "ACC",
+        "icon": "AccountBalance",
+        "color": "#8b5cf6",
+        "is_active": True,
+        "sort_order": 2,
+        "aliases": ["bookkeeping", "accounting", "account", "acc", "finance"],
+    },
+    {
+        "channel_key": "leasing",
+        "domain_key": "sales",
+        "label": "Leasing",
+        "code": "LEA",
+        "icon": "Handshake",
+        "color": "#6366f1",
+        "is_active": True,
+        "sort_order": 3,
+        "aliases": ["leasing", "lease", "lea", "sales"],
+    },
+    {
+        "channel_key": "maintenance",
+        "domain_key": "operations",
+        "label": "Maintenance",
+        "code": "MNT",
+        "icon": "Build",
+        "color": "#10b981",
+        "is_active": True,
+        "sort_order": 4,
+        "aliases": ["maintenance", "mnt", "operations", "ops"],
+    },
+    {
+        "channel_key": "compliance",
+        "domain_key": "hr",
+        "label": "Compliance",
+        "code": "CMP",
+        "icon": "HowToReg",
+        "color": "#f59e0b",
+        "is_active": True,
+        "sort_order": 5,
+        "aliases": ["compliance", "cmp", "hr"],
+    },
+    {
+        "channel_key": "marketing",
+        "domain_key": "marketing",
+        "label": "Marketing",
+        "code": "MKT",
+        "icon": "Campaign",
+        "color": "#ec4899",
+        "is_active": True,
+        "sort_order": 6,
+        "aliases": ["marketing", "mkt"],
+    },
+    {
+        "channel_key": "itsm",
+        "domain_key": "itsm",
+        "label": "ITSM",
+        "code": "IT",
+        "icon": "Handyman",
+        "color": "#0ea5e9",
+        "is_active": False,
+        "sort_order": 7,
+        "aliases": ["itsm", "it"],
+    },
+]
+
 
 def _ensure_dismiss_action(actions):
     normalized = list(actions or [])
@@ -98,6 +212,8 @@ def _ensure_dismiss_action(actions):
 SCAN_INTERVAL_SECONDS = {
     "5min": 300,
     "15min": 900,
+    "30m": 1800,
+    "4h": 14400,
     "1hour": 3600,
     "6hour": 21600,
     "daily": 86400,
@@ -128,22 +244,87 @@ def _agent_task_queryset(organization):
     return queryset
 
 
-def _resolve_agent_task_channel_aliases(channel):
+def _resume_workflow_for_approval_task(task, user):
+    metadata = getattr(task, "metadata", None)
+    if not isinstance(metadata, dict):
+        return
+    if not metadata.get("requires_workflow_approval"):
+        return
+
+    step_run_id = metadata.get("step_run_id")
+    if not step_run_id:
+        logger.warning("Task %s missing step_run_id for workflow approval callback", task.id)
+        return
+
+    try:
+        from .workflow_engine import approve_workflow_step
+
+        approve_workflow_step(step_run_id=step_run_id, user=user)
+    except Exception as exc:
+        logger.error(
+            "Failed to resume workflow for task %s (step_run_id=%s): %s",
+            task.id,
+            step_run_id,
+            exc,
+            exc_info=True,
+        )
+
+
+def _ensure_agent_channel_definitions(organization):
+    if not organization:
+        return
+    for payload in DEFAULT_AGENT_CHANNEL_DEFINITIONS:
+        AgentChannelDefinition.objects.get_or_create(
+            organization=organization,
+            channel_key=payload["channel_key"],
+            defaults={
+                "domain_key": payload["domain_key"],
+                "label": payload["label"],
+                "code": payload["code"],
+                "icon": payload["icon"],
+                "color": payload["color"],
+                "is_active": payload["is_active"],
+                "sort_order": payload["sort_order"],
+                "aliases": payload["aliases"],
+            },
+        )
+
+
+def _resolve_agent_task_channel_aliases(organization, channel):
+    _ensure_agent_channel_definitions(organization)
     normalized = str(channel or "").strip().lower()
     if not normalized:
         return []
 
-    alias_map = {
-        "hr": ["hr", "compliance", "cmp"],
-        "compliance": ["compliance", "hr", "cmp"],
-        "cmp": ["compliance", "hr", "cmp"],
-    }
-
-    aliases = alias_map.get(normalized)
-    if not aliases:
+    definitions = AgentChannelDefinition.objects.filter(organization=organization)
+    if not definitions.exists():
         return [normalized]
 
-    return aliases
+    matching = []
+    for definition in definitions:
+        token_candidates = set()
+        token_candidates.add(str(definition.channel_key or "").strip().lower())
+        token_candidates.add(str(definition.domain_key or "").strip().lower())
+        aliases = definition.aliases if isinstance(definition.aliases, list) else []
+        for alias in aliases:
+            token_candidates.add(str(alias or "").strip().lower())
+        if normalized in token_candidates:
+            matching.append(definition)
+
+    if not matching:
+        return [normalized]
+
+    alias_values = set()
+    for definition in matching:
+        alias_values.add(str(definition.channel_key or "").strip().lower())
+        alias_values.add(str(definition.domain_key or "").strip().lower())
+        aliases = definition.aliases if isinstance(definition.aliases, list) else []
+        for alias in aliases:
+            token = str(alias or "").strip().lower()
+            if token:
+                alias_values.add(token)
+
+    return sorted(alias_values)
 
 
 def _rate_limit_exceeded_response():
@@ -295,6 +476,138 @@ def _build_context(organization):
         "overdue_count": len(overdue),
         "top_overdue": overdue[:12],
     }
+
+
+def _coerce_memory_entity_id(value):
+    try:
+        if value is None:
+            return None
+        value_text = str(value).strip()
+        if not value_text:
+            return None
+        return value_text
+    except Exception:
+        return None
+
+
+def _append_memory_entity(entities, entity_type, entity_id):
+    resolved_type = str(entity_type or "").strip().lower()
+    resolved_id = _coerce_memory_entity_id(entity_id)
+    if not resolved_type or not resolved_id:
+        return
+    key = (resolved_type, resolved_id)
+    if key not in entities:
+        entities.append(key)
+
+
+def _extract_memory_entities_from_task(task):
+    entities = []
+    if task is None:
+        return entities
+
+    _append_memory_entity(entities, getattr(task, "related_object_type", ""), getattr(task, "related_object_id", None))
+
+    proposed_action = getattr(task, "proposed_action", {})
+    if isinstance(proposed_action, dict):
+        _append_memory_entity(entities, "tenant", proposed_action.get("tenant_id"))
+        _append_memory_entity(entities, "lease", proposed_action.get("lease_id"))
+        _append_memory_entity(entities, "maintenance_request", proposed_action.get("maintenance_request_id"))
+        _append_memory_entity(entities, "maintenance_request", proposed_action.get("request_id"))
+
+    return entities
+
+
+def _extract_memory_entities_from_request_context(organization, context):
+    entities = []
+    if not isinstance(context, dict):
+        return entities
+
+    task_id = context.get("task_id") or context.get("task")
+    if task_id:
+        try:
+            task = _agent_task_queryset(organization).filter(id=int(task_id), organization=organization).first()
+        except (TypeError, ValueError):
+            task = None
+        if task:
+            entities.extend(_extract_memory_entities_from_task(task))
+
+    _append_memory_entity(entities, context.get("entity_type"), context.get("entity_id"))
+    _append_memory_entity(entities, context.get("related_object_type"), context.get("related_object_id"))
+    _append_memory_entity(entities, "tenant", context.get("tenant_id"))
+    _append_memory_entity(entities, "lease", context.get("lease_id"))
+    _append_memory_entity(entities, "maintenance_request", context.get("maintenance_request_id"))
+    _append_memory_entity(entities, "maintenance_request", context.get("request_id"))
+    return entities
+
+
+def _extract_memory_entities_from_message(message):
+    text = str(message or "")
+    entities = []
+    for raw_type, pattern in (
+        ("tenant", r"\btenant(?:\s*(?:id|number)?\s*[:#]?\s*)(\d+)\b"),
+        ("lease", r"\blease(?:\s*(?:id|number)?\s*[:#]?\s*)(\d+)\b"),
+        (
+            "maintenance_request",
+            r"\bmaintenance(?:\s*request)?(?:\s*(?:id|number)?\s*[:#]?\s*)(\d+)\b",
+        ),
+        ("maintenance_request", r"\b(?:mr|request)\s*(?:#|id|number)?\s*[:#]?\s*(\d+)\b"),
+    ):
+        matches = re.findall(pattern, text, flags=re.IGNORECASE)
+        for match in matches:
+            _append_memory_entity(entities, raw_type, match)
+    return entities
+
+
+def _resolve_memory_context_entities(organization, user, user_message, request_context=None):
+    entities = []
+    if request_context:
+        entities.extend(_extract_memory_entities_from_request_context(organization, request_context))
+    if entities:
+        return entities
+
+    entities.extend(_extract_memory_entities_from_message(user_message))
+    if entities:
+        return entities
+
+    if user:
+        recent_tasks = (
+            _agent_task_queryset(organization)
+            .filter(created_by=user, status__in=ACTIVE_TASK_STATUSES)
+            .order_by("-updated_at")[:4]
+        )
+        for task in recent_tasks:
+            entities.extend(_extract_memory_entities_from_task(task))
+
+        if entities:
+            return entities
+
+        chat_tasks = (
+            _agent_task_queryset(organization)
+            .filter(source="chat", status__in=ACTIVE_TASK_STATUSES)
+            .order_by("-updated_at")[:4]
+        )
+        for task in chat_tasks:
+            entities.extend(_extract_memory_entities_from_task(task))
+
+    return entities
+
+
+def _memory_block_for_conversation(organization, user, user_message, request_context=None):
+    entities = _resolve_memory_context_entities(
+        organization=organization,
+        user=user,
+        user_message=user_message,
+        request_context=request_context,
+    )
+    if not entities:
+        return ""
+
+    memories = get_memories_for_entities(
+        entities=entities,
+        organization=organization,
+        limit=8,
+    )
+    return build_agent_memory_block(memories, max_lines=6, max_chars=1400)
 
 
 def _anthropic_text(content_blocks):
@@ -484,15 +797,135 @@ def _log_ai_usage(organization, user, provider, model, feature, response):
         return False
 
 
-def _persist_scanned_tasks(organization, user, task_data_list, source="scan"):
+def _coerce_decimal(value):
+    if value in (None, ""):
+        return None
+    try:
+        if isinstance(value, Decimal):
+            return value
+        text = str(value).strip().replace(",", "").replace("$", "")
+        if not text:
+            return None
+        return Decimal(text)
+    except (TypeError, ValueError, ArithmeticError):
+        return None
+
+
+def _extract_action_amount(task_data, metadata, result):
+    candidate_values = []
+
+    if isinstance(task_data, dict):
+        candidate_values.extend(
+            [
+                task_data.get("amount"),
+                task_data.get("estimated_amount"),
+                task_data.get("amount_due"),
+            ]
+        )
+        for key in ("result", "metadata", "proposed_action", "skill_snapshot"):
+            nested = task_data.get(key)
+            if isinstance(nested, dict):
+                candidate_values.extend(
+                    [
+                        nested.get("amount"),
+                        nested.get("estimated_amount"),
+                        nested.get("amount_due"),
+                        nested.get("total"),
+                        nested.get("total_amount"),
+                    ]
+                )
+
+    if isinstance(metadata, dict):
+        candidate_values.extend(
+            [
+                metadata.get("amount"),
+                metadata.get("estimated_amount"),
+                metadata.get("amount_due"),
+                metadata.get("total"),
+                metadata.get("total_amount"),
+            ]
+        )
+    if isinstance(result, dict):
+        candidate_values.extend(
+            [
+                result.get("amount"),
+                result.get("estimated_amount"),
+                result.get("amount_due"),
+                result.get("total"),
+                result.get("total_amount"),
+            ]
+        )
+
+    for value in candidate_values:
+        parsed = _coerce_decimal(value)
+        if parsed is not None:
+            return parsed
+    return None
+
+
+def get_model_for_thinking_level(thinking_level="standard", provider="openai"):
+    thinking_key = f"{thinking_level}".strip().lower()
+    if provider == "anthropic":
+        return "claude-sonnet-4-20250514"
+    if thinking_key == "fast":
+        return "gpt-4.1-mini"
+    if thinking_key == "standard":
+        return "gpt-4.1-mini"
+    if thinking_key == "deep":
+        return "gpt-4o"
+    return "gpt-4.1-mini"
+
+
+def _resolve_orchestration_profile_status(profile, estimated_action_amount):
+    if not profile:
+        return "pending"
+
+    autonomy = f"{getattr(profile, 'autonomy_level', 'approval_required')}".strip().lower()
+    threshold = _coerce_decimal(getattr(profile, "approval_threshold_amount", None))
+    if threshold is not None and estimated_action_amount is not None and estimated_action_amount > threshold:
+        return "pending"
+
+    if autonomy in {"semi", "full"}:
+        return "approved"
+    return "pending"
+
+
+def _persist_scanned_tasks(
+    organization,
+    user,
+    task_data_list,
+    source="scan",
+    agent_profile=None,
+    orchestration_profile=None,
+):
+    def _coerce_optional_int(value):
+        if value in (None, ""):
+            return None
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return None
+
+    def _coerce_str(value):
+        if value is None:
+            return ""
+        text = str(value).strip()
+        return text
+
     ensure_agent_skills(organization)
     created_tasks = []
+    profile_context = orchestration_profile or agent_profile
 
     for task_data in task_data_list:
         if not isinstance(task_data, dict):
             continue
 
         channel = (task_data.get("channel") or "").strip().lower()
+        task_profile = (
+            profile_context.get((channel or "").strip().lower())
+            if isinstance(profile_context, dict)
+            else profile_context
+        )
         skill = channel_to_skill(organization, channel)
         title = (task_data.get("title") or "Untitled task").strip()
         if not title:
@@ -507,6 +940,13 @@ def _persist_scanned_tasks(organization, user, task_data_list, source="scan"):
         )
         metadata = task_data.get("metadata") if isinstance(task_data.get("metadata"), dict) else {}
         result = task_data.get("result") if isinstance(task_data.get("result"), dict) else {}
+        related_object_type = _coerce_str(task_data.get("related_object_type") or task_data.get("entity_type"))
+        related_object_id = _coerce_optional_int(task_data.get("related_object_id", task_data.get("entity_id")))
+        skill_snapshot = task_data.get("skill_snapshot") if isinstance(task_data.get("skill_snapshot"), dict) else {}
+        custom_skill_id = _coerce_optional_int(task_data.get("custom_skill_id"))
+
+        estimated_action_amount = _extract_action_amount(task_data, metadata, result)
+        resolved_status = _resolve_orchestration_profile_status(task_profile, estimated_action_amount)
 
         proposed_action = {
             "channel": channel,
@@ -529,6 +969,24 @@ def _persist_scanned_tasks(organization, user, task_data_list, source="scan"):
             if existing.skill_id != expected_skill_id:
                 existing.skill = skill
                 update_fields.append("skill")
+            if (
+                ("related_object_type" in task_data or "entity_type" in task_data)
+                and related_object_type != existing.related_object_type
+            ):
+                existing.related_object_type = related_object_type
+                update_fields.append("related_object_type")
+            if ("related_object_id" in task_data or "entity_id" in task_data) and related_object_id != existing.related_object_id:
+                existing.related_object_id = related_object_id
+                update_fields.append("related_object_id")
+            if "skill_snapshot" in task_data and has_metadata and existing.skill_snapshot != skill_snapshot:
+                existing.skill_snapshot = skill_snapshot
+                update_fields.append("skill_snapshot")
+            if "custom_skill_id" in task_data and existing.custom_skill_id != custom_skill_id:
+                existing.custom_skill_id = custom_skill_id
+                update_fields.append("custom_skill_id")
+            if task_profile and existing.agent_profile_id != task_profile.id:
+                existing.agent_profile = task_profile
+                update_fields.append("agent_profile")
             if existing.description != description:
                 existing.description = description
                 update_fields.append("description")
@@ -556,16 +1014,51 @@ def _persist_scanned_tasks(organization, user, task_data_list, source="scan"):
             "skill": skill,
             "title": title,
             "description": description,
-            "status": "pending",
+            "status": resolved_status,
             "priority": priority,
             "proposed_action": proposed_action,
             "suggested_actions": suggested_actions,
             "result": result,
             "created_by": user,
             "source": source,
+            "agent_profile": task_profile,
         }
+        if related_object_type:
+            create_payload["related_object_type"] = related_object_type
+        if related_object_id is not None:
+            create_payload["related_object_id"] = related_object_id
         if has_metadata:
-            create_payload["metadata"] = metadata
+            merged_metadata = dict(metadata)
+            merged_metadata.setdefault("orchestration", {})
+            merged_metadata["orchestration"].update(
+                {
+                    "source_channel": channel,
+                    "source": source or "scan",
+                    "estimated_action_amount": (
+                        str(estimated_action_amount) if estimated_action_amount is not None else None
+                    ),
+                }
+            )
+            if task_profile:
+                merged_metadata["orchestration"].update(
+                    {
+                        "agent_profile_id": str(task_profile.id),
+                        "trigger_mode": f"{task_profile.trigger_mode}",
+                        "autonomy_level": f"{task_profile.autonomy_level}",
+                        "thinking_level": f"{task_profile.thinking_level}",
+                        "communication_gate": f"{task_profile.communication_gate}",
+                        "approval_threshold_amount": (
+                            str(task_profile.approval_threshold_amount)
+                            if getattr(task_profile, "approval_threshold_amount", None) is not None
+                            else None
+                        ),
+                    }
+                )
+            create_payload["metadata"] = merged_metadata
+        if custom_skill_id is not None:
+            create_payload["custom_skill_id"] = custom_skill_id
+        if skill_snapshot:
+            create_payload["skill_snapshot"] = skill_snapshot
 
         task = AgentTask.objects.create(**create_payload)
         created_tasks.append(task)
@@ -577,10 +1070,12 @@ def _persist_scanned_tasks(organization, user, task_data_list, source="scan"):
                 target_type="AgentTask",
                 target_id=str(task.id),
                 metadata={
-                    "task_type": task.task_type or "",
                     "title": task.title or "",
                     "priority": task.priority or "",
                     "source": source or "scan",
+                    "agent_profile_id": str(getattr(task, "agent_profile_id", "") or ""),
+                    "trigger_mode": f"{getattr(task_profile, 'trigger_mode', '')}",
+                    "autonomy_level": f"{getattr(task_profile, 'autonomy_level', '')}",
                 },
             )
         except Exception:
@@ -666,7 +1161,13 @@ def _openai_message_text(content):
     return ""
 
 
-def _ai_enhance_scan_results(organization, channel, raw_tasks, user=None):
+def _ai_enhance_scan_results(
+    organization,
+    channel,
+    raw_tasks,
+    user=None,
+    thinking_level="standard",
+):
     if not isinstance(raw_tasks, list) or not raw_tasks:
         return raw_tasks
 
@@ -684,13 +1185,17 @@ def _ai_enhance_scan_results(organization, channel, raw_tasks, user=None):
         "Return ONLY valid JSON, no markdown backticks."
     )
 
+    thinking_key = f"{thinking_level}".strip().lower() or "standard"
+    anthropic_model = get_model_for_thinking_level(thinking_key, provider="anthropic")
+    openai_model = get_model_for_thinking_level(thinking_key, provider="openai")
+
     if settings.ANTHROPIC_API_KEY:
         try:
             import anthropic
 
             client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
             response = client.messages.create(
-                model="claude-sonnet-4-20250514",
+                model=anthropic_model,
                 max_tokens=2000,
                 temperature=0.2,
                 system="You are an AI property management assistant.",
@@ -700,7 +1205,7 @@ def _ai_enhance_scan_results(organization, channel, raw_tasks, user=None):
                 organization,
                 user,
                 "anthropic",
-                "claude-sonnet-4-20250514",
+                anthropic_model,
                 "scan_enhance",
                 response,
             )
@@ -715,7 +1220,7 @@ def _ai_enhance_scan_results(organization, channel, raw_tasks, user=None):
 
             client = OpenAI(api_key=settings.OPENAI_API_KEY)
             response = client.chat.completions.create(
-                model="gpt-4.1-mini",
+                model=openai_model,
                 temperature=0.2,
                 max_tokens=2000,
                 messages=[
@@ -727,7 +1232,7 @@ def _ai_enhance_scan_results(organization, channel, raw_tasks, user=None):
                 organization,
                 user,
                 "openai",
-                "gpt-4.1-mini",
+                openai_model,
                 "scan_enhance",
                 response,
             )
@@ -741,31 +1246,62 @@ def _ai_enhance_scan_results(organization, channel, raw_tasks, user=None):
 
 
 def _resolve_channel_ai_map(organization):
-    channel_ai_map = {}
-    profiles = AgentProfile.objects.filter(organization=organization)
+    return {
+        channel: bool(profile)
+        for channel, profile in _resolve_channel_ai_profiles(organization).items()
+    }
+
+
+def _resolve_channel_ai_profiles(organization):
+    channel_ai_profiles = {}
+    profiles = AgentProfile.objects.filter(
+        organization=organization,
+        is_active=True,
+    )
     for profile in profiles:
         channel_name = (profile.channel or "").strip().lower()
         if not channel_name:
             continue
-        channel_ai_map[channel_name] = channel_ai_map.get(channel_name, False) or bool(profile.ai_enhanced)
-    return channel_ai_map
+        if not bool(profile.ai_enhanced):
+            continue
+        existing_profile = channel_ai_profiles.get(channel_name)
+        if existing_profile is None:
+            channel_ai_profiles[channel_name] = profile
+            continue
+        # Prefer deep-thinking profile over standard/fast.
+        precedence = {"fast": 1, "standard": 2, "deep": 3}
+        if precedence.get(getattr(profile, "thinking_level", "standard"), 2) > precedence.get(
+            getattr(existing_profile, "thinking_level", "standard"),
+            2,
+        ):
+            channel_ai_profiles[channel_name] = profile
+
+    return channel_ai_profiles
 
 
 def _apply_ai_enhancement_by_channel(organization, channel, raw_tasks, user=None):
     if not isinstance(raw_tasks, list) or not raw_tasks:
         return raw_tasks
 
-    ai_map = _resolve_channel_ai_map(organization)
-    if not ai_map.get((channel or "").strip().lower(), False):
+    channel_name = (channel or "").strip().lower()
+    channel_ai_profiles = _resolve_channel_ai_profiles(organization)
+    profile = channel_ai_profiles.get(channel_name)
+    if not profile:
         return raw_tasks
-    return _ai_enhance_scan_results(organization, channel, raw_tasks, user=user)
+    return _ai_enhance_scan_results(
+        organization,
+        channel,
+        raw_tasks,
+        user=user,
+        thinking_level=getattr(profile, "thinking_level", "standard"),
+    )
 
 
 def _apply_ai_enhancement_to_all_channels(organization, raw_tasks, user=None):
     if not isinstance(raw_tasks, list) or not raw_tasks:
         return raw_tasks
 
-    ai_map = _resolve_channel_ai_map(organization)
+    channel_ai_profiles = _resolve_channel_ai_profiles(organization)
     enhanced_tasks = list(raw_tasks)
     grouped_indexes = {}
     for index, task in enumerate(raw_tasks):
@@ -777,7 +1313,8 @@ def _apply_ai_enhancement_to_all_channels(organization, raw_tasks, user=None):
         grouped_indexes.setdefault(channel_name, []).append(index)
 
     for channel_name, indexes in grouped_indexes.items():
-        if not ai_map.get(channel_name, False):
+        profile = channel_ai_profiles.get(channel_name)
+        if not profile:
             continue
         channel_raw_tasks = [raw_tasks[idx] for idx in indexes]
         channel_enhanced_tasks = _ai_enhance_scan_results(
@@ -785,6 +1322,7 @@ def _apply_ai_enhancement_to_all_channels(organization, raw_tasks, user=None):
             channel_name,
             channel_raw_tasks,
             user=user,
+            thinking_level=getattr(profile, "thinking_level", "standard"),
         )
         if not isinstance(channel_enhanced_tasks, list):
             continue
@@ -796,7 +1334,11 @@ def _apply_ai_enhancement_to_all_channels(organization, raw_tasks, user=None):
 
 
 def _run_due_profile_scans(organization, user):
-    profiles = AgentProfile.objects.filter(organization=organization, is_active=True).exclude(
+    profiles = AgentProfile.objects.filter(
+        organization=organization,
+        is_active=True,
+        trigger_mode="periodic",
+    ).exclude(
         scan_interval="manual"
     )
     if not profiles.exists():
@@ -806,6 +1348,7 @@ def _run_due_profile_scans(organization, user):
     scanner = AgentScanner(organization)
     scanned_channels = {}
 
+    channel_profile_by_name = {}
     for profile in profiles:
         interval_seconds = SCAN_INTERVAL_SECONDS.get(profile.scan_interval)
         if not interval_seconds:
@@ -832,7 +1375,17 @@ def _run_due_profile_scans(organization, user):
                     scanned_tasks,
                     user=user,
                 )
-                _persist_scanned_tasks(organization, user, scanned_tasks, source="scan")
+                profile_context = channel_profile_by_name.setdefault(
+                    channel,
+                    profile,
+                )
+                _persist_scanned_tasks(
+                    organization,
+                    user,
+                    scanned_tasks,
+                    source="scan",
+                    agent_profile=profile_context,
+                )
                 scanned_channels[channel] = True
                 channel_scanned = True
             except Exception:
@@ -875,7 +1428,7 @@ class AgentChatView(APIView):
             normalized.append({"role": role, "content": content})
         return normalized
 
-    def _build_conversation(self, organization, user_message, messages=None):
+    def _build_conversation(self, organization, user_message, messages=None, request_context=None):
         context = _build_context(organization)
         system_prompt = ONYX_SYSTEM_PROMPT.format(
             today=context["today"],
@@ -884,21 +1437,42 @@ class AgentChatView(APIView):
             unit_count=context["unit_count"],
             tenant_count=context["tenant_count"],
         )
+        memory_block = _memory_block_for_conversation(
+            organization=organization,
+            user=getattr(self.request, "user", None),
+            user_message=user_message,
+            request_context=request_context,
+        )
         user_content = (
             f"Context JSON:\n{json.dumps(context, default=str)}\n\n"
             f"User message:\n{user_message}"
         )
+        if memory_block:
+            user_content = f"{user_content}\n\n{memory_block}"
         conversation = self._normalize_chat_messages(messages)
         conversation.append({"role": "user", "content": user_content})
         if len(conversation) > self.CHAT_HISTORY_LIMIT:
             conversation = conversation[-self.CHAT_HISTORY_LIMIT :]
         return system_prompt, conversation
 
-    def _call_llm_with_tools(self, organization, user, user_message, messages=None):
-        system_prompt, conversation = self._build_conversation(organization, user_message, messages)
+    def _call_llm_with_tools(self, organization, user, user_message, messages=None, request_context=None, thinking_level="standard"):
+        system_prompt, conversation = self._build_conversation(
+            organization=organization,
+            user_message=user_message,
+            messages=messages,
+            request_context=request_context,
+        )
         openai_key = os.environ.get("OPENAI_API_KEY", "") or getattr(settings, "OPENAI_API_KEY", "")
         anthropic_key = os.environ.get("ANTHROPIC_API_KEY", "") or getattr(
             settings, "ANTHROPIC_API_KEY", ""
+        )
+        openai_model = get_model_for_thinking_level(
+            thinking_level=thinking_level,
+            provider="openai",
+        )
+        anthropic_model = get_model_for_thinking_level(
+            thinking_level=thinking_level,
+            provider="anthropic",
         )
         tools = get_tool_definitions()
         available_skills = get_execution_skills_for_organization(organization)
@@ -912,7 +1486,7 @@ class AgentChatView(APIView):
             try:
                 client = anthropic.Anthropic(api_key=anthropic_key)
                 first_response = client.messages.create(
-                    model="claude-sonnet-4-20250514",
+                    model=anthropic_model,
                     max_tokens=1200,
                     temperature=0.2,
                     system=system_prompt,
@@ -923,7 +1497,7 @@ class AgentChatView(APIView):
                     organization,
                     user,
                     "anthropic",
-                    "claude-sonnet-4-20250514",
+                    anthropic_model,
                     "chat",
                     first_response,
                 )
@@ -985,7 +1559,7 @@ class AgentChatView(APIView):
                     )
 
                 second_response = client.messages.create(
-                    model="claude-sonnet-4-20250514",
+                    model=anthropic_model,
                     max_tokens=1200,
                     temperature=0.2,
                     system=system_prompt,
@@ -1006,7 +1580,7 @@ class AgentChatView(APIView):
                     organization,
                     user,
                     "anthropic",
-                    "claude-sonnet-4-20250514",
+                    anthropic_model,
                     "chat",
                     second_response,
                 )
@@ -1071,7 +1645,7 @@ class AgentChatView(APIView):
             client = OpenAI(api_key=openai_key)
             openai_tools = _openai_tools(tools)
             first_response = client.chat.completions.create(
-                model="gpt-4.1-mini",
+                model=openai_model,
                 temperature=0.2,
                 max_tokens=1200,
                 messages=[
@@ -1085,7 +1659,7 @@ class AgentChatView(APIView):
                 organization,
                 user,
                 "openai",
-                "gpt-4.1-mini",
+                openai_model,
                 "chat",
                 first_response,
             )
@@ -1184,7 +1758,7 @@ class AgentChatView(APIView):
                 )
 
             second_response = client.chat.completions.create(
-                model="gpt-4.1-mini",
+                model=openai_model,
                 temperature=0.2,
                 max_tokens=1200,
                 messages=second_messages,
@@ -1257,6 +1831,7 @@ class AgentChatView(APIView):
             request.user,
             message,
             messages=messages,
+            request_context=(request.data.get("context") if isinstance(request.data, dict) and isinstance(request.data.get("context"), dict) else request.data),
         )
         ai_budget_warning = _organization_ai_over_budget(organization)
 
@@ -1345,7 +1920,7 @@ class AgentTaskListView(APIView):
         if skill_type:
             queryset = queryset.filter(skill__skill_type=skill_type)
         if channel:
-            channel_values = _resolve_agent_task_channel_aliases(channel)
+            channel_values = _resolve_agent_task_channel_aliases(organization, channel)
             queryset = queryset.filter(
                 Q(skill__skill_type__in=channel_values) |
                 Q(proposed_action__channel__in=channel_values)
@@ -1364,6 +1939,115 @@ class AgentTaskListView(APIView):
         return Response({"results": serializer.data}, status=status.HTTP_200_OK)
 
 
+class AgentChannelDefinitionListView(APIView):
+    permission_classes = [IsAuthenticated, IsLandlord]
+
+    def get(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response(
+                {"detail": "Unable to resolve organization context."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        _ensure_agent_channel_definitions(organization)
+        queryset = AgentChannelDefinition.objects.filter(
+            organization=organization
+        ).order_by("sort_order", "label", "id")
+        serializer = AgentChannelDefinitionSerializer(queryset, many=True)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
+
+class AgentChannelDefinitionDetailView(APIView):
+    permission_classes = [IsAuthenticated, IsLandlord]
+
+    def patch(self, request, pk):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response(
+                {"detail": "Unable to resolve organization context."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        _ensure_agent_channel_definitions(organization)
+        channel_definition = AgentChannelDefinition.objects.filter(
+            organization=organization,
+            pk=pk,
+        ).first()
+        if not channel_definition:
+            return Response({"detail": "Channel definition not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        immutable_fields = {"channel_key", "domain_key"}
+        requested_keys = set((request.data or {}).keys())
+        immutable_edits = sorted(list(requested_keys & immutable_fields))
+        if immutable_edits:
+            return Response(
+                {"detail": f"Cannot modify immutable fields: {', '.join(immutable_edits)}"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        serializer = AgentChannelDefinitionSerializer(
+            channel_definition,
+            data=request.data,
+            partial=True,
+        )
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        AgentTaskSerializer._CHANNEL_MAP_CACHE.pop(organization.id, None)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
+
+class AgentChannelDefinitionReorderView(APIView):
+    permission_classes = [IsAuthenticated, IsLandlord]
+
+    def post(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response(
+                {"detail": "Unable to resolve organization context."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        _ensure_agent_channel_definitions(organization)
+        ordered_ids = (request.data or {}).get("ordered_ids", [])
+        if not isinstance(ordered_ids, list) or not ordered_ids:
+            return Response(
+                {"detail": "ordered_ids must be a non-empty list."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        normalized_ids = []
+        for value in ordered_ids:
+            try:
+                parsed = int(value)
+            except (TypeError, ValueError):
+                continue
+            if parsed > 0 and parsed not in normalized_ids:
+                normalized_ids.append(parsed)
+
+        definitions = list(
+            AgentChannelDefinition.objects.filter(
+                organization=organization,
+            ).order_by("sort_order", "id")
+        )
+        definition_ids = {definition.id for definition in definitions}
+        if set(normalized_ids) != definition_ids:
+            return Response(
+                {"detail": "ordered_ids must include each channel definition exactly once."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        position_map = {definition_id: index + 1 for index, definition_id in enumerate(normalized_ids)}
+        for definition in definitions:
+            next_order = position_map.get(definition.id, definition.sort_order)
+            if definition.sort_order != next_order:
+                AgentChannelDefinition.objects.filter(pk=definition.id).update(sort_order=next_order)
+
+        AgentTaskSerializer._CHANNEL_MAP_CACHE.pop(organization.id, None)
+        refreshed = AgentChannelDefinition.objects.filter(
+            organization=organization
+        ).order_by("sort_order", "label", "id")
+        serializer = AgentChannelDefinitionSerializer(refreshed, many=True)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
+
 class AgentTaskScanView(APIView):
     permission_classes = [IsAuthenticated, IsLandlord]
 
@@ -1377,6 +2061,17 @@ class AgentTaskScanView(APIView):
 
         channel = (request.data or {}).get("channel", "all")
         channel = str(channel).strip().lower() or "all"
+        if channel != "all":
+            _ensure_agent_channel_definitions(organization)
+            matched_definition = AgentChannelDefinition.objects.filter(
+                organization=organization,
+            ).filter(
+                Q(channel_key__iexact=channel)
+                | Q(domain_key__iexact=channel)
+                | Q(aliases__icontains=channel)
+            ).order_by("sort_order", "id").first()
+            if matched_definition:
+                channel = str(matched_definition.domain_key or channel).strip().lower()
         if channel == "all" and _is_user_rate_limited(
             request,
             group="agent_scan_all_post",
@@ -1407,6 +2102,22 @@ class AgentTaskScanView(APIView):
 
         scanner = AgentScanner(organization)
 
+        manual_orchestration_profiles = AgentProfile.objects.filter(
+            organization=organization,
+            is_active=True,
+            trigger_mode__in=["manual", "periodic"],
+        )
+        if channel != "all":
+            manual_orchestration_profiles = manual_orchestration_profiles.filter(channel=channel)
+
+        profile_by_channel = {}
+        for profile in manual_orchestration_profiles:
+            profile_channel = (profile.channel or "").strip().lower()
+            if not profile_channel:
+                continue
+            if profile_channel not in profile_by_channel:
+                profile_by_channel[profile_channel] = profile
+
         if channel == "all":
             tasks = scanner.scan_all()
             tasks = _apply_ai_enhancement_to_all_channels(organization, tasks, user=request.user)
@@ -1417,31 +2128,42 @@ class AgentTaskScanView(APIView):
             tasks = scan_method()
             tasks = _apply_ai_enhancement_by_channel(organization, channel, tasks, user=request.user)
 
-        created_tasks = _persist_scanned_tasks(organization, request.user, tasks, source="scan")
-        # Auto-approve low-risk tasks if auto_execute is enabled
-        try:
-            auto_exec_profiles = AgentProfile.objects.filter(
-                organization=organization,
-                is_active=True,
-                auto_execute=True,
-            )
-            if auto_exec_profiles.exists():
-                LOW_RISK_TASK_TYPES = ["lead_follow_up", "categorize_transaction"]
-                for task in created_tasks:
-                    if hasattr(task, "task_type") and task.task_type in LOW_RISK_TASK_TYPES:
-                        task.status = AgentTask.STATUS_APPROVED
-                        task.save(update_fields=["status"])
-        except Exception:
-            pass
+        created_tasks = _persist_scanned_tasks(
+            organization,
+            request.user,
+            tasks,
+            source="manual",
+            orchestration_profile=(
+                profile_by_channel if channel == "all" else profile_by_channel.get(channel)
+            ),
+        )
         ai_budget_warning = _organization_ai_over_budget(organization)
+
+        touched_channels = []
         if channel == "all":
-            AgentProfile.objects.filter(organization=organization, is_active=True).update(
-                last_scanned_at=timezone.now()
-            )
+            for task in created_tasks:
+                if not isinstance(task, AgentTask):
+                    continue
+                task_channel = task.proposed_action.get("channel")
+                if task_channel:
+                    touched_channels.append(str(task_channel).strip().lower())
+        else:
+            touched_channels = [channel]
+
+        if channel == "all":
+            unique_channels = [value for value in sorted(set(touched_channels)) if value]
+            if unique_channels:
+                AgentProfile.objects.filter(
+                    organization=organization,
+                    is_active=True,
+                    trigger_mode__in=["manual", "periodic"],
+                    channel__in=unique_channels,
+                ).update(last_scanned_at=timezone.now())
         else:
             AgentProfile.objects.filter(
                 organization=organization,
                 is_active=True,
+                trigger_mode__in=["manual", "periodic"],
                 channel=channel,
             ).update(last_scanned_at=timezone.now())
         try:
@@ -1495,6 +2217,7 @@ class AgentTaskApproveView(APIView):
         task.status = "approved"
         task.updated_at = timezone.now()
         task.save(update_fields=["status", "updated_at"])
+        _resume_workflow_for_approval_task(task, request.user)
         return Response({"task": AgentTaskSerializer(task).data}, status=status.HTTP_200_OK)
 
 
@@ -1634,6 +2357,199 @@ class AgentTaskExecuteView(APIView):
                 pass
 
         return Response(AgentTaskSerializer(task).data, status=status.HTTP_200_OK)
+
+
+class AgentTaskBatchActionView(APIView):
+    permission_classes = [IsAuthenticated, IsLandlord]
+
+    APPROVE_ALLOWED_STATUSES = {"pending", "awaiting_input"}
+    EXECUTE_ALLOWED_STATUSES = {"pending", "awaiting_input", "approved"}
+    DISMISS_ALLOWED_STATUSES = {"pending", "awaiting_input", "approved", "executing"}
+
+    def _is_valid_state(self, action, task):
+        task_status = f"{task.status or ''}".strip().lower()
+        if action == "approve":
+            return task_status in self.APPROVE_ALLOWED_STATUSES
+        if action == "execute":
+            return task_status in self.EXECUTE_ALLOWED_STATUSES
+        if action == "dismiss":
+            return task_status in self.DISMISS_ALLOWED_STATUSES
+        return False
+
+    def _approve_task(self, task, user=None):
+        task.status = "approved"
+        task.updated_at = timezone.now()
+        task.save(update_fields=["status", "updated_at"])
+        if user is not None:
+            _resume_workflow_for_approval_task(task, user)
+
+    def _dismiss_task(self, task, organization, actor, reason=""):
+        task.status = "dismissed"
+        task.updated_at = timezone.now()
+        task.save(update_fields=["status", "updated_at"])
+        try:
+            AgentActivityLog.objects.create(
+                organization=organization,
+                event_type="action_executed",
+                actor=actor,
+                target_type="AgentTask",
+                target_id=str(task.id),
+                metadata={
+                    "task_type": task.task_type,
+                    "title": task.title,
+                    "action": "dismissed",
+                    "reason": reason or "",
+                },
+            )
+        except Exception:
+            pass
+
+    def _execute_task(self, task, organization, actor):
+        task.status = "executing"
+        task.updated_at = timezone.now()
+        task.save(update_fields=["status", "updated_at"])
+
+        try:
+            success, result = execute_task(task)
+        except Exception as error:
+            success = False
+            result = {"success": False, "error": str(error)[:500]}
+            task.result = result
+            task.status = "failed"
+            task.completed_at = timezone.now()
+            task.save(update_fields=["status", "result", "completed_at", "updated_at"])
+            try:
+                AgentActivityLog.objects.create(
+                    organization=organization,
+                    event_type="action_failed",
+                    actor=actor,
+                    target_type="AgentTask",
+                    target_id=str(task.id),
+                    metadata={
+                        "task_type": getattr(task, "task_type", ""),
+                        "title": getattr(task, "title", ""),
+                        "error": str(error)[:500],
+                    },
+                )
+            except Exception:
+                pass
+            return
+
+        task.result = result
+        task.status = "completed" if success else "failed"
+        task.completed_at = timezone.now()
+        task.save(update_fields=["status", "result", "completed_at", "updated_at"])
+        if success:
+            try:
+                AgentActivityLog.objects.create(
+                    organization=organization,
+                    event_type="action_executed",
+                    actor=actor,
+                    target_type="AgentTask",
+                    target_id=str(task.id),
+                    metadata={
+                        "task_type": task.task_type,
+                        "title": task.title,
+                        "action": "execute_task",
+                    },
+                )
+            except Exception:
+                pass
+        else:
+            try:
+                AgentActivityLog.objects.create(
+                    organization=organization,
+                    event_type="action_failed",
+                    actor=actor,
+                    target_type="AgentTask",
+                    target_id=str(task.id),
+                    metadata={
+                        "task_type": task.task_type,
+                        "title": task.title,
+                        "error": str(task.result)[:500],
+                    },
+                )
+            except Exception:
+                pass
+
+    def post(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response(
+                {"detail": "Unable to resolve organization context."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        serializer = AgentTaskBatchActionSerializer(data=request.data or {})
+        serializer.is_valid(raise_exception=True)
+        task_ids = serializer.validated_data["task_ids"]
+        action = serializer.validated_data["action"]
+        reason = serializer.validated_data.get("reason", "")
+
+        tasks_by_id = {
+            task.id: task
+            for task in _agent_task_queryset(organization)
+            .select_related("skill")
+            .filter(organization=organization, id__in=task_ids)
+        }
+
+        actor = self.request.user.get_full_name() or self.request.user.username or "user"
+        processed_ids = []
+        skipped = []
+        errors = []
+
+        for requested_id in task_ids:
+            task = tasks_by_id.get(requested_id)
+            if not task:
+                skipped.append({"id": requested_id, "code": "NOT_FOUND"})
+                continue
+
+            if not self._is_valid_state(action, task):
+                action_label = {
+                    "approve": "approved",
+                    "execute": "executed",
+                    "dismiss": "dismissed",
+                }.get(action, action)
+                errors.append(
+                    {
+                        "id": requested_id,
+                        "code": "INVALID_STATE",
+                        "detail": f"Task status '{task.status}' cannot be {action_label}.",
+                    }
+                )
+                continue
+
+            try:
+                with transaction.atomic():
+                    if action == "approve":
+                        self._approve_task(task, user=request.user)
+                    elif action == "execute":
+                        self._execute_task(task, organization, actor)
+                    elif action == "dismiss":
+                        self._dismiss_task(task, organization, actor, reason=reason)
+                    else:
+                        raise ValueError("Unsupported action")
+                processed_ids.append(task.id)
+            except Exception as error:
+                errors.append(
+                    {
+                        "id": requested_id,
+                        "code": "ACTION_FAILED",
+                        "detail": str(error)[:300],
+                    }
+                )
+
+        return Response(
+            {
+                "action": action,
+                "requested_count": len(task_ids),
+                "processed_count": len(processed_ids),
+                "processed_ids": processed_ids,
+                "skipped": skipped,
+                "errors": errors,
+            },
+            status=status.HTTP_200_OK,
+        )
 
 
 class AgentTaskExecuteActionView(APIView):
@@ -2019,3 +2935,218 @@ class AgentActivityLogView(APIView):
         qs = qs[:200]
         serializer = AgentActivityLogSerializer(qs, many=True)
         return Response(serializer.data)
+
+
+class WorkflowTriggerOptionsView(APIView):
+    permission_classes = [IsAuthenticated, IsLandlord]
+
+    def get(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response(
+                {"detail": "Unable to resolve organization context."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        all_events = [
+            {"event_type": event_type, "channel": channel}
+            for event_type, channel in sorted(EVENT_TYPE_CHANNEL_MAP.items(), key=lambda pair: pair[0])
+        ]
+        return Response(
+            {
+                "curated": CURATED_WORKFLOW_EVENT_PRESETS,
+                "all": all_events,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class WorkflowListCreateView(APIView):
+    permission_classes = [IsAuthenticated, IsLandlord]
+
+    def get(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response(
+                {"detail": "Unable to resolve organization context."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        workflows = Workflow.objects.filter(organization=organization).order_by("name")
+        serializer = WorkflowSerializer(workflows, many=True)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
+    def post(self, request):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response(
+                {"detail": "Unable to resolve organization context."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        serializer = WorkflowSerializer(
+            data=request.data,
+            context={"request": request, "organization": organization},
+        )
+        serializer.is_valid(raise_exception=True)
+        workflow = serializer.save()
+        return Response(WorkflowSerializer(workflow).data, status=status.HTTP_201_CREATED)
+
+
+class WorkflowDetailView(APIView):
+    permission_classes = [IsAuthenticated, IsLandlord]
+
+    @staticmethod
+    def _get_workflow(workflow_id, organization):
+        return Workflow.objects.filter(id=workflow_id, organization=organization).first()
+
+    def get(self, request, workflow_id):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response(
+                {"detail": "Unable to resolve organization context."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        workflow = self._get_workflow(workflow_id, organization)
+        if not workflow:
+            return Response({"detail": "Workflow not found."}, status=status.HTTP_404_NOT_FOUND)
+        return Response(WorkflowSerializer(workflow).data, status=status.HTTP_200_OK)
+
+    def put(self, request, workflow_id):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response(
+                {"detail": "Unable to resolve organization context."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        workflow = self._get_workflow(workflow_id, organization)
+        if not workflow:
+            return Response({"detail": "Workflow not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        serializer = WorkflowSerializer(
+            workflow,
+            data=request.data,
+            context={"request": request, "organization": organization},
+        )
+        serializer.is_valid(raise_exception=True)
+        updated_workflow = serializer.save()
+        return Response(WorkflowSerializer(updated_workflow).data, status=status.HTTP_200_OK)
+
+    def delete(self, request, workflow_id):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response(
+                {"detail": "Unable to resolve organization context."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        workflow = self._get_workflow(workflow_id, organization)
+        if not workflow:
+            return Response({"detail": "Workflow not found."}, status=status.HTTP_404_NOT_FOUND)
+        workflow.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class WorkflowRunStartView(APIView):
+    permission_classes = [IsAuthenticated, IsLandlord]
+
+    def post(self, request, workflow_id):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response(
+                {"detail": "Unable to resolve organization context."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        workflow = Workflow.objects.filter(id=workflow_id, organization=organization).first()
+        if not workflow:
+            return Response({"detail": "Workflow not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        if not workflow.is_active:
+            return Response(
+                {"detail": "Cannot run an inactive workflow."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if not workflow.steps.filter(is_active=True).exists():
+            return Response(
+                {"detail": "Workflow has no connected steps and cannot run."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        input_data = request.data.get("input_data", {})
+        if input_data is None:
+            input_data = {}
+        if not isinstance(input_data, dict):
+            return Response(
+                {"detail": "input_data must be an object."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        from .workflow_engine import start_workflow
+
+        run = start_workflow(
+            workflow=workflow,
+            input_data=input_data,
+            organization=organization,
+            triggered_by="manual",
+            initiated_by=request.user,
+        )
+        return Response(WorkflowRunDetailSerializer(run).data, status=status.HTTP_201_CREATED)
+
+
+class WorkflowRunsListView(APIView):
+    permission_classes = [IsAuthenticated, IsLandlord]
+
+    def get(self, request, workflow_id):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response(
+                {"detail": "Unable to resolve organization context."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        workflow = Workflow.objects.filter(id=workflow_id, organization=organization).first()
+        if not workflow:
+            return Response({"detail": "Workflow not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        runs = WorkflowRun.objects.filter(organization=organization, workflow=workflow).order_by("-started_at")
+        serializer = WorkflowRunListSerializer(runs, many=True)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
+
+class WorkflowRunDetailView(APIView):
+    permission_classes = [IsAuthenticated, IsLandlord]
+
+    def get(self, request, run_id):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response(
+                {"detail": "Unable to resolve organization context."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        run = (
+            WorkflowRun.objects.filter(id=run_id, organization=organization)
+            .prefetch_related("step_runs__workflow_step")
+            .select_related("workflow", "organization", "trigger_event", "initiated_by")
+            .first()
+        )
+        if not run:
+            return Response({"detail": "Workflow run not found."}, status=status.HTTP_404_NOT_FOUND)
+        return Response(WorkflowRunDetailSerializer(run).data, status=status.HTTP_200_OK)
+
+
+class WorkflowRunCancelView(APIView):
+    permission_classes = [IsAuthenticated, IsLandlord]
+
+    def post(self, request, run_id):
+        organization = resolve_request_organization(request)
+        if not organization:
+            return Response(
+                {"detail": "Unable to resolve organization context."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        run = WorkflowRun.objects.filter(id=run_id, organization=organization).first()
+        if not run:
+            return Response({"detail": "Workflow run not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        from .workflow_engine import cancel_workflow
+
+        cancel_workflow(run_id=run.id, user=request.user)
+        run.refresh_from_db()
+        return Response(WorkflowRunDetailSerializer(run).data, status=status.HTTP_200_OK)

@@ -85,7 +85,7 @@ const ONYX = {
 };
 
 const OVERLAY_Z_INDEX = 1400;
-const PENDING_STATUSES = new Set(["pending", "awaiting_input", "running"]);
+const PENDING_STATUSES = new Set(["pending", "awaiting_input", "executing"]);
 
 const parseList = (payload) => {
   if (!payload) return [];
@@ -97,6 +97,7 @@ const parseList = (payload) => {
 const normalizeStatus = (status) => {
   const normalized = `${status || ""}`.toLowerCase();
   if (normalized === "needs_input") return "awaiting_input";
+  if (normalized === "running") return "executing";
   return normalized || "pending";
 };
 

@@ -104,6 +104,7 @@ from .models import (
     UserProfile,
     WorkOrder,
     AgentProfile,
+    AgentChannelDefinition,
     AIUsageLog,
     CustomSkill,
     LeaseEscalationRule,
@@ -171,6 +172,7 @@ from .serializers import (
     CSVColumnMappingSerializer,
     ClassificationRuleSerializer,
     AgentProfileSerializer,
+    AgentChannelDefinitionSerializer,
     CustomSkillSerializer,
     LeadDetailSerializer,
     SecurityDepositDispositionSerializer,
@@ -11973,9 +11975,16 @@ class SkillsLibraryView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        return Response(
-            get_skills_catalog()
-        )
+        payload = get_skills_catalog()
+        organization = resolve_request_organization(request)
+        if organization:
+            definitions = AgentChannelDefinition.objects.filter(
+                organization=organization
+            ).order_by("sort_order", "label", "id")
+            payload["channel_definitions"] = AgentChannelDefinitionSerializer(definitions, many=True).data
+        else:
+            payload["channel_definitions"] = []
+        return Response(payload)
 
 
 class AIUsageSummaryView(APIView):

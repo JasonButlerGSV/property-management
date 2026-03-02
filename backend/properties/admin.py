@@ -1,6 +1,18 @@
 from django.contrib import admin
 
-from .models import Lease, MaintenanceRequest, Payment, Property, Tenant, Unit
+from .models import (
+    AgentMemory,
+    Lease,
+    MaintenanceRequest,
+    Payment,
+    Property,
+    StepRun,
+    Tenant,
+    Unit,
+    Workflow,
+    WorkflowRun,
+    WorkflowStep,
+)
 
 
 @admin.register(Property)
@@ -79,3 +91,86 @@ class MaintenanceRequestAdmin(admin.ModelAdmin):
         "tenant__last_name",
         "tenant__email",
     )
+
+
+@admin.register(AgentMemory)
+class AgentMemoryAdmin(admin.ModelAdmin):
+    list_display = (
+        "organization",
+        "memory_type",
+        "entity_type",
+        "entity_id",
+        "channel",
+        "source",
+        "confidence",
+        "is_active",
+        "created_at",
+        "expires_at",
+    )
+    list_filter = ("memory_type", "channel", "source", "is_active", "created_at", "expires_at", "organization")
+    search_fields = ("organization__name", "entity_type", "entity_id", "content", "summary")
+
+
+@admin.register(Workflow)
+class WorkflowAdmin(admin.ModelAdmin):
+    list_display = (
+        "name",
+        "organization",
+        "channel",
+        "workflow_type",
+        "trigger_type",
+        "trigger_event_type",
+        "is_active",
+        "created_at",
+    )
+    list_filter = ("organization", "channel", "workflow_type", "trigger_type", "is_active")
+    search_fields = ("name", "trigger_event_type", "organization__name")
+    readonly_fields = ("canvas_edges", "canvas_viewport", "canvas_orphans")
+
+
+@admin.register(WorkflowStep)
+class WorkflowStepAdmin(admin.ModelAdmin):
+    list_display = (
+        "workflow",
+        "order",
+        "name",
+        "step_type",
+        "skill_key",
+        "requires_approval",
+        "canvas_x",
+        "canvas_y",
+        "is_active",
+    )
+    list_filter = ("step_type", "requires_approval", "is_active")
+    search_fields = ("workflow__name", "name", "skill_key")
+
+
+@admin.register(WorkflowRun)
+class WorkflowRunAdmin(admin.ModelAdmin):
+    list_display = (
+        "workflow",
+        "organization",
+        "status",
+        "triggered_by",
+        "current_step_order",
+        "started_at",
+        "completed_at",
+    )
+    list_filter = ("status", "triggered_by", "organization")
+    search_fields = ("workflow__name", "organization__name")
+    readonly_fields = ("input_data",)
+
+
+@admin.register(StepRun)
+class StepRunAdmin(admin.ModelAdmin):
+    list_display = (
+        "workflow_run",
+        "workflow_step",
+        "status",
+        "retry_attempted",
+        "started_at",
+        "completed_at",
+    )
+    list_filter = ("status", "retry_attempted")
+    search_fields = ("workflow_run__workflow__name", "workflow_step__name")
+    readonly_fields = ("input_data", "output_data")

@@ -1,3 +1,4 @@
+import random
 from datetime import timedelta
 from decimal import Decimal
 
@@ -16,10 +17,41 @@ from properties.models import (
     Vendor,
     WorkOrder,
 )
+from . import seed_utils
 
 
 class Command(BaseCommand):
     help = "Seed demo vendors, bills, and work orders."
+
+    def add_arguments(self, parser):
+        parser.add_argument(
+            "--seed",
+            type=int,
+            default=seed_utils.DEFAULT_SEED,
+            help="Deterministic random seed.",
+        )
+        parser.add_argument(
+            "--scale",
+            type=str,
+            default="standard",
+            choices=sorted(seed_utils.DEMO_PRESETS.keys()),
+            help="Demo scale preset.",
+        )
+        parser.add_argument(
+            "--vendor-count",
+            type=int,
+            help="Target number of vendors to generate.",
+        )
+        parser.add_argument(
+            "--work-order-count",
+            type=int,
+            help="Target number of work orders to generate.",
+        )
+        parser.add_argument(
+            "--append",
+            action="store_true",
+            help="Append generated rows instead of resetting generated work orders.",
+        )
 
     VENDORS = [
         {
@@ -197,6 +229,11 @@ class Command(BaseCommand):
     ]
 
     def handle(self, *args, **options):
+        profile = seed_utils.build_demo_profile(options)
+        random.seed(profile["seed"])
+        target_vendor_count = max(1, int(profile.get("vendor_count") or 1))
+        target_work_order_count = max(1, int(profile.get("work_order_count") or 1))
+
         with transaction.atomic():
             organization = self._resolve_organization()
             if not organization:
@@ -204,11 +241,22 @@ class Command(BaseCommand):
 
             today = timezone.now().date()
             properties = list(Property.objects.filter(organization=organization).order_by("id"))
+            if not profile.get("append"):
+                WorkOrder.objects.filter(
+                    organization=organization,
+                    vendor_notes__icontains="Seeded work order",
+                ).delete()
 
             vendors_created = 0
             bills_created = 0
             work_orders_created = 0
-            for vendor_payload in self.VENDORS:
+            vendor_payloads = list(self.VENDORS)
+            if len(vendor_payloads) > target_vendor_count:
+                vendor_payloads = vendor_payloads[:target_vendor_count]
+            while len(vendor_payloads) < target_vendor_count:
+                vendor_payloads.append(self._generated_vendor_payload(len(vendor_payloads) + 1))
+
+            for vendor_payload in vendor_payloads:
                 vendor, created_vendor = Vendor.objects.get_or_create(
                     organization=organization,
                     name=vendor_payload["name"],
@@ -268,10 +316,20 @@ class Command(BaseCommand):
                         today,
                     )
 
+            generated_work_orders = self._create_generated_work_orders(
+                organization=organization,
+                properties=properties,
+                today=today,
+                target_count=target_work_order_count,
+                existing_count=work_orders_created,
+            )
+            work_orders_created += generated_work_orders
+
             self.stdout.write(
                 self.style.SUCCESS(
-                    f"Seeded {vendors_created} vendors, {bills_created} bills, and "
-                    f"{work_orders_created} work orders"
+                    f"Seeded {vendors_created} new vendors ({target_vendor_count} target), "
+                    f"{bills_created} bills, and {work_orders_created} work orders "
+                    f"({target_work_order_count} target)"
                 )
             )
 
@@ -515,3 +573,107 @@ class Command(BaseCommand):
                 work_order.save(update_fields=dirty_fields)
 
         return int(created)
+
+    def _generated_vendor_payload(self, index):
+        category_map = [
+            ("plumbing", "plumbing"),
+            ("electrical", "electrical"),
+            ("hvac", "hvac"),
+            ("cleaning", "cleaning"),
+            ("pest_control", "pest_control"),
+            ("landscaping", "landscaping"),
+        ]
+        category, specialty = category_map[(index - 1) % len(category_map)]
+        label = category.replace("_", " ").title()
+        slug = category.replace("_", "")
+        return {
+            "name": f"{label} Partner {index}",
+            "category": category,
+            "specialty": specialty if specialty in dict(Vendor.SPECIALTY_CHOICES) else "other",
+            "is_1099_eligible": True,
+            "contact_name": f"Dispatch {index}",
+            "email": f"{slug}.partner.{index}@example.com",
+            "phone": f"(800) 555-{1000 + index:04d}",
+            "address": f"{100 + index} Service Way, Knoxville, TN 379{10 + (index % 20):02d}",
+            "notes": f"Seeded {label.lower()} vendor.",
+            "is_active": True,
+        }
+
+    def _create_generated_work_orders(
+        self,
+        organization,
+        properties,
+        today,
+        target_count,
+        existing_count,
+    ):
+        if existing_count >= target_count:
+            return 0
+
+        vendors = list(Vendor.objects.filter(organization=organization).order_by("id"))
+        if not vendors:
+            return 0
+
+        generated = 0
+        statuses = [
+            WorkOrder.STATUS_ASSIGNED,
+            WorkOrder.STATUS_IN_PROGRESS,
+            WorkOrder.STATUS_COMPLETED,
+            WorkOrder.STATUS_CANCELLED,
+        ]
+        priorities = [
+            WorkOrder.PRIORITY_LOW,
+            WorkOrder.PRIORITY_MEDIUM,
+            WorkOrder.PRIORITY_HIGH,
+            WorkOrder.PRIORITY_EMERGENCY,
+        ]
+        job_types = [
+            WorkOrder.JOB_TYPE_REPAIR,
+            WorkOrder.JOB_TYPE_MAINTENANCE,
+            WorkOrder.JOB_TYPE_SERVICE,
+            WorkOrder.JOB_TYPE_INSPECTION,
+        ]
+
+        work_order_index = 0
+        max_iterations = max(target_count * 3, 300)
+        while existing_count + generated < target_count and work_order_index < max_iterations:
+            vendor = vendors[work_order_index % len(vendors)]
+            property_obj = self._property_by_index(properties, work_order_index)
+            unit_obj = self._unit_for_property(property_obj, work_order_index) if property_obj else None
+            status = random.choices(statuses, weights=[0.34, 0.28, 0.30, 0.08], k=1)[0]
+            scheduled_date = timezone.now() + timedelta(days=random.randint(-45, 60))
+            title = f"{vendor.name} Service Ticket {work_order_index + 1}"
+            notes = "Seeded work order for expanded vendor demo data."
+
+            _, created = WorkOrder.objects.get_or_create(
+                organization=organization,
+                vendor=vendor,
+                title=title,
+                defaults={
+                    "description": f"{vendor.name} scheduled for {random.choice(['repair', 'inspection', 'maintenance'])} follow-up.",
+                    "status": status,
+                    "priority": random.choice(priorities),
+                    "job_type": random.choice(job_types),
+                    "property": property_obj,
+                    "unit": unit_obj,
+                    "estimated_cost": Decimal(str(random.randint(120, 1400))),
+                    "actual_cost": (
+                        Decimal(str(random.randint(100, 1200)))
+                        if status == WorkOrder.STATUS_COMPLETED
+                        else None
+                    ),
+                    "vendor_notes": notes,
+                    "landlord_notes": "Auto-generated by seed_vendors heavy pipeline.",
+                    "scheduled_date": scheduled_date,
+                    "scheduled_end": scheduled_date + timedelta(hours=2),
+                    "completed_date": (
+                        scheduled_date + timedelta(hours=3)
+                        if status == WorkOrder.STATUS_COMPLETED
+                        else None
+                    ),
+                },
+            )
+            generated += int(created)
+            work_order_index += 1
+
+        return generated

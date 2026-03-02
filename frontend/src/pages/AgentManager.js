@@ -120,6 +120,67 @@ const SCAN_FREQUENCY_OPTIONS = [
   { value: "daily", label: "Once daily" },
 ];
 
+const TRIGGER_MODE_OPTIONS = [
+  { value: "manual", label: "Manual" },
+  { value: "periodic", label: "Periodic" },
+  { value: "always_on", label: "Always On" },
+];
+
+const AUTONOMY_LEVEL_OPTIONS = [
+  { value: "full", label: "Full" },
+  { value: "semi", label: "Semi" },
+  { value: "approval_required", label: "Approval Required" },
+];
+
+const THINKING_LEVEL_OPTIONS = [
+  { value: "fast", label: "Fast" },
+  { value: "standard", label: "Standard" },
+  { value: "deep", label: "Deep" },
+];
+
+const COMMUNICATION_GATE_OPTIONS = [
+  { value: "none", label: "None" },
+  { value: "external_only", label: "External Only" },
+  { value: "legal_only", label: "Legal Only" },
+  { value: "all", label: "All" },
+];
+
+const EVENT_OPTIONS_BY_CHANNEL = {
+  finance: [
+    "collections.overdue_rent",
+    "collections.rent_due_reminder",
+    "collections.payment_failed",
+    "bookkeeping.missing_rent_charges",
+    "bookkeeping.pending_imported_transactions",
+    "bookkeeping.open_accounting_period",
+    "payment.received",
+  ],
+  sales: [
+    "leasing.lease_expiring_soon",
+    "leasing.application_pending_review",
+    "leasing.lease_signature_stale",
+    "lease.signed",
+  ],
+  operations: [
+    "maintenance.request_created",
+    "maintenance.request_completed",
+    "maintenance.request_unassigned",
+    "maintenance.emergency_request_open",
+    "maintenance.work_order_stalled",
+  ],
+  hr: [
+    "compliance.lease_signature_stale",
+    "compliance.missing_lease_document",
+    "compliance.missing_screening_records",
+  ],
+  marketing: [
+    "marketing.lead_followup_overdue",
+    "marketing.stale_listing",
+  ],
+  itsm: [],
+  custom: [],
+};
+
 const CHANNEL_DESCRIPTIONS = {
   marketing: "Track outreach, campaigns, listings, and promotion tasks.",
   sales: "Manage leads, leasing pipeline, proposals, and conversions.",
@@ -150,6 +211,51 @@ const normalizeAgentChannelValue = (value) => {
     return "custom";
   }
   return AGENT_CHANNEL_ALIASES[raw] || AGENT_CHANNEL_ALIASES[raw.toLowerCase()] || raw.toLowerCase();
+};
+
+const normalizeScanFrequency = (scanFrequency, scanInterval) => {
+  const frequency = `${scanFrequency || ""}`.trim();
+  if (frequency) {
+    return frequency;
+  }
+  const interval = `${scanInterval || ""}`.trim();
+  return {
+    manual: "manual",
+    "15min": "15m",
+    "30m": "30m",
+    "1hour": "1h",
+    "4h": "4h",
+    daily: "daily",
+  }[interval] || "1h";
+};
+
+const scanFrequencyToInterval = (scanFrequency) => {
+  const frequency = `${scanFrequency || ""}`.trim();
+  return {
+    manual: "manual",
+    "15m": "15min",
+    "30m": "30m",
+    "1h": "1hour",
+    "4h": "4h",
+    daily: "daily",
+  }[frequency] || "1hour";
+};
+
+const normalizeSubscribedEvents = (value) => {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const seen = new Set();
+  const normalized = [];
+  value.forEach((entry) => {
+    const next = `${entry || ""}`.trim();
+    if (!next || seen.has(next)) {
+      return;
+    }
+    seen.add(next);
+    normalized.push(next);
+  });
+  return normalized;
 };
 
 const getChannelLabel = (value, options = AGENT_CHANNEL_OPTIONS) => {
@@ -412,6 +518,12 @@ function AgentManager() {
     is_active: true,
     scan_frequency: "1h",
     auto_execute: false,
+    trigger_mode: "periodic",
+    autonomy_level: "approval_required",
+    thinking_level: "standard",
+    communication_gate: "external_only",
+    approval_threshold_amount: "",
+    subscribed_events: [],
     skills: [],
   });
   const [agentFormError, setAgentFormError] = useState("");
@@ -625,6 +737,10 @@ function AgentManager() {
   }).length;
   const totalSelected = (agentForm.skills || []).length;
   const totalAvailable = filteredSkillsLibrary.length;
+  const availableEventOptions = useMemo(() => {
+    const channel = normalizeAgentChannelValue(agentForm.channel);
+    return EVENT_OPTIONS_BY_CHANNEL[channel] || [];
+  }, [agentForm.channel]);
 
   const activeAgentProfiles = useMemo(() => {
     const normalized = [...(Array.isArray(agentProfiles) ? agentProfiles : [])].map((profile) => {
@@ -748,8 +864,16 @@ function AgentManager() {
         icon_color: profile?.icon_color || CHANNEL_COLORS[normalizeAgentChannelValue(profile?.channel)] || CHANNEL_COLORS.finance,
         description: `${profile?.description || ""}`,
         is_active: Boolean(profile?.is_active),
-        scan_frequency: `${profile?.scan_frequency || "1h"}`,
+        scan_frequency: normalizeScanFrequency(profile?.scan_frequency, profile?.scan_interval),
         auto_execute: Boolean(profile?.auto_execute),
+        trigger_mode: `${profile?.trigger_mode || "periodic"}`,
+        autonomy_level: `${profile?.autonomy_level || "approval_required"}`,
+        thinking_level: `${profile?.thinking_level || "standard"}`,
+        communication_gate: `${profile?.communication_gate || "external_only"}`,
+        approval_threshold_amount: profile?.approval_threshold_amount === null || profile?.approval_threshold_amount === undefined
+          ? ""
+          : `${profile.approval_threshold_amount}`,
+        subscribed_events: normalizeSubscribedEvents(profile?.subscribed_events),
         skills: normalizeProfileSkills(profile?.skills),
       }
     : {
@@ -760,6 +884,12 @@ function AgentManager() {
         is_active: true,
         scan_frequency: "1h",
         auto_execute: false,
+        trigger_mode: "periodic",
+        autonomy_level: "approval_required",
+        thinking_level: "standard",
+        communication_gate: "external_only",
+        approval_threshold_amount: "",
+        subscribed_events: [],
         skills: getDefaultSkillsForChannel("finance"),
       };
   setEditingAgent(profile);
@@ -855,6 +985,7 @@ function AgentManager() {
 
   const buildAgentPayload = () => {
     const name = `${agentForm.name || ""}`.trim();
+    const thresholdRaw = `${agentForm.approval_threshold_amount || ""}`.trim();
     return {
       name,
       channel: normalizeAgentChannelValue(agentForm.channel),
@@ -862,7 +993,14 @@ function AgentManager() {
       description: `${agentForm.description || ""}`.trim(),
       is_active: Boolean(agentForm.is_active),
       scan_frequency: agentForm.scan_frequency || "1h",
+      scan_interval: scanFrequencyToInterval(agentForm.scan_frequency),
       auto_execute: Boolean(agentForm.auto_execute),
+      trigger_mode: `${agentForm.trigger_mode || "periodic"}`,
+      autonomy_level: `${agentForm.autonomy_level || "approval_required"}`,
+      thinking_level: `${agentForm.thinking_level || "standard"}`,
+      communication_gate: `${agentForm.communication_gate || "external_only"}`,
+      approval_threshold_amount: thresholdRaw === "" ? null : thresholdRaw,
+      subscribed_events: normalizeSubscribedEvents(agentForm.subscribed_events),
       skills: Array.isArray(agentForm.skills) ? agentForm.skills : [],
     };
   };
@@ -1564,6 +1702,126 @@ function AgentManager() {
               ))}
             </Select>
           </FormControl>
+
+          <FormControl fullWidth margin="dense" size="small" sx={{ mt: 1 }}>
+            <InputLabel id="trigger-mode-label">Trigger mode</InputLabel>
+            <Select
+              labelId="trigger-mode-label"
+              label="Trigger mode"
+              value={agentForm.trigger_mode}
+              onChange={(event) => setAgentForm((prev) => ({ ...prev, trigger_mode: event.target.value }))}
+            >
+              {TRIGGER_MODE_OPTIONS.map((opt) => (
+                <MenuItem key={opt.value} value={opt.value}>
+                  {opt.label}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+
+          <FormControl fullWidth margin="dense" size="small" sx={{ mt: 1 }}>
+            <InputLabel id="autonomy-level-label">Autonomy</InputLabel>
+            <Select
+              labelId="autonomy-level-label"
+              label="Autonomy"
+              value={agentForm.autonomy_level}
+              onChange={(event) => setAgentForm((prev) => ({ ...prev, autonomy_level: event.target.value }))}
+            >
+              {AUTONOMY_LEVEL_OPTIONS.map((opt) => (
+                <MenuItem key={opt.value} value={opt.value}>
+                  {opt.label}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+
+          <FormControl fullWidth margin="dense" size="small" sx={{ mt: 1 }}>
+            <InputLabel id="thinking-level-label">Thinking</InputLabel>
+            <Select
+              labelId="thinking-level-label"
+              label="Thinking"
+              value={agentForm.thinking_level}
+              onChange={(event) => setAgentForm((prev) => ({ ...prev, thinking_level: event.target.value }))}
+            >
+              {THINKING_LEVEL_OPTIONS.map((opt) => (
+                <MenuItem key={opt.value} value={opt.value}>
+                  {opt.label}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+
+          <TextField
+            label="Approval threshold amount"
+            value={agentForm.approval_threshold_amount}
+            onChange={(event) => setAgentForm((prev) => ({ ...prev, approval_threshold_amount: event.target.value }))}
+            fullWidth
+            size="small"
+            margin="dense"
+            type="number"
+            inputProps={{ min: 0, step: "0.01" }}
+            placeholder="Leave blank for no threshold"
+            sx={{ mt: 1 }}
+          />
+
+          <FormControl fullWidth margin="dense" size="small" sx={{ mt: 1 }}>
+            <InputLabel id="communication-gate-label">Communication gate</InputLabel>
+            <Select
+              labelId="communication-gate-label"
+              label="Communication gate"
+              value={agentForm.communication_gate}
+              onChange={(event) => setAgentForm((prev) => ({ ...prev, communication_gate: event.target.value }))}
+            >
+              {COMMUNICATION_GATE_OPTIONS.map((opt) => (
+                <MenuItem key={opt.value} value={opt.value}>
+                  {opt.label}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+
+          {agentForm.trigger_mode === "always_on" && (
+            <FormControl fullWidth margin="dense" size="small" sx={{ mt: 1 }}>
+              <InputLabel id="event-subscriptions-label">Event subscriptions</InputLabel>
+              <Select
+                labelId="event-subscriptions-label"
+                label="Event subscriptions"
+                multiple
+                value={Array.isArray(agentForm.subscribed_events) ? agentForm.subscribed_events : []}
+                onChange={(event) => {
+                  const next = Array.isArray(event.target.value) ? event.target.value : [];
+                  setAgentForm((prev) => ({
+                    ...prev,
+                    subscribed_events: normalizeSubscribedEvents(next),
+                  }));
+                }}
+                renderValue={(selected) => {
+                  const normalized = normalizeSubscribedEvents(selected);
+                  if (normalized.length === 0) {
+                    return "All events";
+                  }
+                  return normalized.join(", ");
+                }}
+              >
+                {availableEventOptions.map((eventType) => (
+                  <MenuItem key={eventType} value={eventType}>
+                    <Checkbox size="small" checked={(agentForm.subscribed_events || []).includes(eventType)} />
+                    <Typography sx={{ fontSize: "0.8rem" }}>{eventType}</Typography>
+                  </MenuItem>
+                ))}
+              </Select>
+              <Typography sx={{ mt: 0.6, fontSize: "0.7rem", color: "text.disabled" }}>
+                {(agentForm.subscribed_events || []).length === 0
+                  ? "No events selected means all events in this channel."
+                  : "Only selected events will trigger tasks."}
+              </Typography>
+              {availableEventOptions.length === 0 && (
+                <Typography sx={{ mt: 0.4, fontSize: "0.7rem", color: "text.disabled" }}>
+                  No predefined events for this channel yet.
+                </Typography>
+              )}
+            </FormControl>
+          )}
 
           <Box
             sx={{

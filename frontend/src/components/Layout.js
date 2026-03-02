@@ -31,6 +31,7 @@ import AssignmentTurnedInIcon from "@mui/icons-material/AssignmentTurnedIn";
 import ReceiptOutlinedIcon from "@mui/icons-material/ReceiptOutlined";
 import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 import StorefrontOutlinedIcon from "@mui/icons-material/StorefrontOutlined";
+import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
 import VerifiedUserOutlinedIcon from "@mui/icons-material/VerifiedUserOutlined";
 import {
   Alert,
@@ -153,6 +154,8 @@ const PM_OPERATIONS_GROUP = {
   items: [
     { label: "Properties", path: "/properties", icon: <HomeWorkIcon /> },
     { label: "Schedule", path: "/dashboard/schedule", icon: <CalendarMonthIcon /> },
+    { label: "Workflows", path: "/workflows", icon: <AccountTreeOutlinedIcon /> },
+    { label: "Triage", path: "/triage", icon: <VerifiedUserOutlinedIcon /> },
     { label: "Tenants", path: "/tenants", icon: <GroupOutlinedIcon /> },
     { label: "Maintenance", path: "/maintenance", icon: <BuildOutlinedIcon /> },
     { label: "Vendors", path: "/vendors", icon: <StorefrontOutlinedIcon /> },
@@ -246,10 +249,11 @@ const getSectionTitle = (pathname, isFS = false) => {
   if (pathname.startsWith("/owner/statements")) return "Owner Statements";
   if (pathname.startsWith("/owner/documents")) return "Owner Documents";
   if (pathname.startsWith("/dashboard/schedule")) return "Operations";
+  if (pathname.startsWith("/triage")) return "Operations";
   if (pathname.startsWith("/fs")) return "Operations";
   const marketing = ["/listings", "/syndication", "/leads"];
   const leasing = ["/applications", "/leases"];
-  const operations = ["/tenants", "/maintenance", "/documents", "/templates", "/messages", "/vendors", "/my-maintenance"];
+  const operations = ["/tenants", "/maintenance", "/documents", "/templates", "/workflows", "/messages", "/vendors", "/my-maintenance", "/triage"];
   const finance = ["/payments", "/bills", "/accounting", "/banking"];
   const aiAgents = ["/agents"];
 
@@ -278,12 +282,13 @@ const parseList = (payload) => {
 const normalizeTaskStatus = (raw) => {
   const status = `${raw || ""}`.toLowerCase();
   if (status === "needs_input") return "awaiting_input";
+  if (status === "running") return "executing";
   return status || "pending";
 };
 
 const isPendingTaskStatus = (status) => {
   const normalized = normalizeTaskStatus(status);
-  return normalized === "pending" || normalized === "awaiting_input" || normalized === "running";
+  return normalized === "pending" || normalized === "awaiting_input" || normalized === "executing";
 };
 
 function Layout({ children }) {
@@ -806,13 +811,16 @@ function Layout({ children }) {
       return [];
     }
     try {
-      const pendingResponse = await getAgentTasks({ status: "pending" });
+      const pendingResponse = await getAgentTasks(
+        { status: "pending" },
+        { suppressGlobalError: true }
+      );
       const pendingOnly = parseList(pendingResponse?.data);
       setPendingTasks(pendingOnly);
       return pendingOnly;
     } catch (error) {
       try {
-        const fallbackResponse = await getAgentTasks();
+        const fallbackResponse = await getAgentTasks({}, { suppressGlobalError: true });
         const filtered = parseList(fallbackResponse?.data).filter((task) => isPendingTaskStatus(task?.status));
         setPendingTasks(filtered);
         return filtered;

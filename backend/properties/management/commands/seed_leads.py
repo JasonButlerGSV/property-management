@@ -16,6 +16,7 @@ from properties.models import (
     Unit,
     UserProfile,
 )
+from . import seed_utils
 
 
 class Command(BaseCommand):
@@ -28,8 +29,44 @@ class Command(BaseCommand):
             default=None,
             help="Optional user to attribute created lead activities.",
         )
+        parser.add_argument(
+            "--seed",
+            type=int,
+            default=seed_utils.DEFAULT_SEED,
+            help="Deterministic random seed.",
+        )
+        parser.add_argument(
+            "--scale",
+            type=str,
+            default="standard",
+            choices=sorted(seed_utils.DEMO_PRESETS.keys()),
+            help="Demo scale preset.",
+        )
+        parser.add_argument(
+            "--lead-count",
+            type=int,
+            help="Target number of leads to create.",
+        )
+        parser.add_argument(
+            "--application-count",
+            type=int,
+            help="Target number of converted applications represented in lead stage mix.",
+        )
+        parser.add_argument(
+            "--conversion-rate",
+            type=float,
+            default=0.4,
+            help="Lead-to-application conversion ratio.",
+        )
+        parser.add_argument(
+            "--append",
+            action="store_true",
+            help="Append leads instead of clearing existing lead rows.",
+        )
 
     def handle(self, *args, **options):
+        profile = seed_utils.build_demo_profile(options)
+        random.seed(profile["seed"])
         username = options.get("username")
         actor, organization = self._resolve_seed_target(username)
 
@@ -44,14 +81,28 @@ class Command(BaseCommand):
             raise CommandError("No units found for target organization.")
 
         today = timezone.now()
+        lead_target = max(1, int(profile.get("lead_count") or 1))
+        conversion_rate = max(0.0, min(1.0, float(options.get("conversion_rate", 0.4))))
+        converted_target = int(round(lead_target * conversion_rate))
+        if options.get("application_count") is not None:
+            converted_target = min(converted_target, int(options.get("application_count") or 0))
+        if applications:
+            converted_target = min(converted_target, len(applications))
+        else:
+            converted_target = 0
+        converted_target = max(0, converted_target)
+        remaining = max(0, lead_target - converted_target)
+
+        if not profile.get("append"):
+            Lead.objects.filter(organization=organization).delete()
+
         lead_plan = [
-            (Lead.STAGE_NEW, 4),
-            (Lead.STAGE_CONTACTED, 3),
-            (Lead.STAGE_TOUR_SCHEDULED, 3),
-            (Lead.STAGE_TOUR_COMPLETED, 2),
-            (Lead.STAGE_APPLIED, 2),
-            (Lead.STAGE_APPLIED, 2),
-            (Lead.STAGE_LOST, 1),
+            (Lead.STAGE_APPLIED, converted_target),
+            (Lead.STAGE_NEW, int(round(remaining * 0.38))),
+            (Lead.STAGE_CONTACTED, int(round(remaining * 0.24))),
+            (Lead.STAGE_TOUR_SCHEDULED, int(round(remaining * 0.18))),
+            (Lead.STAGE_TOUR_COMPLETED, int(round(remaining * 0.12))),
+            (Lead.STAGE_LOST, max(0, remaining - int(round(remaining * 0.38)) - int(round(remaining * 0.24)) - int(round(remaining * 0.18)) - int(round(remaining * 0.12)))),
         ]
 
         with transaction.atomic():
@@ -176,7 +227,12 @@ class Command(BaseCommand):
             organization=organization,
             first_name=first_name,
             last_name=last_name,
-            email=f"{first_name.lower()}.{last_name.lower()}@example.com",
+            email=seed_utils.unique_email(
+                "lead",
+                first_name,
+                last_name,
+                random.randint(1000, 999999),
+            ),
             phone=f"(865) {random.randint(200, 899)}-{random.randint(1000, 9999)}",
             source=source,
             stage=stage,

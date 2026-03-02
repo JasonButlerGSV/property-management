@@ -3238,6 +3238,54 @@ class AgentSkill(models.Model):
         return self.name
 
 
+class AgentChannelDefinition(models.Model):
+    DOMAIN_MARKETING = "marketing"
+    DOMAIN_SALES = "sales"
+    DOMAIN_OPERATIONS = "operations"
+    DOMAIN_FINANCE = "finance"
+    DOMAIN_HR = "hr"
+    DOMAIN_ITSM = "itsm"
+
+    DOMAIN_CHOICES = [
+        (DOMAIN_MARKETING, "Marketing"),
+        (DOMAIN_SALES, "Sales"),
+        (DOMAIN_OPERATIONS, "Operations"),
+        (DOMAIN_FINANCE, "Finance"),
+        (DOMAIN_HR, "HR"),
+        (DOMAIN_ITSM, "ITSM"),
+    ]
+
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.CASCADE,
+        related_name="agent_channel_definitions",
+    )
+    channel_key = models.CharField(max_length=50)
+    domain_key = models.CharField(max_length=50, choices=DOMAIN_CHOICES)
+    label = models.CharField(max_length=100)
+    code = models.CharField(max_length=12, blank=True, default="")
+    icon = models.CharField(max_length=80, blank=True, default="")
+    color = models.CharField(max_length=20, blank=True, default="")
+    is_active = models.BooleanField(default=True)
+    sort_order = models.IntegerField(default=0)
+    aliases = models.JSONField(default=list, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = [
+            ("organization", "channel_key"),
+        ]
+        ordering = ["sort_order", "label", "id"]
+        indexes = [
+            models.Index(fields=["organization", "is_active", "sort_order"]),
+            models.Index(fields=["organization", "domain_key"]),
+        ]
+
+    def __str__(self):
+        return f"{self.organization_id}:{self.channel_key}"
+
+
 class AgentTask(models.Model):
     STATUS_PENDING = "pending"
     STATUS_AWAITING_INPUT = "awaiting_input"
@@ -3274,6 +3322,7 @@ class AgentTask(models.Model):
         ("scan", "Skill Scan"),
         ("chat", "Chat"),
         ("manual", "Manual"),
+        ("event", "Event-Driven"),
     ]
 
     organization = models.ForeignKey(
@@ -3307,6 +3356,13 @@ class AgentTask(models.Model):
         User, on_delete=models.SET_NULL, null=True, blank=True, related_name="created_agent_tasks"
     )
     source = models.CharField(max_length=20, choices=SOURCE_CHOICES, default="scan")
+    agent_profile = models.ForeignKey(
+        "AgentProfile",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="tasks",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     completed_at = models.DateTimeField(null=True, blank=True)
@@ -3316,6 +3372,106 @@ class AgentTask(models.Model):
 
     def __str__(self):
         return f"[{self.status}] {self.title}"
+
+
+class AgentMemory(models.Model):
+    MEMORY_TYPES = [
+        ("interaction", "Interaction"),
+        ("reasoning", "Reasoning"),
+    ]
+
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.CASCADE,
+        related_name="agent_memories",
+    )
+    entity_type = models.CharField(max_length=60, db_index=True)
+    entity_id = models.CharField(max_length=255, db_index=True)
+    memory_type = models.CharField(max_length=30, choices=MEMORY_TYPES, default="interaction", db_index=True)
+    content = models.TextField()
+    summary = models.TextField(blank=True, default="")
+    confidence = models.DecimalField(
+        max_digits=4,
+        decimal_places=3,
+        default=1.0,
+        validators=[MinValueValidator(0.0), MaxValueValidator(1.0)],
+    )
+    channel = models.CharField(max_length=80, blank=True, default="")
+    source = models.CharField(max_length=80, blank=True, default="")
+    payload = models.JSONField(blank=True, default=dict)
+    is_active = models.BooleanField(default=True, db_index=True)
+    expires_at = models.DateTimeField(blank=True, null=True, db_index=True)
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="agent_memories",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["organization", "entity_type", "entity_id"]),
+            models.Index(fields=["organization", "memory_type", "created_at"]),
+            models.Index(fields=["organization", "channel", "created_at"]),
+            models.Index(fields=["organization", "expires_at"]),
+            models.Index(fields=["organization", "is_active", "created_at"]),
+        ]
+
+    def __str__(self):
+        return (
+            f"{self.memory_type}:{self.entity_type}:{self.entity_id} "
+            f"for {self.organization_id}"
+        )
+
+
+class AgentEvent(models.Model):
+    STATUS_EMITTED = "emitted"
+    STATUS_PROCESSED = "processed"
+    STATUS_NO_MATCH = "no_match"
+    STATUS_DEDUPLICATED = "deduplicated"
+    STATUS_FAILED = "failed"
+
+    STATUS_CHOICES = [
+        (STATUS_EMITTED, "Emitted"),
+        (STATUS_PROCESSED, "Processed"),
+        (STATUS_NO_MATCH, "No Matching Agent"),
+        (STATUS_DEDUPLICATED, "Deduplicated"),
+        (STATUS_FAILED, "Failed"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    event_type = models.CharField(max_length=100, db_index=True)
+    channel = models.CharField(max_length=50, blank=True, default="", db_index=True)
+    payload = models.JSONField(default=dict, blank=True)
+    source_model = models.CharField(max_length=100, blank=True, default="")
+    source_id = models.CharField(max_length=100, blank=True, default="")
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.CASCADE,
+        related_name="agent_events",
+        null=True,
+        blank=True,
+    )
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_EMITTED)
+    tasks_created = models.IntegerField(default=0)
+    error_message = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    processed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["event_type", "status"]),
+            models.Index(fields=["channel", "created_at"]),
+            models.Index(fields=["source_model", "source_id"]),
+        ]
+
+    def __str__(self):
+        return f"{self.event_type} ({self.status}) - {self.created_at}"
 
 
 class AgentActivityLog(models.Model):
@@ -3416,7 +3572,9 @@ class AgentProfile(models.Model):
         ("manual", "Manual only"),
         ("5min", "Every 5 minutes"),
         ("15min", "Every 15 minutes"),
+        ("30m", "Every 30 minutes"),
         ("1hour", "Every hour"),
+        ("4h", "Every 4 hours"),
         ("6hour", "Every 6 hours"),
         ("daily", "Daily"),
         ("weekly", "Weekly"),
@@ -3435,6 +3593,7 @@ class AgentProfile(models.Model):
     )
     name = models.CharField(max_length=100)
     channel = models.CharField(max_length=50, choices=CHANNEL_CHOICES, default="custom")
+    channel_key = models.CharField(max_length=50, blank=True, default="", db_index=True)
     description = models.TextField(blank=True)
     icon_color = models.CharField(max_length=20, default="#7c3aed")
     skills = models.JSONField(
@@ -3461,6 +3620,55 @@ class AgentProfile(models.Model):
     auto_execute = models.BooleanField(
         default=False,
     )
+    TRIGGER_MODE_CHOICES = [
+        ("periodic", "Periodic"),
+        ("always_on", "Always On"),
+        ("manual", "Manual"),
+    ]
+    AUTONOMY_LEVEL_CHOICES = [
+        ("approval_required", "Approval Required"),
+        ("semi", "Semi"),
+        ("full", "Full"),
+    ]
+    THINKING_LEVEL_CHOICES = [
+        ("fast", "Fast"),
+        ("standard", "Standard"),
+        ("deep", "Deep"),
+    ]
+    COMMUNICATION_GATE_CHOICES = [
+        ("none", "None"),
+        ("external_only", "External Only"),
+        ("legal_only", "Legal Only"),
+        ("all", "All"),
+    ]
+    trigger_mode = models.CharField(
+        max_length=20,
+        choices=TRIGGER_MODE_CHOICES,
+        default="periodic",
+    )
+    autonomy_level = models.CharField(
+        max_length=20,
+        choices=AUTONOMY_LEVEL_CHOICES,
+        default="approval_required",
+    )
+    thinking_level = models.CharField(
+        max_length=20,
+        choices=THINKING_LEVEL_CHOICES,
+        default="standard",
+    )
+    approval_threshold_amount = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(Decimal("0.00"))],
+    )
+    communication_gate = models.CharField(
+        max_length=20,
+        choices=COMMUNICATION_GATE_CHOICES,
+        default="external_only",
+    )
+    subscribed_events = models.JSONField(default=list, blank=True)
     is_default = models.BooleanField(
         default=False, help_text="True for the 6 system agents, prevents deletion"
     )
@@ -3550,6 +3758,255 @@ class CustomSkill(models.Model):
 
     def __str__(self):
         return f"{self.name} ({self.template_type})"
+
+
+class Workflow(models.Model):
+    TYPE_TEMPLATE = "template"
+    TYPE_CUSTOM = "custom"
+    WORKFLOW_TYPE_CHOICES = [
+        (TYPE_TEMPLATE, "Built-in Template"),
+        (TYPE_CUSTOM, "Custom"),
+    ]
+
+    TRIGGER_EVENT = "event"
+    TRIGGER_MANUAL = "manual"
+    TRIGGER_SCHEDULED = "scheduled"
+    TRIGGER_CHOICES = [
+        (TRIGGER_EVENT, "Event-Driven"),
+        (TRIGGER_MANUAL, "Manual"),
+        (TRIGGER_SCHEDULED, "Scheduled"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.CASCADE,
+        related_name="workflows",
+    )
+    name = models.CharField(max_length=200)
+    description = models.TextField(blank=True, default="")
+    channel = models.CharField(max_length=50, blank=True, default="")
+    workflow_type = models.CharField(max_length=20, choices=WORKFLOW_TYPE_CHOICES, default=TYPE_CUSTOM)
+    trigger_type = models.CharField(max_length=20, choices=TRIGGER_CHOICES, default=TRIGGER_MANUAL)
+    trigger_event_type = models.CharField(max_length=100, blank=True, default="")
+    canvas_edges = models.JSONField(default=list, blank=True)
+    canvas_viewport = models.JSONField(default=dict, blank=True)
+    canvas_orphans = models.JSONField(default=list, blank=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    created_by = models.ForeignKey(
+        "auth.User", on_delete=models.SET_NULL, null=True, blank=True
+    )
+
+    class Meta:
+        ordering = ["name"]
+        indexes = [
+            models.Index(
+                fields=["organization", "trigger_type", "trigger_event_type", "is_active"],
+                name="prop_wf_org_trig_active_idx",
+            ),
+            models.Index(
+                fields=["organization", "channel", "is_active"],
+                name="prop_wf_org_channel_act_idx",
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.trigger_type != self.TRIGGER_EVENT:
+            return
+
+        if not self.trigger_event_type:
+            raise ValidationError(
+                {"trigger_event_type": "Event-triggered workflows require a trigger event type."}
+            )
+
+        from .agent_events import EVENT_TYPE_CHANNEL_MAP
+
+        expected_channel = EVENT_TYPE_CHANNEL_MAP.get(self.trigger_event_type)
+        if not expected_channel:
+            raise ValidationError(
+                {"trigger_event_type": f"Unknown event type '{self.trigger_event_type}'."}
+            )
+
+        if self.channel and self.channel != expected_channel:
+            raise ValidationError(
+                {"channel": f"Channel must be '{expected_channel}' for event '{self.trigger_event_type}'."}
+            )
+
+        if not self.channel:
+            self.channel = expected_channel
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        return super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.name
+
+
+class WorkflowStep(models.Model):
+    TYPE_ACTION = "action"
+    TYPE_CONDITION = "condition"
+    TYPE_DELAY = "delay"
+    TYPE_APPROVAL = "approval"
+    TYPE_NOTIFICATION = "notification"
+    STEP_TYPE_CHOICES = [
+        (TYPE_ACTION, "Action"),
+        (TYPE_CONDITION, "Condition Check"),
+        (TYPE_DELAY, "Wait/Delay"),
+        (TYPE_APPROVAL, "Human Approval"),
+        (TYPE_NOTIFICATION, "Notification"),
+    ]
+
+    ON_FAILURE_STOP = "stop"
+    ON_FAILURE_SKIP = "skip"
+    ON_FAILURE_RETRY_ONCE = "retry_once"
+    ON_FAILURE_NOTIFY = "notify"
+    ON_FAILURE_CHOICES = [
+        (ON_FAILURE_STOP, "Stop Workflow"),
+        (ON_FAILURE_SKIP, "Skip and Continue"),
+        (ON_FAILURE_RETRY_ONCE, "Retry Once"),
+        (ON_FAILURE_NOTIFY, "Notify and Continue"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    workflow = models.ForeignKey(Workflow, on_delete=models.CASCADE, related_name="steps")
+    order = models.IntegerField(default=0)
+    name = models.CharField(max_length=200)
+    description = models.TextField(blank=True, default="")
+    skill_key = models.CharField(max_length=100, blank=True, default="")
+    step_type = models.CharField(max_length=20, choices=STEP_TYPE_CHOICES, default=TYPE_ACTION)
+    parameters = models.JSONField(default=dict, blank=True)
+    condition = models.JSONField(default=dict, blank=True)
+    delay_hours = models.IntegerField(default=0)
+    delay_minutes = models.IntegerField(default=0)
+    canvas_x = models.FloatField(default=0)
+    canvas_y = models.FloatField(default=0)
+    on_failure = models.CharField(
+        max_length=10,
+        choices=ON_FAILURE_CHOICES,
+        default=ON_FAILURE_NOTIFY,
+    )
+    requires_approval = models.BooleanField(default=False)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["workflow", "order"]
+        unique_together = [("workflow", "order")]
+        indexes = [
+            models.Index(
+                fields=["workflow", "is_active", "order"],
+                name="prop_wfs_wf_act_order_idx",
+            ),
+            models.Index(fields=["workflow", "step_type"], name="prop_wfs_wf_type_idx"),
+        ]
+
+    def __str__(self):
+        return f"{self.workflow.name} - Step {self.order}: {self.name}"
+
+
+class WorkflowRun(models.Model):
+    STATUS_RUNNING = "running"
+    STATUS_PAUSED = "paused"
+    STATUS_COMPLETED = "completed"
+    STATUS_FAILED = "failed"
+    STATUS_CANCELLED = "cancelled"
+    STATUS_CHOICES = [
+        (STATUS_RUNNING, "Running"),
+        (STATUS_PAUSED, "Paused"),
+        (STATUS_COMPLETED, "Completed"),
+        (STATUS_FAILED, "Failed"),
+        (STATUS_CANCELLED, "Cancelled"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    workflow = models.ForeignKey(Workflow, on_delete=models.CASCADE, related_name="runs")
+    organization = models.ForeignKey(
+        Organization,
+        on_delete=models.CASCADE,
+        related_name="workflow_runs",
+    )
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_RUNNING)
+    input_data = models.JSONField(default=dict)
+    current_step_order = models.IntegerField(default=0)
+    triggered_by = models.CharField(max_length=50, default="manual")
+    trigger_event = models.ForeignKey("AgentEvent", on_delete=models.SET_NULL, null=True, blank=True)
+    started_at = models.DateTimeField(auto_now_add=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    initiated_by = models.ForeignKey(
+        "auth.User", on_delete=models.SET_NULL, null=True, blank=True
+    )
+
+    class Meta:
+        ordering = ["-started_at"]
+        indexes = [
+            models.Index(
+                fields=["organization", "status", "started_at"],
+                name="prop_wfr_org_stat_start_idx",
+            ),
+            models.Index(
+                fields=["workflow", "status", "started_at"],
+                name="prop_wfr_wf_stat_start_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.workflow.name} run ({self.status}) - {self.started_at}"
+
+
+class StepRun(models.Model):
+    STATUS_PENDING = "pending"
+    STATUS_RUNNING = "running"
+    STATUS_WAITING_DELAY = "waiting_delay"
+    STATUS_WAITING_APPROVAL = "waiting_approval"
+    STATUS_COMPLETED = "completed"
+    STATUS_SKIPPED = "skipped"
+    STATUS_FAILED = "failed"
+    STATUS_CHOICES = [
+        (STATUS_PENDING, "Pending"),
+        (STATUS_RUNNING, "Running"),
+        (STATUS_WAITING_DELAY, "Waiting (Delay)"),
+        (STATUS_WAITING_APPROVAL, "Waiting (Approval)"),
+        (STATUS_COMPLETED, "Completed"),
+        (STATUS_SKIPPED, "Skipped"),
+        (STATUS_FAILED, "Failed"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    workflow_run = models.ForeignKey(WorkflowRun, on_delete=models.CASCADE, related_name="step_runs")
+    workflow_step = models.ForeignKey(WorkflowStep, on_delete=models.CASCADE)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_PENDING)
+    input_data = models.JSONField(default=dict)
+    output_data = models.JSONField(default=dict)
+    error_message = models.TextField(blank=True, default="")
+    retry_attempted = models.BooleanField(default=False)
+    started_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    resume_at = models.DateTimeField(null=True, blank=True)
+    approval_task = models.ForeignKey(
+        "AgentTask",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="workflow_step_runs",
+    )
+    approved_by = models.ForeignKey(
+        "auth.User", on_delete=models.SET_NULL, null=True, blank=True
+    )
+    approved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["workflow_step__order"]
+        unique_together = [("workflow_run", "workflow_step")]
+        indexes = [
+            models.Index(fields=["status", "resume_at"], name="prop_sr_status_resume_idx"),
+            models.Index(fields=["workflow_run", "status"], name="prop_sr_run_status_idx"),
+        ]
+
+    def __str__(self):
+        return f"Step {self.workflow_step.order}: {self.workflow_step.name} ({self.status})"
 
 
 class Customer(models.Model):

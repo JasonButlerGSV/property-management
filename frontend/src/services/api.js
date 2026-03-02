@@ -79,21 +79,34 @@ api.interceptors.response.use(
   async (error) => {
     const originalRequest = error?.config;
     const status = error?.response?.status;
+    const suppressGlobalError = Boolean(
+      originalRequest?.suppressGlobalError || originalRequest?.metadata?.suppressGlobalError
+    );
 
     if (error?.code === "ERR_CANCELED") {
       return Promise.reject(error);
     }
 
     if (!error.response) {
-      emitApiError("Unable to connect to server. Check your connection.");
+      if (process.env.NODE_ENV === "development") {
+        console.error("[API network error]", originalRequest?.method, originalRequest?.url);
+      }
+      if (!suppressGlobalError) {
+        emitApiError("Unable to connect to server. Check your connection.");
+      }
       return Promise.reject(error);
     }
 
     if (status !== 401) {
-      if (status === 403) {
-        emitApiError("You don't have permission to perform this action", "warning");
-      } else if (status >= 500) {
-        emitApiError("Something went wrong. Please try again.");
+      if (process.env.NODE_ENV === "development" && status >= 500) {
+        console.error("[API server error]", status, originalRequest?.method, originalRequest?.url);
+      }
+      if (!suppressGlobalError) {
+        if (status === 403) {
+          emitApiError("You don't have permission to perform this action", "warning");
+        } else if (status >= 500) {
+          emitApiError("Something went wrong. Please try again.");
+        }
       }
       return Promise.reject(error);
     }
@@ -175,17 +188,56 @@ export const getAgentChatHistory = (limit = 50) =>
   api.get(`agent/chat/history/?limit=${limit}`);
 export const clearAgentChatHistory = () => api.delete("agent/chat/history/");
 export const getAgentSkills = () => api.get("agent/skills/");
+export const getAgentChannels = () => api.get("agent/channels/");
+export const updateAgentChannel = (id, data) => api.patch(`agent/channels/${id}/`, data);
+export const reorderAgentChannels = (orderedIds) => api.post("agent/channels/reorder/", { ordered_ids: orderedIds });
 export const getAgentProfiles = () => api.get("agent-profiles/");
 export const createAgentProfile = (data) => api.post("agent-profiles/", data);
 export const updateAgentProfile = (id, data) => api.patch(`agent-profiles/${id}/`, data);
 export const deleteAgentProfile = (id) => api.delete(`agent-profiles/${id}/`);
 export const getSkillsLibrary = () => api.get("agent/skills-library/");
-export const getAgentTasks = (params = {}) => api.get("agent/tasks/", { params });
+export const getAgentTasks = (params = {}, config = {}) =>
+  api.get("agent/tasks/", { ...config, params });
 export const scanAgentTasks = (channel = "all") => api.post("agent-tasks/scan/", { channel });
 export const getAgentTaskDetail = (id) => api.get(`agent/tasks/${id}/`);
 export const approveAgentTask = (id) => api.post(`agent/tasks/${id}/approve/`);
 export const dismissAgentTask = (id) => api.post(`agent/tasks/${id}/dismiss/`);
 export const executeAgentTask = (id) => api.post(`agent/tasks/${id}/execute/`);
+export const normalizeAgentTaskBatchResult = (payload = {}) => {
+  const normalized = payload && typeof payload === "object" ? payload : {};
+  const toInt = (value, fallback = 0) => {
+    const parsed = Number.parseInt(value, 10);
+    return Number.isNaN(parsed) ? fallback : parsed;
+  };
+  return {
+    action: `${normalized.action || ""}`.trim().toLowerCase(),
+    requested_count: toInt(normalized.requested_count),
+    processed_count: toInt(normalized.processed_count),
+    processed_ids: Array.isArray(normalized.processed_ids)
+      ? normalized.processed_ids.map((id) => toInt(id, null)).filter((id) => id !== null)
+      : [],
+    skipped: Array.isArray(normalized.skipped) ? normalized.skipped : [],
+    errors: Array.isArray(normalized.errors) ? normalized.errors : [],
+  };
+};
+export const batchAgentTaskAction = (taskIds, action, options = {}) => {
+  const normalizedTaskIds = Array.isArray(taskIds)
+    ? taskIds
+        .map((id) => Number.parseInt(id, 10))
+        .filter((id) => Number.isFinite(id) && id > 0)
+    : [];
+  const payload = {
+    task_ids: normalizedTaskIds,
+    action: `${action || ""}`.trim().toLowerCase(),
+  };
+  if (payload.action === "dismiss") {
+    payload.reason = `${options?.reason || ""}`.trim();
+  }
+  return api.post("agent/tasks/batch/", payload).then((response) => ({
+    ...response,
+    data: normalizeAgentTaskBatchResult(response?.data),
+  }));
+};
 export const executeTaskAction = (taskId, actionIndex) =>
   api.post(`agent-tasks/${taskId}/execute-action/`, { action_index: actionIndex });
 export const provideAgentTaskInput = (id, input) =>
@@ -200,6 +252,17 @@ export const deleteCustomSkill = (id) => api.delete(`agent/custom-skills/${id}/`
 export const getSkillVariables = () => api.get("agent/custom-skills/variables/");
 export const getSkillEntities = () => api.get("agent/custom-skills/entities/");
 export const getAgentActivityLog = (params = {}) => api.get("agent/activity-log/", { params });
+
+export const getWorkflows = () => api.get("workflows/");
+export const getWorkflowTriggerOptions = () => api.get("workflows/trigger-options/");
+export const getWorkflow = (id) => api.get(`workflows/${id}/`);
+export const createWorkflow = (data) => api.post("workflows/", data);
+export const updateWorkflow = (id, data) => api.put(`workflows/${id}/`, data);
+export const deleteWorkflow = (id) => api.delete(`workflows/${id}/`);
+export const runWorkflow = (id, input_data = {}) => api.post(`workflows/${id}/run/`, { input_data });
+export const getWorkflowRuns = (id) => api.get(`workflows/${id}/runs/`);
+export const getWorkflowRun = (runId) => api.get(`workflow-runs/${runId}/`);
+export const cancelWorkflowRun = (runId) => api.post(`workflow-runs/${runId}/cancel/`);
 
 export const getLeads = (params = {}) => api.get("leads/", { params });
 export const getLead = (id) => api.get(`leads/${id}/`);
@@ -871,7 +934,7 @@ const _matchFilterValue = (value, selectedValues, allowEmpty = false) => {
 export const getScheduleItems = async ({
   start,
   end,
-  types = ["tour", "work_order"],
+  types = ["tour", "work_order", "maintenance_request"],
   status = [],
   priority = [],
   property_id = [],

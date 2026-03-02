@@ -46,7 +46,9 @@ import TenantList from "./pages/TenantList";
 import OrgSettings from "./pages/OrgSettings";
 import Welcome from "./pages/Welcome";
 import Schedule from "./pages/Schedule";
+import TriageMode from "./pages/TriageMode";
 import Templates from "./pages/Templates";
+import Workflows from "./pages/Workflows";
 import UpgradeRequired from "./pages/UpgradeRequired";
 import ListingPublic from "./pages/ListingPublic";
 import ListingsIndex from "./pages/ListingsIndex";
@@ -435,6 +437,7 @@ function AppContent() {
                 >
                 <Route path="/dashboard" element={<Dashboard />} />
                 <Route path="/dashboard/schedule" element={<Schedule />} />
+                <Route path="/triage" element={<TriageMode />} />
                 <Route path="/dashboard-legacy" element={<DashboardLegacy />} />
                 <Route path="/owner/dashboard" element={<OwnerDashboard />} />
                 <Route path="/owner/properties" element={<OwnerProperties />} />
@@ -600,6 +603,7 @@ function AppContent() {
                 <Route path="/messages" element={<Messages />} />
                 <Route path="/documents" element={<Documents />} />
                 <Route path="/templates" element={<Templates />} />
+                <Route path="/workflows" element={<Workflows />} />
                 <Route path="/maintenance" element={<MaintenanceList />} />
                 <Route path="/maintenance/new" element={<MaintenanceForm />} />
                 <Route path="/maintenance/:id/edit" element={<MaintenanceForm />} />

@@ -345,7 +345,7 @@ class ScheduleItemsView(APIView):
             value for value in _parse_csv_query_values(types_raw) if value in ALLOWED_TYPES
         }
         if not selected_types:
-            selected_types = {"tour", "work_order"}
+            selected_types = {"tour", "work_order", "maintenance_request"}
 
         status_filter = _dedupe(_parse_csv_query_values(status_raw))
         priority_filter = _dedupe(_parse_csv_query_values(priority_raw))

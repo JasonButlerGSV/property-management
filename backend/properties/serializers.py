@@ -1,5 +1,7 @@
 from django.contrib.auth.models import User
+from django.db import transaction
 from django.db.models import Sum, Count
+from django.db.models import Min
 from django.utils import timezone
 from datetime import timedelta
 from decimal import Decimal
@@ -56,6 +58,7 @@ from .models import (
     WorkOrderNote,
     AgentSkill,
     AgentProfile,
+    AgentChannelDefinition,
     CustomSkill,
     AgentTask,
     AgentChatMessage,
@@ -77,6 +80,10 @@ from .models import (
     LeaseEscalationRule,
     LeaseRentHistory,
     OwnerDistribution,
+    Workflow,
+    WorkflowStep,
+    WorkflowRun,
+    StepRun,
 )
 from .mixins import resolve_request_organization
 from .utils import extract_template_placeholders
@@ -2881,6 +2888,173 @@ class AgentActivityLogSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+DEFAULT_AGENT_CHANNEL_DEFINITIONS = [
+    {
+        "channel_key": "collections",
+        "domain_key": "finance",
+        "label": "Collections",
+        "code": "COL",
+        "icon": "CollectionsBookmark",
+        "color": "#3b82f6",
+        "is_active": True,
+        "sort_order": 1,
+        "aliases": ["collections", "collection", "col", "finance"],
+    },
+    {
+        "channel_key": "bookkeeping",
+        "domain_key": "finance",
+        "label": "Bookkeeping",
+        "code": "ACC",
+        "icon": "AccountBalance",
+        "color": "#8b5cf6",
+        "is_active": True,
+        "sort_order": 2,
+        "aliases": ["bookkeeping", "accounting", "account", "acc", "finance"],
+    },
+    {
+        "channel_key": "leasing",
+        "domain_key": "sales",
+        "label": "Leasing",
+        "code": "LEA",
+        "icon": "Handshake",
+        "color": "#6366f1",
+        "is_active": True,
+        "sort_order": 3,
+        "aliases": ["leasing", "lease", "lea", "sales"],
+    },
+    {
+        "channel_key": "maintenance",
+        "domain_key": "operations",
+        "label": "Maintenance",
+        "code": "MNT",
+        "icon": "Build",
+        "color": "#10b981",
+        "is_active": True,
+        "sort_order": 4,
+        "aliases": ["maintenance", "mnt", "operations", "ops"],
+    },
+    {
+        "channel_key": "compliance",
+        "domain_key": "hr",
+        "label": "Compliance",
+        "code": "CMP",
+        "icon": "HowToReg",
+        "color": "#f59e0b",
+        "is_active": True,
+        "sort_order": 5,
+        "aliases": ["compliance", "cmp", "hr"],
+    },
+    {
+        "channel_key": "marketing",
+        "domain_key": "marketing",
+        "label": "Marketing",
+        "code": "MKT",
+        "icon": "Campaign",
+        "color": "#ec4899",
+        "is_active": True,
+        "sort_order": 6,
+        "aliases": ["marketing", "mkt"],
+    },
+    {
+        "channel_key": "itsm",
+        "domain_key": "itsm",
+        "label": "ITSM",
+        "code": "IT",
+        "icon": "Handyman",
+        "color": "#0ea5e9",
+        "is_active": False,
+        "sort_order": 7,
+        "aliases": ["itsm", "it"],
+    },
+]
+
+LEGACY_CHANNEL_TO_CHANNEL_KEY = {
+    "collections": "collections",
+    "collection": "collections",
+    "col": "collections",
+    "bookkeeping": "bookkeeping",
+    "accounting": "bookkeeping",
+    "account": "bookkeeping",
+    "acc": "bookkeeping",
+    "leasing": "leasing",
+    "lease": "leasing",
+    "lea": "leasing",
+    "sales": "leasing",
+    "sal": "leasing",
+    "maintenance": "maintenance",
+    "mnt": "maintenance",
+    "operations": "maintenance",
+    "ops": "maintenance",
+    "compliance": "compliance",
+    "cmp": "compliance",
+    "hr": "compliance",
+    "marketing": "marketing",
+    "mkt": "marketing",
+    "itsm": "itsm",
+    "it": "itsm",
+    "finance": "bookkeeping",
+    "fin": "bookkeeping",
+}
+
+
+def _normalize_channel_token(value):
+    return f"{value or ''}".strip().lower()
+
+
+def ensure_agent_channel_definitions_for_organization(organization):
+    if not organization:
+        return []
+    created = []
+    for payload in DEFAULT_AGENT_CHANNEL_DEFINITIONS:
+        channel, was_created = AgentChannelDefinition.objects.get_or_create(
+            organization=organization,
+            channel_key=payload["channel_key"],
+            defaults={
+                "domain_key": payload["domain_key"],
+                "label": payload["label"],
+                "code": payload["code"],
+                "icon": payload["icon"],
+                "color": payload["color"],
+                "is_active": payload["is_active"],
+                "sort_order": payload["sort_order"],
+                "aliases": payload["aliases"],
+            },
+        )
+        if was_created:
+            created.append(channel)
+    return created
+
+
+def _profile_channel_key_from_payload(channel_key, channel, name, skills):
+    requested = _normalize_channel_token(channel_key) or _normalize_channel_token(channel)
+    if requested in {"finance", "fin"}:
+        profile_text = f"{name or ''} {' '.join([str(skill or '') for skill in skills or []])}".lower()
+        if any(term in profile_text for term in ("collect", "overdue", "delinquent", "arrears", "late", "payment_plan")):
+            return "collections"
+        return "bookkeeping"
+    return LEGACY_CHANNEL_TO_CHANNEL_KEY.get(requested, "marketing")
+
+
+class AgentChannelDefinitionSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AgentChannelDefinition
+        fields = [
+            "id",
+            "channel_key",
+            "domain_key",
+            "label",
+            "code",
+            "icon",
+            "color",
+            "is_active",
+            "sort_order",
+            "aliases",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = ["id", "created_at", "updated_at"]
+
+
 class AgentProfileSerializer(serializers.ModelSerializer):
     class Meta:
         model = AgentProfile
@@ -2888,6 +3062,7 @@ class AgentProfileSerializer(serializers.ModelSerializer):
             "id",
             "name",
             "channel",
+            "channel_key",
             "description",
             "icon_color",
             "skills",
@@ -2897,11 +3072,103 @@ class AgentProfileSerializer(serializers.ModelSerializer):
             "scan_interval",
             "ai_enhanced",
             "auto_execute",
+            "trigger_mode",
+            "autonomy_level",
+            "thinking_level",
+            "approval_threshold_amount",
+            "communication_gate",
+            "subscribed_events",
             "is_default",
             "created_at",
             "updated_at",
         ]
         read_only_fields = ["id", "last_scanned_at", "is_default", "created_at", "updated_at"]
+
+    def _normalize_scan_interval(self, scan_frequency, scan_interval):
+        scan_frequency_value = f"{(scan_frequency or '')}".strip()
+        if scan_frequency_value:
+            return {
+                "15m": "15min",
+                "30m": "30m",
+                "1h": "1hour",
+                "4h": "4h",
+                "daily": "daily",
+            }.get(scan_frequency_value)
+
+        legacy_value = f"{(scan_interval or '')}".strip()
+        if not legacy_value:
+            return None
+
+        return {
+            "5m": "5min",
+            "5min": "5min",
+            "15m": "15min",
+            "15min": "15min",
+            "30m": "30m",
+            "1h": "1hour",
+            "1hour": "1hour",
+            "4h": "4h",
+            "6h": "6hour",
+            "6hour": "6hour",
+            "daily": "daily",
+            "weekly": "weekly",
+            "manual": "manual",
+        }.get(legacy_value)
+
+    def validate_subscribed_events(self, value):
+        if value in (None, ""):
+            return []
+        if not isinstance(value, list):
+            raise serializers.ValidationError("subscribed_events must be a list.")
+        for item in value:
+            if not isinstance(item, str):
+                raise serializers.ValidationError("Each subscribed event must be a string.")
+        return value
+
+    def validate_approval_threshold_amount(self, value):
+        if value in (None, ""):
+            return None
+        try:
+            numeric = Decimal(value)
+        except (TypeError, ValueError):
+            raise serializers.ValidationError("approval_threshold_amount must be a decimal value.")
+        if numeric < 0:
+            raise serializers.ValidationError("approval_threshold_amount must be zero or greater.")
+        return numeric
+
+    def validate(self, attrs):
+        scan_frequency = attrs.get("scan_frequency")
+        scan_interval = attrs.get("scan_interval")
+        normalized_interval = self._normalize_scan_interval(scan_frequency, scan_interval)
+        if normalized_interval:
+            attrs["scan_interval"] = normalized_interval
+
+        request = self.context.get("request")
+        organization = None
+        if self.instance is not None:
+            organization = getattr(self.instance, "organization", None)
+        elif request is not None:
+            organization = resolve_request_organization(request)
+        ensure_agent_channel_definitions_for_organization(organization)
+
+        channel_key = _profile_channel_key_from_payload(
+            attrs.get("channel_key"),
+            attrs.get("channel"),
+            attrs.get("name", getattr(self.instance, "name", "")),
+            attrs.get("skills", getattr(self.instance, "skills", [])),
+        )
+        attrs["channel_key"] = channel_key
+
+        if organization:
+            definition = AgentChannelDefinition.objects.filter(
+                organization=organization,
+                channel_key=channel_key,
+            ).first()
+            if definition:
+                attrs["channel"] = definition.domain_key
+            elif "channel" not in attrs:
+                attrs["channel"] = getattr(self.instance, "channel", "custom")
+        return attrs
 
     def _normalized_skills(self, skills, channel=None):
         if not isinstance(skills, list):
@@ -3006,6 +3273,7 @@ class AgentTaskSerializer(serializers.ModelSerializer):
         "itsm": "IT",
         "custom": "custom",
     }
+    _CHANNEL_MAP_CACHE = {}
 
     @classmethod
     def _normalize_task_channel(cls, raw_channel):
@@ -3032,18 +3300,76 @@ class AgentTaskSerializer(serializers.ModelSerializer):
 
     @classmethod
     def _resolve_task_channel(cls, obj):
+        organization = getattr(obj, "organization", None)
+        org_id = getattr(organization, "id", None)
+        alias_map = {}
+        if org_id:
+            cached = cls._CHANNEL_MAP_CACHE.get(org_id)
+            if cached is None:
+                ensure_agent_channel_definitions_for_organization(organization)
+                definitions = AgentChannelDefinition.objects.filter(organization=organization)
+                next_alias_map = {}
+                for definition in definitions:
+                    channel_key = _normalize_channel_token(definition.channel_key)
+                    if channel_key:
+                        next_alias_map[channel_key] = channel_key
+                    aliases = definition.aliases if isinstance(definition.aliases, list) else []
+                    for alias in aliases:
+                        token = _normalize_channel_token(alias)
+                        if token:
+                            next_alias_map[token] = channel_key
+                    domain_token = _normalize_channel_token(definition.domain_key)
+                    if domain_token and domain_token not in next_alias_map:
+                        next_alias_map[domain_token] = channel_key
+                cls._CHANNEL_MAP_CACHE[org_id] = next_alias_map
+                alias_map = next_alias_map
+            else:
+                alias_map = cached
+
         proposed_action = obj.proposed_action if isinstance(obj.proposed_action, dict) else {}
         proposed_channel = proposed_action.get("channel")
+        proposed_token = _normalize_channel_token(proposed_channel)
+        if proposed_token and proposed_token in alias_map:
+            return alias_map[proposed_token]
         normalized_channel = cls._normalize_task_channel(proposed_channel)
         if normalized_channel:
+            mapped_normalized = alias_map.get(_normalize_channel_token(normalized_channel))
+            if mapped_normalized:
+                return mapped_normalized
+            if normalized_channel == "sales":
+                return "leasing"
+            if normalized_channel == "operations":
+                return "maintenance"
+            if normalized_channel == "hr":
+                return "compliance"
+            if normalized_channel == "finance":
+                task_text = f"{obj.title or ''} {obj.description or ''}".lower()
+                if any(term in task_text for term in ("collect", "overdue", "arrears", "delinquent", "late fee", "payment plan")):
+                    return "collections"
+                return "bookkeeping"
             return normalized_channel
 
         skill_type = getattr(obj.skill, "skill_type", None) if getattr(obj, "skill", None) else None
-        return cls._normalize_task_channel(skill_type)
+        normalized_skill_channel = cls._normalize_task_channel(skill_type)
+        if not normalized_skill_channel:
+            return None
+        mapped_skill = alias_map.get(_normalize_channel_token(normalized_skill_channel))
+        if mapped_skill:
+            return mapped_skill
+        if normalized_skill_channel == "sales":
+            return "leasing"
+        if normalized_skill_channel == "operations":
+            return "maintenance"
+        if normalized_skill_channel == "hr":
+            return "compliance"
+        if normalized_skill_channel == "finance":
+            return "bookkeeping"
+        return normalized_skill_channel
 
     skill_name = serializers.CharField(source="skill.name", read_only=True)
     skill_type = serializers.CharField(source="skill.skill_type", read_only=True)
     channel = serializers.SerializerMethodField()
+    channel_key = serializers.SerializerMethodField()
     task_channel_value = serializers.SerializerMethodField()
     task_channel_code = serializers.SerializerMethodField()
     task_icon_key = serializers.SerializerMethodField()
@@ -3063,6 +3389,7 @@ class AgentTaskSerializer(serializers.ModelSerializer):
             "result",
             "task_channel_value",
             "task_channel_code",
+            "channel_key",
             "task_icon_key",
             "metadata",
             "input_prompt",
@@ -3088,6 +3415,7 @@ class AgentTaskSerializer(serializers.ModelSerializer):
             "channel",
             "task_channel_value",
             "task_channel_code",
+            "channel_key",
             "task_icon_key",
             "organization",
             "created_by",
@@ -3101,6 +3429,9 @@ class AgentTaskSerializer(serializers.ModelSerializer):
         if not channel:
             return None
         return f"{channel}".strip().lower() or None
+
+    def get_channel_key(self, obj):
+        return self._resolve_task_channel(obj)
 
     def get_task_channel_value(self, obj):
         return self._resolve_task_channel(obj)
@@ -3127,6 +3458,7 @@ class AgentTaskSerializerSummary(serializers.ModelSerializer):
     skill_name = serializers.CharField(source="skill.name", read_only=True)
     skill_type = serializers.CharField(source="skill.skill_type", read_only=True)
     channel = serializers.SerializerMethodField()
+    channel_key = serializers.SerializerMethodField()
     task_channel_value = serializers.SerializerMethodField()
     task_channel_code = serializers.SerializerMethodField()
     task_icon_key = serializers.SerializerMethodField()
@@ -3144,6 +3476,7 @@ class AgentTaskSerializerSummary(serializers.ModelSerializer):
             "skill_type",
             "task_channel_value",
             "task_channel_code",
+            "channel_key",
             "task_icon_key",
             "channel",
             "created_at",
@@ -3172,6 +3505,35 @@ class AgentTaskSerializerSummary(serializers.ModelSerializer):
 
     def get_task_icon_key(self, obj):
         return self._resolve_task_channel(obj)
+
+    def get_channel_key(self, obj):
+        return self._resolve_task_channel(obj)
+
+
+class AgentTaskBatchActionSerializer(serializers.Serializer):
+    ACTION_APPROVE = "approve"
+    ACTION_EXECUTE = "execute"
+    ACTION_DISMISS = "dismiss"
+
+    ACTION_CHOICES = [
+        (ACTION_APPROVE, "Approve"),
+        (ACTION_EXECUTE, "Execute"),
+        (ACTION_DISMISS, "Dismiss"),
+    ]
+
+    task_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        allow_empty=False,
+    )
+    action = serializers.ChoiceField(choices=ACTION_CHOICES)
+    reason = serializers.CharField(required=False, allow_blank=True, max_length=500)
+
+    def validate(self, attrs):
+        action = (attrs.get("action") or "").strip().lower()
+        reason = (attrs.get("reason") or "").strip()
+        attrs["action"] = action
+        attrs["reason"] = reason
+        return attrs
 
 
 class AgentChatMessageSerializer(serializers.ModelSerializer):
@@ -3666,3 +4028,322 @@ class LeaseRentHistorySerializer(serializers.ModelSerializer):
             "applied_at",
         ]
         read_only_fields = fields
+
+
+class WorkflowStepWriteSerializer(serializers.Serializer):
+    id = serializers.UUIDField(required=False)
+    order = serializers.IntegerField(min_value=1)
+    name = serializers.CharField(max_length=200)
+    description = serializers.CharField(required=False, allow_blank=True, default="")
+    skill_key = serializers.CharField(required=False, allow_blank=True, default="")
+    step_type = serializers.ChoiceField(choices=WorkflowStep.STEP_TYPE_CHOICES, default=WorkflowStep.TYPE_ACTION)
+    parameters = serializers.JSONField(required=False, default=dict)
+    condition = serializers.JSONField(required=False, default=dict)
+    delay_hours = serializers.IntegerField(required=False, min_value=0, default=0)
+    delay_minutes = serializers.IntegerField(required=False, min_value=0, default=0)
+    on_failure = serializers.ChoiceField(choices=WorkflowStep.ON_FAILURE_CHOICES, default=WorkflowStep.ON_FAILURE_NOTIFY)
+    requires_approval = serializers.BooleanField(required=False, default=False)
+    canvas_x = serializers.FloatField(required=False, default=0)
+    canvas_y = serializers.FloatField(required=False, default=0)
+
+
+class WorkflowStepSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = WorkflowStep
+        fields = [
+            "id",
+            "order",
+            "name",
+            "description",
+            "skill_key",
+            "step_type",
+            "parameters",
+            "condition",
+            "delay_hours",
+            "delay_minutes",
+            "on_failure",
+            "requires_approval",
+            "canvas_x",
+            "canvas_y",
+            "is_active",
+        ]
+        read_only_fields = ["id", "is_active"]
+
+
+class WorkflowSerializer(serializers.ModelSerializer):
+    steps = WorkflowStepWriteSerializer(many=True, required=False, write_only=True)
+    connected_step_count = serializers.SerializerMethodField(read_only=True)
+    is_runnable = serializers.SerializerMethodField(read_only=True)
+
+    class Meta:
+        model = Workflow
+        fields = [
+            "id",
+            "name",
+            "description",
+            "channel",
+            "workflow_type",
+            "trigger_type",
+            "trigger_event_type",
+            "is_active",
+            "canvas_edges",
+            "canvas_viewport",
+            "canvas_orphans",
+            "steps",
+            "connected_step_count",
+            "is_runnable",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = [
+            "id",
+            "workflow_type",
+            "connected_step_count",
+            "is_runnable",
+            "created_at",
+            "updated_at",
+        ]
+
+    def to_representation(self, instance):
+        payload = super().to_representation(instance)
+        active_steps = instance.steps.filter(is_active=True).order_by("order")
+        payload["steps"] = WorkflowStepSerializer(active_steps, many=True).data
+        return payload
+
+    def get_connected_step_count(self, obj):
+        return obj.steps.filter(is_active=True).count()
+
+    def get_is_runnable(self, obj):
+        return bool(obj.is_active and obj.steps.filter(is_active=True).exists())
+
+    def validate(self, attrs):
+        steps = attrs.get("steps")
+        canvas_orphans = attrs.get("canvas_orphans")
+        if canvas_orphans is None and self.instance is not None:
+            canvas_orphans = self.instance.canvas_orphans
+
+        if self.instance is None and steps is None and not canvas_orphans:
+            raise serializers.ValidationError(
+                {"steps": "Workflow must include at least one connected step or orphan draft step."}
+            )
+
+        if steps is not None:
+            self._validate_steps_payload(steps)
+            if not steps and not canvas_orphans:
+                raise serializers.ValidationError(
+                    {"steps": "Workflow must include at least one connected step or orphan draft step."}
+                )
+
+        return attrs
+
+    def _validate_steps_payload(self, steps_payload):
+        submitted_orders = set()
+        submitted_ids = set()
+
+        for step in steps_payload:
+            order = step.get("order")
+            if order is None or int(order) <= 0:
+                raise serializers.ValidationError({"steps": "Step order must be a positive integer."})
+            if order in submitted_orders:
+                raise serializers.ValidationError({"steps": f"Duplicate step order '{order}' is not allowed."})
+            submitted_orders.add(order)
+
+            step_id = step.get("id")
+            if step_id:
+                step_id_text = str(step_id)
+                if step_id_text in submitted_ids:
+                    raise serializers.ValidationError({"steps": f"Duplicate step id '{step_id_text}' is not allowed."})
+                submitted_ids.add(step_id_text)
+
+        if self.instance is not None and submitted_ids:
+            existing_ids = {
+                str(value)
+                for value in self.instance.steps.filter(id__in=list(submitted_ids)).values_list("id", flat=True)
+            }
+            foreign_ids = sorted(submitted_ids - existing_ids)
+            if foreign_ids:
+                raise serializers.ValidationError(
+                    {"steps": f"Step ids not found on this workflow: {', '.join(foreign_ids)}"}
+                )
+
+        for step in steps_payload:
+            condition = step.get("condition")
+            if not isinstance(condition, dict):
+                continue
+            for branch_key in ("on_true", "on_false"):
+                branch_target = condition.get(branch_key)
+                if branch_target in (None, ""):
+                    continue
+                try:
+                    branch_order = int(branch_target)
+                except (TypeError, ValueError):
+                    raise serializers.ValidationError(
+                        {"steps": f"Condition target '{branch_key}' must be a valid step order integer."}
+                    )
+                if branch_order <= 0:
+                    raise serializers.ValidationError({"steps": f"Condition target '{branch_key}' must be positive."})
+                if branch_order not in submitted_orders:
+                    raise serializers.ValidationError(
+                        {"steps": f"Condition target '{branch_key}' points to missing step order {branch_order}."}
+                    )
+
+    @staticmethod
+    def _copy_step_payload(step_payload):
+        return {
+            "order": step_payload["order"],
+            "name": step_payload.get("name", ""),
+            "description": step_payload.get("description", ""),
+            "skill_key": step_payload.get("skill_key", ""),
+            "step_type": step_payload.get("step_type", WorkflowStep.TYPE_ACTION),
+            "parameters": step_payload.get("parameters", {}),
+            "condition": step_payload.get("condition", {}),
+            "delay_hours": step_payload.get("delay_hours", 0),
+            "delay_minutes": step_payload.get("delay_minutes", 0),
+            "on_failure": step_payload.get("on_failure", WorkflowStep.ON_FAILURE_NOTIFY),
+            "requires_approval": step_payload.get("requires_approval", False),
+            "canvas_x": step_payload.get("canvas_x", 0),
+            "canvas_y": step_payload.get("canvas_y", 0),
+        }
+
+    @transaction.atomic
+    def create(self, validated_data):
+        submitted_steps = validated_data.pop("steps", [])
+        request = self.context.get("request")
+        organization = self.context.get("organization")
+        if organization is None and request is not None:
+            organization = resolve_request_organization(request)
+        if organization is None:
+            raise serializers.ValidationError({"detail": "Unable to resolve organization for workflow creation."})
+
+        workflow = Workflow.objects.create(
+            organization=organization,
+            created_by=getattr(request, "user", None),
+            **validated_data,
+        )
+
+        if submitted_steps:
+            self._save_steps(workflow, submitted_steps)
+        return workflow
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        submitted_steps = validated_data.pop("steps", None)
+
+        workflow = Workflow.objects.select_for_update().get(id=instance.id, organization=instance.organization)
+        for attr, value in validated_data.items():
+            setattr(workflow, attr, value)
+        workflow.save()
+
+        if submitted_steps is not None:
+            self._save_steps(workflow, submitted_steps)
+
+        return workflow
+
+    def _save_steps(self, workflow, submitted_steps):
+        existing_steps_qs = WorkflowStep.objects.select_for_update().filter(workflow=workflow)
+        existing_steps = list(existing_steps_qs.order_by("order", "id"))
+        existing_by_id = {str(step.id): step for step in existing_steps}
+
+        upserts = []
+        submitted_existing_ids = set()
+        for step_payload in submitted_steps:
+            copied = self._copy_step_payload(step_payload)
+            step_id = step_payload.get("id")
+            if step_id:
+                step_id_text = str(step_id)
+                submitted_existing_ids.add(step_id_text)
+                upserts.append((existing_by_id[step_id_text], copied))
+            else:
+                upserts.append((None, copied))
+
+        omitted_active_steps = [
+            step for step in existing_steps if step.is_active and str(step.id) not in submitted_existing_ids
+        ]
+        if omitted_active_steps:
+            current_min = existing_steps_qs.aggregate(min_order=Min("order")).get("min_order")
+            current_min = 0 if current_min is None else current_min
+            baseline = min(current_min, 0)
+            for index, step in enumerate(omitted_active_steps):
+                step.order = baseline - 1 - index
+                step.is_active = False
+                step.save(update_fields=["order", "is_active"])
+
+        for existing_step, payload in upserts:
+            if existing_step is not None:
+                for field, value in payload.items():
+                    setattr(existing_step, field, value)
+                existing_step.is_active = True
+                existing_step.save()
+                continue
+
+            WorkflowStep.objects.create(
+                workflow=workflow,
+                is_active=True,
+                **payload,
+            )
+
+
+class StepRunSerializer(serializers.ModelSerializer):
+    step_name = serializers.CharField(source="workflow_step.name", read_only=True)
+    step_order = serializers.IntegerField(source="workflow_step.order", read_only=True)
+
+    class Meta:
+        model = StepRun
+        fields = [
+            "id",
+            "workflow_step",
+            "step_name",
+            "step_order",
+            "status",
+            "input_data",
+            "output_data",
+            "error_message",
+            "retry_attempted",
+            "started_at",
+            "completed_at",
+            "resume_at",
+            "approval_task",
+            "approved_by",
+            "approved_at",
+        ]
+
+
+class WorkflowRunListSerializer(serializers.ModelSerializer):
+    workflow_name = serializers.CharField(source="workflow.name", read_only=True)
+
+    class Meta:
+        model = WorkflowRun
+        fields = [
+            "id",
+            "workflow",
+            "workflow_name",
+            "organization",
+            "status",
+            "triggered_by",
+            "current_step_order",
+            "started_at",
+            "completed_at",
+        ]
+
+
+class WorkflowRunDetailSerializer(serializers.ModelSerializer):
+    workflow_name = serializers.CharField(source="workflow.name", read_only=True)
+    step_runs = StepRunSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = WorkflowRun
+        fields = [
+            "id",
+            "workflow",
+            "workflow_name",
+            "organization",
+            "status",
+            "input_data",
+            "triggered_by",
+            "current_step_order",
+            "trigger_event",
+            "started_at",
+            "completed_at",
+            "initiated_by",
+            "step_runs",
+        ]

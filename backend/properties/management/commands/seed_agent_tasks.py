@@ -116,6 +116,34 @@ TASK_TEMPLATES = [
         "description": "Review underperforming campaign metrics for summer renewal messaging and adjust target audience.",
         "priority": "medium",
     },
+    {
+        "skill_type": "collections",
+        "title": "Payment plan request needs manager decision - Unit 118",
+        "description": "Tenant requested a two-month payment plan after job loss notice. Manager approval is required before sending terms.",
+        "status": "awaiting_input",
+        "priority": "high",
+    },
+    {
+        "skill_type": "leasing",
+        "title": "Applicant exception review required - Unit 412",
+        "description": "Applicant meets income threshold but has a credit dispute note. Leasing manager input is needed before final decision.",
+        "status": "awaiting_input",
+        "priority": "medium",
+    },
+    {
+        "skill_type": "maintenance",
+        "title": "After-hours repair quote approval needed - Unit 221",
+        "description": "Vendor submitted emergency repair estimate above auto-approve limit. Ops approval is required to dispatch work.",
+        "status": "awaiting_input",
+        "priority": "high",
+    },
+    {
+        "skill_type": "compliance",
+        "title": "Fair housing disclosure wording needs legal sign-off",
+        "description": "Updated disclosure template is ready but requires compliance/legal confirmation before distribution.",
+        "status": "awaiting_input",
+        "priority": "medium",
+    },
 ]
 
 FS_TASK_TEMPLATES = [
@@ -238,7 +266,7 @@ FS_TASK_TEMPLATES = [
 
 
 class Command(BaseCommand):
-    help = "Seed pending agent tasks for demo/dev usage."
+    help = "Seed actionable agent tasks for demo/dev usage."
 
     def add_arguments(self, parser):
         parser.add_argument(
@@ -290,17 +318,19 @@ class Command(BaseCommand):
     def _seed_pm_tasks(self, organization, admin_user):
         skills = self._ensure_agent_skills(organization, PM_SKILL_DEFINITIONS)
 
-        existing_pending_count = AgentTask.objects.filter(
+        actionable_statuses = ["pending", "awaiting_input", "approved", "executing"]
+        existing_actionable_count = AgentTask.objects.filter(
             organization=organization,
-            status="pending",
+            status__in=actionable_statuses,
         ).count()
-        if existing_pending_count:
+        if existing_actionable_count:
             self.stdout.write(
                 self.style.WARNING(
-                    f"Skipping seed: {existing_pending_count} pending agent tasks already exist for "
+                    f"Skipping seed: {existing_actionable_count} actionable agent tasks already exist for "
                     f"{organization.name} ({organization.slug})."
                 )
             )
+            self._write_task_status_summary(organization)
             return
 
         created_count = self._create_tasks(
@@ -313,7 +343,7 @@ class Command(BaseCommand):
 
         self.stdout.write(
             self.style.SUCCESS(
-                f"Seeded {created_count} pending agent tasks for {organization.name} "
+                f"Seeded {created_count} actionable agent tasks for {organization.name} "
                 f"({organization.slug})."
             )
         )
@@ -321,6 +351,7 @@ class Command(BaseCommand):
         self.stdout.write(
             f"Skills prepared: {', '.join(sorted(skills.keys()))}"
         )
+        self._write_task_status_summary(organization)
 
     def _seed_fs_tasks(self, organization, admin_user):
         deleted_count, _ = AgentTask.objects.filter(
@@ -353,6 +384,7 @@ class Command(BaseCommand):
         self.stdout.write(
             f"Skills prepared: {', '.join(sorted(skills.keys()))}"
         )
+        self._write_task_status_summary(organization)
 
     def _create_tasks(self, *, organization, admin_user, skills, task_templates, now):
         created_count = 0
@@ -387,6 +419,30 @@ class Command(BaseCommand):
             created_count += 1
 
         return created_count
+
+    def _write_task_status_summary(self, organization):
+        tracked_statuses = [
+            "pending",
+            "awaiting_input",
+            "approved",
+            "executing",
+            "completed",
+            "dismissed",
+            "failed",
+            "auto_resolved",
+        ]
+        counts = {
+            status: AgentTask.objects.filter(
+                organization=organization,
+                status=status,
+            ).count()
+            for status in tracked_statuses
+        }
+        total = sum(counts.values())
+        summary = ", ".join(f"{status}={counts[status]}" for status in tracked_statuses)
+        self.stdout.write(
+            f"Agent task status counts ({organization.slug}): total={total} | {summary}"
+        )
 
     def _ensure_agent_skills(self, organization, definitions):
         skills = {}

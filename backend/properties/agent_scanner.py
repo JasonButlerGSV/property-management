@@ -1,5 +1,6 @@
 from datetime import timedelta
 from decimal import Decimal
+import logging
 import re
 
 from django.db.models import Count, Q
@@ -24,6 +25,25 @@ from .models import (
     WorkOrder,
     Lead,
 )
+
+logger = logging.getLogger(__name__)
+
+
+def _emit_scan_event(event_type, organization, payload, source_model="", source_id=""):
+    if not event_type:
+        return
+    try:
+        from .agent_events import emit_event
+
+        emit_event(
+            event_type=event_type,
+            payload=payload,
+            organization=organization,
+            source_model=source_model,
+            source_id=source_id,
+        )
+    except Exception:
+        logger.exception("Failed to emit scan event %s", event_type)
 
 
 def _money(value):
@@ -390,6 +410,26 @@ class AgentScanner:
                         ],
                     }
                 )
+                _emit_scan_event(
+                    event_type="collections.rent_due_reminder",
+                    organization=self.org,
+                    payload={
+                        **metadata,
+                        "title": title,
+                    },
+                    source_model="Lease",
+                    source_id=str(lease.id),
+                )
+                _emit_scan_event(
+                    event_type="collections.overdue_rent",
+                    organization=self.org,
+                    payload={
+                        **metadata,
+                        "title": title,
+                    },
+                    source_model="Lease",
+                    source_id=str(lease.id),
+                )
                 continue
 
             days_to_due = (next_month_due - self.today).days
@@ -493,6 +533,16 @@ class AgentScanner:
                     ],
                 }
             )
+            _emit_scan_event(
+                event_type="collections.payment_failed",
+                organization=self.org,
+                payload={
+                    **metadata,
+                    "title": f"Payment failure follow-up - {_lease_unit_label(failed.lease)}",
+                },
+                source_model="Payment",
+                source_id=str(failed.id),
+            )
 
         return tasks
 
@@ -576,6 +626,16 @@ class AgentScanner:
                     ],
                 }
             )
+            _emit_scan_event(
+                event_type="leasing.lease_expiring_soon",
+                organization=self.org,
+                payload={
+                    **metadata,
+                    "title": f"Lease expiring soon - {_lease_unit_label(lease)}",
+                },
+                source_model="Lease",
+                source_id=str(lease.id),
+            )
 
         stale_pending_cutoff = self.now - timedelta(days=3)
         pending_applications = (
@@ -625,6 +685,16 @@ class AgentScanner:
                     ],
                 }
             )
+            _emit_scan_event(
+                event_type="leasing.application_pending_review",
+                organization=self.org,
+                payload={
+                    **metadata,
+                    "title": f"Pending application review - {applicant_name}",
+                },
+                source_model="RentalApplication",
+                source_id=str(application.id),
+            )
 
         signature_stale_cutoff = self.now - timedelta(days=2)
         unsigned = Lease.objects.filter(
@@ -673,6 +743,16 @@ class AgentScanner:
                         )
                     ],
                 }
+            )
+            _emit_scan_event(
+                event_type="leasing.lease_signature_stale",
+                organization=self.org,
+                payload={
+                    **metadata,
+                    "title": f"Unsigned lease follow-up - {_lease_unit_label(lease)}",
+                },
+                source_model="Lease",
+                source_id=str(lease.id),
             )
 
         return tasks
@@ -750,6 +830,16 @@ class AgentScanner:
                         "suggested_actions": base_actions,
                     }
                 )
+                _emit_scan_event(
+                    event_type="maintenance.request_unassigned",
+                    organization=self.org,
+                    payload={
+                        **metadata,
+                        "title": f"Unassigned maintenance request - #{request.id}",
+                    },
+                    source_model="MaintenanceRequest",
+                    source_id=str(request.id),
+                )
 
             if request.priority == MaintenanceRequest.PRIORITY_EMERGENCY and request.status != MaintenanceRequest.STATUS_COMPLETED:
                 days_open = (self.now - request.created_at).days if request.created_at else 0
@@ -781,6 +871,16 @@ class AgentScanner:
                         "result": result,
                         "suggested_actions": base_actions,
                     }
+                )
+                _emit_scan_event(
+                    event_type="maintenance.emergency_request_open",
+                    organization=self.org,
+                    payload={
+                        **metadata,
+                        "title": f"Emergency request still open - #{request.id}",
+                    },
+                    source_model="MaintenanceRequest",
+                    source_id=str(request.id),
                 )
 
         stalled_cutoff = self.now - timedelta(days=7)
@@ -830,6 +930,16 @@ class AgentScanner:
                     "result": result,
                     "suggested_actions": actions,
                 }
+            )
+            _emit_scan_event(
+                event_type="maintenance.work_order_stalled",
+                organization=self.org,
+                payload={
+                    **metadata,
+                    "title": f"Stalled work order - #{work_order.id}",
+                },
+                source_model="WorkOrder",
+                source_id=str(work_order.id),
             )
 
         return tasks
@@ -889,6 +999,16 @@ class AgentScanner:
                     ],
                 }
             )
+            _emit_scan_event(
+                event_type="bookkeeping.missing_rent_charges",
+                organization=self.org,
+                payload={
+                    **metadata,
+                    "title": f"Generate missing rent charges for {month_label}",
+                },
+                source_model="AccountingPeriod",
+                source_id=month_iso,
+            )
 
         pending_transactions = ImportedTransaction.objects.filter(
             organization=self.org,
@@ -921,6 +1041,16 @@ class AgentScanner:
                     ],
                 }
             )
+            _emit_scan_event(
+                event_type="bookkeeping.pending_imported_transactions",
+                organization=self.org,
+                payload={
+                    **metadata,
+                    "title": "Review uncategorized imported transactions",
+                },
+                source_model="ImportedTransaction",
+                source_id="",
+            )
 
         stale_periods = AccountingPeriod.objects.filter(
             organization=self.org,
@@ -952,6 +1082,16 @@ class AgentScanner:
                     "result": result,
                     "suggested_actions": [],
                 }
+            )
+            _emit_scan_event(
+                event_type="bookkeeping.open_accounting_period",
+                organization=self.org,
+                payload={
+                    **metadata,
+                    "title": "Unclosed accounting period detected",
+                },
+                source_model="AccountingPeriod",
+                source_id=str(oldest.id),
             )
 
         return tasks
@@ -1011,6 +1151,16 @@ class AgentScanner:
                     "suggested_actions": actions,
                 }
             )
+            _emit_scan_event(
+                event_type="compliance.lease_signature_stale",
+                organization=self.org,
+                payload={
+                    **metadata,
+                    "title": f"Unsigned lease document - {_lease_unit_label(lease)}",
+                },
+                source_model="Lease",
+                source_id=str(lease.id),
+            )
 
         leases_missing_document = Lease.objects.filter(
             organization=self.org,
@@ -1055,6 +1205,16 @@ class AgentScanner:
                     else [],
                 }
             )
+            _emit_scan_event(
+                event_type="compliance.missing_lease_document",
+                organization=self.org,
+                payload={
+                    **metadata,
+                    "title": f"Missing lease document - {_lease_unit_label(lease)}",
+                },
+                source_model="Lease",
+                source_id=str(lease.id),
+            )
 
         approved_apps = RentalApplication.objects.filter(
             organization=self.org,
@@ -1091,6 +1251,19 @@ class AgentScanner:
                     "result": result,
                     "suggested_actions": [],
                 }
+            )
+            _emit_scan_event(
+                event_type="compliance.missing_screening_records",
+                organization=self.org,
+                payload={
+                    **metadata,
+                    "title": f"{missing_screening_count} approved applicant(s) missing screening records",
+                    "missing_screening_count": missing_screening_count,
+                    "source_type": "RentalApplication",
+                    "source_id": str(self.org.id),
+                },
+                source_model="RentalApplication",
+                source_id="approved_screening_aggregate",
             )
 
         return tasks
@@ -1133,6 +1306,16 @@ class AgentScanner:
                     "result": result,
                     "suggested_actions": [],
                 }
+            )
+            _emit_scan_event(
+                event_type="marketing.lead_followup_overdue",
+                organization=self.org,
+                payload={
+                    **metadata,
+                    "title": f"Lead follow-up overdue - {lead.full_name}",
+                },
+                source_model="Lead",
+                source_id=str(lead.id),
             )
 
         listing_cutoff = self.now - timedelta(days=14)
@@ -1191,6 +1374,16 @@ class AgentScanner:
                         )
                     ],
                 }
+            )
+            _emit_scan_event(
+                event_type="marketing.stale_listing",
+                organization=self.org,
+                payload={
+                    **metadata,
+                    "title": f"Stale listing - {property_name} Unit {unit.unit_number}",
+                },
+                source_model="Unit",
+                source_id=str(unit.id),
             )
 
         return tasks
