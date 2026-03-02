@@ -14,6 +14,7 @@ from django.utils import timezone
 from properties.utils import seed_chart_of_accounts
 from properties.skills_catalog import get_default_skills_for_channel, normalize_agent_profile_skills
 from properties.models import (
+    AgentProfile,
     AgentTask,
     AccountingCategory,
     BankAccount,
@@ -806,6 +807,40 @@ class Command(BaseCommand):
 
     def _create_curated_agent_tasks(self, organization, actor):
         skill_by_name = {skill.name: skill for skill in organization.agent_skills.all()}
+        active_profiles = list(
+            AgentProfile.objects.filter(
+                organization=organization,
+                is_active=True,
+            ).order_by("id")
+        )
+
+        def _normalize_text(value):
+            return " ".join(str(value or "").strip().lower().split())
+
+        def _normalize_channel(value):
+            token = str(value or "").strip().lower()
+            mapping = {
+                "sales": "leasing",
+                "leasing": "leasing",
+                "operations": "maintenance",
+                "maintenance": "maintenance",
+                "finance": "bookkeeping",
+                "bookkeeping": "bookkeeping",
+                "collections": "collections",
+                "hr": "compliance",
+                "compliance": "compliance",
+                "marketing": "marketing",
+                "itsm": "itsm",
+            }
+            return mapping.get(token, token)
+
+        profile_by_name = {_normalize_text(profile.name): profile for profile in active_profiles}
+        profile_by_channel = {}
+        for profile in active_profiles:
+            channel_key = _normalize_channel(profile.channel_key or profile.channel)
+            if channel_key and channel_key not in profile_by_channel:
+                profile_by_channel[channel_key] = profile
+
         base_created_at = timezone.now()
         AgentTask.objects.filter(
             organization=organization,
@@ -960,6 +995,10 @@ class Command(BaseCommand):
 
         created_tasks = []
         for idx, payload in enumerate(curated_task_seed):
+            task_profile = profile_by_name.get(_normalize_text(payload["skill_name"]))
+            if not task_profile:
+                task_profile = profile_by_channel.get(_normalize_channel(payload.get("channel")))
+
             task = AgentTask.objects.create(
                 organization=organization,
                 skill=skill_by_name.get(payload["skill_name"]),
@@ -974,6 +1013,7 @@ class Command(BaseCommand):
                 suggested_actions=payload["suggested_actions"],
                 created_by=actor,
                 source="manual",
+                agent_profile=task_profile,
             )
             created_at = base_created_at + timedelta(
                 seconds=(len(curated_task_seed) - idx)

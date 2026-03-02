@@ -26,6 +26,7 @@ from .official_skill_manifest import (
 )
 from .models import (
     AccountingPeriod,
+    AgentProfile,
     AgentTask,
     CustomSkill,
     AgentActivityLog,
@@ -3720,6 +3721,36 @@ def _execute_custom_schedule_followup(custom_skill, params, organization, user):
     scheduled_for = timezone.now() + timedelta(days=delay_days)
     context_data = _resolve_custom_skill_context(organization, params)
 
+    def _normalize_channel(value):
+        token = str(value or "").strip().lower()
+        mapping = {
+            "sales": "leasing",
+            "leasing": "leasing",
+            "operations": "maintenance",
+            "maintenance": "maintenance",
+            "finance": "bookkeeping",
+            "bookkeeping": "bookkeeping",
+            "collections": "collections",
+            "hr": "compliance",
+            "compliance": "compliance",
+            "marketing": "marketing",
+            "itsm": "itsm",
+        }
+        return mapping.get(token, token)
+
+    channel_token = _normalize_channel(getattr(custom_skill, "channel", ""))
+    task_profile = None
+    if channel_token:
+        task_profile = (
+            AgentProfile.objects.filter(
+                organization=organization,
+                is_active=True,
+            )
+            .filter(Q(channel_key__iexact=channel_token) | Q(channel__iexact=channel_token))
+            .order_by("id")
+            .first()
+        )
+
     follow_up_task = AgentTask.objects.create(
         organization=organization,
         title=title,
@@ -3736,6 +3767,7 @@ def _execute_custom_schedule_followup(custom_skill, params, organization, user):
         related_object_id=context_data.get("related_object_id"),
         created_by=user if user and getattr(user, "is_authenticated", False) else None,
         source="manual",
+        agent_profile=task_profile,
     )
     return {
         "message": f"Scheduled follow-up task for {scheduled_for.date().isoformat()}",

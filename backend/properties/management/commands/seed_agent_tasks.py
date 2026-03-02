@@ -5,7 +5,7 @@ from django.utils import timezone
 
 from datetime import timedelta
 
-from properties.models import AgentSkill, AgentTask, Organization
+from properties.models import AgentProfile, AgentSkill, AgentTask, Organization
 
 PM_SKILL_DEFINITIONS = [
     {
@@ -388,6 +388,40 @@ class Command(BaseCommand):
 
     def _create_tasks(self, *, organization, admin_user, skills, task_templates, now):
         created_count = 0
+        active_profiles = list(
+            AgentProfile.objects.filter(
+                organization=organization,
+                is_active=True,
+            ).order_by("id")
+        )
+
+        def _normalize_text(value):
+            return " ".join(str(value or "").strip().lower().split())
+
+        def _normalize_channel(value):
+            token = str(value or "").strip().lower()
+            mapping = {
+                "sales": "leasing",
+                "leasing": "leasing",
+                "operations": "maintenance",
+                "maintenance": "maintenance",
+                "finance": "bookkeeping",
+                "bookkeeping": "bookkeeping",
+                "collections": "collections",
+                "hr": "compliance",
+                "compliance": "compliance",
+                "marketing": "marketing",
+                "itsm": "itsm",
+            }
+            return mapping.get(token, token)
+
+        profile_by_name = {_normalize_text(profile.name): profile for profile in active_profiles}
+        profile_by_channel = {}
+        for profile in active_profiles:
+            channel_key = _normalize_channel(profile.channel_key or profile.channel)
+            if channel_key and channel_key not in profile_by_channel:
+                profile_by_channel[channel_key] = profile
+
         for template in task_templates:
             skill = skills.get(template["skill_type"])
             if not skill:
@@ -414,6 +448,14 @@ class Command(BaseCommand):
                 "created_at": created_at,
                 "completed_at": completed_at,
             }
+
+            task_profile = profile_by_name.get(_normalize_text(getattr(skill, "name", "")))
+            if not task_profile:
+                task_profile = profile_by_channel.get(
+                    _normalize_channel(getattr(skill, "skill_type", "") or template.get("skill_type"))
+                )
+            if task_profile:
+                task_values["agent_profile"] = task_profile
 
             AgentTask.objects.create(**task_values)
             created_count += 1

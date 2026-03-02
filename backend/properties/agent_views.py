@@ -1914,6 +1914,7 @@ class AgentTaskListView(APIView):
         status_filter = request.query_params.get("status")
         skill_type = request.query_params.get("skill_type")
         channel = (request.query_params.get("channel") or "").strip().lower()
+        agent_profile_filter = (request.query_params.get("agent_profile_id") or "").strip().lower()
 
         if status_filter:
             queryset = queryset.filter(status=status_filter)
@@ -1925,6 +1926,18 @@ class AgentTaskListView(APIView):
                 Q(skill__skill_type__in=channel_values) |
                 Q(proposed_action__channel__in=channel_values)
             )
+        if agent_profile_filter:
+            if agent_profile_filter == "unassigned":
+                queryset = queryset.filter(agent_profile__isnull=True)
+            else:
+                try:
+                    profile_id = int(agent_profile_filter)
+                except (TypeError, ValueError):
+                    return Response(
+                        {"detail": "agent_profile_id must be an integer or 'unassigned'."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                queryset = queryset.filter(agent_profile_id=profile_id)
 
         tasks = queryset.order_by("-created_at")
         paginator = self.pagination_class()

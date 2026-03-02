@@ -323,7 +323,7 @@ const buildDashboardChannel = (profile, registryByKey = {}) => {
   const nameLabel = cleanProfileLabel(profile?.name);
   const profileColor = profile?.icon_color || "";
   return {
-    code: resolvedChannel || "custom",
+    code: `profile:${profile?.id}`,
     channel_key: resolvedChannel || "custom",
     label: nameLabel || profileLabel,
     icon: resolveDashboardChannelIcon(resolvedChannel),
@@ -669,7 +669,7 @@ export default function Dashboard() {
   const { openCommandCenter, runCommandInCenter } = useCommandCenter();
 
   const [now, setNow] = useState(() => new Date());
-  const [activeChannel, setActiveChannel] = useState(null);
+  const [activeAgentFilter, setActiveAgentFilter] = useState(null);
   const [activeProfileChannels, setActiveProfileChannels] = useState([]);
   const [channelRegistryByKey, setChannelRegistryByKey] = useState({});
   const [tasks, setTasks] = useState([]);
@@ -745,10 +745,12 @@ export default function Dashboard() {
   }, [loadActiveTasks]);
 
   useEffect(() => {
-    if (!activeProfileChannels.some((channel) => channel.code === activeChannel)) {
-      setActiveChannel(null);
+    if (!activeAgentFilter) return;
+    const valid = activeProfileChannels.some((channel) => channel.code === activeAgentFilter);
+    if (!valid) {
+      setActiveAgentFilter(null);
     }
-  }, [activeProfileChannels, activeChannel]);
+  }, [activeProfileChannels, activeAgentFilter]);
 
   const loadTodayScheduleItems = useCallback(async () => {
     setTodayScheduleLoading(true);
@@ -826,24 +828,31 @@ export default function Dashboard() {
   const dateStr = now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
   const timeStr = now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: true });
 
-  const channelCounts = useMemo(() => {
+  const profileCounts = useMemo(() => {
     const counts = {};
     activeProfileChannels.forEach((ch) => { counts[ch.code] = 0; });
     tasks.forEach((t) => {
-      const code = normalizeDashboardChannelCode(t.channel_key || t.channel_code || t.channel);
-      if (counts[code] !== undefined) counts[code]++;
+      const profileId = t?.agentProfileId;
+      if (profileId === null || profileId === undefined || Number.isNaN(Number(profileId))) {
+        return;
+      }
+      const profileKey = `profile:${Number(profileId)}`;
+      if (counts[profileKey] !== undefined) {
+        counts[profileKey] += 1;
+      }
     });
     return counts;
   }, [activeProfileChannels, tasks]);
 
   const visibleTasks = useMemo(() => {
     let filtered = tasks.filter((task) => ACTIVE_TASK_STATUSES.has(`${task.status || "pending"}`.toLowerCase()));
-    if (activeChannel) {
-      filtered = filtered.filter((t) => normalizeDashboardChannelCode(t.channel_key || t.channel_code || t.channel || "") === activeChannel);
+    if (activeAgentFilter && activeAgentFilter.startsWith("profile:")) {
+      const selectedId = Number.parseInt(activeAgentFilter.split(":")[1], 10);
+      filtered = filtered.filter((t) => Number(t?.agentProfileId) === selectedId);
     }
     filtered.sort((a, b) => PRIORITY_META[a.priority].order - PRIORITY_META[b.priority].order);
     return filtered;
-  }, [tasks, activeChannel]);
+  }, [tasks, activeAgentFilter]);
 
   const urgentCount = visibleTasks.filter((t) => t.priority === "urgent").length;
 
@@ -934,13 +943,13 @@ export default function Dashboard() {
       <div className="ox-agent-row">
         {activeProfileChannels.map((ch) => {
           const Icon = ch.icon;
-          const active = activeChannel === ch.code;
-          const count = channelCounts[ch.code] || 0;
+          const active = activeAgentFilter === ch.code;
+          const count = profileCounts[ch.code] || 0;
           return (
             <button
               key={ch.code}
               className={`ox-agent ${active ? "ox-agent-active" : ""}`}
-              onClick={() => setActiveChannel((p) => (p === ch.code ? null : ch.code))}
+              onClick={() => setActiveAgentFilter((p) => (p === ch.code ? null : ch.code))}
               type="button"
             >
               <div
@@ -976,8 +985,8 @@ export default function Dashboard() {
               {urgentCount > 0 && <span className="ox-panel-urgent">{urgentCount} urgent</span>}
             </div>
             <div className="ox-panel-header-right">
-              {activeChannel && (
-                <button className="ox-filter-clear" onClick={() => setActiveChannel(null)} type="button">
+              {activeAgentFilter && (
+                <button className="ox-filter-clear" onClick={() => setActiveAgentFilter(null)} type="button">
                   Clear ×
                 </button>
               )}
@@ -997,7 +1006,7 @@ export default function Dashboard() {
             ) : visibleTasks.length === 0 ? (
               <div className="ox-empty">
                 <CheckRoundedIcon sx={{ fontSize: 18, color: "#22C55E" }} />
-                <span>All clear — no pending tasks{activeChannel ? " for this agent" : ""}.</span>
+                <span>All clear — no pending tasks{activeAgentFilter ? " for this agent" : ""}.</span>
               </div>
             ) : (
               visibleTasks.slice(0, 10).map((task) => (

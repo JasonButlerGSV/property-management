@@ -168,6 +168,8 @@ export const normalizeAgentTask = (task, options = {}) => {
   const includeTerminal = options.includeTerminal !== false;
   if (!includeTerminal && !ACTIONABLE_STATUSES.has(statusRaw)) return null;
 
+  const parsedAgentProfileId = Number.parseInt(task?.agent_profile_id, 10);
+
   const normalizedTask = {
     id: `${task.id}`,
     statusRaw,
@@ -185,6 +187,11 @@ export const normalizeAgentTask = (task, options = {}) => {
     action_label: pickTaskActionLabel(task?.proposed_action, "Execute"),
     createdAt: task.created_at || task.createdAt || null,
     created_at: task.created_at || task.createdAt || null,
+    agentProfileId:
+      task?.agent_profile_id === null || task?.agent_profile_id === undefined || Number.isNaN(parsedAgentProfileId)
+        ? null
+        : parsedAgentProfileId,
+    agentProfileName: parseTaskText(task?.agent_profile_name || task?.agent_profile?.name),
     suggestedActions: Array.isArray(task.suggested_actions) ? task.suggested_actions : [],
     ai_generated: isTaskFromAi(task),
     _raw: task,

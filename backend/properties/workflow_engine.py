@@ -418,7 +418,7 @@ def _retry_step_once(run, step_run, step, error):
 
 
 def _create_approval_task(run, step_run, step):
-    from .models import AgentTask
+    from .models import AgentProfile, AgentTask
 
     if step_run.approval_task_id:
         existing = step_run.approval_task
@@ -428,6 +428,36 @@ def _create_approval_task(run, step_run, step):
             AgentTask.STATUS_APPROVED,
         }:
             return existing
+
+    workflow_channel = str(getattr(getattr(run, "workflow", None), "channel", "") or "").strip().lower()
+    profile_channel_aliases = {
+        "sales": "leasing",
+        "operations": "maintenance",
+        "finance": "bookkeeping",
+        "hr": "compliance",
+    }
+    normalized_channel = profile_channel_aliases.get(workflow_channel, workflow_channel)
+    resolved_profile = None
+    if normalized_channel:
+        resolved_profile = (
+            AgentProfile.objects.filter(
+                organization=run.organization,
+                is_active=True,
+            )
+            .filter(channel_key__iexact=normalized_channel)
+            .order_by("id")
+            .first()
+        )
+        if not resolved_profile:
+            resolved_profile = (
+                AgentProfile.objects.filter(
+                    organization=run.organization,
+                    is_active=True,
+                    channel__iexact=workflow_channel,
+                )
+                .order_by("id")
+                .first()
+            )
 
     task = AgentTask.objects.create(
         organization=run.organization,
@@ -440,12 +470,19 @@ def _create_approval_task(run, step_run, step):
         priority=AgentTask.PRIORITY_HIGH,
         source="event",
         created_by=run.initiated_by or getattr(run.organization, "owner", None),
+        agent_profile=resolved_profile,
         metadata={
             "workflow_run_id": str(run.id),
             "step_run_id": str(step_run.id),
             "workflow_name": run.workflow.name,
             "step_name": step.name,
             "requires_workflow_approval": True,
+            "orchestration": {
+                "source": "workflow_engine",
+                "workflow_run_id": str(run.id),
+                "step_run_id": str(step_run.id),
+                "agent_profile_id": str(getattr(resolved_profile, "id", "") or ""),
+            },
         },
     )
     step_run.approval_task = task

@@ -3368,6 +3368,8 @@ class AgentTaskSerializer(serializers.ModelSerializer):
 
     skill_name = serializers.CharField(source="skill.name", read_only=True)
     skill_type = serializers.CharField(source="skill.skill_type", read_only=True)
+    agent_profile_id = serializers.IntegerField(read_only=True, allow_null=True)
+    agent_profile_name = serializers.CharField(source="agent_profile.name", read_only=True, allow_null=True)
     channel = serializers.SerializerMethodField()
     channel_key = serializers.SerializerMethodField()
     task_channel_value = serializers.SerializerMethodField()
@@ -3399,6 +3401,8 @@ class AgentTaskSerializer(serializers.ModelSerializer):
             "skill",
             "skill_name",
             "skill_type",
+            "agent_profile_id",
+            "agent_profile_name",
             "channel",
             "organization",
             "created_by",
@@ -3412,6 +3416,8 @@ class AgentTaskSerializer(serializers.ModelSerializer):
             "skill",
             "skill_name",
             "skill_type",
+            "agent_profile_id",
+            "agent_profile_name",
             "channel",
             "task_channel_value",
             "task_channel_code",
@@ -3457,6 +3463,8 @@ class AgentTaskSerializer(serializers.ModelSerializer):
 class AgentTaskSerializerSummary(serializers.ModelSerializer):
     skill_name = serializers.CharField(source="skill.name", read_only=True)
     skill_type = serializers.CharField(source="skill.skill_type", read_only=True)
+    agent_profile_id = serializers.IntegerField(read_only=True, allow_null=True)
+    agent_profile_name = serializers.CharField(source="agent_profile.name", read_only=True, allow_null=True)
     channel = serializers.SerializerMethodField()
     channel_key = serializers.SerializerMethodField()
     task_channel_value = serializers.SerializerMethodField()
@@ -3474,6 +3482,8 @@ class AgentTaskSerializerSummary(serializers.ModelSerializer):
             "skill",
             "skill_name",
             "skill_type",
+            "agent_profile_id",
+            "agent_profile_name",
             "task_channel_value",
             "task_channel_code",
             "channel_key",
