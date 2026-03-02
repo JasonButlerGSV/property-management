@@ -17,3 +17,9 @@ frontend/build_tmp_mobile_pass/
 frontend/build-owner-check/
 frontend/build-temp/
 CON
+
+# Local Python artifacts
+__pycache__/
+*.py[cod]
+backend/db.sqlite3
+
