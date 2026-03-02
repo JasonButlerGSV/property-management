@@ -5,7 +5,6 @@ import {
   AccordionDetails,
   AccordionSummary,
   Alert,
-  Badge,
   Box,
   Button,
   Chip,
@@ -14,8 +13,10 @@ import {
   FormControlLabel,
   IconButton,
   List,
+  ListItemIcon,
   ListItemButton,
   ListItemText,
+  Menu,
   MenuItem,
   Paper,
   Stack,
@@ -24,9 +25,16 @@ import {
   Tabs,
   TextField,
   Typography,
+  useMediaQuery,
 } from "@mui/material";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import CloseIcon from "@mui/icons-material/Close";
+import MoreVertIcon from "@mui/icons-material/MoreVert";
+import AddCircleOutlineIcon from "@mui/icons-material/AddCircleOutline";
+import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
+import CenterFocusWeakIcon from "@mui/icons-material/CenterFocusWeak";
+import PlaylistPlayIcon from "@mui/icons-material/PlaylistPlay";
+import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import {
   ReactFlow,
   Background,
@@ -605,6 +613,10 @@ function Workflows() {
   const [reactFlowInstance, setReactFlowInstance] = useState(null);
   const [hasUserMovedViewport, setHasUserMovedViewport] = useState(false);
   const [pendingFitRequest, setPendingFitRequest] = useState(null);
+  const [isTriggerPanelOpen, setIsTriggerPanelOpen] = useState(true);
+  const isCompactLayout = useMediaQuery("(max-width: 1280px)");
+  const [isWorkflowListOpen, setIsWorkflowListOpen] = useState(!isCompactLayout);
+  const [actionMenuAnchorEl, setActionMenuAnchorEl] = useState(null);
 
   const [nodes, setNodes, onNodesChange] = useNodesState([createTriggerNode("Start: Manual")]);
   const [edges, setEdges, onEdgesChange] = useEdgesState([]);
@@ -619,6 +631,7 @@ function Workflows() {
   const [conditionDraft, setConditionDraft] = useState("{}");
   const initialFitAppliedForWorkflowId = useRef(new Set());
   const isProgrammaticViewportChangeRef = useRef(false);
+  const isActionMenuOpen = Boolean(actionMenuAnchorEl);
 
   const eventLabelMap = useMemo(() => mapEventTypeToLabel(triggerOptions), [triggerOptions]);
   const eventChannelMap = useMemo(() => mapEventTypeToChannel(triggerOptions), [triggerOptions]);
@@ -704,6 +717,14 @@ function Workflows() {
     setEditorDrawerOpen(true);
   }, []);
 
+  const openActionMenu = (event) => {
+    setActionMenuAnchorEl(event.currentTarget);
+  };
+
+  const closeActionMenu = () => {
+    setActionMenuAnchorEl(null);
+  };
+
   const closeEditorDrawer = useCallback(() => {
     setEditorDrawerOpen(false);
   }, []);
@@ -736,6 +757,10 @@ function Workflows() {
       }
     };
   }, [executeCanvasFit, hasUserMovedViewport, nodes.length, pendingFitRequest, reactFlowInstance]);
+
+  useEffect(() => {
+    setIsWorkflowListOpen(!isCompactLayout);
+  }, [isCompactLayout]);
 
   useEffect(() => {
     setNodes((currentNodes) =>
@@ -1125,6 +1150,29 @@ function Workflows() {
     }
   };
 
+  const runSecondaryAction = (action) => {
+    closeActionMenu();
+    if (action === "add_step") {
+      addStepNode();
+      return;
+    }
+    if (action === "auto_arrange") {
+      applyAutoArrange();
+      return;
+    }
+    if (action === "reset_view") {
+      resetCanvasView();
+      return;
+    }
+    if (action === "runs") {
+      openRunsDrawer();
+      return;
+    }
+    if (action === "delete") {
+      void deleteSelectedWorkflow();
+    }
+  };
+
   const handlePresetSelect = (eventType) => {
     const eventTypeText = String(eventType || "");
     const preset =
@@ -1247,232 +1295,315 @@ function Workflows() {
   };
 
   return (
-    <Box className="workflows-page">
-      <Paper className="workflows-sidebar" elevation={0}>
-        <Stack direction="row" alignItems="center" justifyContent="space-between">
-          <Typography variant="h6">Workflows</Typography>
-          <Button variant="contained" size="small" onClick={createDraftWorkflow}>
-            New
-          </Button>
-        </Stack>
-        <List dense className="workflows-list">
-          {workflows.map((workflow) => (
-            <ListItemButton
-              key={workflow.id}
-              selected={selectedWorkflowId === workflow.id}
-              onClick={() => setSelectedWorkflowId(workflow.id)}
-            >
-              <ListItemText
-                primary={workflow.name}
-                secondary={`${workflow.trigger_type || "manual"}${workflow.is_active ? "" : " - inactive"}`}
-              />
-            </ListItemButton>
-          ))}
-        </List>
-      </Paper>
+    <Box className={`workflows-page ${isWorkflowListOpen ? "" : "workflows-page-list-closed"}`}>
+      {isWorkflowListOpen && (
+        <Paper className="workflows-sidebar" elevation={0}>
+          <Stack direction="row" alignItems="center" justifyContent="space-between">
+            <Typography variant="h6">Workflows</Typography>
+            <Button className="workflows-btn-secondary" variant="outlined" size="small" onClick={createDraftWorkflow}>
+              New
+            </Button>
+          </Stack>
+          <List dense className="workflows-list">
+            {workflows.map((workflow) => (
+              <ListItemButton
+                key={workflow.id}
+                selected={selectedWorkflowId === workflow.id}
+                onClick={() => setSelectedWorkflowId(workflow.id)}
+              >
+                <ListItemText
+                  primary={workflow.name}
+                  secondary={`${workflow.trigger_type || "manual"}${workflow.is_active ? "" : " - inactive"}`}
+                />
+              </ListItemButton>
+            ))}
+          </List>
+        </Paper>
+      )}
 
       <Box className="workflows-main">
-        <Paper className="workflows-toolbar" elevation={0}>
-          <Stack direction={{ xs: "column", lg: "row" }} spacing={1.25} alignItems={{ lg: "center" }} justifyContent="space-between">
-            <Stack direction={{ xs: "column", sm: "row" }} spacing={1.25} alignItems={{ sm: "center" }}>
-              <TextField
-                size="small"
-                label="Name"
-                value={workflowState.name}
-                onChange={(event) => setWorkflowState((current) => ({ ...current, name: event.target.value }))}
-                sx={{ minWidth: 230 }}
-              />
-              <FormControlLabel
-                control={
-                  <Switch
-                    checked={Boolean(workflowState.is_active)}
-                    onChange={(event) =>
-                      setWorkflowState((current) => ({ ...current, is_active: event.target.checked }))
-                    }
-                  />
+        <Paper className="workflows-stage" elevation={0}>
+          <Box className="workflows-canvas-layer">
+            <ReactFlow
+              style={{ width: "100%", height: "100%" }}
+              nodes={nodes}
+              edges={edges}
+              onInit={setReactFlowInstance}
+              onNodesChange={onNodesChange}
+              onEdgesChange={onEdgesChange}
+              onConnect={onConnect}
+              onNodeClick={(_, node) => {
+                if (node.id === TRIGGER_NODE_ID) return;
+                setSelectedNodeId(node.id);
+                setEditorTab("step");
+                setEditorDrawerOpen(true);
+              }}
+              onMoveEnd={(_, viewport) => {
+                setCanvasViewport(viewport || DEFAULT_VIEWPORT);
+                if (!isProgrammaticViewportChangeRef.current) {
+                  setHasUserMovedViewport(true);
                 }
-                label="Active"
-              />
-            </Stack>
-            <Stack direction="row" spacing={1} className="workflows-toolbar-secondary">
-              <Button variant="outlined" onClick={addStepNode}>Add Step</Button>
-              <Button variant="outlined" onClick={applyAutoArrange}>Auto Arrange</Button>
-              <Button variant="outlined" onClick={resetCanvasView}>Reset View</Button>
-              <Button variant="outlined" onClick={openRunsDrawer}>
-                <Badge color="primary" badgeContent={runs.length} max={12}>
-                  <span className="workflows-runs-button-label">Runs</span>
-                </Badge>
-              </Button>
-              <Button variant="contained" disabled={saving || loading} onClick={saveWorkflow}>Save</Button>
-              <Button variant="contained" color="success" disabled={!isRunnable || running} onClick={runSelectedWorkflow}>Run</Button>
-              <Button variant="outlined" color="error" disabled={!workflowState.id} onClick={deleteSelectedWorkflow}>Delete</Button>
-            </Stack>
-          </Stack>
-
-          <Box className="workflows-trigger-panel">
-            <Typography variant="subtitle2">Trigger Settings</Typography>
-            <Box className="workflows-trigger-grid">
-              <Box className="workflows-trigger-field">
-                <Typography className="workflows-field-label">Trigger Type</Typography>
-                <TextField
-                  select
-                  size="small"
-                  value={workflowState.trigger_type}
-                  onChange={(event) => {
-                    const triggerType = event.target.value;
-                    setWorkflowState((current) => ({
-                      ...current,
-                      trigger_type: triggerType,
-                      ...(triggerType !== "event" ? { trigger_event_type: "" } : {}),
-                    }));
-                    setCustomEventTouched(false);
-                  }}
-                  fullWidth
-                >
-                  {TRIGGER_OPTIONS.map((option) => (
-                    <MenuItem key={option.value} value={option.value}>{option.label}</MenuItem>
-                  ))}
-                </TextField>
-              </Box>
-
-              {workflowState.trigger_type === "event" && !useCustomEventKey && (
-                <Box className="workflows-trigger-field">
-                  <Typography className="workflows-field-label">Event Preset</Typography>
-                  <TextField
-                    select
-                    size="small"
-                    value={workflowState.trigger_event_type || ""}
-                    onChange={(event) => handlePresetSelect(event.target.value)}
-                    fullWidth
-                  >
-                    {triggerOptions.curated.map((preset) => (
-                      <MenuItem key={preset.event_type} value={preset.event_type}>{preset.label}</MenuItem>
-                    ))}
-                  </TextField>
-                </Box>
-              )}
-
-              {workflowState.trigger_type !== "event" && (
-                <Box className="workflows-trigger-field">
-                  <Typography className="workflows-field-label">Channel</Typography>
-                  <TextField
-                    size="small"
-                    value={workflowState.channel}
-                    onChange={(event) => setWorkflowState((current) => ({ ...current, channel: event.target.value }))}
-                    fullWidth
-                  />
-                </Box>
-              )}
-            </Box>
-
-            {workflowState.trigger_type === "event" && !useCustomEventKey && selectedEventPreset && (
-              <Box className="workflows-trigger-row">
-                <Chip color="info" variant="outlined" label={`Channel: ${selectedEventPreset.channel || "n/a"}`} />
-                <Typography variant="caption" color="text.secondary">
-                  Channel is auto-matched to this event preset.
-                </Typography>
-              </Box>
-            )}
-
-            {workflowState.trigger_type === "event" && selectedEventPreset?.description && !useCustomEventKey && (
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-                {selectedEventPreset.description}
-              </Typography>
-            )}
-
-            {workflowState.trigger_type === "event" && (
-              <Accordion
-                expanded={showAdvancedTrigger}
-                onChange={(_, expanded) => setShowAdvancedTrigger(expanded)}
-                disableGutters
-                className="workflows-advanced"
-              >
-                <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-                  <Typography variant="body2">Advanced Trigger Settings</Typography>
-                </AccordionSummary>
-                <AccordionDetails>
-                  <FormControlLabel
-                    control={
-                      <Switch
-                        checked={useCustomEventKey}
-                        onChange={(event) => {
-                          setUseCustomEventKey(event.target.checked);
-                          setCustomEventTouched(true);
-                        }}
-                      />
-                    }
-                    label="Use custom event key"
-                  />
-
-                  {useCustomEventKey && (
-                    <Stack spacing={1} mt={1}>
-                      <TextField
-                        size="small"
-                        label="Event Key"
-                        value={workflowState.trigger_event_type}
-                        onChange={(event) => setWorkflowState((current) => ({ ...current, trigger_event_type: event.target.value }))}
-                      />
-                      <TextField
-                        size="small"
-                        label="Channel"
-                        value={workflowState.channel}
-                        onChange={(event) => setWorkflowState((current) => ({ ...current, channel: event.target.value }))}
-                      />
-                      {channelMismatchMessage && <Alert severity="warning">{channelMismatchMessage}</Alert>}
-                    </Stack>
-                  )}
-                </AccordionDetails>
-              </Accordion>
-            )}
+              }}
+              defaultViewport={canvasViewport}
+            >
+              <Controls />
+              <Background />
+            </ReactFlow>
           </Box>
 
-          <Stack direction="row" spacing={1} mt={1}>
-            <Chip size="small" label={`Connected steps: ${connectedStepCount}`} />
-            <Chip size="small" color={isRunnable ? "success" : "default"} label={isRunnable ? "Runnable" : "Not Runnable"} />
-          </Stack>
+          <Box className="workflows-overlays">
+            <Paper className="workflows-overlay-card workflows-overlay-top" elevation={0}>
+              <Box className="workflows-command-row">
+                {isCompactLayout && (
+                  <Button
+                    variant="outlined"
+                    size="small"
+                    className="workflows-btn-secondary"
+                    onClick={() => setIsWorkflowListOpen((current) => !current)}
+                  >
+                    {isWorkflowListOpen ? "Hide Workflows" : "Show Workflows"}
+                  </Button>
+                )}
+                <TextField
+                  size="small"
+                  label="Name"
+                  value={workflowState.name}
+                  onChange={(event) => setWorkflowState((current) => ({ ...current, name: event.target.value }))}
+                  className="workflows-name-field"
+                />
+                <FormControlLabel
+                  className="workflows-active-toggle"
+                  control={
+                    <Switch
+                      checked={Boolean(workflowState.is_active)}
+                      onChange={(event) =>
+                        setWorkflowState((current) => ({ ...current, is_active: event.target.checked }))
+                      }
+                      sx={{
+                        "& .MuiSwitch-switchBase.Mui-checked": {
+                          color: "#111827",
+                        },
+                        "& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track": {
+                          backgroundColor: "#6b7280",
+                        },
+                      }}
+                    />
+                  }
+                  label="Active"
+                />
+                <Box className="workflows-command-spacer" />
+                <Button className="workflows-btn-run" variant="contained" disabled={!isRunnable || running} onClick={runSelectedWorkflow}>
+                  Run
+                </Button>
+                <Button className="workflows-btn-save" variant="contained" disabled={saving || loading} onClick={saveWorkflow}>
+                  Save
+                </Button>
+                <IconButton
+                  className="workflows-overflow-trigger"
+                  onClick={openActionMenu}
+                  aria-label="Open workflow actions"
+                  aria-controls={isActionMenuOpen ? "workflow-action-menu" : undefined}
+                  aria-expanded={isActionMenuOpen ? "true" : undefined}
+                  aria-haspopup="menu"
+                >
+                  <MoreVertIcon />
+                </IconButton>
+              </Box>
+            </Paper>
 
-          {notice && (
-            <Alert sx={{ mt: 1 }} severity={notice.type}>{notice.message}</Alert>
-          )}
+            <Paper className="workflows-overlay-card workflows-overlay-trigger" elevation={0}>
+              <Box className="workflows-trigger-title-row">
+                <Typography variant="subtitle2">Trigger Settings</Typography>
+                <IconButton
+                  size="small"
+                  className={`workflows-trigger-collapse ${isTriggerPanelOpen ? "open" : ""}`}
+                  onClick={() => setIsTriggerPanelOpen((current) => !current)}
+                  aria-label={isTriggerPanelOpen ? "Collapse trigger settings" : "Expand trigger settings"}
+                >
+                  <ExpandMoreIcon fontSize="small" />
+                </IconButton>
+              </Box>
+
+              {isTriggerPanelOpen && (
+                <>
+                  <Box className="workflows-trigger-grid">
+                    <Box className="workflows-trigger-field">
+                      <Typography className="workflows-field-label">Trigger Type</Typography>
+                      <TextField
+                        select
+                        size="small"
+                        value={workflowState.trigger_type}
+                        onChange={(event) => {
+                          const triggerType = event.target.value;
+                          setWorkflowState((current) => ({
+                            ...current,
+                            trigger_type: triggerType,
+                            ...(triggerType !== "event" ? { trigger_event_type: "" } : {}),
+                          }));
+                          setCustomEventTouched(false);
+                        }}
+                        fullWidth
+                      >
+                        {TRIGGER_OPTIONS.map((option) => (
+                          <MenuItem key={option.value} value={option.value}>{option.label}</MenuItem>
+                        ))}
+                      </TextField>
+                    </Box>
+
+                    {workflowState.trigger_type === "event" && !useCustomEventKey && (
+                      <Box className="workflows-trigger-field">
+                        <Typography className="workflows-field-label">Event Preset</Typography>
+                        <TextField
+                          select
+                          size="small"
+                          value={workflowState.trigger_event_type || ""}
+                          onChange={(event) => handlePresetSelect(event.target.value)}
+                          fullWidth
+                        >
+                          {triggerOptions.curated.map((preset) => (
+                            <MenuItem key={preset.event_type} value={preset.event_type}>{preset.label}</MenuItem>
+                          ))}
+                        </TextField>
+                      </Box>
+                    )}
+
+                    {workflowState.trigger_type !== "event" && (
+                      <Box className="workflows-trigger-field">
+                        <Typography className="workflows-field-label">Channel</Typography>
+                        <TextField
+                          size="small"
+                          value={workflowState.channel}
+                          onChange={(event) => setWorkflowState((current) => ({ ...current, channel: event.target.value }))}
+                          fullWidth
+                        />
+                      </Box>
+                    )}
+                  </Box>
+
+                  {workflowState.trigger_type === "event" && !useCustomEventKey && selectedEventPreset && (
+                    <Box className="workflows-trigger-row">
+                      <Chip color="default" variant="outlined" label={`Channel: ${selectedEventPreset.channel || "n/a"}`} />
+                      <Typography variant="caption" color="text.secondary">
+                        Channel is auto-matched to this event preset.
+                      </Typography>
+                    </Box>
+                  )}
+
+                  {workflowState.trigger_type === "event" && selectedEventPreset?.description && !useCustomEventKey && (
+                    <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+                      {selectedEventPreset.description}
+                    </Typography>
+                  )}
+
+                  {workflowState.trigger_type === "event" && (
+                    <Accordion
+                      expanded={showAdvancedTrigger}
+                      onChange={(_, expanded) => setShowAdvancedTrigger(expanded)}
+                      disableGutters
+                      className="workflows-advanced"
+                    >
+                      <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+                        <Typography variant="body2">Advanced Trigger Settings</Typography>
+                      </AccordionSummary>
+                      <AccordionDetails>
+                        <FormControlLabel
+                          control={
+                            <Switch
+                              checked={useCustomEventKey}
+                              onChange={(event) => {
+                                setUseCustomEventKey(event.target.checked);
+                                setCustomEventTouched(true);
+                              }}
+                              sx={{
+                                "& .MuiSwitch-switchBase.Mui-checked": {
+                                  color: "#111827",
+                                },
+                                "& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track": {
+                                  backgroundColor: "#6b7280",
+                                },
+                              }}
+                            />
+                          }
+                          label="Use custom event key"
+                        />
+
+                        {useCustomEventKey && (
+                          <Stack spacing={1} mt={1}>
+                            <TextField
+                              size="small"
+                              label="Event Key"
+                              value={workflowState.trigger_event_type}
+                              onChange={(event) => setWorkflowState((current) => ({ ...current, trigger_event_type: event.target.value }))}
+                            />
+                            <TextField
+                              size="small"
+                              label="Channel"
+                              value={workflowState.channel}
+                              onChange={(event) => setWorkflowState((current) => ({ ...current, channel: event.target.value }))}
+                            />
+                            {channelMismatchMessage && <Alert severity="warning">{channelMismatchMessage}</Alert>}
+                          </Stack>
+                        )}
+                      </AccordionDetails>
+                    </Accordion>
+                  )}
+                </>
+              )}
+            </Paper>
+
+            <Paper className="workflows-overlay-card workflows-overlay-status" elevation={0}>
+              <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                <Chip size="small" label={`Connected steps: ${connectedStepCount}`} />
+                <Chip size="small" color={isRunnable ? "success" : "default"} label={isRunnable ? "Runnable" : "Not Runnable"} />
+                <Typography className="workflows-status-help">{triggerHelpText}</Typography>
+              </Stack>
+              {notice && (
+                <Alert sx={{ mt: 1 }} severity={notice.type}>{notice.message}</Alert>
+              )}
+            </Paper>
+          </Box>
         </Paper>
 
-        <Box className="workflows-content">
-          <Paper className="workflows-canvas" elevation={0}>
-            <Box className="workflows-canvas-header">
-              <Typography className="workflows-trigger-help">{triggerHelpText}</Typography>
-              <Button size="small" variant="outlined" onClick={openRunsDrawer}>
-                Open Runs
-              </Button>
-            </Box>
-            <Box className="workflows-flow-wrap">
-              <ReactFlow
-                style={{ width: "100%", height: "100%" }}
-                nodes={nodes}
-                edges={edges}
-                onInit={setReactFlowInstance}
-                onNodesChange={onNodesChange}
-                onEdgesChange={onEdgesChange}
-                onConnect={onConnect}
-                onNodeClick={(_, node) => {
-                  if (node.id === TRIGGER_NODE_ID) return;
-                  setSelectedNodeId(node.id);
-                  setEditorTab("step");
-                  setEditorDrawerOpen(true);
-                }}
-                onMoveEnd={(_, viewport) => {
-                  setCanvasViewport(viewport || DEFAULT_VIEWPORT);
-                  if (!isProgrammaticViewportChangeRef.current) {
-                    setHasUserMovedViewport(true);
-                  }
-                }}
-                defaultViewport={canvasViewport}
-              >
-                <Controls />
-                <Background />
-              </ReactFlow>
-            </Box>
-          </Paper>
-        </Box>
+        <Menu
+          id="workflow-action-menu"
+          anchorEl={actionMenuAnchorEl}
+          open={isActionMenuOpen}
+          onClose={closeActionMenu}
+          anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+          transformOrigin={{ vertical: "top", horizontal: "right" }}
+        >
+          <MenuItem onClick={() => runSecondaryAction("add_step")}>
+            <ListItemIcon>
+              <AddCircleOutlineIcon fontSize="small" />
+            </ListItemIcon>
+            Add Step
+          </MenuItem>
+          <MenuItem onClick={() => runSecondaryAction("auto_arrange")}>
+            <ListItemIcon>
+              <AccountTreeOutlinedIcon fontSize="small" />
+            </ListItemIcon>
+            Auto Arrange
+          </MenuItem>
+          <MenuItem onClick={() => runSecondaryAction("reset_view")}>
+            <ListItemIcon>
+              <CenterFocusWeakIcon fontSize="small" />
+            </ListItemIcon>
+            Reset View
+          </MenuItem>
+          <MenuItem onClick={() => runSecondaryAction("runs")}>
+            <ListItemIcon>
+              <PlaylistPlayIcon fontSize="small" />
+            </ListItemIcon>
+            Open Runs ({runs.length})
+          </MenuItem>
+          <Divider />
+          <MenuItem onClick={() => runSecondaryAction("delete")} disabled={!workflowState.id} className="workflows-danger-item">
+            <ListItemIcon>
+              <DeleteOutlineIcon fontSize="small" />
+            </ListItemIcon>
+            Delete Workflow
+          </MenuItem>
+        </Menu>
 
         <Drawer
           anchor="right"
