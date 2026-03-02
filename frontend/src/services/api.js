@@ -182,7 +182,8 @@ export const getSyndicationFeed = (params = {}) =>
   api.get("syndication/feed/", { params });
 export const getSyndicationAnalytics = () => api.get("syndication/analytics/");
 
-export const agentChat = (message, { messages = [] } = {}) => api.post("agent/chat/", { message, messages });
+export const agentChat = (message, { messages = [], context = null } = {}) =>
+  api.post("agent/chat/", { message, messages, ...(context && typeof context === "object" ? { context } : {}) });
 export const sendAgentChat = (message) => api.post("agent-chat/", { message });
 export const getAgentChatHistory = (limit = 50) =>
   api.get(`agent/chat/history/?limit=${limit}`);
@@ -570,6 +571,20 @@ export const getBalanceSheetReport = (params = {}) =>
   api.get("accounting/reports/balance-sheet/", { params });
 export const getGeneralLedgerReport = (params = {}) =>
   api.get("accounting/reports/general-ledger/", { params });
+export const downloadPnLPdfReport = (params = {}) =>
+  api.get("accounting/reports/pnl/pdf/", { params, responseType: "blob" });
+export const downloadTrialBalancePdfReport = (params = {}) =>
+  api.get("accounting/reports/trial-balance/pdf/", { params, responseType: "blob" });
+export const downloadBalanceSheetPdfReport = (params = {}) =>
+  api.get("accounting/reports/balance-sheet/pdf/", { params, responseType: "blob" });
+export const downloadGeneralLedgerPdfReport = (params = {}) =>
+  api.get("accounting/reports/general-ledger/pdf/", { params, responseType: "blob" });
+export const downloadRentRollPdfReport = (params = {}) =>
+  api.get("accounting/rent-roll/pdf/", { params, responseType: "blob" });
+export const downloadTaxReportPdf = (params = {}) =>
+  api.get("accounting/tax-report/pdf/", { params, responseType: "blob" });
+export const downloadOwnerStatementsPdfReport = (params = {}) =>
+  api.get("owner/statements/pdf/", { params, responseType: "blob" });
 
 export const getAccountingPeriods = (params = {}) =>
   api.get("accounting/periods/", { params });
@@ -746,7 +761,8 @@ export const addMaintenanceComment = (id, comment) =>
   api.post(`my-maintenance/${id}/comment/`, { comment });
 
 export const getWorkOrderSchedule = (params = {}) => api.get("work-orders/", { params });
-export const getWorkOrders = (params = {}) => api.get("work-orders/", { params });
+export const getWorkOrders = (params = {}, options = {}) =>
+  api.get("work-orders/", { params, ...options });
 export const getWorkOrder = (id) => api.get(`work-orders/${id}/`);
 export const createWorkOrder = (data) => api.post("work-orders/", data);
 export const updateWorkOrder = (id, data) => api.patch(`work-orders/${id}/`, data);

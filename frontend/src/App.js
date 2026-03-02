@@ -23,7 +23,6 @@ import Banking from "./components/Banking";
 import MaintenanceList from "./pages/MaintenanceList";
 import MaintenanceForm from "./pages/MaintenanceForm";
 import ExpenseForm from "./pages/ExpenseForm";
-import FinancialReports from "./pages/FinancialReports";
 import LeaseForm from "./pages/LeaseForm";
 import LeaseList from "./pages/LeaseList";
 import Login from "./pages/Login";
@@ -339,32 +338,6 @@ function OrgAdminRoute({ children }) {
   return children;
 }
 
-function EnterpriseRoute({ children }) {
-  const { organization, user, loading } = useUser();
-
-  if (loading) {
-    return (
-      <Box sx={{ p: 2, display: "flex", justifyContent: "center", alignItems: "center", minHeight: "30vh" }}>
-        <CircularProgress size={22} />
-      </Box>
-    );
-  }
-
-  const planRaw =
-    organization?.plan_name ||
-    organization?.plan?.name ||
-    organization?.plan ||
-    user?.organization?.plan_name ||
-    user?.organization?.plan?.name ||
-    user?.organization?.plan ||
-    "";
-  const lowerPlan = String(planRaw || "").trim().toLowerCase();
-  if (lowerPlan !== "enterprise") {
-    return <UpgradeRequired />;
-  }
-  return children;
-}
-
 function RegisterRoute() {
   const location = useLocation();
   const queryVertical = new URLSearchParams(location.search).get("vertical");
@@ -511,91 +484,47 @@ function AppContent() {
                 <Route path="/bills-vendors" element={<BillsAndVendors />} />
                 <Route
                   path="/accounting"
-                  element={
-                    <EnterpriseRoute>
-                      <Accounting />
-                    </EnterpriseRoute>
-                  }
+                  element={<Accounting />}
                 />
                 <Route
                   path="/banking"
-                  element={
-                    <EnterpriseRoute>
-                      <Banking />
-                    </EnterpriseRoute>
-                  }
+                  element={<Banking />}
                 />
                 <Route
                   path="/banking/accounts"
-                  element={
-                    <EnterpriseRoute>
-                      <Navigate to="/banking?tab=accounts" replace />
-                    </EnterpriseRoute>
-                  }
+                  element={<Navigate to="/banking?tab=accounts" replace />}
                 />
                 <Route
                   path="/banking/transactions"
-                  element={
-                    <EnterpriseRoute>
-                      <Navigate to="/banking?tab=feeds" replace />
-                    </EnterpriseRoute>
-                  }
+                  element={<Navigate to="/banking?tab=feeds" replace />}
                 />
                 <Route
                   path="/banking/reconciliation"
-                  element={
-                    <EnterpriseRoute>
-                      <Navigate to="/banking?tab=reconciliation" replace />
-                    </EnterpriseRoute>
-                  }
+                  element={<Navigate to="/banking?tab=reconciliation" replace />}
                 />
                 <Route
                   path="/banking/import"
-                  element={
-                    <EnterpriseRoute>
-                      <Navigate to="/accounting" replace />
-                    </EnterpriseRoute>
-                  }
+                  element={<Navigate to="/accounting" replace />}
                 />
                 <Route
                   path="/banking/rules"
-                  element={
-                    <EnterpriseRoute>
-                      <Navigate to="/accounting" replace />
-                    </EnterpriseRoute>
-                  }
+                  element={<Navigate to="/accounting" replace />}
                 />
                 <Route
                   path="/accounting/ledger/:leaseId"
-                  element={
-                    <EnterpriseRoute>
-                      <RentLedger />
-                    </EnterpriseRoute>
-                  }
+                  element={<RentLedger />}
                 />
                 <Route
                   path="/accounting/expenses/new"
-                  element={
-                    <EnterpriseRoute>
-                      <ExpenseForm />
-                    </EnterpriseRoute>
-                  }
+                  element={<ExpenseForm />}
                 />
                 <Route
                   path="/accounting/expenses/:id/edit"
-                  element={
-                    <EnterpriseRoute>
-                      <ExpenseForm />
-                    </EnterpriseRoute>
-                  }
+                  element={<ExpenseForm />}
                 />
                 <Route
                   path="/accounting/reports"
-                  element={
-                    <EnterpriseRoute>
-                      <FinancialReports />
-                    </EnterpriseRoute>
-                  }
+                  element={<Navigate to="/accounting?tab=reports" replace />}
                 />
                 <Route path="/pay-rent" element={<PayRent />} />
                 <Route path="/my-lease" element={<MyLease />} />

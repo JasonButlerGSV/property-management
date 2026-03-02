@@ -2,7 +2,7 @@ from calendar import monthrange
 from datetime import date, datetime, timedelta
 from collections import defaultdict
 import csv
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from typing import Dict, Iterable
 import io
 import json
@@ -1308,15 +1308,31 @@ def _build_pnl_report_data(organization, date_from=None, date_to=None, property_
 
     income_lines = (
         lines.filter(account__account_type__in=income_account_types)
-        .values("account__name")
+        .values(
+            "account_id",
+            "account__account_code",
+            "account__name",
+            "account__account_type",
+            "account__pnl_section",
+            "account__pnl_sort_order",
+            "account__include_in_noi",
+        )
         .annotate(total=Coalesce(Sum(income_amount_expr), decimal_zero))
-        .order_by("account__name")
+        .order_by("account__pnl_sort_order", "account__account_code", "account__name")
     )
     expense_lines = (
         lines.filter(account__account_type__in=expense_account_types)
-        .values("account__name")
+        .values(
+            "account_id",
+            "account__account_code",
+            "account__name",
+            "account__account_type",
+            "account__pnl_section",
+            "account__pnl_sort_order",
+            "account__include_in_noi",
+        )
         .annotate(total=Coalesce(Sum(expense_amount_expr), decimal_zero))
-        .order_by("account__name")
+        .order_by("account__pnl_sort_order", "account__account_code", "account__name")
     )
 
     total_income = (
@@ -1331,6 +1347,88 @@ def _build_pnl_report_data(organization, date_from=None, date_to=None, property_
         )["total"]
         or Decimal("0.00")
     )
+
+    section_labels = {
+        AccountingCategory.PNL_SECTION_REVENUE: "Revenue",
+        AccountingCategory.PNL_SECTION_OPERATING_EXPENSE: "Operating Expenses",
+        AccountingCategory.PNL_SECTION_NON_OPERATING_INCOME: "Other Income",
+        AccountingCategory.PNL_SECTION_NON_OPERATING_EXPENSE: "Other Expenses",
+    }
+    section_order = [
+        AccountingCategory.PNL_SECTION_REVENUE,
+        AccountingCategory.PNL_SECTION_OPERATING_EXPENSE,
+        AccountingCategory.PNL_SECTION_NON_OPERATING_INCOME,
+        AccountingCategory.PNL_SECTION_NON_OPERATING_EXPENSE,
+    ]
+    statement_rows_by_section = {key: [] for key in section_order}
+    statement_subtotals = {key: Decimal("0.00") for key in section_order}
+
+    def _resolve_statement_section(row):
+        account_type = row.get("account__account_type")
+        configured_section = row.get("account__pnl_section")
+        if AccountingCategory.is_valid_pnl_section_for_account_type(account_type, configured_section):
+            return configured_section
+        mapping_defaults = AccountingCategory.default_pnl_mapping(
+            account_type=account_type,
+            account_code=row.get("account__account_code"),
+            account_name=row.get("account__name"),
+        )
+        return mapping_defaults["pnl_section"]
+
+    def _add_statement_rows(source_rows):
+        for row in source_rows:
+            section = _resolve_statement_section(row)
+            if section not in statement_rows_by_section:
+                continue
+            amount_raw = _to_decimal(row.get("total"))
+            account_type = str(row.get("account__account_type") or "").strip().lower()
+            amount_signed = (
+                amount_raw * Decimal("-1")
+                if account_type == AccountingCategory.ACCOUNT_TYPE_EXPENSE
+                else amount_raw
+            )
+            amount_display = abs(amount_raw)
+            include_in_noi = bool(row.get("account__include_in_noi"))
+            statement_subtotals[section] += amount_signed
+            statement_rows_by_section[section].append(
+                {
+                    "account_id": row.get("account_id"),
+                    "account_code": row.get("account__account_code") or "",
+                    "account_name": row.get("account__name") or "Uncategorized",
+                    "amount_signed": _to_float(amount_signed),
+                    "amount_display": _to_float(amount_display),
+                    "include_in_noi": include_in_noi,
+                    "pnl_section": section,
+                    "pnl_sort_order": int(row.get("account__pnl_sort_order") or 0),
+                }
+            )
+
+    _add_statement_rows(income_lines)
+    _add_statement_rows(expense_lines)
+
+    revenue_rows = statement_rows_by_section[AccountingCategory.PNL_SECTION_REVENUE]
+    operating_expense_rows = statement_rows_by_section[AccountingCategory.PNL_SECTION_OPERATING_EXPENSE]
+    non_operating_income_rows = statement_rows_by_section[AccountingCategory.PNL_SECTION_NON_OPERATING_INCOME]
+    non_operating_expense_rows = statement_rows_by_section[AccountingCategory.PNL_SECTION_NON_OPERATING_EXPENSE]
+    noi_total = sum(
+        (
+            _to_decimal(row["amount_signed"])
+            for row in revenue_rows + operating_expense_rows + non_operating_income_rows + non_operating_expense_rows
+            if row.get("include_in_noi")
+        ),
+        Decimal("0.00"),
+    )
+
+    statement_sections = [
+        {
+            "section": section,
+            "label": section_labels[section],
+            "rows": statement_rows_by_section[section],
+            "subtotal_signed": _to_float(statement_subtotals[section]),
+            "subtotal_display": _to_float(abs(statement_subtotals[section])),
+        }
+        for section in section_order
+    ]
 
     return {
         "property_id": property_id,
@@ -1349,7 +1447,84 @@ def _build_pnl_report_data(organization, date_from=None, date_to=None, property_
         "total_expenses_current_month": _to_float(total_expenses),
         "noi_current_month": _to_float(total_income - total_expenses),
         "net_income": _to_float(total_income - total_expenses),
+        "statement": {
+            "period": {
+                "date_from": str(date_from),
+                "date_to": str(date_to),
+                "property_id": property_id,
+            },
+            "basis": "accrual",
+            "sections": statement_sections,
+            "totals": {
+                "gross_revenue": _to_float(abs(statement_subtotals[AccountingCategory.PNL_SECTION_REVENUE])),
+                "total_operating_expenses": _to_float(
+                    abs(statement_subtotals[AccountingCategory.PNL_SECTION_OPERATING_EXPENSE])
+                ),
+                "noi": _to_float(noi_total),
+                "total_other_income": _to_float(
+                    abs(statement_subtotals[AccountingCategory.PNL_SECTION_NON_OPERATING_INCOME])
+                ),
+                "total_other_expenses": _to_float(
+                    abs(statement_subtotals[AccountingCategory.PNL_SECTION_NON_OPERATING_EXPENSE])
+                ),
+                "total_income": _to_float(total_income),
+                "total_expenses": _to_float(total_expenses),
+                "net_income": _to_float(total_income - total_expenses),
+            },
+        },
     }
+
+
+def _resolve_latest_accrual_activity_period(organization, property_id=None):
+    income_account_types = [AccountingCategory.TYPE_INCOME, AccountingCategory.ACCOUNT_TYPE_REVENUE]
+    expense_account_types = [AccountingCategory.ACCOUNT_TYPE_EXPENSE]
+    decimal_zero = Value(Decimal("0.00"), output_field=DecimalField(max_digits=14, decimal_places=2))
+    income_amount_expr = ExpressionWrapper(
+        F("credit_amount") - F("debit_amount"),
+        output_field=DecimalField(max_digits=14, decimal_places=2),
+    )
+    expense_amount_expr = ExpressionWrapper(
+        F("debit_amount") - F("credit_amount"),
+        output_field=DecimalField(max_digits=14, decimal_places=2),
+    )
+
+    base_lines = _posted_line_queryset(organization, property_id=property_id)
+    income_month_totals = {
+        row["month"]: row["total"] or Decimal("0.00")
+        for row in (
+            base_lines.filter(account__account_type__in=income_account_types)
+            .annotate(month=TruncMonth("journal_entry__entry_date"))
+            .values("month")
+            .annotate(total=Coalesce(Sum(income_amount_expr), decimal_zero))
+            .order_by("-month")
+        )
+    }
+    expense_month_totals = {
+        row["month"]: row["total"] or Decimal("0.00")
+        for row in (
+            base_lines.filter(account__account_type__in=expense_account_types)
+            .annotate(month=TruncMonth("journal_entry__entry_date"))
+            .values("month")
+            .annotate(total=Coalesce(Sum(expense_amount_expr), decimal_zero))
+            .order_by("-month")
+        )
+    }
+    month_starts = sorted(
+        set(income_month_totals.keys()) | set(expense_month_totals.keys()),
+        reverse=True,
+    )
+    for month_start in month_starts:
+        income_total = income_month_totals.get(month_start, Decimal("0.00")) or Decimal("0.00")
+        expense_total = expense_month_totals.get(month_start, Decimal("0.00")) or Decimal("0.00")
+        if income_total == Decimal("0.00") and expense_total == Decimal("0.00"):
+            continue
+        return {
+            "start": month_start,
+            "end": _month_end(month_start),
+            "income": income_total,
+            "expenses": expense_total,
+        }
+    return None
 
 
 def _to_decimal_change_pct(current, compare):
@@ -1977,6 +2152,9 @@ def _build_tax_report_data(organization, year=None, property_id=None):
         "other_income": "line_19_other",
         "advertising": "line_5_advertising",
         "travel": "line_6_auto_travel",
+        "cleaning_maintenance": "line_7_cleaning_maintenance",
+        "cleaning and maintenance": "line_7_cleaning_maintenance",
+        "insurance": "line_9_insurance",
         "legal_professional": "line_10_legal_professional",
         "professional_fees": "line_10_legal_professional",
         "management_fees": "line_11_management_fees",
@@ -2016,7 +2194,12 @@ def _build_tax_report_data(organization, year=None, property_id=None):
             return schedule_e_by_tax_category.get(tax_category, "line_19_other")
 
         account_name = _normalize_schedule_e_value(row.account.name)
-        return schedule_e_by_account_name.get(account_name, "line_19_other")
+        if account_name in schedule_e_by_account_name:
+            return schedule_e_by_account_name[account_name]
+        for name_key, schedule_key in schedule_e_by_account_name.items():
+            if name_key in account_name:
+                return schedule_key
+        return "line_19_other"
 
     def _build_property_label_property(property_obj):
         if not property_obj:
@@ -2041,18 +2224,24 @@ def _build_tax_report_data(organization, year=None, property_id=None):
     for line in lines.select_related("journal_entry", "account", "property").filter(
         account__account_type__in=income_account_types + expense_account_types
     ).order_by("journal_entry__entry_date"):
-        account_type = line.account.account_type
-        if account_type in income_account_types:
+        account_type_raw = line.account.account_type
+        is_income_line = account_type_raw in income_account_types
+        is_expense_line = account_type_raw in expense_account_types
+        if is_income_line:
             amount = _to_decimal(line.credit_amount) - _to_decimal(line.debit_amount)
-        elif account_type in expense_account_types:
+            report_account_type = AccountingCategory.TYPE_INCOME
+        elif is_expense_line:
             amount = _to_decimal(line.debit_amount) - _to_decimal(line.credit_amount)
+            report_account_type = AccountingCategory.ACCOUNT_TYPE_EXPENSE
         else:
             amount = Decimal("0.00")
+            report_account_type = account_type_raw
 
         if amount == Decimal("0.00"):
             continue
 
         taxable_category = line.account.tax_category or "Uncategorized"
+        category_label = line.account.name or taxable_category
         property_obj = line.property
         property_id_value = property_obj.id if property_obj else None
         property_name, property_address = _build_property_label_property(property_obj)
@@ -2067,10 +2256,10 @@ def _build_tax_report_data(organization, year=None, property_id=None):
             }
 
         tax_line_key = _normalize_schedule_e_key(line)
-        if account_type in income_account_types:
+        if is_income_line:
             total_income += amount
             property_breakdowns[property_id_value]["total_income"] += amount
-        elif account_type in expense_account_types:
+        elif is_expense_line:
             total_expenses += amount
             property_breakdowns[property_id_value]["total_expenses"] += amount
             if line.account.tax_deductible:
@@ -2087,9 +2276,11 @@ def _build_tax_report_data(organization, year=None, property_id=None):
                 "vendor": line.vendor,
                 "property_id": property_id_value,
                 "property": property_name or None,
-                "category": taxable_category,
+                "category": category_label,
+                "tax_category": taxable_category,
                 "tax_deductible": bool(line.account.tax_deductible),
-                "account_type": account_type,
+                "account_type": report_account_type,
+                "account_subtype": account_type_raw,
             }
         )
 
@@ -2098,8 +2289,6 @@ def _build_tax_report_data(organization, year=None, property_id=None):
         row_category = row["category"] or "Uncategorized"
         if row["account_type"] == "expense":
             category_totals[row_category] += _to_decimal(row["amount"])
-        if row["account_type"] == "expense" and row["tax_deductible"]:
-            deductible_total += _to_decimal(row["amount"])
     properties_payload = []
     for property_payload in property_breakdowns.values():
         property_payload["net_income"] = _to_float(
@@ -2542,7 +2731,7 @@ class EnterpriseAccountingRequiredMixin:
         status_code = status.HTTP_403_FORBIDDEN
         default_code = "upgrade_required"
         default_detail = {
-            "error": "Full accounting suite requires Enterprise plan. Upgrade in Settings.",
+            "error": "Accounting suite requires an eligible plan. Upgrade in Settings.",
             "upgrade_required": True,
         }
 
@@ -2554,7 +2743,12 @@ class EnterpriseAccountingRequiredMixin:
         organization = resolve_request_organization(request)
         if not organization:
             return
-        if organization.plan != Organization.PLAN_ENTERPRISE:
+        allowed_plans = {
+            Organization.PLAN_BASIC,
+            Organization.PLAN_PRO,
+            Organization.PLAN_ENTERPRISE,
+        }
+        if organization.plan not in allowed_plans:
             raise self.EnterpriseUpgradeRequired()
 
 
@@ -7137,7 +7331,11 @@ class BankReconciliationViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet
         imported_tx = ImportedTransaction.objects.select_for_update().filter(
             id=imported_transaction_id,
             organization=organization,
-            status=ImportedTransaction.STATUS_BOOKED,
+            status__in=[
+                ImportedTransaction.STATUS_BOOKED,
+                ImportedTransaction.STATUS_MATCHED,
+                ImportedTransaction.STATUS_EXCLUDED,
+            ],
             journal_entry__lines__account=account,
             date__gte=reconciliation.start_date,
             date__lte=reconciliation.end_date,
@@ -7165,22 +7363,28 @@ class BankReconciliationViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet
             imported_transaction=imported_tx,
         ).first()
         if existing_recon_match:
-            if (
-                existing_recon_match.match_type == ReconciliationMatch.MATCH_TYPE_EXCLUDED
-                and existing_recon_match.journal_entry_line_id is None
-            ):
+            previous_match_type = existing_recon_match.match_type
+            if existing_recon_match.journal_entry_line_id is None or existing_recon_match.journal_entry_line_id == book_line.id:
+                if previous_match_type == ReconciliationMatch.MATCH_TYPE_MANUAL:
+                    return Response(
+                        ReconciliationMatchSerializer(existing_recon_match).data,
+                        status=status.HTTP_200_OK,
+                    )
                 existing_recon_match.journal_entry_line = book_line
                 existing_recon_match.match_type = ReconciliationMatch.MATCH_TYPE_MANUAL
                 existing_recon_match.save(update_fields=["journal_entry_line", "match_type"])
                 if imported_tx.status != ImportedTransaction.STATUS_MATCHED:
                     imported_tx.status = ImportedTransaction.STATUS_MATCHED
                     imported_tx.save(update_fields=["status"])
-                return Response(ReconciliationMatchSerializer(existing_recon_match).data)
-            if (
-                existing_recon_match.journal_entry_line_id == book_line.id
-                and existing_recon_match.match_type == ReconciliationMatch.MATCH_TYPE_MANUAL
-            ):
-                return Response(ReconciliationMatchSerializer(existing_recon_match).data)
+                status_code = (
+                    status.HTTP_201_CREATED
+                    if previous_match_type != ReconciliationMatch.MATCH_TYPE_MANUAL
+                    else status.HTTP_200_OK
+                )
+                return Response(
+                    ReconciliationMatchSerializer(existing_recon_match).data,
+                    status=status_code,
+                )
             return Response({"detail": "Imported transaction already matched in this reconciliation."}, status=status.HTTP_400_BAD_REQUEST)
         if ReconciliationMatch.objects.select_for_update().filter(journal_entry_line=book_line).exclude(
             reconciliation_id=reconciliation.id
@@ -7275,7 +7479,17 @@ class BankReconciliationViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet
         if existing_match:
             if existing_match.match_type == ReconciliationMatch.MATCH_TYPE_EXCLUDED:
                 return Response(ReconciliationMatchSerializer(existing_match).data, status=status.HTTP_200_OK)
-            return Response({"detail": "Imported transaction already matched in this reconciliation."}, status=status.HTTP_400_BAD_REQUEST)
+            existing_match.journal_entry_line = None
+            existing_match.match_type = ReconciliationMatch.MATCH_TYPE_EXCLUDED
+            existing_match.save(update_fields=["journal_entry_line", "match_type"])
+            if existing_match.imported_transaction and existing_match.imported_transaction.status != ImportedTransaction.STATUS_EXCLUDED:
+                existing_match.imported_transaction.status = ImportedTransaction.STATUS_EXCLUDED
+                existing_match.imported_transaction.save(update_fields=["status"])
+            self._set_reconciliation_note(
+                reconciliation,
+                f"Excluded imported transaction {existing_match.imported_transaction_id}.",
+            )
+            return Response(ReconciliationMatchSerializer(existing_match).data, status=status.HTTP_201_CREATED)
 
         if ReconciliationMatch.objects.select_for_update().filter(imported_transaction_id=imported_transaction_id).exclude(
             reconciliation_id=reconciliation.id
@@ -7285,7 +7499,10 @@ class BankReconciliationViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet
         imported_tx = ImportedTransaction.objects.select_for_update().filter(
             id=imported_transaction_id,
             organization=organization,
-            status=ImportedTransaction.STATUS_BOOKED,
+            status__in=[
+                ImportedTransaction.STATUS_BOOKED,
+                ImportedTransaction.STATUS_MATCHED,
+            ],
             journal_entry__lines__account=account,
             date__gte=reconciliation.start_date,
             date__lte=reconciliation.end_date,
@@ -8965,7 +9182,7 @@ class BudgetViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
         return bool(value)
 
     def _line_has_budget_amount(self, line):
-        return any(
+        return (
             (line.jan or Decimal("0.00")) != Decimal("0.00")
             or (line.feb or Decimal("0.00")) != Decimal("0.00")
             or (line.mar or Decimal("0.00")) != Decimal("0.00")
@@ -9115,7 +9332,10 @@ class BudgetVsActualView(APIView):
             line_total = line_totals.aggregate(total_debits=Sum("debit_amount"), total_credits=Sum("credit_amount"))
             debits = line_total.get("total_debits") or Decimal("0.00")
             credits = line_total.get("total_credits") or Decimal("0.00")
-            if line.account.normal_balance == AccountingCategory.NORMAL_BALANCE_CREDIT:
+            if line.account.account_type in (
+                AccountingCategory.TYPE_INCOME,
+                AccountingCategory.ACCOUNT_TYPE_REVENUE,
+            ):
                 actual_amount = credits - debits
             else:
                 actual_amount = debits - credits
@@ -9132,7 +9352,10 @@ class BudgetVsActualView(APIView):
                 month_idx = entry_month.month
                 entry_debits = entry["total_debits"] or Decimal("0.00")
                 entry_credits = entry["total_credits"] or Decimal("0.00")
-                if line.account.normal_balance == AccountingCategory.NORMAL_BALANCE_CREDIT:
+                if line.account.account_type in (
+                    AccountingCategory.TYPE_INCOME,
+                    AccountingCategory.ACCOUNT_TYPE_REVENUE,
+                ):
                     monthly_totals[month_idx] = entry_credits - entry_debits
                 else:
                     monthly_totals[month_idx] = entry_debits - entry_credits
@@ -9386,6 +9609,10 @@ class AccountingDashboardView(EnterpriseAccountingRequiredMixin, APIView):
             )["total"]
             or Decimal("0.00")
         )
+        latest_activity_period = _resolve_latest_accrual_activity_period(
+            organization,
+            property_id=property_id,
+        )
         payable_current_month = (
             month_lines.filter(account__account_code="2010").aggregate(
                 total=Coalesce(Sum(payable_amount_expr), decimal_zero)
@@ -9512,6 +9739,21 @@ class AccountingDashboardView(EnterpriseAccountingRequiredMixin, APIView):
             .annotate(total=Coalesce(Sum(running_balance_expr), decimal_zero))
             .order_by("account__account_code")
         )
+        kpi_income = total_income_current
+        kpi_expenses = total_expenses_current
+        kpi_period_start = month_start
+        kpi_period_end = _month_end(month_start)
+        kpi_is_fallback = False
+        if (
+            total_income_current == Decimal("0.00")
+            and total_expenses_current == Decimal("0.00")
+            and latest_activity_period
+        ):
+            kpi_income = latest_activity_period["income"]
+            kpi_expenses = latest_activity_period["expenses"]
+            kpi_period_start = latest_activity_period["start"]
+            kpi_period_end = latest_activity_period["end"]
+            kpi_is_fallback = latest_activity_period["start"] != month_start
 
         return Response(
             {
@@ -9530,6 +9772,15 @@ class AccountingDashboardView(EnterpriseAccountingRequiredMixin, APIView):
                 "occupancy_rate": float(occupancy_rate),
                 "rent_collection_rate": float(rent_collection_rate),
                 "outstanding_balances": _to_float(outstanding_balances),
+                "kpi_income": _to_float(kpi_income),
+                "kpi_expenses": _to_float(kpi_expenses),
+                "kpi_noi": _to_float(kpi_income - kpi_expenses),
+                "kpi_period_start": str(kpi_period_start),
+                "kpi_period_end": str(kpi_period_end),
+                "kpi_is_fallback": kpi_is_fallback,
+                "kpi_basis": "accrual",
+                "latest_activity_start": str(latest_activity_period["start"]) if latest_activity_period else None,
+                "latest_activity_end": str(latest_activity_period["end"]) if latest_activity_period else None,
                 "recent_transactions": [
                     {
                         "id": entry.id,
@@ -9579,6 +9830,16 @@ class AccountingPnLView(EnterpriseAccountingRequiredMixin, APIView):
             date_to=date_to,
             property_id=property_id,
         )
+        latest_activity_period = _resolve_latest_accrual_activity_period(
+            organization,
+            property_id=property_id,
+        )
+        payload["meta"] = {
+            "has_activity": bool(payload.get("income") or payload.get("expenses")),
+            "latest_activity_start": str(latest_activity_period["start"]) if latest_activity_period else None,
+            "latest_activity_end": str(latest_activity_period["end"]) if latest_activity_period else None,
+            "basis": "accrual",
+        }
         return Response(payload)
 
 
@@ -10436,7 +10697,7 @@ def _calculate_management_fee_amount(rule, base_amount):
     if minimum_fee > Decimal("0.00") and fee_amount < minimum_fee:
         fee_amount = minimum_fee
 
-    return fee_amount.quantize(Decimal("0.01"))
+    return fee_amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
 def calculate_management_fees(

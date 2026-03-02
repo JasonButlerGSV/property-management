@@ -69,6 +69,7 @@ from properties.owner_distributions import (
     create_distribution,
     post_distribution,
 )
+from properties.report_pdf_views import build_report_pdf
 
 
 def _to_decimal(value):
@@ -300,6 +301,64 @@ class AccountingTestBase(TestCase):
             organization=self.organization,
             **rule_kwargs,
         )
+
+
+class TestAccountingPlanAccess(AccountingTestBase):
+    def test_accounting_endpoints_allow_basic_pro_and_enterprise_plans(self):
+        for plan in (
+            Organization.PLAN_BASIC,
+            Organization.PLAN_PRO,
+            Organization.PLAN_ENTERPRISE,
+        ):
+            with self.subTest(plan=plan):
+                self.organization.plan = plan
+                self.organization.save(update_fields=["plan"])
+
+                dashboard_response = self.client.get("/api/accounting/dashboard/")
+                self.assertEqual(
+                    dashboard_response.status_code,
+                    status.HTTP_200_OK,
+                    dashboard_response.content,
+                )
+
+                trial_response = self.client.get("/api/accounting/reports/trial-balance/")
+                self.assertEqual(
+                    trial_response.status_code,
+                    status.HTTP_200_OK,
+                    trial_response.content,
+                )
+
+
+class TestAccountingCategoryPnlMapping(AccountingTestBase):
+    def test_seeded_chart_accounts_have_deterministic_pnl_mapping(self):
+        rental_income = self.get_account("4100")
+        self.assertEqual(rental_income.pnl_section, AccountingCategory.PNL_SECTION_REVENUE)
+        self.assertTrue(rental_income.include_in_noi)
+        self.assertGreater(rental_income.pnl_sort_order, 0)
+
+        depreciation = self.get_account("5900")
+        self.assertEqual(depreciation.pnl_section, AccountingCategory.PNL_SECTION_NON_OPERATING_EXPENSE)
+        self.assertFalse(depreciation.include_in_noi)
+
+        cash_account = self.get_account("1020")
+        self.assertEqual(cash_account.pnl_section, "")
+        self.assertFalse(cash_account.include_in_noi)
+
+    def test_create_account_rejects_invalid_pnl_section_for_account_type(self):
+        response = self.client.post(
+            "/api/accounting/categories/",
+            {
+                "name": "Invalid Asset Mapping",
+                "category_type": AccountingCategory.TYPE_EXPENSE,
+                "account_type": AccountingCategory.ACCOUNT_TYPE_ASSET,
+                "normal_balance": AccountingCategory.NORMAL_BALANCE_DEBIT,
+                "account_code": "1099",
+                "pnl_section": AccountingCategory.PNL_SECTION_REVENUE,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST, response.content)
+        self.assertIn("pnl_section", response.data)
 
 
 class TestRecordIncome(AccountingTestBase):
@@ -999,6 +1058,24 @@ class TestAccountingPeriodLocking(AccountingTestBase):
 
 
 class TestReports(AccountingTestBase):
+    def test_build_report_pdf_helper_returns_non_empty_pdf(self):
+        response = build_report_pdf(
+            title="Test Report",
+            subtitle="Subtitle",
+            headers=["Label", "Amount"],
+            rows=[
+                {"kind": "section", "label": "Section"},
+                {"kind": "data", "values": ["Line Item", Decimal("10.00")]},
+                {"kind": "summary", "values": ["Total", Decimal("10.00")]},
+            ],
+            filename="test-report.pdf",
+            organization_name="Test Org",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response["Content-Type"], "application/pdf")
+        self.assertIn("attachment; filename=", response["Content-Disposition"])
+        self.assertGreater(len(response.content), 100)
+
     def test_trial_balance_zero_on_empty(self):
         response = self.client.get("/api/accounting/reports/trial-balance/", format="json")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
@@ -1114,6 +1191,30 @@ class TestReports(AccountingTestBase):
         self.assertEqual(income["Rental Income"], Decimal("200.00"))
         self.assertEqual(expense["Repairs & Maintenance"], Decimal("80.00"))
         self.assertEqual(_to_decimal(response.data["net_income"]), Decimal("120.00"))
+        self.assertIn("statement", response.data)
+        sections = {section["section"]: section for section in response.data["statement"]["sections"]}
+        self.assertIn(AccountingCategory.PNL_SECTION_REVENUE, sections)
+        self.assertIn(AccountingCategory.PNL_SECTION_OPERATING_EXPENSE, sections)
+        revenue_rows = sections[AccountingCategory.PNL_SECTION_REVENUE]["rows"]
+        operating_expense_rows = sections[AccountingCategory.PNL_SECTION_OPERATING_EXPENSE]["rows"]
+        self.assertTrue(any(row["account_name"] == "Rental Income" for row in revenue_rows))
+        self.assertTrue(any(row["account_name"] == "Repairs & Maintenance" for row in operating_expense_rows))
+        self.assertEqual(
+            _to_decimal(response.data["statement"]["totals"]["gross_revenue"]),
+            Decimal("200.00"),
+        )
+        self.assertEqual(
+            _to_decimal(response.data["statement"]["totals"]["total_operating_expenses"]),
+            Decimal("80.00"),
+        )
+        self.assertEqual(
+            _to_decimal(response.data["statement"]["totals"]["noi"]),
+            Decimal("120.00"),
+        )
+        self.assertEqual(
+            _to_decimal(response.data["statement"]["totals"]["net_income"]),
+            Decimal("120.00"),
+        )
 
     def test_pnl_comparative_report(self):
         self.client.post(
@@ -1194,6 +1295,209 @@ class TestReports(AccountingTestBase):
         self.assertAlmostEqual(expense_variance["Repairs & Maintenance"]["change_pct"], 300.0)
         self.assertEqual(_to_decimal(response.data["variance"]["net_income_change"]), Decimal("40.00"))
         self.assertAlmostEqual(response.data["variance"]["net_income_change_pct"], 50.0)
+
+    def test_dashboard_kpi_uses_current_month_when_activity_exists(self):
+        today = timezone.localdate()
+        self.client.post(
+            "/api/accounting/record-income/",
+            {
+                "amount": "400.00",
+                "revenue_account_id": self.get_account("4100").id,
+                "deposit_to_account_id": self.get_account("1020").id,
+                "date": str(today),
+                "property_id": self.property.id,
+            },
+            format="json",
+        )
+        self.client.post(
+            "/api/accounting/record-expense/",
+            {
+                "amount": "150.00",
+                "expense_account_id": self.get_account("5100").id,
+                "paid_from_account_id": self.get_account("1020").id,
+                "date": str(today),
+                "vendor": "Vendor",
+                "property_id": self.property.id,
+            },
+            format="json",
+        )
+
+        response = self.client.get(
+            "/api/accounting/dashboard/",
+            {"property_id": self.property.id},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+
+        month_start = date(today.year, today.month, 1)
+        next_month = date(today.year + (1 if today.month == 12 else 0), 1 if today.month == 12 else today.month + 1, 1)
+        month_end = next_month - timedelta(days=1)
+        self.assertEqual(_to_decimal(response.data["kpi_income"]), Decimal("400.00"))
+        self.assertEqual(_to_decimal(response.data["kpi_expenses"]), Decimal("150.00"))
+        self.assertEqual(_to_decimal(response.data["kpi_noi"]), Decimal("250.00"))
+        self.assertEqual(response.data["kpi_period_start"], str(month_start))
+        self.assertEqual(response.data["kpi_period_end"], str(month_end))
+        self.assertFalse(response.data["kpi_is_fallback"])
+        self.assertEqual(response.data["kpi_basis"], "accrual")
+
+    def test_dashboard_kpi_falls_back_to_latest_accrual_month(self):
+        today = timezone.localdate()
+        current_month_start = date(today.year, today.month, 1)
+        previous_month_start = (
+            date(current_month_start.year - 1, 12, 1)
+            if current_month_start.month == 1
+            else date(current_month_start.year, current_month_start.month - 1, 1)
+        )
+        previous_month_entry_date = date(previous_month_start.year, previous_month_start.month, 15)
+        next_month = date(
+            previous_month_start.year + (1 if previous_month_start.month == 12 else 0),
+            1 if previous_month_start.month == 12 else previous_month_start.month + 1,
+            1,
+        )
+        previous_month_end = next_month - timedelta(days=1)
+
+        self.client.post(
+            "/api/accounting/record-income/",
+            {
+                "amount": "225.00",
+                "revenue_account_id": self.get_account("4100").id,
+                "deposit_to_account_id": self.get_account("1020").id,
+                "date": str(previous_month_entry_date),
+                "property_id": self.property.id,
+            },
+            format="json",
+        )
+
+        response = self.client.get(
+            "/api/accounting/dashboard/",
+            {"property_id": self.property.id},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+        self.assertEqual(_to_decimal(response.data["total_income_current_month"]), Decimal("0.00"))
+        self.assertEqual(_to_decimal(response.data["total_expenses_current_month"]), Decimal("0.00"))
+        self.assertEqual(_to_decimal(response.data["kpi_income"]), Decimal("225.00"))
+        self.assertEqual(_to_decimal(response.data["kpi_expenses"]), Decimal("0.00"))
+        self.assertTrue(response.data["kpi_is_fallback"])
+        self.assertEqual(response.data["kpi_period_start"], str(previous_month_start))
+        self.assertEqual(response.data["kpi_period_end"], str(previous_month_end))
+        self.assertEqual(response.data["latest_activity_start"], str(previous_month_start))
+        self.assertEqual(response.data["latest_activity_end"], str(previous_month_end))
+
+    def test_dashboard_kpi_metadata_fields_are_present_when_empty(self):
+        response = self.client.get("/api/accounting/dashboard/", format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+        self.assertIn("kpi_income", response.data)
+        self.assertIn("kpi_expenses", response.data)
+        self.assertIn("kpi_noi", response.data)
+        self.assertIn("kpi_period_start", response.data)
+        self.assertIn("kpi_period_end", response.data)
+        self.assertIn("kpi_is_fallback", response.data)
+        self.assertIn("kpi_basis", response.data)
+        self.assertIn("latest_activity_start", response.data)
+        self.assertIn("latest_activity_end", response.data)
+        self.assertIsInstance(response.data["kpi_is_fallback"], bool)
+        self.assertEqual(response.data["kpi_basis"], "accrual")
+
+    def test_pnl_meta_reports_latest_activity_for_scope(self):
+        today = timezone.localdate()
+        month_start = date(today.year, today.month, 1)
+        next_month = date(today.year + (1 if today.month == 12 else 0), 1 if today.month == 12 else today.month + 1, 1)
+        month_end = next_month - timedelta(days=1)
+        entry_date = date(today.year, today.month, 2)
+
+        self.client.post(
+            "/api/accounting/record-income/",
+            {
+                "amount": "300.00",
+                "revenue_account_id": self.get_account("4100").id,
+                "deposit_to_account_id": self.get_account("1020").id,
+                "date": str(entry_date),
+                "property_id": self.property.id,
+            },
+            format="json",
+        )
+
+        with_activity = self.client.get(
+            "/api/accounting/pnl/",
+            {
+                "date_from": str(month_start),
+                "date_to": str(month_end),
+                "property_id": self.property.id,
+            },
+            format="json",
+        )
+        self.assertEqual(with_activity.status_code, status.HTTP_200_OK, with_activity.content)
+        self.assertTrue(with_activity.data["meta"]["has_activity"])
+        self.assertEqual(with_activity.data["meta"]["latest_activity_start"], str(month_start))
+        self.assertEqual(with_activity.data["meta"]["basis"], "accrual")
+
+        other_property = self.create_property("No Activity Scope")
+        without_activity = self.client.get(
+            "/api/accounting/pnl/",
+            {
+                "date_from": str(month_start),
+                "date_to": str(month_end),
+                "property_id": other_property.id,
+            },
+            format="json",
+        )
+        self.assertEqual(without_activity.status_code, status.HTTP_200_OK, without_activity.content)
+        self.assertFalse(without_activity.data["meta"]["has_activity"])
+        self.assertIsNone(without_activity.data["meta"]["latest_activity_start"])
+        self.assertIsNone(without_activity.data["meta"]["latest_activity_end"])
+        self.assertEqual(without_activity.data["meta"]["basis"], "accrual")
+
+    def test_pdf_report_endpoints_return_pdf_content(self):
+        self.client.post(
+            "/api/accounting/record-income/",
+            {
+                "amount": "250.00",
+                "revenue_account_id": self.get_account("4100").id,
+                "deposit_to_account_id": self.get_account("1020").id,
+                "date": "2026-02-14",
+                "property_id": self.property.id,
+            },
+            format="json",
+        )
+        self.client.post(
+            "/api/accounting/record-expense/",
+            {
+                "amount": "95.00",
+                "expense_account_id": self.get_account("5100").id,
+                "paid_from_account_id": self.get_account("1020").id,
+                "date": "2026-02-15",
+                "vendor": "Vendor",
+                "property_id": self.property.id,
+            },
+            format="json",
+        )
+        owner_statement_response = self.client.post(
+            "/api/accounting/owner-statements/generate/",
+            {
+                "property_id": self.property.id,
+                "period_start": "2026-02-01",
+                "period_end": "2026-02-28",
+            },
+            format="json",
+        )
+        self.assertEqual(owner_statement_response.status_code, status.HTTP_201_CREATED, owner_statement_response.content)
+
+        pdf_requests = [
+            ("/api/accounting/reports/pnl/pdf/", {"date_from": "2026-02-01", "date_to": "2026-02-28", "property_id": self.property.id}),
+            ("/api/accounting/reports/trial-balance/pdf/", {"as_of": "2026-02-28", "property_id": self.property.id}),
+            ("/api/accounting/reports/balance-sheet/pdf/", {"as_of": "2026-02-28", "property_id": self.property.id}),
+            ("/api/accounting/reports/general-ledger/pdf/", {"date_from": "2026-02-01", "date_to": "2026-02-28", "property_id": self.property.id}),
+            ("/api/accounting/rent-roll/pdf/", {"property_id": self.property.id}),
+            ("/api/accounting/tax-report/pdf/", {"year": "2026", "property_id": self.property.id}),
+            ("/api/owner/statements/pdf/", {"date_from": "2026-02-01", "date_to": "2026-02-28", "property_id": self.property.id}),
+        ]
+        for endpoint, params in pdf_requests:
+            response = self.client.get(endpoint, params, format="json")
+            self.assertEqual(response.status_code, status.HTTP_200_OK, f"{endpoint} failed: {response.content}")
+            self.assertEqual(response["Content-Type"], "application/pdf")
+            self.assertIn("attachment; filename=", response["Content-Disposition"])
+            self.assertGreater(len(response.content), 100)
 
     def test_vendor_1099_summary_enforces_bill_payment_gl_and_1099_eligibility(self):
         vendor_eligible = Vendor.objects.create(
@@ -2237,7 +2541,7 @@ class TestManagementFees(AccountingTestBase):
             format="json",
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
-        self.assertEqual(_to_decimal(response.data["total_fees"]), Decimal("33.63"))
+        self.assertEqual(_to_decimal(response.data["total_fees"]), Decimal("33.66"))
         self.assertEqual(response.data["details"][0]["base_amount"], "101.00")
 
         entry = JournalEntry.objects.get(
@@ -2247,7 +2551,7 @@ class TestManagementFees(AccountingTestBase):
             entry_date=date(2026, 2, 1),
         )
         debit_total = entry.lines.filter(account__account_code="5500").aggregate(total=Sum("debit_amount"))["total"] or Decimal("0.00")
-        self.assertEqual(_to_decimal(debit_total), Decimal("33.63"))
+        self.assertEqual(_to_decimal(debit_total), Decimal("33.66"))
 
     def test_percent_gross_calculates_from_rent_charge_base(self):
         lease = self.create_active_lease(unit_number="M3", monthly_rent=Decimal("1800.00"))

@@ -117,6 +117,29 @@ class ScheduleItemsApiTests(TestCase):
             scheduled_date=scheduled_date,
         )
 
+    def test_work_orders_list_endpoint_serializes_property_id_without_server_error(self):
+        start_at = timezone.localtime(timezone.now()) + timedelta(hours=3)
+        work_order = self._create_work_order(start_at)
+
+        response = self.client.get(
+            "/api/work-orders/",
+            {
+                "ordering": "-created_at",
+                "page_size": 500,
+            },
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+
+        payload = response.data
+        self.assertIsInstance(payload, dict)
+        self.assertIn("results", payload)
+        self.assertGreaterEqual(payload.get("count", 0), 1)
+
+        row = next((item for item in payload["results"] if item["id"] == work_order.id), None)
+        self.assertIsNotNone(row, payload)
+        self.assertIn("property_id", row)
+        self.assertEqual(row["property_id"], self.property.id)
+
     def test_unauthenticated_user_is_forbidden(self):
         self.client.credentials()
         response = self.client.get("/api/schedule/items/")

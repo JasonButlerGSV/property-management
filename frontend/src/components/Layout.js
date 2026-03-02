@@ -72,29 +72,6 @@ import FloatingStone from "./FloatingStone";
 import { getNeutral } from "../onyx-tokens";
 
 const drawerWidth = 190;
-const ACCOUNTING_FINANCE_LABELS = new Set([
-  "accounting",
-  "chart of accounts",
-  "journal entries",
-  "reports",
-  "bank accounts",
-  "transactions",
-]);
-
-const isAccountingSuiteFinanceItem = (item) => {
-  const path = String(item?.path || "")
-    .split("?")[0]
-    .toLowerCase();
-  const label = String(item?.label || "").trim().toLowerCase();
-  if (path.startsWith("/accounting") || path.startsWith("/banking")) return true;
-  return ACCOUNTING_FINANCE_LABELS.has(label);
-};
-
-const buildFinanceItemsForPlan = (items, hasEnterpriseAccounting) => {
-  if (hasEnterpriseAccounting) return items;
-  return items.filter((item) => !isAccountingSuiteFinanceItem(item));
-};
-
 const topNavItems = [
   { label: "Command Center", path: "/dashboard", icon: <DashboardOutlinedIcon /> },
 ];
@@ -222,56 +199,6 @@ const FS_FINANCE_GROUP = {
 
 const FS_TOP_NAV_ITEMS = [{ label: "Command Center", path: "/fs/dashboard", icon: <DashboardOutlinedIcon /> }];
 
-const getSectionTitle = (pathname, isFS = false) => {
-  if (pathname.startsWith("/vendor-portal")) return "Vendor Portal";
-  if (pathname.startsWith("/fs/dashboard")) return "Dashboard";
-  if (pathname.startsWith("/fs/reviews")) return "Reviews & Reputation";
-  if (pathname.startsWith("/fs/campaigns")) return "Campaigns";
-  if (pathname === "/leads" && isFS) return "Sales";
-  if (pathname.startsWith("/fs/estimates")) return "Estimates & Quoting";
-  if (pathname.startsWith("/fs/pricebook")) return "Pricebook";
-  if (pathname.startsWith("/fs/service-agreements")) return "Service Agreements";
-  if (pathname.startsWith("/fs/schedule")) return "Schedule";
-  if (pathname.startsWith("/fs/dispatch")) return "Dispatch";
-  if (pathname.startsWith("/fs/customers")) return "Customers";
-  if (pathname.startsWith("/fs/jobs")) return "Jobs";
-  if (pathname.startsWith("/fs/technicians")) return "Technicians";
-  if (pathname.startsWith("/bills-vendors")) return "Expenses";
-  if (pathname.startsWith("/bills")) return "Expenses";
-  if (pathname.startsWith("/fs/bills")) return "Expenses";
-  if (pathname.startsWith("/accounting")) return "Finance";
-  if (pathname.startsWith("/upgrade")) return "Finance";
-  if (pathname.startsWith("/banking")) return "Finance";
-  if (pathname.startsWith("/payments")) return "Finance";
-  if (pathname.startsWith("/owner/dashboard")) return "Owner Dashboard";
-  if (pathname.startsWith("/owner/properties")) return "Owner Properties";
-  if (pathname.startsWith("/owner/financials")) return "Owner Financials";
-  if (pathname.startsWith("/owner/statements")) return "Owner Statements";
-  if (pathname.startsWith("/owner/documents")) return "Owner Documents";
-  if (pathname.startsWith("/dashboard/schedule")) return "Operations";
-  if (pathname.startsWith("/triage")) return "Operations";
-  if (pathname.startsWith("/fs")) return "Operations";
-  const marketing = ["/listings", "/syndication", "/leads"];
-  const leasing = ["/applications", "/leases"];
-  const operations = ["/tenants", "/maintenance", "/documents", "/templates", "/workflows", "/messages", "/vendors", "/my-maintenance", "/triage"];
-  const finance = ["/payments", "/bills", "/accounting", "/banking"];
-  const aiAgents = ["/agents"];
-
-  if (pathname === "/dashboard") return "Dashboard";
-  if (aiAgents.some((path) => pathname.startsWith(path))) return "Agents";
-  if (pathname.startsWith("/leads")) return "Marketing";
-  if (marketing.some((path) => pathname.startsWith(path))) return "Marketing";
-  if (leasing.some((path) => pathname.startsWith(path))) return "Leasing";
-  if (operations.some((path) => pathname.startsWith(path))) return "Operations";
-  if (finance.some((path) => pathname.startsWith(path))) return "Finance";
-  if (pathname.startsWith("/properties")) return "Properties";
-  if (pathname.startsWith("/my-lease")) return "My Lease";
-  if (pathname.startsWith("/my-maintenance")) return "Maintenance";
-  if (pathname.startsWith("/pay-rent")) return "Pay Rent";
-  if (pathname.startsWith("/settings")) return "Settings";
-  return "";
-};
-
 const parseList = (payload) => {
   if (!payload) return [];
   if (Array.isArray(payload)) return payload;
@@ -337,7 +264,6 @@ function Layout({ children }) {
   const planRaw = organization?.plan_name || organization?.plan?.name || organization?.plan || user?.organization?.plan_name || user?.organization?.plan?.name || user?.organization?.plan;
   const normalizedPlan = `${planRaw || ""}`.trim();
   const lowerPlan = normalizedPlan.toLowerCase();
-  const hasEnterpriseAccounting = lowerPlan === "enterprise";
   const propertyManagementGroupsForPlan = useMemo(
     () =>
       [
@@ -350,10 +276,10 @@ function Layout({ children }) {
         if (group.key !== "finance") return group;
         return {
           ...group,
-          items: buildFinanceItemsForPlan(group.items, hasEnterpriseAccounting),
+          items: group.items,
         };
       }),
-    [hasEnterpriseAccounting]
+    []
   );
   const fieldServiceGroupsForPlan = useMemo(
     () =>
@@ -361,10 +287,10 @@ function Layout({ children }) {
         if (group.key !== "finance") return group;
         return {
           ...group,
-          items: buildFinanceItemsForPlan(group.items, hasEnterpriseAccounting),
+          items: group.items,
         };
       }),
-    [hasEnterpriseAccounting]
+    []
   );
   const pmFinanceOnlyGroups = useMemo(
     () => propertyManagementGroupsForPlan.filter((group) => group.key === "finance"),

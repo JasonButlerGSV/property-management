@@ -164,12 +164,30 @@ function Vendors() {
     setLoading(true);
     try {
       const vendorParams = specialtyFilter === "all" ? {} : { specialty: specialtyFilter };
-      const [vendorsRes, workOrdersRes] = await Promise.all([
+      const [vendorsRes, workOrdersRes] = await Promise.allSettled([
         getVendors(vendorParams),
-        getWorkOrders({ ordering: "-created_at", page_size: 500 }),
+        getWorkOrders(
+          { ordering: "-created_at", page_size: 500 },
+          { suppressGlobalError: true }
+        ),
       ]);
-      setVendors(extractList(vendorsRes?.data));
-      setWorkOrders(extractList(workOrdersRes?.data));
+      if (vendorsRes.status !== "fulfilled") {
+        throw vendorsRes.reason || new Error("Unable to load vendors.");
+      }
+
+      setVendors(extractList(vendorsRes.value?.data));
+
+      if (workOrdersRes.status === "fulfilled") {
+        setWorkOrders(extractList(workOrdersRes.value?.data));
+      } else {
+        console.warn("Failed to load work orders for vendor history", workOrdersRes.reason);
+        setWorkOrders([]);
+        setSnackbar({
+          open: true,
+          severity: "warning",
+          message: "Work order history is temporarily unavailable.",
+        });
+      }
     } catch (err) {
       console.error("Failed to load vendors", err);
       setVendors([]);

@@ -115,6 +115,10 @@ def post_payment(payment, *, skip_if_posted=True, force_lease_recalc=True):
     if not lease:
         return
 
+    # Locked accounting periods must block posting attempts even when this payment
+    # has already been posted previously.
+    ensure_period_open(payment.organization, payment.payment_date)
+
     _ensure_payment_ledger_entry(payment)
 
     source_type = "payment"
@@ -127,7 +131,6 @@ def post_payment(payment, *, skip_if_posted=True, force_lease_recalc=True):
         if force_lease_recalc:
             _recalculate_lease_balances(payment.lease_id)
         return
-    ensure_period_open(payment.organization, payment.payment_date)
 
     transaction = Transaction.objects.filter(payment=payment).select_related("journal_entry").first()
     if not transaction:

@@ -1799,6 +1799,12 @@ def seed_chart_of_accounts(organization):
         if not code:
             return None
 
+        pnl_defaults = AccountingCategory.default_pnl_mapping(
+            account_type=payload["account_type"],
+            account_code=code,
+            account_name=payload["name"],
+        )
+
         return {
             "organization": organization,
             "name": payload["name"],
@@ -1812,6 +1818,9 @@ def seed_chart_of_accounts(organization):
             "is_active": True,
             "tax_deductible": False,
             "tax_category": payload.get("tax_category", ""),
+            "pnl_section": payload.get("pnl_section", pnl_defaults["pnl_section"]),
+            "pnl_sort_order": payload.get("pnl_sort_order", pnl_defaults["pnl_sort_order"]),
+            "include_in_noi": payload.get("include_in_noi", pnl_defaults["include_in_noi"]),
             "description": "Default chart account",
             "category_type": _normalize_chart_category_type(payload["account_type"]),
         }

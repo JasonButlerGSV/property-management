@@ -344,7 +344,10 @@ OFFICIAL_SKILL_MANIFEST = [
         "chain_mode": "transactional",
         "status": "live",
         "required_primitives": [],
-        "parameters": {"application_id": {"type": "integer", "required": True}},
+        "parameters": {
+            "application_id": {"type": "integer", "required": False},
+            "applicant_name": {"type": "string", "required": False},
+        },
     },
     {
         "canonical_key": "rental.deny",
@@ -354,7 +357,8 @@ OFFICIAL_SKILL_MANIFEST = [
         "status": "live",
         "required_primitives": [],
         "parameters": {
-            "application_id": {"type": "integer", "required": True},
+            "application_id": {"type": "integer", "required": False},
+            "applicant_name": {"type": "string", "required": False},
             "review_notes": {"type": "string", "required": False},
         },
     },
@@ -365,7 +369,10 @@ OFFICIAL_SKILL_MANIFEST = [
         "chain_mode": "transactional",
         "status": "live",
         "required_primitives": [],
-        "parameters": {"application_id": {"type": "integer", "required": True}},
+        "parameters": {
+            "application_id": {"type": "integer", "required": False},
+            "applicant_name": {"type": "string", "required": False},
+        },
     },
     {
         "canonical_key": "rental.run_screening",
@@ -374,7 +381,10 @@ OFFICIAL_SKILL_MANIFEST = [
         "chain_mode": "transactional",
         "status": "live",
         "required_primitives": [],
-        "parameters": {"application_id": {"type": "integer", "required": True}},
+        "parameters": {
+            "application_id": {"type": "integer", "required": False},
+            "applicant_name": {"type": "string", "required": False},
+        },
     },
     {
         "canonical_key": "get_vacancy_rate",
@@ -546,6 +556,11 @@ OFFICIAL_SKILL_MANIFEST = [
         "layer": "industry",
         "chain_mode": "best_effort",
         "required_primitives": ["reason", "query_records"],
+        "parameters": {
+            "screening_id": {"type": "integer", "required": False},
+            "application_id": {"type": "integer", "required": False},
+            "applicant_name": {"type": "string", "required": False},
+        },
     },
     {
         "canonical_key": "message.mark_read",

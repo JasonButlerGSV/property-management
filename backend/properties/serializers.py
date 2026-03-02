@@ -1319,7 +1319,7 @@ class WorkOrderListSerializer(serializers.ModelSerializer):
     vendor_name = serializers.CharField(source="vendor.name", read_only=True)
     vendor_id = serializers.IntegerField(read_only=True)
     property_name = serializers.CharField(source="property.name", read_only=True)
-    property_id = serializers.IntegerField(source="property_id", read_only=True)
+    property_id = serializers.IntegerField(read_only=True)
     unit_number = serializers.CharField(source="unit.unit_number", read_only=True)
     maintenance_title = serializers.CharField(source="maintenance_request.title", read_only=True)
     assigned_to_name = serializers.SerializerMethodField()
@@ -1762,12 +1762,70 @@ class AccountingCategorySerializer(serializers.ModelSerializer):
             "organization",
             "tax_deductible",
             "tax_category",
+            "pnl_section",
+            "pnl_sort_order",
+            "include_in_noi",
             "description",
             "children_count",
             "journal_lines_count",
             "balance",
         ]
         read_only_fields = ["organization"]
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        account_type = attrs.get("account_type", getattr(self.instance, "account_type", ""))
+        account_code = attrs.get("account_code", getattr(self.instance, "account_code", ""))
+        account_name = attrs.get("name", getattr(self.instance, "name", ""))
+        current_pnl_section = attrs.get("pnl_section", getattr(self.instance, "pnl_section", ""))
+        provided_keys = set(getattr(self, "initial_data", {}) or {})
+
+        if not AccountingCategory.is_valid_pnl_section_for_account_type(account_type, current_pnl_section):
+            raise serializers.ValidationError(
+                {
+                    "pnl_section": (
+                        "pnl_section is incompatible with account_type. "
+                        "Use revenue/non_operating_income for revenue accounts and "
+                        "operating_expense/non_operating_expense for expense accounts."
+                    )
+                }
+            )
+
+        defaults = AccountingCategory.default_pnl_mapping(
+            account_type=account_type,
+            account_code=account_code,
+            account_name=account_name,
+        )
+        normalized_type = str(account_type or "").strip().lower()
+        is_pnl_account = normalized_type in {
+            AccountingCategory.ACCOUNT_TYPE_REVENUE,
+            AccountingCategory.ACCOUNT_TYPE_EXPENSE,
+        }
+        if is_pnl_account:
+            if not current_pnl_section:
+                attrs["pnl_section"] = defaults["pnl_section"]
+                current_pnl_section = attrs["pnl_section"]
+            if "include_in_noi" not in attrs and "include_in_noi" not in provided_keys:
+                default_include_by_section = {
+                    AccountingCategory.PNL_SECTION_REVENUE: True,
+                    AccountingCategory.PNL_SECTION_OPERATING_EXPENSE: True,
+                    AccountingCategory.PNL_SECTION_NON_OPERATING_INCOME: False,
+                    AccountingCategory.PNL_SECTION_NON_OPERATING_EXPENSE: False,
+                }
+                attrs["include_in_noi"] = default_include_by_section.get(
+                    current_pnl_section,
+                    defaults["include_in_noi"],
+                )
+            if not attrs.get("pnl_sort_order", getattr(self.instance, "pnl_sort_order", 0)):
+                attrs["pnl_sort_order"] = defaults["pnl_sort_order"]
+        else:
+            if "pnl_section" not in provided_keys:
+                attrs["pnl_section"] = ""
+            if "include_in_noi" not in provided_keys:
+                attrs["include_in_noi"] = False
+            if not attrs.get("pnl_sort_order", getattr(self.instance, "pnl_sort_order", 0)):
+                attrs["pnl_sort_order"] = defaults["pnl_sort_order"]
+        return attrs
 
     def get_parent(self, obj):
         return obj.parent_account_id
@@ -2053,6 +2111,8 @@ class BudgetSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Authenticated user required.")
 
         lines = validated_data.pop("lines", [])
+        # Organization is injected by the viewset mixin; drop any stale payload value.
+        validated_data.pop("organization", None)
         budget = Budget.objects.create(
             organization=organization,
             created_by=user,

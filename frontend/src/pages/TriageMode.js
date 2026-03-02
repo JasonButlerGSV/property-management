@@ -18,6 +18,12 @@ import {
   normalizeAgentTask,
   sortTasksForTriage,
 } from "../agentTasks/taskUtils";
+import {
+  buildRequestContextFromHistory,
+  extractAssistantContext,
+  historyEntryToChatMessage,
+  normalizeChatContext,
+} from "../agentTasks/chatContext";
 import "./TriageMode.css";
 
 const CHANNEL_ORDER = ["collections", "leasing", "maintenance", "compliance", "marketing", "bookkeeping"];
@@ -82,6 +88,23 @@ const summarizeBatchResult = (payload) => {
 
 const normalizeChannel = (value) => `${value || "custom"}`.trim().toLowerCase() || "custom";
 const normalizeStatus = (value) => `${value || ""}`.trim().toLowerCase();
+
+const taskChatContext = (task) => {
+  if (!task || typeof task !== "object") return {};
+  const raw = task._raw && typeof task._raw === "object" ? task._raw : {};
+  const proposedAction = raw.proposed_action && typeof raw.proposed_action === "object" ? raw.proposed_action : {};
+  return normalizeChatContext({
+    task_id: task.id,
+    related_object_type: raw.related_object_type,
+    related_object_id: raw.related_object_id,
+    entity_type: raw.entity_type || raw.related_object_type,
+    entity_id: raw.entity_id || raw.related_object_id,
+    tenant_id: raw.tenant_id || proposedAction.tenant_id,
+    lease_id: raw.lease_id || proposedAction.lease_id,
+    application_id: raw.application_id || proposedAction.application_id,
+    screening_id: raw.screening_id || proposedAction.screening_id,
+  });
+};
 
 const matchesStatusFilter = (task, filter) => {
   if (filter === "all") return true;
@@ -301,13 +324,7 @@ export default function TriageMode() {
   const buildChatMessages = useCallback(
     (nextUserMessage, contextTask = null) => {
       const history = chatMessages
-        .map((entry) => {
-          const role = `${entry?.role || ""}`.toLowerCase();
-          if (!["assistant", "user", "system"].includes(role)) return null;
-          const content = `${entry?.text || entry?.content || ""}`.trim();
-          if (!content) return null;
-          return { role, content };
-        })
+        .map((entry) => historyEntryToChatMessage(entry))
         .filter(Boolean);
 
       if (contextTask) {
@@ -339,15 +356,22 @@ export default function TriageMode() {
     setChatInput("");
     setChatSending(true);
     try {
-      const response = await agentChat(text, { messages: buildChatMessages(text, expandedTask || null) });
-      const reply = response?.data?.response || response?.data?.message || "I'll look into that.";
-      setChatMessages((prev) => [...prev, { role: "assistant", text: reply }]);
+      const messages = buildChatMessages(text, expandedTask || null);
+      const context = buildRequestContextFromHistory(chatMessages, taskChatContext(expandedTask || null));
+      const response = await agentChat(text, { messages, context });
+      const payload = response?.data || {};
+      const reply = payload.response || payload.message || "I'll look into that.";
+      const assistantContext = extractAssistantContext(payload);
+      setChatMessages((prev) => [
+        ...prev,
+        { role: "assistant", text: reply, ...(Object.keys(assistantContext).length ? { context: assistantContext } : {}) },
+      ]);
     } catch {
       setChatMessages((prev) => [...prev, { role: "assistant", text: "Sorry, I couldn't process that." }]);
     } finally {
       setChatSending(false);
     }
-  }, [buildChatMessages, chatInput, chatSending, expandedTask]);
+  }, [buildChatMessages, chatInput, chatMessages, chatSending, expandedTask]);
 
   const handleDiscussTask = useCallback(
     async (task) => {
@@ -356,16 +380,23 @@ export default function TriageMode() {
       setChatMessages((prev) => [...prev, { role: "user", text: `Discuss: ${task.title}` }]);
       setChatSending(true);
       try {
-        const response = await agentChat(prompt, { messages: buildChatMessages(prompt, task) });
-        const reply = response?.data?.response || response?.data?.message || "I'll look into that.";
-        setChatMessages((prev) => [...prev, { role: "assistant", text: reply }]);
+        const messages = buildChatMessages(prompt, task);
+        const context = buildRequestContextFromHistory(chatMessages, taskChatContext(task));
+        const response = await agentChat(prompt, { messages, context });
+        const payload = response?.data || {};
+        const reply = payload.response || payload.message || "I'll look into that.";
+        const assistantContext = extractAssistantContext(payload);
+        setChatMessages((prev) => [
+          ...prev,
+          { role: "assistant", text: reply, ...(Object.keys(assistantContext).length ? { context: assistantContext } : {}) },
+        ]);
       } catch {
         setChatMessages((prev) => [...prev, { role: "assistant", text: "Sorry, I couldn't process that." }]);
       } finally {
         setChatSending(false);
       }
     },
-    [buildChatMessages, chatSending]
+    [buildChatMessages, chatMessages, chatSending]
   );
 
   const toggleSelectionForTask = useCallback((taskId) => {

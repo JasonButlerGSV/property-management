@@ -2000,6 +2000,17 @@ class AccountingCategory(models.Model):
         (NORMAL_BALANCE_CREDIT, "Credit"),
     ]
 
+    PNL_SECTION_REVENUE = "revenue"
+    PNL_SECTION_OPERATING_EXPENSE = "operating_expense"
+    PNL_SECTION_NON_OPERATING_INCOME = "non_operating_income"
+    PNL_SECTION_NON_OPERATING_EXPENSE = "non_operating_expense"
+    PNL_SECTION_CHOICES = [
+        (PNL_SECTION_REVENUE, "Revenue"),
+        (PNL_SECTION_OPERATING_EXPENSE, "Operating Expense"),
+        (PNL_SECTION_NON_OPERATING_INCOME, "Non-Operating Income"),
+        (PNL_SECTION_NON_OPERATING_EXPENSE, "Non-Operating Expense"),
+    ]
+
     name = models.CharField(max_length=100)
     category_type = models.CharField(max_length=10, choices=CATEGORY_TYPE_CHOICES)
     is_system = models.BooleanField(default=False)
@@ -2032,6 +2043,9 @@ class AccountingCategory(models.Model):
     is_active = models.BooleanField(default=True)
     tax_deductible = models.BooleanField(default=True)
     tax_category = models.CharField(max_length=120, blank=True)
+    pnl_section = models.CharField(max_length=40, choices=PNL_SECTION_CHOICES, blank=True, default="")
+    pnl_sort_order = models.IntegerField(default=0)
+    include_in_noi = models.BooleanField(default=True)
     description = models.CharField(max_length=255, blank=True)
 
     class Meta:
@@ -2039,6 +2053,114 @@ class AccountingCategory(models.Model):
 
     def __str__(self):
         return f"{self.name} ({self.category_type})"
+
+    @staticmethod
+    def _account_code_sort_value(account_code):
+        digits = "".join(ch for ch in str(account_code or "") if ch.isdigit())
+        if not digits:
+            return 0
+        try:
+            return int(digits)
+        except (TypeError, ValueError):
+            return 0
+
+    @classmethod
+    def default_pnl_mapping(cls, account_type, account_code="", account_name=""):
+        normalized_type = str(account_type or "").strip().lower()
+        normalized_code = str(account_code or "").strip()
+        normalized_name = str(account_name or "").strip().lower()
+        sort_order = cls._account_code_sort_value(normalized_code)
+
+        if normalized_type == cls.ACCOUNT_TYPE_REVENUE:
+            non_operating_income_codes = {"4900"}
+            is_non_operating_income = (
+                normalized_code in non_operating_income_codes
+                or "other income" in normalized_name
+            )
+            if is_non_operating_income:
+                return {
+                    "pnl_section": cls.PNL_SECTION_NON_OPERATING_INCOME,
+                    "include_in_noi": False,
+                    "pnl_sort_order": sort_order,
+                }
+            return {
+                "pnl_section": cls.PNL_SECTION_REVENUE,
+                "include_in_noi": True,
+                "pnl_sort_order": sort_order,
+            }
+
+        if normalized_type == cls.ACCOUNT_TYPE_EXPENSE:
+            non_operating_expense_codes = {"5900", "5950"}
+            is_non_operating_expense = (
+                normalized_code in non_operating_expense_codes
+                or "depreciation" in normalized_name
+                or "mortgage interest" in normalized_name
+            )
+            if is_non_operating_expense:
+                return {
+                    "pnl_section": cls.PNL_SECTION_NON_OPERATING_EXPENSE,
+                    "include_in_noi": False,
+                    "pnl_sort_order": sort_order,
+                }
+            return {
+                "pnl_section": cls.PNL_SECTION_OPERATING_EXPENSE,
+                "include_in_noi": True,
+                "pnl_sort_order": sort_order,
+            }
+
+        return {
+            "pnl_section": "",
+            "include_in_noi": False,
+            "pnl_sort_order": sort_order,
+        }
+
+    @classmethod
+    def is_valid_pnl_section_for_account_type(cls, account_type, pnl_section):
+        normalized_type = str(account_type or "").strip().lower()
+        normalized_section = str(pnl_section or "").strip()
+        valid_by_type = {
+            cls.ACCOUNT_TYPE_REVENUE: {cls.PNL_SECTION_REVENUE, cls.PNL_SECTION_NON_OPERATING_INCOME},
+            cls.ACCOUNT_TYPE_EXPENSE: {cls.PNL_SECTION_OPERATING_EXPENSE, cls.PNL_SECTION_NON_OPERATING_EXPENSE},
+        }
+        if not normalized_section:
+            return normalized_type not in valid_by_type
+        return normalized_section in valid_by_type.get(normalized_type, set())
+
+    def _apply_default_pnl_mapping(self):
+        defaults = self.default_pnl_mapping(
+            account_type=self.account_type,
+            account_code=self.account_code,
+            account_name=self.name,
+        )
+        normalized_type = str(self.account_type or "").strip().lower()
+        if normalized_type in {self.ACCOUNT_TYPE_REVENUE, self.ACCOUNT_TYPE_EXPENSE}:
+            if not self.pnl_section:
+                self.pnl_section = defaults["pnl_section"]
+                self.include_in_noi = defaults["include_in_noi"]
+        else:
+            self.pnl_section = ""
+            self.include_in_noi = False
+
+        if not self.pnl_sort_order:
+            self.pnl_sort_order = defaults["pnl_sort_order"]
+
+    def clean(self):
+        super().clean()
+        if not self.is_valid_pnl_section_for_account_type(self.account_type, self.pnl_section):
+            raise ValidationError(
+                {
+                    "pnl_section": (
+                        "pnl_section is incompatible with account_type. "
+                        "Use revenue/non_operating_income for revenue accounts and "
+                        "operating_expense/non_operating_expense for expense accounts."
+                    )
+                }
+            )
+
+    def save(self, *args, **kwargs):
+        self._apply_default_pnl_mapping()
+        self.clean()
+        return super().save(*args, **kwargs)
 
 
 class Transaction(models.Model):

@@ -1,4 +1,4 @@
-﻿import {
+import {
   Alert,
   Menu,
   Box,
@@ -22,9 +22,6 @@
   InputLabel,
   InputAdornment,
   Link,
-  List,
-  ListItem,
-  ListItemText,
   MenuItem,
   Paper,
   Select,
@@ -52,8 +49,6 @@ import {
   ExpandMore,
   Edit,
   Delete,
-  TrendingDown,
-  TrendingUp,
   Print,
   PostAdd,
   Upload,
@@ -67,7 +62,7 @@ import {
   Rule,
 } from "@mui/icons-material";
 import { useMediaQuery, useTheme } from "@mui/material";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import {
   Line,
   LineChart,
@@ -76,13 +71,8 @@ import {
   XAxis,
   YAxis,
   CartesianGrid,
-  Bar,
-  BarChart,
-  Pie,
-  PieChart,
-  Cell,
 } from "recharts";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import PageHeader from "../components/PageHeader";
 import {
   createAccountingCategory,
@@ -105,6 +95,7 @@ import {
   confirmImportMapping,
   getAccountingPeriods,
   getAccountingRentRoll,
+  getAccountingDashboard,
   deleteAccountingCategory,
   getAccountingTaxReport,
   getBalanceSheetReport,
@@ -112,6 +103,13 @@ import {
   getJournalEntries,
   getAccountingOwnerStatements,
   getAccountingPnL,
+  downloadPnLPdfReport,
+  downloadTrialBalancePdfReport,
+  downloadBalanceSheetPdfReport,
+  downloadGeneralLedgerPdfReport,
+  downloadRentRollPdfReport,
+  downloadTaxReportPdf,
+  downloadOwnerStatementsPdfReport,
   getProperties,
   getRecurringTransactions,
   deleteRecurringTransaction,
@@ -120,20 +118,17 @@ import {
   getAccounting1099Summary,
   getAccountingBudgets,
   getAccountingBudgetVsActual,
-  lockAccountingPeriod,
   recordExpense,
   recordIncome,
   recordDistribution,
   recordTransfer,
   getJournalEntryTemplates,
   createJournalEntryTemplate,
-  deleteJournalEntryTemplate,
   postJournalEntry,
   reverseJournalEntry,
   previewRecurringTransaction,
   runRecurringTransaction,
   updateAccountingCategory,
-  getReconciliations,
   createReconciliation,
   getReconciliation,
   closeReconciliation,
@@ -141,7 +136,6 @@ import {
   addReconciliationMatch,
   removeReconciliationMatch,
   excludeReconciliationItem,
-  unlockAccountingPeriod,
   updateRecurringTransaction,
   runAllRecurring,
   createAccountingBudget,
@@ -160,25 +154,6 @@ const STATUS = status;
 const accent = PRODUCT.hex;
 const debitColor = STATUS.success.color;
 const creditColor = STATUS.error.color;
-const qbPalette = {
-  pageBg: n.page,
-  cardBg: n.surface,
-  cardBorder: n.border,
-  textPrimary: n.textPrimary,
-  textMuted: n.textSecondary,
-  textFaint: n.textTertiary,
-  accentPurple: PRODUCT.hex,
-  green: STATUS.success.color,
-  red: STATUS.error.color,
-  amber: STATUS.warning.color,
-  blue: STATUS.info.color,
-  greenBg: STATUS.success.bg,
-  redBg: STATUS.error.bg,
-  amberBg: STATUS.warning.bg,
-  blueBg: STATUS.info.bg,
-  purpleBg: n.borderSubtle,
-};
-
 const onyxAccountingDashboardColors = {
   pageBg: "#F5F5F8",
   cardBg: "#FFFFFF",
@@ -212,10 +187,6 @@ const formatDisplayDate = (value) => {
   const date = typeof value === "string" ? new Date(value) : value;
   return new Intl.DateTimeFormat("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }).format(date);
 };
-const dateIsOverdue = (value, compareTo = toDateStr(new Date())) => {
-  if (!value) return false;
-  return String(value).split("T")[0] < compareTo;
-};
 const formatMoneyWithSign = (value) => {
   const amount = parseNumber(value);
   const abs = Math.abs(amount).toLocaleString("en-US", { style: "currency", currency: "USD" });
@@ -243,6 +214,29 @@ const extractApiErrorMessage = (error, fallback = "Request failed.") => {
   return fallback;
 };
 
+const extractApiErrorMessageAsync = async (error, fallback = "Request failed.") => {
+  const fallbackMessage = extractApiErrorMessage(error, fallback);
+  const payload = error?.response?.data;
+  if (!payload || typeof Blob === "undefined" || !(payload instanceof Blob)) {
+    return fallbackMessage;
+  }
+  try {
+    const text = await payload.text();
+    if (!text) return fallbackMessage;
+    try {
+      const parsed = JSON.parse(text);
+      if (typeof parsed?.detail === "string" && parsed.detail.trim()) return parsed.detail;
+      if (typeof parsed?.message === "string" && parsed.message.trim()) return parsed.message;
+      if (typeof parsed?.error === "string" && parsed.error.trim()) return parsed.error;
+    } catch {
+      if (text.trim()) return text.trim();
+    }
+  } catch {
+    return fallbackMessage;
+  }
+  return fallbackMessage;
+};
+
 const formatSignedMoney = (value) => {
   const amount = Number(value || 0);
   const abs = Math.abs(amount).toLocaleString("en-US", { style: "currency", currency: "USD" });
@@ -259,58 +253,25 @@ const roundToCents = (value) => {
   return Math.round(amount * 100) / 100;
 };
 
-const trendPercent = (current, previous) => {
-  const currentValue = parseNumber(current);
-  const previousValue = parseNumber(previous);
-  if (!Number.isFinite(currentValue) || !Number.isFinite(previousValue) || previousValue === 0) return null;
-  return ((currentValue - previousValue) / Math.abs(previousValue)) * 100;
-};
-
-const trendMeta = (value) => {
-  if (!Number.isFinite(value)) return { arrow: "", text: "—", color: qbPalette.textFaint };
-  return {
-    arrow: value >= 0 ? "?" : "?",
-    text: `${value >= 0 ? "+" : ""}${value.toFixed(1)}%`,
-    color: value >= 0 ? qbPalette.green : qbPalette.red,
-  };
-};
-
-const formatK = (value) => {
-  const amount = parseNumber(value);
-  const k = amount / 1000;
-  if (!Number.isFinite(k)) return "—";
-  return `${k >= 0 ? "$" : "-$"}${Math.abs(k).toFixed(Math.abs(k) >= 10 || Number.isInteger(Math.abs(k)) ? 0 : 1)}k`;
-};
-
-const resolveTrendPercent = (obj, currentKeys = [], previousKeys = []) => {
-  const current = resolveNumber(obj, currentKeys);
-  const previous = resolveNumber(obj, previousKeys);
-  return trendPercent(current, previous);
-};
-
-const accountTypeBadgeStyle = (type = "expense") => {
-  switch (String(type).toLowerCase()) {
-    case "revenue":
-      return { backgroundColor: qbPalette.greenBg, color: qbPalette.green, fontWeight: 700 };
-    case "expense":
-      return { backgroundColor: qbPalette.redBg, color: qbPalette.red, fontWeight: 700 };
-    case "asset":
-      return { backgroundColor: qbPalette.blueBg, color: qbPalette.blue, fontWeight: 700 };
-    case "liability":
-      return { backgroundColor: qbPalette.amberBg, color: qbPalette.amber, fontWeight: 700 };
-    case "equity":
-      return { backgroundColor: qbPalette.purpleBg, color: qbPalette.accentPurple, fontWeight: 700 };
-    default:
-      return { backgroundColor: qbPalette.cardBg, color: qbPalette.textMuted, fontWeight: 700 };
-  }
-};
-
 const resolveRows = (...candidates) => {
   for (const candidate of candidates) {
     const rows = parseList(candidate);
     if (rows.length) return rows;
   }
   return [];
+};
+
+const PNL_SECTION_ORDER = [
+  "revenue",
+  "operating_expense",
+  "non_operating_income",
+  "non_operating_expense",
+];
+const PNL_SECTION_LABELS = {
+  revenue: "Revenue",
+  operating_expense: "Operating Expenses",
+  non_operating_income: "Other Income",
+  non_operating_expense: "Other Expenses",
 };
 
 const resolveNumber = (obj, keys = []) => {
@@ -355,6 +316,30 @@ const createDownloadUrl = (text, fileName, mimeType = "text/plain;charset=utf-8;
   return true;
 };
 
+const filenameFromDisposition = (contentDisposition, fallbackName) => {
+  const header = String(contentDisposition || "");
+  const quotedMatch = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(header);
+  if (quotedMatch?.[1]) {
+    try {
+      return decodeURIComponent(quotedMatch[1]);
+    } catch {
+      return quotedMatch[1];
+    }
+  }
+  return fallbackName;
+};
+
+const downloadBlob = (blobData, fileName) => {
+  if (typeof document === "undefined" || !blobData) return;
+  const blob = blobData instanceof Blob ? blobData : new Blob([blobData]);
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  link.click();
+  URL.revokeObjectURL(url);
+};
+
 const formatPercentValue = (value) => {
   if (!Number.isFinite(value)) return "—";
   return `${value >= 0 ? "+" : ""}${value.toFixed(1)}%`;
@@ -389,16 +374,6 @@ const secondaryButtonSx = {
     borderColor: n.textSecondary,
     backgroundColor: "transparent",
   },
-};
-
-const subtleLinkButtonSx = {
-  textTransform: "none",
-  color: "#111118",
-  fontSize: 11,
-  fontWeight: 500,
-  p: 0,
-  minWidth: "auto",
-  "&:hover": { color: "#1A1A24" },
 };
 
 const statusBadgeSx = {
@@ -561,14 +536,60 @@ const rentStatus = (daysSince, balanceDue = 0, monthlyRent = 0) => {
   return { label: "Current", color: n.textSecondary, backgroundColor: n.muted };
 };
 
-const reportEmptyState = () => (
-  <EmptyState
-    icon={<Assessment />}
-    title="No data for this period"
-    description="Try adjusting the date range or recording some transactions first."
-    minHeight={220}
-  />
-);
+const reportTabByKey = {
+  dashboard: 0,
+  transactions: 1,
+  chart: 2,
+  reports: 3,
+  "rent-roll": 4,
+  budgets: 5,
+};
+
+const buildDefaultReportFilters = (bounds) => ({
+  pnl: { date_from: bounds.start, date_to: bounds.end, property_id: "" },
+  balance: { as_of: bounds.today, property_id: "" },
+  cashflow: { date_from: bounds.start, date_to: bounds.end, property_id: "" },
+  trial: { as_of: bounds.today, property_id: "" },
+  gl: { date_from: bounds.start, date_to: bounds.end, property_id: "", account_id: "" },
+  rent: { property_id: "", month: monthInputValue(new Date()) },
+  tax: { year: String(new Date().getFullYear()), property_id: "" },
+  owner: { date_from: bounds.start, date_to: bounds.end, property_id: "" },
+  pnlComparative: {
+    date_from: bounds.start,
+    date_to: bounds.end,
+    compare_date_from: bounds.start,
+    compare_date_to: bounds.end,
+    property_id: "",
+  },
+  vendor1099: { tax_year: String(new Date().getFullYear()) },
+  budgetActual: { date_from: bounds.start, date_to: bounds.end, property_id: "", budget_id: "" },
+});
+
+const formatReportFilterSummary = (activeReport, reportFilters) => {
+  const filters = reportFilters?.[activeReport] || {};
+  const pick = (key) => String(filters?.[key] || "").trim();
+  switch (activeReport) {
+    case "pnl":
+    case "cashflow":
+    case "gl":
+    case "owner":
+    case "budgetActual":
+      return `Range ${pick("date_from") || "not set"} to ${pick("date_to") || "not set"}${pick("property_id") ? ` · Property ${pick("property_id")}` : ""}`;
+    case "pnlComparative":
+      return `Current ${pick("date_from") || "not set"} to ${pick("date_to") || "not set"} · Compare ${pick("compare_date_from") || "not set"} to ${pick("compare_date_to") || "not set"}${pick("property_id") ? ` · Property ${pick("property_id")}` : ""}`;
+    case "trial":
+    case "balance":
+      return `As of ${pick("as_of") || "not set"}${pick("property_id") ? ` · Property ${pick("property_id")}` : ""}`;
+    case "rent":
+      return `Month ${pick("month") || "not set"}${pick("property_id") ? ` · Property ${pick("property_id")}` : ""}`;
+    case "tax":
+      return `Tax year ${pick("year") || "not set"}${pick("property_id") ? ` · Property ${pick("property_id")}` : ""}`;
+    case "vendor1099":
+      return `Tax year ${pick("tax_year") || "not set"}`;
+    default:
+      return "Selected filters have no matching posted data.";
+  }
+};
 
 const reportPrintButtonSx = (neutralPalette) => ({
   textTransform: "none",
@@ -610,47 +631,6 @@ const trialBalanceBucket = (rows) => {
     if (code.startsWith("1100")) totals.ar += amount;
     const rowAccountType = String(row.account_type || row.account?.account_type).toLowerCase();
     if ((rowAccountType === "liability" || (Number.isFinite(codeNum) && codeNum >= 2000 && codeNum < 3000)) && Number.isFinite(codeNum)) totals.ap += amount;
-  });
-  return totals;
-};
-
-const agingBucketValue = (row) => {
-  const candidates = [
-    row.days_past_due,
-    row.days_overdue,
-    row.days_since_last_payment,
-    row.days_until_due,
-    row.days_due,
-    row.daysLate,
-    row.days_outstanding,
-    row.days_past_due_days,
-  ];
-  const parsedCandidate = candidates.find((value) => {
-    if (value === undefined || value === null || value === "") return false;
-    const parsed = Number(value);
-    return Number.isFinite(parsed) && !Number.isNaN(parsed) && parsed >= 0;
-  });
-  if (parsedCandidate !== undefined) return parseNumber(parsedCandidate);
-  const lastDate = row.last_payment_date || row.last_payment || row.last_payment_date_str;
-  if (lastDate) {
-    const now = new Date();
-    const last = new Date(lastDate);
-    if (!Number.isNaN(last.getTime())) return Math.max(0, Math.floor((now.getTime() - last.getTime()) / (1000 * 60 * 60 * 24)));
-  }
-  return 0;
-};
-
-const agingBuckets = (rows) => {
-  const totals = { current: 0, days1to30: 0, days31to60: 0, days61to90: 0, days90Plus: 0 };
-  parseList(rows).forEach((row) => {
-    const balance = parseNumber(row.balance_due || row.outstanding_balance || row.outstanding || row.amount_due || 0);
-    if (balance <= 0) return;
-    const days = agingBucketValue(row);
-    if (days <= 0) totals.current += balance;
-    else if (days <= 30) totals.days1to30 += balance;
-    else if (days <= 60) totals.days31to60 += balance;
-    else if (days <= 90) totals.days61to90 += balance;
-    else totals.days90Plus += balance;
   });
   return totals;
 };
@@ -797,23 +777,15 @@ const detectImportMapping = (headers = []) => {
 };
 
 function Accounting() {
-  const { role, organization, user, loading: userLoading } = useUser();
+  const { role, loading: userLoading } = useUser();
   const canAccessAccounting = role === "admin" || role === "manager" || role === "accountant";
-  const organizationPlanName = String(
-    organization?.plan_name ||
-      organization?.plan?.name ||
-      organization?.plan ||
-      user?.organization?.plan_name ||
-      user?.organization?.plan?.name ||
-      user?.organization?.plan ||
-      ""
-  ).trim().toLowerCase();
-  const isEnterprisePlan = organizationPlanName === "enterprise";
   const theme = useTheme();
   const N = getNeutral(theme.palette.mode);
   const isDialogMobile = useMediaQuery(theme.breakpoints.down("sm"));
   const navigate = useNavigate();
+  const location = useLocation();
   const bounds = useMemo(() => monthBounds(), []);
+  const defaultReportFilters = useMemo(() => buildDefaultReportFilters(bounds), [bounds]);
 
   const [tab, setTab] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -832,40 +804,21 @@ function Accounting() {
   const [dashboardCashflow, setDashboardCashflow] = useState([]);
   const [rentRoll, setRentRoll] = useState({ rows: [], summary: {} });
   const [accountBalances, setAccountBalances] = useState([]);
-  const [dashboardPrevCashPosition, setDashboardPrevCashPosition] = useState(0);
-  const [dashboardCollectionFilter, setDashboardCollectionFilter] = useState("pending");
-  const [insightsExpanded, setInsightsExpanded] = useState(false);
+  const [, setDashboardPrevCashPosition] = useState(0);
   const [journalEntries, setJournalEntries] = useState([]);
   const [journalBusy, setJournalBusy] = useState({});
   const [expandedJournal, setExpandedJournal] = useState({});
   const [txFilters, setTxFilters] = useState({ status: "", source_type: "", property_id: "", date_from: "", date_to: "" });
 
   const [activeReport, setActiveReport] = useState("pnl");
-  const [reportFilters, setReportFilters] = useState({
-    pnl: { date_from: bounds.start, date_to: bounds.end, property_id: "" },
-    balance: { as_of: bounds.today, property_id: "" },
-    cashflow: { date_from: bounds.start, date_to: bounds.end, property_id: "" },
-    trial: { as_of: bounds.today, property_id: "" },
-    gl: { date_from: bounds.start, date_to: bounds.end, property_id: "", account_id: "" },
-    rent: { property_id: "", month: monthInputValue(new Date()) },
-    tax: { year: String(new Date().getFullYear()), property_id: "" },
-    owner: { date_from: bounds.start, date_to: bounds.end, property_id: "" },
-    pnlComparative: {
-      date_from: bounds.start,
-      date_to: bounds.end,
-      compare_date_from: bounds.start,
-      compare_date_to: bounds.end,
-      property_id: "",
-    },
-    vendor1099: { tax_year: String(new Date().getFullYear()) },
-    budgetActual: { date_from: bounds.start, date_to: bounds.end, property_id: "", budget_id: "" },
-  });
+  const [accountingScopePropertyId, setAccountingScopePropertyId] = useState("");
+  const [reportFilters, setReportFilters] = useState(defaultReportFilters);
 
   const [reportData, setReportData] = useState({
     pnl: null,
     balance: null,
     cashflow: [],
-    trial: [],
+    trial: null,
     gl: null,
     rent: null,
     tax: null,
@@ -909,7 +862,6 @@ function Accounting() {
   const [showJournalTemplateNameInput, setShowJournalTemplateNameInput] = useState(false);
   const [journalTemplateSaving, setJournalTemplateSaving] = useState(false);
   const [journalTemplateError, setJournalTemplateError] = useState("");
-  const [journalTemplateLoading, setJournalTemplateLoading] = useState(false);
   const [accountSaveLoading, setAccountSaveLoading] = useState(false);
   const [accountSaveError, setAccountSaveError] = useState("");
   const [showImportDialog, setShowImportDialog] = useState(false);
@@ -921,7 +873,6 @@ function Accounting() {
   const [ruleLoading, setRuleLoading] = useState(false);
   const [ruleError, setRuleError] = useState("");
   const [ruleManagementLoading, setRuleManagementLoading] = useState(false);
-  const [rulePrefillMode, setRulePrefillMode] = useState(false);
   const [editingAccountId, setEditingAccountId] = useState("");
   const [coaMenuAnchor, setCoaMenuAnchor] = useState(null);
   const [coaMenuAccount, setCoaMenuAccount] = useState(null);
@@ -968,23 +919,29 @@ function Accounting() {
   const [reconBankSelection, setReconBankSelection] = useState([]);
   const [reconBookSelection, setReconBookSelection] = useState([]);
 
-  const setReportProperty = (reportKey, propertyId) => {
-    setReportFilters((prev) => ({
-      ...prev,
-      [reportKey]: {
-        ...(prev[reportKey] || {}),
-        property_id: propertyId,
-      },
-    }));
+  const applyScopeToAllReportFilters = (filters, propertyId) => {
+    const scopedPropertyId = String(propertyId || "");
+    const next = { ...filters };
+    ["pnl", "balance", "cashflow", "trial", "gl", "rent", "tax", "owner", "pnlComparative", "budgetActual"].forEach((key) => {
+      if (!next[key]) return;
+      next[key] = { ...next[key], property_id: scopedPropertyId };
+    });
+    return next;
+  };
+
+  const withScopedPropertyFilter = (filters, propertyId) => {
+    if (!filters || typeof filters !== "object") return {};
+    if (!Object.prototype.hasOwnProperty.call(filters, "property_id")) return { ...filters };
+    return { ...filters, property_id: String(propertyId || "") };
   };
 
   const reportPropertySelect = (reportKey) => (
     <FormControl size="small" sx={{ minWidth: 220 }}>
       <InputLabel>Property</InputLabel>
       <Select
-        value={String(reportFilters[reportKey]?.property_id || "")}
+        value={String(accountingScopePropertyId || "")}
         label="Property"
-        onChange={(e) => setReportProperty(reportKey, e.target.value)}
+        onChange={(e) => handleAccountingScopeChange(e.target.value)}
       >
         <MenuItem value="">All Properties</MenuItem>
         {properties.map((property) => (
@@ -996,9 +953,9 @@ function Accounting() {
     </FormControl>
   );
 
-  const [periods, setPeriods] = useState([]);
+  const [, setPeriods] = useState([]);
   const [budgetPlans, setBudgetPlans] = useState([]);
-  const [periodsLoading, setPeriodsLoading] = useState(false);
+  const [, setPeriodsLoading] = useState(false);
   const [recurringTemplates, setRecurringTemplates] = useState([]);
   const [journalTemplates, setJournalTemplates] = useState([]);
   const [showRecurringManager, setShowRecurringManager] = useState(false);
@@ -1022,14 +979,14 @@ function Accounting() {
   const [editingBudgetId, setEditingBudgetId] = useState("");
   const [budgetForm, setBudgetForm] = useState(budgetFormInitial);
   const [budgetLoading, setBudgetLoading] = useState(false);
-  const [budgetMessage, setBudgetMessage] = useState("");
+  const [, setBudgetMessage] = useState("");
   const [budgetFormError, setBudgetFormError] = useState("");
   const [budgetDeleteId, setBudgetDeleteId] = useState("");
   const [showBudgetDeleteDialog, setShowBudgetDeleteDialog] = useState(false);
   const [budgetDeleteName, setBudgetDeleteName] = useState("");
   const [budgetReport, setBudgetReport] = useState(null);
   const [budgetReportRows, setBudgetReportRows] = useState([]);
-  const [budgetReportTotals, setBudgetReportTotals] = useState({});
+  const [, setBudgetReportTotals] = useState({});
   const [budgetReportRange, setBudgetReportRange] = useState({
     date_from: `${new Date().getFullYear()}-01-01`,
     date_to: `${new Date().getFullYear()}-12-31`,
@@ -1226,22 +1183,31 @@ const nonHeaderCategoryAccounts = useMemo(
     return { tree, flat: flattenTree(tree, []) };
   };
 
-  const loadDashboardData = async () => {
+  const loadDashboardData = async (scopePropertyId = accountingScopePropertyId) => {
+    const scopedPropertyId = String(scopePropertyId || "");
+    const scopedPropertyParams = scopedPropertyId ? { property_id: scopedPropertyId } : {};
     const sixMonthWindow = monthWindowBounds(-5);
     const prevMonthWindow = monthWindowBounds(-1);
-    const [pnlRes, cashflowRes, rentRes, trialRes, priorTrialRes] = await Promise.all([
-      getAccountingPnL({ date_from: bounds.start, date_to: bounds.end }),
-      getAccountingCashflow({ date_from: sixMonthWindow.start, date_to: sixMonthWindow.end }),
-      getAccountingRentRoll(),
-      getTrialBalanceReport({ as_of: bounds.today }),
-      getTrialBalanceReport({ as_of: prevMonthWindow.end }),
+    const [dashboardRes, cashflowRes, rentRes, trialRes, priorTrialRes] = await Promise.all([
+      getAccountingDashboard(scopedPropertyParams),
+      getAccountingCashflow({ ...scopedPropertyParams, date_from: sixMonthWindow.start, date_to: sixMonthWindow.end }),
+      getAccountingRentRoll(scopedPropertyParams),
+      getTrialBalanceReport({ ...scopedPropertyParams, as_of: bounds.today }),
+      getTrialBalanceReport({ ...scopedPropertyParams, as_of: prevMonthWindow.end }),
     ]);
-    setDashboardPnL(pnlRes.data || null);
+    const dashboardPayload = dashboardRes.data || null;
+    setDashboardPnL(dashboardPayload);
     setDashboardCashflow(parseList(cashflowRes.data?.cashflow || cashflowRes.data));
     setRentRoll(parseRent(rentRes.data || {}));
     setAccountBalances(parseList(trialRes.data));
     const priorTrialTotals = trialBalanceBucket(parseList(priorTrialRes?.data));
     setDashboardPrevCashPosition(parseNumber(priorTrialTotals.cash));
+    const recommendedPnlFilters = {
+      date_from: dashboardPayload?.latest_activity_start || bounds.start,
+      date_to: dashboardPayload?.latest_activity_end || bounds.end,
+      property_id: scopedPropertyId,
+    };
+    return { dashboardPayload, recommendedPnlFilters };
   };
 
   const loadClassificationRules = async () => {
@@ -1252,10 +1218,6 @@ const nonHeaderCategoryAccounts = useMemo(
   const loadTransactions = async () => {
     const response = await getJournalEntries(clean(txFilters));
     setJournalEntries(parseList(response.data));
-  };
-
-  const handleRefreshTransactions = async () => {
-    await loadTransactions();
   };
 
   const handleMoreMenu = (event) => {
@@ -1285,16 +1247,22 @@ const nonHeaderCategoryAccounts = useMemo(
     try {
       setLoading(true);
       setError("");
-      if (!isEnterprisePlan) {
-        setError("Full accounting suite requires Enterprise plan. Upgrade in Settings.");
-        return;
-      }
       const propertiesRes = await getProperties();
       setProperties(parseList(propertiesRes.data));
       await loadAccounts();
-      await loadDashboardData();
+      const dashboardState = await loadDashboardData(accountingScopePropertyId);
+      const scopedReportFilters = applyScopeToAllReportFilters(reportFilters, accountingScopePropertyId);
+      const nextPnlFilters = {
+        ...scopedReportFilters.pnl,
+        ...(dashboardState?.recommendedPnlFilters || {}),
+      };
+      const nextReportFilters = {
+        ...scopedReportFilters,
+        pnl: nextPnlFilters,
+      };
+      setReportFilters(nextReportFilters);
       await loadTransactions();
-      await loadReports("pnl");
+      await loadReports("pnl", { pnl: nextPnlFilters });
       const [pRes, budgetRes] = await Promise.all([getAccountingPeriods(), getAccountingBudgets()]);
       await loadClassificationRules();
       setPeriods(parseList(pRes.data));
@@ -1314,13 +1282,8 @@ const nonHeaderCategoryAccounts = useMemo(
       await loadJournalTemplates();
     } catch (err) {
       const data = err?.response?.data || {};
-      const upgradeError = data?.upgrade_required === true;
       const detailError = data?.error || data?.detail || data?.message;
-      if (upgradeError) {
-        setError(typeof detailError === "string" ? detailError : "Full accounting suite requires Enterprise plan. Upgrade in Settings.");
-      } else {
-        setError(detailError || "Unable to load accounting dashboard.");
-      }
+      setError(detailError || "Unable to load accounting dashboard.");
     } finally {
       setLoading(false);
     }
@@ -1446,13 +1409,6 @@ const nonHeaderCategoryAccounts = useMemo(
     setRecurringFormError("");
     setRecurringMessage("");
     setShowRecurringForm(true);
-  };
-
-  const closeRecurringForm = () => {
-    setShowRecurringForm(false);
-    setEditingRecurringId("");
-    setRecurringForm(recurringFormInitial);
-    setRecurringFormError("");
   };
 
   const closeBudgetDialog = () => {
@@ -1995,40 +1951,50 @@ const nonHeaderCategoryAccounts = useMemo(
     }
   };
 
-  const loadReports = async (type) => {
+  const loadReports = async (type, overrides = {}, scopePropertyId = accountingScopePropertyId) => {
+    const scopedFiltersFor = (reportKey) =>
+      clean(
+        withScopedPropertyFilter(
+          {
+            ...(reportFilters[reportKey] || {}),
+            ...(overrides[reportKey] || {}),
+          },
+          scopePropertyId
+        )
+      );
     if (type === "pnl") {
-      const res = await getAccountingPnL(clean(reportFilters.pnl));
+      const res = await getAccountingPnL(scopedFiltersFor("pnl"));
       setReportData((prev) => ({ ...prev, pnl: res.data || null }));
     }
     if (type === "balance") {
-      const res = await getBalanceSheetReport(clean(reportFilters.balance));
+      const res = await getBalanceSheetReport(scopedFiltersFor("balance"));
       setReportData((prev) => ({ ...prev, balance: res.data || null }));
     }
     if (type === "cashflow") {
-      const res = await getAccountingCashflow(clean(reportFilters.cashflow));
+      const res = await getAccountingCashflow(scopedFiltersFor("cashflow"));
       setReportData((prev) => ({
         ...prev,
         cashflow: parseList(res.data?.cashflow || res.data),
       }));
     }
     if (type === "trial") {
-      const res = await getTrialBalanceReport(clean(reportFilters.trial));
-      setReportData((prev) => ({ ...prev, trial: parseList(res.data) }));
+      const res = await getTrialBalanceReport(scopedFiltersFor("trial"));
+      setReportData((prev) => ({ ...prev, trial: res.data || null }));
     }
     if (type === "gl") {
-      const res = await getGeneralLedgerReport(clean(reportFilters.gl));
+      const res = await getGeneralLedgerReport(scopedFiltersFor("gl"));
       setReportData((prev) => ({ ...prev, gl: res.data || null }));
     }
     if (type === "tax") {
-      const res = await getAccountingTaxReport(clean(reportFilters.tax));
+      const res = await getAccountingTaxReport(scopedFiltersFor("tax"));
       setReportData((prev) => ({ ...prev, tax: res.data || null }));
     }
     if (type === "pnlComparative") {
-      const res = await getAccountingPnLComparative(clean(reportFilters.pnlComparative));
+      const res = await getAccountingPnLComparative(scopedFiltersFor("pnlComparative"));
       setReportData((prev) => ({ ...prev, pnlComparative: res.data || null }));
     }
     if (type === "vendor1099") {
-      const res = await getAccounting1099Summary(clean(reportFilters.vendor1099));
+      const res = await getAccounting1099Summary(clean({ ...(reportFilters.vendor1099 || {}), ...(overrides.vendor1099 || {}) }));
       setReportData((prev) => ({ ...prev, vendor1099: parseList(res.data?.vendors || res.data) }));
     }
     if (type === "budgetActual") {
@@ -2038,14 +2004,18 @@ const nonHeaderCategoryAccounts = useMemo(
         availableBudgets = parseList(budgetRes.data);
         setBudgetPlans(availableBudgets);
       }
+      const budgetActualBaseFilters = {
+        ...(reportFilters.budgetActual || {}),
+        ...(overrides.budgetActual || {}),
+      };
       const fallbackBudgetId = String(
-        reportFilters.budgetActual?.budget_id || availableBudgets[0]?.id || availableBudgets[0]?.budget_id || ""
+        budgetActualBaseFilters?.budget_id || availableBudgets[0]?.id || availableBudgets[0]?.budget_id || ""
       );
       const budgetActualFilters = {
-        ...(reportFilters.budgetActual || {}),
+        ...withScopedPropertyFilter(budgetActualBaseFilters, scopePropertyId),
         budget_id: fallbackBudgetId,
       };
-      if (reportFilters.budgetActual?.budget_id !== fallbackBudgetId) {
+      if (budgetActualBaseFilters?.budget_id !== fallbackBudgetId) {
         setReportFilters((prev) => ({
           ...prev,
           budgetActual: { ...prev.budgetActual, budget_id: fallbackBudgetId },
@@ -2055,11 +2025,11 @@ const nonHeaderCategoryAccounts = useMemo(
       setReportData((prev) => ({ ...prev, budgetActual: res.data || null }));
     }
     if (type === "owner") {
-      const res = await getAccountingOwnerStatements(clean(reportFilters.owner));
+      const res = await getAccountingOwnerStatements(scopedFiltersFor("owner"));
       setReportData((prev) => ({ ...prev, owner: parseList(res.data) }));
     }
     if (type === "rent") {
-      const res = await getAccountingRentRoll(clean(reportFilters.rent));
+      const res = await getAccountingRentRoll(scopedFiltersFor("rent"));
       setRentRoll(parseRent(res.data));
       setReportData((prev) => ({ ...prev, rent: parseRent(res.data) }));
     }
@@ -2072,6 +2042,31 @@ const nonHeaderCategoryAccounts = useMemo(
     if (type === "recurring") {
       const res = await getRecurringTransactions();
       setRecurringTemplates(parseList(res.data));
+    }
+  };
+
+  const handleAccountingScopeChange = async (nextScopePropertyId) => {
+    const scopedPropertyId = String(nextScopePropertyId || "");
+    setAccountingScopePropertyId(scopedPropertyId);
+    const scopedReportFilters = applyScopeToAllReportFilters(reportFilters, scopedPropertyId);
+    try {
+      const dashboardState = await loadDashboardData(scopedPropertyId);
+      const nextPnlFilters = {
+        ...scopedReportFilters.pnl,
+        ...(dashboardState?.recommendedPnlFilters || {}),
+      };
+      const nextReportFilters = {
+        ...scopedReportFilters,
+        pnl: nextPnlFilters,
+      };
+      setReportFilters(nextReportFilters);
+      if (activeReport === "pnl") {
+        await loadReports("pnl", { pnl: nextPnlFilters }, scopedPropertyId);
+      } else {
+        await loadReports(activeReport, { [activeReport]: nextReportFilters[activeReport] }, scopedPropertyId);
+      }
+    } catch (err) {
+      setError(extractApiErrorMessage(err, "Unable to refresh accounting scope."));
     }
   };
 
@@ -2118,14 +2113,6 @@ const nonHeaderCategoryAccounts = useMemo(
     } finally {
       setGenerateChargesBusy(false);
     }
-  };
-
-  const openLateFeesDialog = () => {
-    setLateFeesMonth(monthInputValue(new Date()));
-    setLateFeesError("");
-    setLateFeesPreview(null);
-    setLateFeesResult(null);
-    setShowLateFeesDialog(true);
   };
 
   const closeLateFeesDialog = () => {
@@ -2674,7 +2661,6 @@ const nonHeaderCategoryAccounts = useMemo(
   const resetRuleForm = () => {
     setEditingRuleId("");
     setRuleForm(classificationRuleInitial);
-    setRulePrefillMode("");
     setRuleError("");
   };
 
@@ -3012,6 +2998,7 @@ const nonHeaderCategoryAccounts = useMemo(
       : null;
   };
   const summaryIncome =
+    toFiniteNumberOrNull(dashboardPnL?.kpi_income) ??
     toFiniteNumberOrNull(dashboardPnL?.total_income_current_month) ??
     toFiniteNumberOrNull(dashboardPnL?.total_income) ??
     sumCategoryTotals(dashboardPnL?.income) ??
@@ -3019,28 +3006,14 @@ const nonHeaderCategoryAccounts = useMemo(
     parseNumber(dashboardPnL?.income) ??
     parseNumber(dashboardPnL?.total_income);
   const summaryExpense =
+    toFiniteNumberOrNull(dashboardPnL?.kpi_expenses) ??
     toFiniteNumberOrNull(dashboardPnL?.total_expenses_current_month) ??
     toFiniteNumberOrNull(dashboardPnL?.total_expenses) ??
     sumCategoryTotals(dashboardPnL?.expenses) ??
     parseNumber(dashboardPnL?.expense_current_month) ??
     parseNumber(dashboardPnL?.expense) ??
     parseNumber(dashboardPnL?.total_expenses);
-  const summaryNet = summaryIncome - summaryExpense;
-  const dashboardTrialTotals = trialBalanceBucket(accountBalances);
-  const summaryCash = parseNumber(dashboardTrialTotals.cash);
-  const summaryReceivable =
-    parseNumber(dashboardPnL?.outstanding_rent_and_charges) ||
-    parseNumber(dashboardPnL?.outstanding_rent) ||
-    parseNumber(dashboardPnL?.receivable) ||
-    Math.abs(parseNumber(dashboardTrialTotals.ar));
-  const dashboardPayableMonth = dashboardPnL?.payable_current_month;
-  const summaryPayable =
-    dashboardPayableMonth != null
-      ? parseNumber(dashboardPayableMonth)
-      : Math.abs(parseNumber(dashboardTrialTotals.ap));
-  const summaryCashChange = summaryCash - parseNumber(dashboardPrevCashPosition);
-  const summaryCashPositive = summaryCashChange >= 0;
-  const dashboardCashMovement = summaryCashPositive ? "up" : "down";
+  const summaryNet = toFiniteNumberOrNull(dashboardPnL?.kpi_noi) ?? (summaryIncome - summaryExpense);
   const summaryCollectionRate = (() => {
     const summary = rentRoll?.summary || dashboardPnL?.summary || {};
     const collected = parseNumber(
@@ -3059,22 +3032,15 @@ const nonHeaderCategoryAccounts = useMemo(
     if (!expected) return 0;
     return (collected / expected) * 100;
   })();
-  const summaryExpectedMonthlyRent = parseNumber(
-    dashboardPnL?.expected_monthly_rent || rentRoll?.summary?.expected_monthly_rent || rentRoll?.summary?.total_expected_rent
-  );
-  const summaryPaidThisMonth = parseNumber(
-    dashboardPnL?.paid_this_month || rentRoll?.summary?.total_collected_rent || rentRoll?.summary?.total_collected
-  );
-  const summaryRemainingRent = Math.max(0, summaryExpectedMonthlyRent - summaryPaidThisMonth);
-  const monthChargesGenerated = parseNumber(
-    dashboardPnL?.month_charges_generated || rentRoll?.summary?.month_charges_generated || rentRoll?.summary?.charges_generated
-  );
-  const monthPaymentsReceived = parseNumber(
-    dashboardPnL?.month_payments_received || rentRoll?.summary?.month_payments_received || rentRoll?.summary?.payments_received
-  );
-  const monthChargeOutstanding = parseNumber(
-    dashboardPnL?.month_charge_outstanding || rentRoll?.summary?.month_charge_outstanding || rentRoll?.summary?.outstanding
-  );
+  const kpiPeriodStart = dashboardPnL?.kpi_period_start;
+  const kpiPeriodEnd = dashboardPnL?.kpi_period_end;
+  const kpiPeriodLabel =
+    kpiPeriodStart && kpiPeriodEnd
+      ? `${formatDisplayDate(kpiPeriodStart)} - ${formatDisplayDate(kpiPeriodEnd)}`
+      : "Current month";
+  const kpiSubtitle = dashboardPnL?.kpi_is_fallback
+    ? `${kpiPeriodLabel} (latest activity)`
+    : kpiPeriodLabel;
   const generateChargesPayload = generateChargesResult || generateChargesPreview;
   const generateChargeRows = parseList(generateChargesPayload?.charges);
   const generateLateFeeRows = parseList(generateChargesPayload?.late_fees);
@@ -3114,26 +3080,13 @@ const nonHeaderCategoryAccounts = useMemo(
       });
     }
     return { rows, hasData };
-  }, [cashflowByMonth]);
-  const dashboardCashflowChartRows = dashboardCashflowSeries.rows;
-  const dashboardCashflowMax = useMemo(() => {
-    if (!dashboardCashflowChartRows.length) return 0;
-    return dashboardCashflowChartRows.reduce(
-      (max, row) => Math.max(max, parseNumber(row.income), parseNumber(row.expenses)),
-      0
-    );
-  }, [dashboardCashflowChartRows]);
-  const dashboardCashflowTicks = useMemo(() => {
-    const max = dashboardCashflowMax;
-    const safeMax = max > 0 ? max : 1;
-    return Array.from({ length: 5 }, (_, index) => safeMax - (safeMax * index) / 4);
-  }, [dashboardCashflowMax]);
+  }, [cashflowByMonth, dashboardCashflow]);
 
-  const dashboardHasTransactions = parseList(journalEntries).length > 0;
   const dashboardTransactionRows = parseList(dashboardPnL?.recent_transactions);
+  const dashboardHasTransactionPayload = Array.isArray(dashboardPnL?.recent_transactions);
   const recentDashboardTransactions = useMemo(
     () =>
-      (dashboardTransactionRows.length ? dashboardTransactionRows : parseList(journalEntries))
+      (dashboardHasTransactionPayload ? dashboardTransactionRows : parseList(journalEntries))
         .map((entry) => ({
           id: entry.id || `${entry.entry_date || entry.date || ""}-${entry.amount || entry.total_debits || 0}`,
           date: formatTransactionDate(entry.entry_date || entry.date || entry.transaction_date),
@@ -3150,24 +3103,9 @@ const nonHeaderCategoryAccounts = useMemo(
         }))
         .sort((a, b) => b.sortValue - a.sortValue)
         .slice(0, 10),
-    [dashboardTransactionRows, journalEntries]
+    [dashboardHasTransactionPayload, dashboardTransactionRows, journalEntries]
   );
-  const summaryCashTrend = resolveTrendPercent(dashboardPnL, ["cash", "cash_balance", "cash_position"], ["prev_cash", "cash_previous_month", "previous_cash"]);
-  const summaryReceivableTrend = resolveTrendPercent(
-    dashboardPnL,
-    ["outstanding_rent_and_charges", "outstanding_rent", "receivable"],
-    ["outstanding_rent_and_charges_previous_month", "outstanding_rent_previous_month", "receivable_previous_month"]
-  );
-  const summaryPayableTrend = resolveTrendPercent(
-    dashboardPnL,
-    ["payable_current_month", "payable"],
-    ["payable_previous_month", "payable_last_month"]
-  );
-  const summaryNetTrend = resolveTrendPercent(
-    dashboardPnL,
-    ["noi_current_month", "net_income_current_month", "net_income"],
-    ["noi_previous_month", "net_income_previous_month", "net_income_previous"]
-  );
+  const dashboardHasTransactions = recentDashboardTransactions.length > 0;
   const topAccountBalances = useMemo(
     () =>
       (parseList(dashboardPnL?.account_balances).length ? parseList(dashboardPnL.account_balances) : parseList(accountBalances))
@@ -3193,88 +3131,109 @@ const nonHeaderCategoryAccounts = useMemo(
     [accountBalances, accountById, dashboardPnL?.account_balances]
   );
 
-  const receivableAging = useMemo(() => {
-    const agingPalette = [qbPalette.green, qbPalette.blue, qbPalette.amber, qbPalette.red, STATUS.error.color];
-    const dashboardAgingRows = parseList(dashboardPnL?.ar_aging);
-    if (dashboardAgingRows.length) {
-      return dashboardAgingRows.map((row, index) => ({
-        label: row.label || row.bucket || row.range || "Aging",
-        value: parseNumber(row.value ?? row.amount ?? row.balance ?? row.total),
-        color: row.color ? String(row.color).toLowerCase() : agingPalette[index] || qbPalette.textMuted,
-      }));
-    }
-    const rows = agingBuckets(rentRoll.rows);
-    return [
-      { label: "Current", value: rows.current, color: qbPalette.green },
-      { label: "1-30 days", value: rows.days1to30, color: qbPalette.blue },
-      { label: "31-60 days", value: rows.days31to60, color: qbPalette.amber },
-      { label: "61-90 days", value: rows.days61to90, color: qbPalette.red },
-      { label: "90+ days", value: rows.days90Plus, color: STATUS.error.color },
-    ];
-  }, [rentRoll.rows, dashboardPnL?.ar_aging]);
-  const totalReceivableOutstanding = useMemo(
-    () => receivableAging.reduce((sum, row) => sum + parseNumber(row.value), 0),
-    [receivableAging]
-  );
-  const cashTrendValue = Number.isFinite(summaryCashTrend)
-    ? summaryCashTrend
-    : resolveTrendPercent({ cash: summaryCash, cash_previous_month: dashboardPrevCashPosition }, ["cash"], ["cash_previous_month"]);
-  const kpiCards = useMemo(
-    () => [
-      {
-        label: "Cash Position",
-        subtitle: "vs last month",
-        value: money(summaryCash),
-        valueColor: summaryCash < 0 ? qbPalette.red : qbPalette.textPrimary,
-        icon: "??",
-        iconBg: summaryCash < 0 ? qbPalette.redBg : qbPalette.greenBg,
-        trend: trendMeta(cashTrendValue),
-      },
-      {
-        label: "Receivable",
-        subtitle: "Outstanding rent & charges",
-        value: money(summaryReceivable),
-        valueColor: qbPalette.textPrimary,
-        icon: "??",
-        iconBg: qbPalette.purpleBg,
-        trend: trendMeta(summaryReceivableTrend),
-      },
-      {
-        label: "Payable",
-        subtitle: "Bills & expenses outstanding",
-        value: money(summaryPayable),
-        valueColor: qbPalette.textPrimary,
-        icon: "??",
-        iconBg: qbPalette.amberBg,
-        trend: trendMeta(summaryPayableTrend),
-      },
-      {
-        label: "Net Income",
-        subtitle: "vs last month",
-        value: money(summaryNet),
-        valueColor: summaryNet < 0 ? qbPalette.red : qbPalette.green,
-        icon: "??",
-        iconBg: qbPalette.greenBg,
-        trend: trendMeta(summaryNetTrend),
-      },
-    ],
-    [
-      summaryCash,
-      summaryReceivable,
-      summaryPayable,
-      summaryNet,
-      summaryCashTrend,
-      cashTrendValue,
-      summaryReceivableTrend,
-      summaryPayableTrend,
-      summaryNetTrend,
-    ]
-  );
   const pnlRevenueRows = parseList(
     reportData.pnl?.income || reportData.pnl?.revenue_accounts || reportData.pnl?.revenue
   );
   const pnlExpenseRows = parseList(
     reportData.pnl?.expenses || reportData.pnl?.expense_accounts || reportData.pnl?.expense
+  );
+  const pnlStatement = reportData.pnl?.statement && typeof reportData.pnl.statement === "object"
+    ? reportData.pnl.statement
+    : null;
+  const pnlStatementSections = useMemo(() => {
+    const rawSections = Array.isArray(pnlStatement?.sections) ? pnlStatement.sections : [];
+    if (!rawSections.length) return [];
+    const normalizeSection = (section) => {
+      const sectionKey = String(section?.section || "").trim();
+      const sectionLabel = section?.label || PNL_SECTION_LABELS[sectionKey] || "Section";
+      const rows = parseList(section?.rows).map((row) => {
+        const amountSigned = parseNumber(row.amount_signed ?? row.total ?? row.amount ?? 0);
+        const amountDisplay = parseNumber(row.amount_display ?? Math.abs(amountSigned));
+        return {
+          id: row.account_id || row.id || `${row.account_code || ""}-${row.account_name || row.name || "row"}`,
+          accountId: row.account_id || row.id || null,
+          accountCode: row.account_code || "",
+          accountName: row.account_name || row.category || row.name || "Line Item",
+          amountSigned,
+          amountDisplay,
+          includeInNoi: Boolean(row.include_in_noi),
+        };
+      });
+      const subtotalSigned = parseNumber(section?.subtotal_signed ?? rows.reduce((sum, row) => sum + row.amountSigned, 0));
+      const subtotalDisplay = parseNumber(section?.subtotal_display ?? Math.abs(subtotalSigned));
+      return {
+        section: sectionKey,
+        label: sectionLabel,
+        rows,
+        subtotalSigned,
+        subtotalDisplay,
+      };
+    };
+
+    const bySection = {};
+    rawSections.forEach((section) => {
+      const normalized = normalizeSection(section);
+      if (!normalized.section) return;
+      bySection[normalized.section] = normalized;
+    });
+
+    const ordered = [];
+    PNL_SECTION_ORDER.forEach((sectionKey) => {
+      if (bySection[sectionKey]) ordered.push(bySection[sectionKey]);
+    });
+    rawSections.forEach((section) => {
+      const sectionKey = String(section?.section || "").trim();
+      if (!sectionKey || PNL_SECTION_ORDER.includes(sectionKey)) return;
+      ordered.push(normalizeSection(section));
+    });
+    return ordered;
+  }, [pnlStatement]);
+  const pnlStatementTotals = pnlStatement?.totals || {};
+  const pnlHasStructuredRows = pnlStatementSections.some((section) => section.rows.length > 0);
+  const pnlRenderSections = useMemo(() => {
+    if (pnlHasStructuredRows) return pnlStatementSections;
+    const revenueRows = pnlRevenueRows.map((row) => {
+      const amountSigned = parseNumber(row.total ?? row.amount ?? 0);
+      return {
+        id: row.account_id || row.id || row.category || row.account_name || row.name || "income-row",
+        accountCode: row.account_code || "",
+        accountName: row.category || row.account_name || row.name || "Income",
+        amountSigned,
+        amountDisplay: Math.abs(amountSigned),
+      };
+    });
+    const expenseRows = pnlExpenseRows.map((row) => {
+      const amountSigned = parseNumber(row.total ?? row.amount ?? 0);
+      return {
+        id: row.account_id || row.id || row.category || row.account_name || row.name || "expense-row",
+        accountCode: row.account_code || "",
+        accountName: row.category || row.account_name || row.name || "Expense",
+        amountSigned,
+        amountDisplay: Math.abs(amountSigned),
+      };
+    });
+    return [
+      {
+        section: "revenue",
+        label: PNL_SECTION_LABELS.revenue,
+        rows: revenueRows,
+        subtotalSigned: revenueRows.reduce((sum, row) => sum + row.amountSigned, 0),
+        subtotalDisplay: revenueRows.reduce((sum, row) => sum + row.amountDisplay, 0),
+      },
+      {
+        section: "operating_expense",
+        label: PNL_SECTION_LABELS.operating_expense,
+        rows: expenseRows,
+        subtotalSigned: expenseRows.reduce((sum, row) => sum + row.amountSigned, 0),
+        subtotalDisplay: expenseRows.reduce((sum, row) => sum + row.amountDisplay, 0),
+      },
+    ];
+  }, [pnlExpenseRows, pnlHasStructuredRows, pnlRevenueRows, pnlStatementSections]);
+  const pnlNetIncomeTotal = parseNumber(
+    pnlStatementTotals.net_income ?? reportData.pnl?.net_income ?? reportData.pnl?.noi
+  );
+  const pnlNoiTotal = parseNumber(
+    pnlStatementTotals.noi ?? reportData.pnl?.noi ?? reportData.pnl?.net_income
   );
   const comparisonSource = reportData.pnlComparative || {};
   const buildComparativeRows = (sources, defaultLabel = "Line Item") => {
@@ -3444,7 +3403,7 @@ const nonHeaderCategoryAccounts = useMemo(
   const balanceLiabilityRows = parseList(reportData.balance?.liabilities);
   const balanceEquityRows = parseList(reportData.balance?.equity);
   const cashflowRows = parseList(reportData.cashflow);
-  const trialRows = parseList(reportData.trial);
+  const trialRows = parseList(reportData.trial?.rows || reportData.trial);
   const glRows = parseList(reportData.gl?.rows || reportData.gl?.accounts);
   const rentRows = parseList(reportData.rent?.rows || reportData.rent?.data);
   const taxRows = parseList(
@@ -3455,37 +3414,271 @@ const nonHeaderCategoryAccounts = useMemo(
   );
   const ownerRows = parseList(reportData.owner);
   const reportHasData = {
-    pnl: !!reportData.pnl && (pnlRevenueRows.length > 0 || pnlExpenseRows.length > 0),
+    pnl: !!reportData.pnl && (pnlHasStructuredRows || pnlRevenueRows.length > 0 || pnlExpenseRows.length > 0),
     pnlComparative: comparativeIncomeRows.length > 0 || comparativeExpenseRows.length > 0 || !!reportData.pnlComparative,
     vendor1099: vendor1099Rows.length > 0,
     budgetActual: budgetActualRows.length > 0,
     balance: !!reportData.balance && (balanceAssetRows.length > 0 || balanceLiabilityRows.length > 0 || balanceEquityRows.length > 0),
     cashflow: cashflowRows.length > 0,
-    trial: trialRows.length > 0,
+    trial: !!reportData.trial && trialRows.length > 0,
     gl: glRows.length > 0,
     rent: rentRows.length > 0,
     tax: taxRows.length > 0,
     owner: ownerRows.length > 0,
   };
-  const handleExport1099Summary = () => {
-    if (!vendor1099Rows.length || typeof document === "undefined") return;
-    const rows = [
-      ["Vendor", "Total Paid", "Payment Count", "1099 Required"]
-        .map(escapeCsvValue)
-        .join(","),
-    ];
-    vendor1099Rows.forEach((row) =>
-      rows.push(
-        [row.vendor, row.totalPaid, row.paymentCount, row.requires1099 ? "yes" : "no"]
-          .map(escapeCsvValue)
-          .join(",")
-      )
-    );
-    rows.push(
-      ["Summary", `Total 1099 Vendors: ${vendor1099Count}`, `Total 1099 Amount: ${vendor1099Amount.toFixed(2)}`, ""].join(",")
-    );
-    createDownloadUrl(`${rows.join("\n")}`, `1099-summary-${reportFilters.vendor1099.tax_year}.csv`, "text/csv;charset=utf-8;");
+
+  const reportEmptyState = () => (
+    (() => {
+      const scopedPropertyName = accountingScopePropertyId
+        ? propertyById[String(accountingScopePropertyId)] || `Property ${accountingScopePropertyId}`
+        : "All Properties";
+      const defaultDescription = `No posted data matches current filters. ${formatReportFilterSummary(activeReport, reportFilters)} · Scope ${scopedPropertyName}`;
+      if (activeReport !== "pnl") {
+        return (
+          <EmptyState
+            icon={<Assessment />}
+            title="No data for this period"
+            description={defaultDescription}
+            actionLabel="Reset Filters"
+            onAction={() => {
+              const reset = defaultReportFilters[activeReport];
+              if (!reset) return;
+              const resetWithScope = withScopedPropertyFilter(reset, accountingScopePropertyId);
+              setReportFilters((prev) => ({ ...prev, [activeReport]: { ...resetWithScope } }));
+            }}
+            secondaryActionLabel="Refresh"
+            onSecondaryAction={() => loadReports(activeReport)}
+            minHeight={220}
+          />
+        );
+      }
+
+      const pnlMeta = reportData.pnl?.meta || {};
+      const hasLatestActivityRange = Boolean(
+        pnlMeta.latest_activity_start && pnlMeta.latest_activity_end
+      );
+      const latestActivityDescription = hasLatestActivityRange
+        ? `Latest activity: ${formatDisplayDate(pnlMeta.latest_activity_start)} - ${formatDisplayDate(pnlMeta.latest_activity_end)}`
+        : "No posted accrual activity found for this scope.";
+
+      return (
+        <EmptyState
+          icon={<Assessment />}
+          title="No data for this period"
+          description={`${defaultDescription}. ${latestActivityDescription}`}
+          actionLabel={hasLatestActivityRange ? "Use latest activity month" : "Reset Filters"}
+          onAction={() => {
+            if (hasLatestActivityRange) {
+              const nextPnlFilters = withScopedPropertyFilter(
+                {
+                  ...reportFilters.pnl,
+                  date_from: pnlMeta.latest_activity_start,
+                  date_to: pnlMeta.latest_activity_end,
+                },
+                accountingScopePropertyId
+              );
+              setReportFilters((prev) => ({ ...prev, pnl: nextPnlFilters }));
+              loadReports("pnl", { pnl: nextPnlFilters }, accountingScopePropertyId);
+              return;
+            }
+            const reset = withScopedPropertyFilter(defaultReportFilters.pnl, accountingScopePropertyId);
+            setReportFilters((prev) => ({ ...prev, pnl: { ...reset } }));
+          }}
+          secondaryActionLabel={accountingScopePropertyId ? "Clear Property Scope" : "Refresh"}
+          onSecondaryAction={() => {
+            if (accountingScopePropertyId) {
+              handleAccountingScopeChange("");
+              return;
+            }
+            loadReports("pnl");
+          }}
+          minHeight={220}
+        />
+      );
+    })()
+  );
+
+  const buildCsvConfig = (reportType = activeReport) => {
+    if (reportType === "pnl") {
+      const rows = [];
+      pnlRenderSections.forEach((section) => {
+        rows.push([section.label, "", ""]);
+        section.rows.forEach((row) => {
+          const accountLabel = row.accountCode ? `${row.accountCode} - ${row.accountName}` : row.accountName;
+          rows.push([section.label, accountLabel, row.amountDisplay]);
+        });
+        rows.push([section.label, `Total ${section.label}`, section.subtotalDisplay]);
+      });
+      if (pnlHasStructuredRows) {
+        rows.push(["Summary", "Net Operating Income", pnlNoiTotal]);
+      }
+      rows.push(["Summary", "Net Income", pnlNetIncomeTotal]);
+      return {
+        fileName: `pnl-${reportFilters.pnl.date_from || "from"}-${reportFilters.pnl.date_to || "to"}.csv`,
+        headers: ["Section", "Category", "Amount"],
+        rows,
+      };
+    }
+    if (reportType === "pnlComparative") {
+      return {
+        fileName: `pnl-comparative-${reportFilters.pnlComparative.date_from || "from"}-${reportFilters.pnlComparative.date_to || "to"}.csv`,
+        headers: ["Section", "Category", "Current", "Compare", "Change", "Change (%)"],
+        rows: [
+          ...comparativeIncomeRows.map((row) => ["Income", row.label, row.current, row.compare, row.change, row.changePercent]),
+          ...comparativeExpenseRows.map((row) => ["Expense", row.label, row.current, row.compare, row.change, row.changePercent]),
+          ["Summary", "Net Income", comparativeSummaryRow.current, comparativeSummaryRow.compare, comparativeSummaryRow.change, comparativeSummaryRow.changePercent],
+        ],
+      };
+    }
+    if (reportType === "balance") {
+      return {
+        fileName: `balance-sheet-${reportFilters.balance.as_of || "as-of"}.csv`,
+        headers: ["Section", "Account", "Balance"],
+        rows: [
+          ...balanceAssetRows.map((row) => ["Assets", row.account_name || row.name || "-", row.balance || row.total || 0]),
+          ...balanceLiabilityRows.map((row) => ["Liabilities", row.account_name || row.name || "-", row.balance || row.total || 0]),
+          ...balanceEquityRows.map((row) => ["Equity", row.account_name || row.name || "-", row.balance || row.total || 0]),
+        ],
+      };
+    }
+    if (reportType === "cashflow") {
+      return {
+        fileName: `cash-flow-${reportFilters.cashflow.date_from || "from"}-${reportFilters.cashflow.date_to || "to"}.csv`,
+        headers: ["Month", "Income", "Expenses", "Net"],
+        rows: cashflowRows.map((row) => [row.month || row.label || "-", row.income || 0, row.expenses || 0, parseNumber(row.income) - parseNumber(row.expenses)]),
+      };
+    }
+    if (reportType === "trial") {
+      return {
+        fileName: `trial-balance-${reportFilters.trial.as_of || "as-of"}.csv`,
+        headers: ["Account", "Debit", "Credit", "Net"],
+        rows: trialRows.map((line) => [
+          line.account_name || line.account?.name || "-",
+          parseNumber(line.total_debits || line.debit_total),
+          parseNumber(line.total_credits || line.credit_total),
+          parseNumber(line.net_balance ?? line.balance ?? parseNumber(line.total_debits) - parseNumber(line.total_credits)),
+        ]),
+      };
+    }
+    if (reportType === "gl") {
+      return {
+        fileName: `general-ledger-${reportFilters.gl.date_from || "from"}-${reportFilters.gl.date_to || "to"}.csv`,
+        headers: ["Account", "Date", "Memo", "Debit", "Credit"],
+        rows: glRows.flatMap((section) =>
+          parseList(section.lines).map((line) => [
+            section.account_name || section.account?.name || "-",
+            toDateStr(line.entry_date),
+            line.memo || "-",
+            parseNumber(line.debit_amount),
+            parseNumber(line.credit_amount),
+          ])
+        ),
+      };
+    }
+    if (reportType === "rent") {
+      return {
+        fileName: `rent-roll-${reportFilters.rent.month || "month"}.csv`,
+        headers: ["Property", "Unit", "Tenant", "Monthly Rent", "Charge Generated", "Charge Paid", "Outstanding Balance", "Last Payment Date", "Days Since Payment", "Balance Due", "Status"],
+        rows: rentRows.map((row) => {
+          const last = row.last_payment_date || row.last_payment || "";
+          const daysSince = last ? Math.max(0, Math.floor((Date.now() - new Date(last).getTime()) / (1000 * 60 * 60 * 24))) : "";
+          const balanceDue = row.balance_due === null || row.balance_due === undefined || String(row.balance_due).trim() === "" || String(row.balance_due).trim() === "-" ? "" : parseNumber(row.balance_due);
+          const status = rentStatus(daysSince === "" ? null : daysSince, balanceDue || 0, row.monthly_rent);
+          return [
+            row.property_name || row.property?.name || row.property || "-",
+            row.unit_number || row.unit_name || row.unit || row.unit?.unit_number || "-",
+            row.tenant_name || row.tenant || "-",
+            parseNumber(row.monthly_rent),
+            Boolean(row.charge_generated) ? "Generated" : "Not Generated",
+            Boolean(row.charge_generated) ? (Boolean(row.charge_paid) ? "Paid" : "Unpaid") : "-",
+            parseNumber(row.outstanding_balance),
+            last ? toDateStr(last) : "No payments",
+            daysSince === "" ? "No payments" : daysSince,
+            balanceDue === "" ? "-" : balanceDue,
+            status.label,
+          ];
+        }),
+      };
+    }
+    if (reportType === "tax") {
+      return {
+        fileName: `tax-summary-${reportFilters.tax.year || "year"}.csv`,
+        headers: ["Category", "Amount"],
+        rows: taxRows.map((row) => [row.tax_category || row.category || "-", parseNumber(row.total || row.amount)]),
+      };
+    }
+    if (reportType === "owner") {
+      return {
+        fileName: `owner-statements-${reportFilters.owner.date_from || "from"}-${reportFilters.owner.date_to || "to"}.csv`,
+        headers: ["Property", "Income", "Expenses", "Net"],
+        rows: ownerRows.map((statement) => [
+          statement.property_name || statement.property || "-",
+          parseNumber(statement.total_income || statement.income || 0),
+          parseNumber(statement.total_expense || statement.expenses || 0),
+          parseNumber(statement.net_income || statement.net || parseNumber(statement.total_income) - parseNumber(statement.total_expense)),
+        ]),
+      };
+    }
+    if (reportType === "vendor1099") {
+      return {
+        fileName: `1099-summary-${reportFilters.vendor1099.tax_year || "year"}.csv`,
+        headers: ["Vendor", "Total Paid", "Payment Count", "1099 Required"],
+        rows: [
+          ...vendor1099Rows.map((row) => [row.vendor, row.totalPaid, row.paymentCount, row.requires1099 ? "yes" : "no"]),
+          ["Summary", `Total 1099 Vendors: ${vendor1099Count}`, `Total 1099 Amount: ${vendor1099Amount.toFixed(2)}`, ""],
+        ],
+      };
+    }
+    if (reportType === "budgetActual") {
+      return {
+        fileName: `budget-vs-actual-${reportFilters.budgetActual.date_from || "from"}-${reportFilters.budgetActual.date_to || "to"}.csv`,
+        headers: ["Account", "Budget", "Actual", "Variance", "Variance (%)"],
+        rows: [
+          ...budgetActualRows.map((row) => [row.account, row.budget, row.actual, row.variance, row.variancePercent]),
+          ["Totals", budgetActualTotals.budget, budgetActualTotals.actual, budgetActualTotals.variance, budgetActualTotalsPercent],
+        ],
+      };
+    }
+    return null;
   };
+
+  const handleExportActiveCsv = (reportType = activeReport) => {
+    const config = buildCsvConfig(reportType);
+    if (!config || typeof document === "undefined") return;
+    const lines = [config.headers.map(escapeCsvValue).join(",")];
+    config.rows.forEach((row) => lines.push(row.map(escapeCsvValue).join(",")));
+    createDownloadUrl(lines.join("\n"), config.fileName, "text/csv;charset=utf-8;");
+  };
+
+  const reportPdfExporters = {
+    pnl: () => downloadPnLPdfReport(clean(reportFilters.pnl)),
+    trial: () => downloadTrialBalancePdfReport(clean(reportFilters.trial)),
+    balance: () => downloadBalanceSheetPdfReport(clean(reportFilters.balance)),
+    gl: () => downloadGeneralLedgerPdfReport(clean(reportFilters.gl)),
+    rent: () => downloadRentRollPdfReport(clean(reportFilters.rent)),
+    tax: () => downloadTaxReportPdf(clean(reportFilters.tax)),
+    owner: () => downloadOwnerStatementsPdfReport(clean(reportFilters.owner)),
+  };
+  const canExportActivePdf = Boolean(reportPdfExporters[activeReport]);
+
+  const handleExportActivePdf = async () => {
+    const exporter = reportPdfExporters[activeReport];
+    if (!exporter) return;
+    try {
+      const response = await exporter();
+      const fileName = filenameFromDisposition(
+        response?.headers?.["content-disposition"],
+        `${activeReport}-report.pdf`
+      );
+      downloadBlob(response?.data, fileName);
+    } catch (err) {
+      const detail = await extractApiErrorMessageAsync(err, "Unable to export PDF report.");
+      const filterSummary = formatReportFilterSummary(activeReport, reportFilters);
+      setError(`Unable to export ${activeReport} PDF. ${detail} Filters: ${filterSummary}`);
+    }
+  };
+
+  const handleExport1099Summary = () => handleExportActiveCsv("vendor1099");
   const formattedRentRollRows = useMemo(
     () =>
       parseList(rentRoll.rows).map((row) => {
@@ -3527,67 +3720,8 @@ const nonHeaderCategoryAccounts = useMemo(
     [rentRoll.rows]
   );
 
-  const dashboardRentCollectionRows = useMemo(
-    () =>
-      formattedRentRollRows.map((row) => {
-        const outstandingAmount = parseNumber(row.outstandingBalance ?? row.balanceDue ?? 0);
-        const statusLabel = String(row.status?.label || "").toLowerCase();
-        const hasNoPayment = row.hasNoPayments || !row.chargePaid;
-        const daysSince = parseNumber(row.daysSince);
-        const isPaid = statusLabel === "current" && outstandingAmount <= 0;
-        const isPartial = row.chargePaid && outstandingAmount > 0;
-        const isLate = statusLabel.includes("late") || statusLabel.includes("overdue") || daysSince > 30 || outstandingAmount > 0 || hasNoPayment;
-        const statusText = isPaid ? "Paid" : isPartial ? "Partial" : isLate ? "Late" : "Unpaid";
-        return {
-          ...row,
-          outstandingAmount,
-          statusText,
-          statusStyle:
-            statusText === "Paid"
-              ? { bg: STATUS.success.bg, color: STATUS.success.color, label: "Paid" }
-              : statusText === "Partial"
-              ? { bg: STATUS.warning.bg, color: STATUS.warning.color, label: "Partial" }
-              : statusText === "Late"
-              ? { bg: STATUS.error.bg, color: STATUS.error.color, label: "Late" }
-              : { bg: STATUS.error.bg, color: STATUS.error.color, label: "Unpaid" },
-        };
-      }),
-    [formattedRentRollRows]
-  );
-
-  const dashboardRentCollectionCount = dashboardRentCollectionRows.length;
-  const dashboardRentCollectionPaidCount = useMemo(
-    () => dashboardRentCollectionRows.filter((row) => row.statusText === "Paid").length,
-    [dashboardRentCollectionRows]
-  );
-  const dashboardRentCollectionOutstanding = useMemo(
-    () => dashboardRentCollectionRows.reduce((sum, row) => sum + parseNumber(row.outstandingAmount), 0),
-    [dashboardRentCollectionRows]
-  );
   const dashboardBankAccounts = [];
   const dashboardHasBankAccounts = dashboardBankAccounts.length > 0;
-  const dashboardUnreviewedBankCount = 0;
-  const dashboardPendingRows = useMemo(
-    () =>
-      dashboardRentCollectionRows.filter((row) => {
-        const statusLabel = String(row.status?.label || row.statusText || "").toLowerCase();
-        const outstandingAmount = parseNumber(row.outstandingBalance ?? row.balanceDue ?? row.outstandingAmount ?? 0);
-        const isPaid = statusLabel === "current" && outstandingAmount <= 0;
-        const isFullyPaid = row.chargePaid && outstandingAmount <= 0;
-        return !isPaid && !isFullyPaid;
-      }),
-    [dashboardRentCollectionRows]
-  );
-  const dashboardDisplayRows = useMemo(
-    () => (dashboardCollectionFilter === "pending" ? dashboardPendingRows : dashboardRentCollectionRows),
-    [dashboardCollectionFilter, dashboardPendingRows, dashboardRentCollectionRows]
-  );
-  const dashboardRentCollectionPendingCount = dashboardPendingRows.length;
-
-  const dashboardRecurringDueCount = useMemo(
-    () => parseList(recurringTemplates).filter((template) => recurringIsDue(template.next_run_date, recurringToday)).length,
-    [recurringTemplates, recurringToday]
-  );
 
   const dashboardPriorMonthComparison = useMemo(() => {
     const rows = parseList(dashboardCashflowSeries.rows);
@@ -3621,76 +3755,20 @@ const nonHeaderCategoryAccounts = useMemo(
 
   const dashboardMetricCards = useMemo(
     () => [
-      { label: "Income", value: summaryIncome, trend: dashboardPriorMonthComparison.incomeTrend },
-      { label: "Expenses", value: summaryExpense, trend: dashboardPriorMonthComparison.expenseTrend },
-      { label: "Net Operating Income", value: summaryNet, trend: dashboardPriorMonthComparison.netTrend },
+      { label: "Income", subtitle: kpiSubtitle, value: summaryIncome, trend: dashboardPriorMonthComparison.incomeTrend },
+      { label: "Expenses", subtitle: kpiSubtitle, value: summaryExpense, trend: dashboardPriorMonthComparison.expenseTrend },
+      { label: "Net Operating Income", subtitle: kpiSubtitle, value: summaryNet, trend: dashboardPriorMonthComparison.netTrend },
     ],
-    [dashboardPriorMonthComparison.expenseTrend, dashboardPriorMonthComparison.incomeTrend, dashboardPriorMonthComparison.netTrend, summaryIncome, summaryExpense, summaryNet]
+    [
+      dashboardPriorMonthComparison.expenseTrend,
+      dashboardPriorMonthComparison.incomeTrend,
+      dashboardPriorMonthComparison.netTrend,
+      kpiSubtitle,
+      summaryIncome,
+      summaryExpense,
+      summaryNet,
+    ]
   );
-
-  const dashboardInsights = useMemo(() => {
-    const insights = [];
-    const rentMonthName = monthAbbrev(new Date());
-    const pendingRentRows = dashboardPendingRows;
-    if (pendingRentRows.length) {
-      const worstOffender = pendingRentRows.reduce((best, row) => {
-        const bestScore = Math.max(
-          parseNumber(best.daysSince),
-          parseNumber(best.outstandingBalance ?? best.balanceDue ?? best.outstandingAmount ?? 0)
-        );
-        const rowScore = Math.max(parseNumber(row.daysSince), parseNumber(row.outstandingBalance ?? row.balanceDue ?? row.outstandingAmount ?? 0));
-        return rowScore > bestScore ? row : best;
-      }, pendingRentRows[0]);
-      const daysPastDue = parseNumber(worstOffender.daysSince);
-      insights.push({
-        id: "rent-collection",
-        text: `${pendingRentRows.length} units haven't paid ${rentMonthName} rent. ${worstOffender.tenant || "A tenant"} (${worstOffender.unit || "-"}) is ${daysPastDue > 0 ? daysPastDue : 0} days past due.`,
-        actionLabel: "View details ?",
-        action: () => setTab(4),
-      });
-    }
-
-    if (dashboardHasBankAccounts && dashboardUnreviewedBankCount > 0) {
-      insights.push({
-        id: "banking",
-        text: `${dashboardUnreviewedBankCount} unreviewed bank transactions.`,
-        actionLabel: "Review ?",
-        action: () => navigate("/banking"),
-      });
-    }
-
-    if (dashboardRecurringDueCount > 0) {
-      insights.push({
-        id: "recurring",
-        text: `${dashboardRecurringDueCount} recurring transactions are due today.`,
-        actionLabel: "Run all ?",
-        action: () => setShowRecurringManager(true),
-      });
-    }
-
-    const priorNet = dashboardPriorMonthComparison.priorNet;
-    if (Number.isFinite(priorNet) && priorNet !== 0) {
-      const netDelta = summaryNet - priorNet;
-      const netPct = ((netDelta) / Math.abs(priorNet)) * 100;
-      insights.push({
-        id: "net-income",
-        text: `Net income is ${netDelta >= 0 ? "up" : "down"} ${Math.abs(netPct).toFixed(1)}% vs ${dashboardPriorMonthComparison.priorMonthName}.`,
-      });
-    }
-
-    return insights;
-  }, [
-    dashboardPendingRows,
-    dashboardRecurringDueCount,
-    dashboardHasBankAccounts,
-    dashboardPriorMonthComparison.priorMonthName,
-    dashboardPriorMonthComparison.priorNet,
-    dashboardUnreviewedBankCount,
-    navigate,
-    setShowRecurringManager,
-    setTab,
-    summaryNet,
-  ]);
 
   const recurringPreviewRows = parseList(
     recurringPreview?.lines ||
@@ -3745,21 +3823,30 @@ const nonHeaderCategoryAccounts = useMemo(
   );
 
   useEffect(() => {
-    if (!userLoading && canAccessAccounting && !isEnterprisePlan) {
-      setLoading(false);
-      setError("Full accounting suite requires Enterprise plan. Upgrade in Settings.");
-      return;
+    const params = new URLSearchParams(location.search);
+    const requestedTab = String(params.get("tab") || "").trim().toLowerCase();
+    const nextTab = reportTabByKey[requestedTab];
+    if (Number.isInteger(nextTab)) {
+      setTab(nextTab);
     }
-    if (canAccessAccounting && isEnterprisePlan) {
-      loadAll();
-    }
-  }, [canAccessAccounting, isEnterprisePlan, userLoading]);
+  }, [location.search]);
 
   useEffect(() => {
-    if (canAccessAccounting && isEnterprisePlan) {
+    if (userLoading) return;
+    if (canAccessAccounting) {
+      loadAll();
+    }
+    // intentionally runs on access transition after user context resolves
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canAccessAccounting, userLoading]);
+
+  useEffect(() => {
+    if (canAccessAccounting) {
       loadTransactions();
     }
-  }, [canAccessAccounting, isEnterprisePlan, txFilters]);
+    // intentionally driven by access + filter changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canAccessAccounting, txFilters]);
 
   const renderAccountRows = (nodes, depth = 0) => {
     return nodes.flatMap((account) => {
@@ -3892,16 +3979,7 @@ const nonHeaderCategoryAccounts = useMemo(
     return (
       <Paper sx={{ p: 2 }}>
         <Typography variant="body2" color="text.secondary">
-          Accounting is available to admin and accountant accounts only.
-        </Typography>
-      </Paper>
-    );
-  }
-  if (!isEnterprisePlan) {
-    return (
-      <Paper sx={{ p: 2 }}>
-        <Typography variant="body2" color="text.secondary">
-          This module requires the Enterprise plan. Upgrade your account to access the accounting dashboard.
+          Accounting is available to admin, manager, and accountant accounts only.
         </Typography>
       </Paper>
     );
@@ -3993,6 +4071,24 @@ const nonHeaderCategoryAccounts = useMemo(
         </Tabs>
       </Box>
 
+      <Box sx={{ display: "flex", justifyContent: "flex-end", mb: 1, gap: 1 }}>
+        <FormControl size="small" sx={{ minWidth: 260 }}>
+          <InputLabel>Accounting Scope</InputLabel>
+          <Select
+            value={String(accountingScopePropertyId || "")}
+            label="Accounting Scope"
+            onChange={(e) => handleAccountingScopeChange(e.target.value)}
+          >
+            <MenuItem value="">All Properties</MenuItem>
+            {properties.map((property) => (
+              <MenuItem key={property.id} value={String(property.id)}>
+                {property.name}
+              </MenuItem>
+            ))}
+          </Select>
+        </FormControl>
+      </Box>
+
       {loading ? (
         <Paper sx={{ p: 1.5, bgcolor: N.surface, border: "1px solid", borderColor: N.borderSubtle }}>
           <Typography>Loading...</Typography>
@@ -4056,7 +4152,7 @@ const nonHeaderCategoryAccounts = useMemo(
               </Paper>
           ) : (
             <>
-          <Box sx={{ display: "grid", gap: "8px", gridTemplateColumns: { xs: "1fr", md: "repeat(3, 1fr)" }, mb: "10px" }}>
+              <Box sx={{ display: "grid", gap: "8px", gridTemplateColumns: { xs: "1fr", md: "repeat(3, 1fr)" }, mb: "10px" }}>
             {dashboardMetricCards.map((card) => (
               <Paper
                 key={card.label}
@@ -4123,9 +4219,14 @@ const nonHeaderCategoryAccounts = useMemo(
                     >
                       {money(card.value)}
                     </Typography>
-                    <Typography sx={{ fontSize: 10, color: "#8C8CA1", mt: "4px" }}>vs last month</Typography>
+                    <Typography sx={{ fontSize: 10, color: "#8C8CA1", mt: "4px" }}>{card.subtitle}</Typography>
                   </Paper>
                 ))}
+              </Box>
+              <Box sx={{ mb: "8px" }}>
+                <Tooltip title="Accrual basis: KPI values are derived from posted income and expense journal lines, not raw payment transaction volume.">
+                  <Typography sx={{ fontSize: 11, color: "#8C8CA1" }}>Accrual basis</Typography>
+                </Tooltip>
               </Box>
 
               <Box sx={{ display: "flex", gap: "6px", mb: "10px", alignItems: "center", flexWrap: "wrap" }}>
@@ -5288,6 +5389,26 @@ const nonHeaderCategoryAccounts = useMemo(
           </Box>
 
               <Paper sx={{ p: 1 }}>
+                <Box sx={{ display: "flex", justifyContent: "flex-end", gap: 1, mb: 1, flexWrap: "wrap" }}>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    onClick={() => handleExportActiveCsv()}
+                    sx={reportPrintButtonSx(N)}
+                  >
+                    Export CSV
+                  </Button>
+                  {canExportActivePdf ? (
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      onClick={handleExportActivePdf}
+                      sx={reportPrintButtonSx(N)}
+                    >
+                      Download PDF
+                    </Button>
+                  ) : null}
+                </Box>
             {activeReport === "pnl" ? (
                 <Box>
                   <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
@@ -5325,26 +5446,88 @@ const nonHeaderCategoryAccounts = useMemo(
                     Print Report
                   </Button>
                   </Box>
+                  <Box sx={{ mb: 1 }}>
+                    <Tooltip title="P&L is accrual-based. Payment transaction counts can differ from posted income/expense lines for the selected period and property scope.">
+                      <Typography sx={{ fontSize: 11, color: "text.secondary" }}>
+                        Accrual basis report
+                      </Typography>
+                    </Tooltip>
+                  </Box>
                   {reportHasData.pnl ? (
                     <TableContainer>
                       <Table size="small">
                         <TableBody>
-                          {pnlRevenueRows.map((row) => (
-                            <TableRow key={row.account_id || row.id}>
-                              <TableCell>{row.category || row.account_name || row.name || "Income"}</TableCell>
-                              <TableCell align="right" sx={{ fontFamily: "monospace", color: "success.main" }}>
-                                {money(row.total || row.amount || 0)}
-                              </TableCell>
-                            </TableRow>
-                          ))}
-                          {pnlExpenseRows.map((row) => (
-                            <TableRow key={row.account_id || row.id}>
-                              <TableCell>{row.category || row.account_name || row.name || "Expense"}</TableCell>
-                              <TableCell align="right" sx={{ fontFamily: "monospace", color: "error.main" }}>
-                                {money(row.total || row.amount || 0)}
-                              </TableCell>
-                            </TableRow>
-                          ))}
+                          {pnlRenderSections.map((section) => {
+                            const isExpenseSection =
+                              section.section === "operating_expense" || section.section === "non_operating_expense";
+                            const amountColor = isExpenseSection ? "error.main" : "success.main";
+                            return (
+                              <Fragment key={`pnl-${section.section || section.label}`}>
+                                <TableRow>
+                                  <TableCell
+                                    colSpan={2}
+                                    sx={{
+                                      borderBottom: "1px solid",
+                                      borderColor: N.borderSubtle,
+                                      backgroundColor: (theme) => n.surfaceHover,
+                                      fontWeight: 700,
+                                      fontSize: 12,
+                                      color: "text.secondary",
+                                    }}
+                                  >
+                                    {section.label}
+                                  </TableCell>
+                                </TableRow>
+                                {section.rows.map((row) => {
+                                  const rowLabel = row.accountCode
+                                    ? `${row.accountCode} - ${row.accountName}`
+                                    : row.accountName;
+                                  return (
+                                    <TableRow key={`pnl-row-${section.section}-${row.id || rowLabel}`}>
+                                      <TableCell>{rowLabel}</TableCell>
+                                      <TableCell align="right" sx={{ fontFamily: "monospace", color: amountColor }}>
+                                        {money(row.amountDisplay)}
+                                      </TableCell>
+                                    </TableRow>
+                                  );
+                                })}
+                                <TableRow>
+                                  <TableCell sx={{ fontWeight: 700 }}>Total {section.label}</TableCell>
+                                  <TableCell align="right" sx={{ fontFamily: "monospace", fontWeight: 700, color: amountColor }}>
+                                    {money(section.subtotalDisplay)}
+                                  </TableCell>
+                                </TableRow>
+                                {section.section === "operating_expense" && pnlHasStructuredRows ? (
+                                  <TableRow>
+                                    <TableCell sx={{ fontWeight: 700 }}>Net Operating Income</TableCell>
+                                    <TableCell
+                                      align="right"
+                                      sx={{
+                                        fontFamily: "monospace",
+                                        fontWeight: 700,
+                                        color: pnlNoiTotal >= 0 ? "success.main" : "error.main",
+                                      }}
+                                    >
+                                      {money(pnlNoiTotal)}
+                                    </TableCell>
+                                  </TableRow>
+                                ) : null}
+                              </Fragment>
+                            );
+                          })}
+                          <TableRow>
+                            <TableCell sx={{ fontWeight: 700 }}>Net Income</TableCell>
+                            <TableCell
+                              align="right"
+                              sx={{
+                                fontFamily: "monospace",
+                                fontWeight: 700,
+                                color: pnlNetIncomeTotal >= 0 ? "success.main" : "error.main",
+                              }}
+                            >
+                              {money(pnlNetIncomeTotal)}
+                            </TableCell>
+                          </TableRow>
                         </TableBody>
                       </Table>
                     </TableContainer>
@@ -5849,6 +6032,19 @@ const nonHeaderCategoryAccounts = useMemo(
             {activeReport === "balance" ? (
               <Box>
                 <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
+                  <TextField
+                    size="small"
+                    label="As Of"
+                    type="date"
+                    value={reportFilters.balance.as_of}
+                    onChange={(e) =>
+                      setReportFilters((prev) => ({
+                        ...prev,
+                        balance: { ...prev.balance, as_of: e.target.value },
+                      }))
+                    }
+                    InputLabelProps={{ shrink: true }}
+                  />
                   {reportPropertySelect("balance")}
                   <Button size="small" variant="contained" sx={primaryButtonSx} onClick={() => loadReports("balance")}>
                     Refresh
@@ -5924,6 +6120,19 @@ const nonHeaderCategoryAccounts = useMemo(
             {activeReport === "trial" ? (
               <Box>
                 <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
+                  <TextField
+                    size="small"
+                    label="As Of"
+                    type="date"
+                    value={reportFilters.trial.as_of}
+                    onChange={(e) =>
+                      setReportFilters((prev) => ({
+                        ...prev,
+                        trial: { ...prev.trial, as_of: e.target.value },
+                      }))
+                    }
+                    InputLabelProps={{ shrink: true }}
+                  />
                   {reportPropertySelect("trial")}
                   <Button size="small" variant="contained" sx={primaryButtonSx} onClick={() => loadReports("trial")}>
                     Refresh
@@ -5951,8 +6160,8 @@ const nonHeaderCategoryAccounts = useMemo(
                       </TableHead>
                       <TableBody>
                         {trialRows.map((line) => {
-                          const debit = parseNumber(line.total_debits);
-                          const credit = parseNumber(line.total_credits);
+                          const debit = parseNumber(line.total_debits ?? line.debit_total);
+                          const credit = parseNumber(line.total_credits ?? line.credit_total);
                           const net = parseNumber(line.net_balance ?? line.balance ?? debit - credit);
                           return (
                             <TableRow key={line.account_id || line.id}>

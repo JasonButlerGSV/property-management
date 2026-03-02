@@ -535,6 +535,8 @@ def _extract_memory_entities_from_request_context(organization, context):
     _append_memory_entity(entities, context.get("related_object_type"), context.get("related_object_id"))
     _append_memory_entity(entities, "tenant", context.get("tenant_id"))
     _append_memory_entity(entities, "lease", context.get("lease_id"))
+    _append_memory_entity(entities, "application", context.get("application_id"))
+    _append_memory_entity(entities, "screening", context.get("screening_id"))
     _append_memory_entity(entities, "maintenance_request", context.get("maintenance_request_id"))
     _append_memory_entity(entities, "maintenance_request", context.get("request_id"))
     return entities
@@ -551,6 +553,8 @@ def _extract_memory_entities_from_message(message):
             r"\bmaintenance(?:\s*request)?(?:\s*(?:id|number)?\s*[:#]?\s*)(\d+)\b",
         ),
         ("maintenance_request", r"\b(?:mr|request)\s*(?:#|id|number)?\s*[:#]?\s*(\d+)\b"),
+        ("application", r"\bapplication(?:\s*(?:id|number)?\s*[:#]?\s*)(\d+)\b"),
+        ("screening", r"\bscreening(?:\s*(?:id|number)?\s*[:#]?\s*)(\d+)\b"),
     ):
         matches = re.findall(pattern, text, flags=re.IGNORECASE)
         for match in matches:

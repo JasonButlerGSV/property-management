@@ -2657,33 +2657,230 @@ def execute_assign_vendor(organization, user, request_id, vendor_id):
     }
 
 
+def _application_unit_label(application):
+    if not application or not getattr(application, "unit", None):
+        return ""
+    property_name = application.unit.property.name if application.unit.property else ""
+    return f"{property_name} Unit {application.unit.unit_number}".strip()
+
+
+def _serialize_application_match(application):
+    screening = (
+        ScreeningRequest.objects.filter(
+            organization=application.organization,
+            application=application,
+        )
+        .order_by("-created_at")
+        .first()
+    )
+    return {
+        "application_id": application.id,
+        "name": f"{application.first_name} {application.last_name}".strip(),
+        "email": application.email,
+        "status": application.status,
+        "unit": _application_unit_label(application),
+        "created_at": str(application.created_at),
+        "screening_id": screening.id if screening else None,
+    }
+
+
+def _application_name_queryset(organization, applicant_name=None):
+    queryset = RentalApplication.objects.filter(organization=organization).select_related(
+        "unit", "unit__property"
+    )
+    name_filter = str(applicant_name or "").strip()
+    if not name_filter:
+        return queryset.order_by("-created_at")
+
+    parts = [part for part in name_filter.split() if part]
+    if not parts:
+        return queryset.order_by("-created_at")
+
+    name_query = Q()
+    for part in parts:
+        name_query &= (Q(first_name__icontains=part) | Q(last_name__icontains=part))
+    return queryset.filter(name_query).order_by("-created_at")
+
+
+def _application_resolution_failure(action_label, applicant_name, matches):
+    match_count = len(matches)
+    if match_count == 0:
+        requested_name = _to_name(applicant_name, "that applicant")
+        return {
+            "success": False,
+            "error": f"No application found for {requested_name}.",
+            "message": f"I could not find an application for {requested_name}.",
+        }
+
+    options = [_serialize_application_match(match) for match in matches[:10]]
+    requested_name = _to_name(applicant_name, "that applicant")
+    action_text = str(action_label or "continue").strip().lower()
+    return {
+        "success": False,
+        "requires_disambiguation": True,
+        "error": f"Multiple applications found for {requested_name}.",
+        "message": (
+            f"Multiple applications match {requested_name}. "
+            f"Please provide the application_id so I can {action_text}."
+        ),
+        "candidates": options,
+    }
+
+
+def _resolve_application_reference(
+    organization,
+    application_id=None,
+    applicant_name=None,
+    action_label="continue",
+):
+    resolved_application_id = _coerce_int(application_id)
+    if application_id not in (None, "") and resolved_application_id is None:
+        return None, {
+            "success": False,
+            "error": "application_id must be an integer.",
+            "message": "Please provide a numeric application_id.",
+        }
+
+    if resolved_application_id:
+        application = (
+            RentalApplication.objects.filter(
+                organization=organization,
+                id=resolved_application_id,
+            )
+            .select_related("unit", "unit__property")
+            .first()
+        )
+        if application:
+            return application, None
+        return None, {
+            "success": False,
+            "error": f"Application #{resolved_application_id} not found.",
+            "message": f"I could not find application #{resolved_application_id}.",
+        }
+
+    requested_name = str(applicant_name or "").strip()
+    if not requested_name:
+        return None, {
+            "success": False,
+            "error": "Please provide application_id or applicant_name.",
+            "message": "Please provide application_id or applicant_name.",
+        }
+
+    matches = list(_application_name_queryset(organization, requested_name)[:11])
+    if len(matches) == 1:
+        return matches[0], None
+    return None, _application_resolution_failure(action_label, requested_name, matches)
+
+
+def _resolve_screening_reference(
+    organization,
+    user,
+    screening_id=None,
+    application_id=None,
+    applicant_name=None,
+    create_if_missing=False,
+):
+    resolved_screening_id = _coerce_int(screening_id)
+    if screening_id not in (None, "") and resolved_screening_id is None:
+        return None, None, {
+            "success": False,
+            "error": "screening_id must be an integer.",
+            "message": "Please provide a numeric screening_id.",
+        }
+
+    if resolved_screening_id:
+        screening = (
+            ScreeningRequest.objects.filter(
+                organization=organization,
+                id=resolved_screening_id,
+            )
+            .select_related("tenant", "application")
+            .first()
+        )
+        if screening:
+            return screening, screening.application, None
+        return None, None, {
+            "success": False,
+            "error": f"Screening request #{resolved_screening_id} not found.",
+            "message": f"I could not find screening request #{resolved_screening_id}.",
+        }
+
+    application, application_error = _resolve_application_reference(
+        organization=organization,
+        application_id=application_id,
+        applicant_name=applicant_name,
+        action_label="send screening consent",
+    )
+    if application_error:
+        return None, None, application_error
+
+    screening = (
+        ScreeningRequest.objects.filter(
+            organization=organization,
+            application=application,
+        )
+        .select_related("tenant", "application")
+        .order_by("-created_at")
+        .first()
+    )
+    if screening:
+        return screening, application, None
+
+    if not create_if_missing:
+        return None, application, {
+            "success": False,
+            "error": f"No screening found for application #{application.id}.",
+            "message": f"No screening exists yet for application #{application.id}.",
+            "application_id": application.id,
+        }
+
+    run_result = execute_rental_run_screening(
+        organization=organization,
+        user=user,
+        application_id=application.id,
+    )
+    run_payload = run_result if isinstance(run_result, dict) else {}
+    if run_payload.get("success") is False:
+        return None, application, run_payload
+
+    created_screening_id = _coerce_int(run_payload.get("screening_id"))
+    if created_screening_id:
+        screening = (
+            ScreeningRequest.objects.filter(
+                organization=organization,
+                id=created_screening_id,
+            )
+            .select_related("tenant", "application")
+            .first()
+        )
+    if not screening:
+        screening = (
+            ScreeningRequest.objects.filter(
+                organization=organization,
+                application=application,
+            )
+            .select_related("tenant", "application")
+            .order_by("-created_at")
+            .first()
+        )
+    if screening:
+        return screening, application, None
+
+    return None, application, {
+        "success": False,
+        "error": f"Unable to create screening for application #{application.id}.",
+        "message": f"I could not initialize a screening for application #{application.id}.",
+        "application_id": application.id,
+    }
+
+
 def execute_find_applications(organization, user, applicant_name=None, status=None):
     """Search rental applications by applicant name and/or status."""
-    qs = RentalApplication.objects.filter(organization=organization)
-    if applicant_name:
-        parts = applicant_name.strip().split()
-        from django.db.models import Q
-        name_q = Q()
-        for part in parts:
-            name_q &= (Q(first_name__icontains=part) | Q(last_name__icontains=part))
-        qs = qs.filter(name_q)
+    qs = _application_name_queryset(organization, applicant_name)
     if status:
         qs = qs.filter(status__iexact=status)
-    apps = qs.order_by('-created_at')[:10]
-    results = []
-    for app in apps:
-        unit_label = ""
-        if app.unit:
-            prop_name = app.unit.property.name if app.unit.property else ""
-            unit_label = f"{prop_name} Unit {app.unit.unit_number}".strip()
-        results.append({
-            "application_id": app.id,
-            "name": f"{app.first_name} {app.last_name}",
-            "email": app.email,
-            "status": app.status,
-            "unit": unit_label,
-            "created_at": str(app.created_at),
-        })
+    apps = qs[:10]
+    results = [_serialize_application_match(app) for app in apps]
     if not results:
         return {"message": "No applications found matching that criteria.", "results": []}
     return {"message": f"Found {len(results)} application(s).", "results": results}
@@ -2754,20 +2951,39 @@ def execute_approve_application(organization, user, application_id):
     }
 
 
-def execute_rental_approve(organization, user, application_id):
+def execute_rental_approve(organization, user, application_id=None, applicant_name=None):
     """Approve a rental application by canonicalized rental action key."""
+    application, resolution_error = _resolve_application_reference(
+        organization=organization,
+        application_id=application_id,
+        applicant_name=applicant_name,
+        action_label="approve this application",
+    )
+    if resolution_error:
+        return resolution_error
     return execute_approve_application(
         organization=organization,
         user=user,
-        application_id=application_id,
+        application_id=application.id,
     )
 
 
-def execute_rental_deny(organization, user, application_id, review_notes=None):
+def execute_rental_deny(
+    organization,
+    user,
+    application_id=None,
+    review_notes=None,
+    applicant_name=None,
+):
     """Deny a rental application."""
-    app = RentalApplication.objects.filter(
-        organization=organization, id=application_id
-    ).first()
+    app, resolution_error = _resolve_application_reference(
+        organization=organization,
+        application_id=application_id,
+        applicant_name=applicant_name,
+        action_label="deny this application",
+    )
+    if resolution_error:
+        return resolution_error
     if not app:
         raise ValueError("Rental application not found.")
 
@@ -2805,11 +3021,24 @@ def execute_rental_deny(organization, user, application_id, review_notes=None):
     }
 
 
-def execute_rental_create_lease(organization, user, application_id):
+def execute_rental_create_lease(organization, user, application_id=None, applicant_name=None):
     """Create a lease for an approved rental application."""
-    application = RentalApplication.objects.filter(
-        organization=organization, id=application_id
-    ).select_related("unit", "unit__property").first()
+    application, resolution_error = _resolve_application_reference(
+        organization=organization,
+        application_id=application_id,
+        applicant_name=applicant_name,
+        action_label="create a lease",
+    )
+    if resolution_error:
+        return resolution_error
+    application = (
+        RentalApplication.objects.filter(
+            organization=organization,
+            id=application.id,
+        )
+        .select_related("unit", "unit__property")
+        .first()
+    )
     if not application:
         raise ValueError("Rental application not found.")
     if application.status != RentalApplication.STATUS_APPROVED:
@@ -2875,11 +3104,16 @@ def execute_rental_create_lease(organization, user, application_id):
     }
 
 
-def execute_rental_run_screening(organization, user, application_id):
+def execute_rental_run_screening(organization, user, application_id=None, applicant_name=None):
     """Run or initialize screening for an application."""
-    application = RentalApplication.objects.filter(
-        organization=organization, id=application_id
-    ).first()
+    application, resolution_error = _resolve_application_reference(
+        organization=organization,
+        application_id=application_id,
+        applicant_name=applicant_name,
+        action_label="run screening",
+    )
+    if resolution_error:
+        return resolution_error
     if not application:
         raise ValueError("Rental application not found.")
     if application.status not in {
@@ -3910,13 +4144,26 @@ def execute_create_listings_bulk(organization, user, property_id=None):
     }
 
 
-def execute_send_screening_consent(organization, user, screening_id):
+def execute_send_screening_consent(
+    organization,
+    user,
+    screening_id=None,
+    application_id=None,
+    applicant_name=None,
+):
     """Send screening consent email for a specific screening request."""
-    screening = ScreeningRequest.objects.filter(
-        organization=organization, id=int(screening_id)
-    ).first()
+    screening, application, resolution_error = _resolve_screening_reference(
+        organization=organization,
+        user=user,
+        screening_id=screening_id,
+        application_id=application_id,
+        applicant_name=applicant_name,
+        create_if_missing=True,
+    )
+    if resolution_error:
+        return resolution_error
     if not screening:
-        return {"success": False, "message": f"Screening request #{screening_id} not found."}
+        return {"success": False, "message": "Screening request could not be resolved."}
     try:
         link = _send_screening_consent_email(screening, organization, _landlord_user(organization))
         name = _to_name(
@@ -3928,6 +4175,10 @@ def execute_send_screening_consent(organization, user, screening_id):
         result = {
             "message": f"Screening consent sent to {name}.",
             "screening_id": screening.id,
+            "application_id": (
+                screening.application_id
+                or (application.id if application else None)
+            ),
             "consent_link": link,
         }
         return _append_email_warning(result)
@@ -3936,6 +4187,10 @@ def execute_send_screening_consent(organization, user, screening_id):
         return {
             "message": f"Consent prepared but email delivery failed.",
             "screening_id": screening.id,
+            "application_id": (
+                screening.application_id
+                or (application.id if application else None)
+            ),
         }
 
 
@@ -4994,9 +5249,11 @@ _SKILL_REGISTRY_DEFINITIONS = {
         "handler": "execute_create_listings_bulk",
     },
     "send_screening_consent": {
-        "description": "Send screening consent email to a tenant",
+        "description": "Send screening consent email using screening_id, application_id, or applicant_name.",
         "parameters": {
-            "screening_id": {"type": "integer", "required": True},
+            "screening_id": {"type": "integer", "required": False},
+            "application_id": {"type": "integer", "required": False},
+            "applicant_name": {"type": "string", "required": False},
         },
         "handler": "execute_send_screening_consent",
     },
@@ -5210,34 +5467,38 @@ _SKILL_REGISTRY_DEFINITIONS = {
         "status": "live",
     },
     "rental.approve": {
-        "description": "Approve a rental application by its ID.",
+        "description": "Approve a rental application by application_id or applicant_name.",
         "parameters": {
-            "application_id": {"type": "integer", "required": True},
+            "application_id": {"type": "integer", "required": False},
+            "applicant_name": {"type": "string", "required": False},
         },
         "handler": "execute_rental_approve",
         "status": "live",
     },
     "rental.deny": {
-        "description": "Deny a rental application by its ID.",
+        "description": "Deny a rental application by application_id or applicant_name.",
         "parameters": {
-            "application_id": {"type": "integer", "required": True},
+            "application_id": {"type": "integer", "required": False},
+            "applicant_name": {"type": "string", "required": False},
             "review_notes": {"type": "string", "required": False},
         },
         "handler": "execute_rental_deny",
         "status": "live",
     },
     "rental.create_lease": {
-        "description": "Create a lease from an approved rental application.",
+        "description": "Create a lease from an approved rental application by application_id or applicant_name.",
         "parameters": {
-            "application_id": {"type": "integer", "required": True},
+            "application_id": {"type": "integer", "required": False},
+            "applicant_name": {"type": "string", "required": False},
         },
         "handler": "execute_rental_create_lease",
         "status": "live",
     },
     "rental.run_screening": {
-        "description": "Run tenant screening for an application.",
+        "description": "Run tenant screening by application_id or applicant_name.",
         "parameters": {
-            "application_id": {"type": "integer", "required": True},
+            "application_id": {"type": "integer", "required": False},
+            "applicant_name": {"type": "string", "required": False},
         },
         "handler": "execute_rental_run_screening",
         "status": "live",
@@ -5545,6 +5806,8 @@ def execute_skill(skill_name, params, organization, user):
                         result, resolved_skill_name, normalized
                     )
                     if response.get("success") is False:
+                        if response.get("requires_disambiguation"):
+                            return response
                         raise RuntimeError(response.get("error") or response.get("message") or "Transaction did not complete.")
             else:
                 result, normalized = _invoke()

@@ -21,6 +21,11 @@ import {
   getAgentTasks,
   provideAgentTaskInput,
 } from "../services/api";
+import {
+  buildRequestContextFromHistory,
+  extractAssistantContext,
+  historyEntryToChatMessage,
+} from "../agentTasks/chatContext";
 
 /* ── Conditionally import getAgentTaskSummary (may not exist in all builds) ── */
 let getAgentTaskSummary;
@@ -384,31 +389,7 @@ export default function CommandCenter({
   const buildChatMessages = useCallback(
     (nextUserMessage) => {
       const historyMessages = parseList(commandHistory)
-        .map((entry) => {
-          const role = `${entry?.role || ""}`.toLowerCase();
-          if (!role || !["user", "assistant", "system"].includes(role)) return null;
-
-          const rawText =
-            entry?.text !== undefined && entry?.text !== null
-              ? entry?.text
-              : entry?.content !== undefined && entry?.content !== null
-              ? entry?.content
-              : entry?.message;
-          if (rawText === undefined || rawText === null) return null;
-
-          if (typeof rawText === "string") {
-            return rawText.trim() ? { role, content: rawText } : null;
-          }
-
-          try {
-            const serialized = JSON.stringify(rawText);
-            return typeof serialized === "string" && serialized !== "undefined"
-              ? { role, content: serialized }
-              : { role, content: String(rawText) };
-          } catch {
-            return { role, content: String(rawText) };
-          }
-        })
+        .map((entry) => historyEntryToChatMessage(entry))
         .filter(Boolean);
 
       const latestText = nextUserMessage === undefined || nextUserMessage === null ? "" : String(nextUserMessage).trim();
@@ -475,10 +456,18 @@ export default function CommandCenter({
       setIsProcessing(true);
       try {
         const messages = buildChatMessages(trimmed);
-        const response = await agentChat(trimmed, { messages });
+        const context = buildRequestContextFromHistory(commandHistory);
+        const response = await agentChat(trimmed, { messages, context });
         const payload = response?.data || {};
         const formatted = formatResponse(payload);
-        appendHistory({ id: getEntryId("assistant"), role: "assistant", createdAt: new Date().toISOString(), ...formatted });
+        const assistantContext = extractAssistantContext(payload);
+        appendHistory({
+          id: getEntryId("assistant"),
+          role: "assistant",
+          createdAt: new Date().toISOString(),
+          ...formatted,
+          ...(Object.keys(assistantContext).length ? { context: assistantContext } : {}),
+        });
         if (Array.isArray(payload?.tasks_created) && payload.tasks_created.length > 0) {
           window.dispatchEvent(new Event("onyx-tasks-updated"));
         }
@@ -489,7 +478,7 @@ export default function CommandCenter({
         setIsProcessing(false);
       }
     },
-    [appendHistory, buildChatMessages, inputValue, isProcessing, syncPendingTasks]
+    [appendHistory, buildChatMessages, commandHistory, inputValue, isProcessing, syncPendingTasks]
   );
 
   useEffect(() => {
