@@ -22,21 +22,8 @@ from .serializers import (
     VendorListSerializer,
     VendorSerializer,
 )
-from .accounting_views import _create_posted_journal_entry, _resolve_chart_account
+from .accounting_views import _create_posted_journal_entry, _parse_date_value, _resolve_chart_account
 from .utils import seed_chart_of_accounts
-
-
-def _parse_date_value(value):
-    if value is None:
-        return None
-    if isinstance(value, date):
-        return value
-    if not value:
-        return None
-    try:
-        return date.fromisoformat(value)
-    except (TypeError, ValueError):
-        return None
 
 
 def _coerce_bool(value):

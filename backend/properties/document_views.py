@@ -2,13 +2,15 @@ from decimal import Decimal
 import json
 import logging
 
+logger = logging.getLogger(__name__)
+
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.db.models import Q
 from django.utils import timezone
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -42,6 +44,20 @@ from .utils import (
     render_template_html_to_pdf,
     seed_default_templates,
 )
+
+
+_TEMPLATE_TYPE_TO_DOCUMENT_TYPE = {
+    DocumentTemplate.TYPE_MOVE_IN_CHECKLIST: Document.TYPE_INSPECTION_REPORT,
+    DocumentTemplate.TYPE_NOTICE_TO_VACATE: Document.TYPE_NOTICE,
+    DocumentTemplate.TYPE_RENT_INCREASE_NOTICE: Document.TYPE_NOTICE,
+    DocumentTemplate.TYPE_LATE_RENT_NOTICE: Document.TYPE_NOTICE,
+    DocumentTemplate.TYPE_LEASE_VIOLATION_NOTICE: Document.TYPE_NOTICE,
+    DocumentTemplate.TYPE_MAINTENANCE_ENTRY_NOTICE: Document.TYPE_NOTICE,
+    DocumentTemplate.TYPE_WELCOME_LETTER: Document.TYPE_OTHER,
+    DocumentTemplate.TYPE_SECURITY_DEPOSIT_RETURN: Document.TYPE_NOTICE,
+    DocumentTemplate.TYPE_PET_AGREEMENT: Document.TYPE_LEASE_AGREEMENT,
+    DocumentTemplate.TYPE_CUSTOM: Document.TYPE_OTHER,
+}
 
 
 def _ensure_default_document_templates(organization):

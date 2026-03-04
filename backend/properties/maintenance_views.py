@@ -2,6 +2,8 @@ from datetime import datetime
 import json
 import logging
 
+logger = logging.getLogger(__name__)
+
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.core.mail import send_mail
@@ -32,6 +34,7 @@ from .permissions import (
     IsLandlord,
     IsMaintenanceStaff,
     IsManagerOrAbove,
+    IsNotReadOnly,
     IsTenant,
 )
 from .serializers import (
@@ -62,29 +65,6 @@ def _append_maintenance_timeline(instance, status=None, note=None):
         }
     )
     instance.timeline = timeline
-
-
-DEFAULT_ACCOUNTING_CATEGORIES = [
-    ("Rent Income", AccountingCategory.TYPE_INCOME, True),
-    ("Late Fees", AccountingCategory.TYPE_EXPENSE, True),
-    ("Application Fees", AccountingCategory.TYPE_INCOME, True),
-    ("Other Income", AccountingCategory.TYPE_INCOME, True),
-    ("Repairs & Maintenance", AccountingCategory.TYPE_EXPENSE, True),
-    ("Insurance", AccountingCategory.TYPE_EXPENSE, True),
-    ("Property Tax", AccountingCategory.TYPE_EXPENSE, True),
-    ("Utilities", AccountingCategory.TYPE_EXPENSE, True),
-    ("Landscaping", AccountingCategory.TYPE_EXPENSE, True),
-    ("Management Fees", AccountingCategory.TYPE_EXPENSE, True),
-    ("Legal & Professional", AccountingCategory.TYPE_EXPENSE, True),
-    ("Advertising", AccountingCategory.TYPE_EXPENSE, True),
-    ("Supplies", AccountingCategory.TYPE_EXPENSE, True),
-    ("Capital Improvements", AccountingCategory.TYPE_EXPENSE, True),
-    ("Mortgage Interest", AccountingCategory.TYPE_EXPENSE, True),
-    ("HOA Fees", AccountingCategory.TYPE_EXPENSE, True),
-    ("Pest Control", AccountingCategory.TYPE_EXPENSE, True),
-    ("Cleaning", AccountingCategory.TYPE_EXPENSE, True),
-    ("Other Expense", AccountingCategory.TYPE_EXPENSE, True),
-]
 
 
 
