@@ -52,13 +52,13 @@ def _coerce_source_id(source_id):
 
 
 def _resolve_chart_account(*args, **kwargs):
-    from .views import _resolve_chart_account as _resolve_chart_account_impl
+    from .accounting_views import _resolve_chart_account as _resolve_chart_account_impl
 
     return _resolve_chart_account_impl(*args, **kwargs)
 
 
 def _create_posted_journal_entry(*args, **kwargs):
-    from .views import _create_posted_journal_entry as _create_posted_journal_entry_impl
+    from .accounting_views import _create_posted_journal_entry as _create_posted_journal_entry_impl
 
     return _create_posted_journal_entry_impl(*args, **kwargs)
 

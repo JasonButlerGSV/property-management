@@ -2148,7 +2148,7 @@ def _resolve_bill_payment_method(value):
 
 def execute_billing_bill_approve(organization, user, bill_id):
     from .models import Bill, JournalEntry
-    from .views import _create_posted_journal_entry, _resolve_chart_account
+    from .accounting_views import _create_posted_journal_entry, _resolve_chart_account
 
     bill = _resolve_bill(organization, bill_id)
     if bill.status not in {Bill.STATUS_DRAFT, Bill.STATUS_PENDING}:
@@ -2235,7 +2235,7 @@ def execute_billing_bill_pay(
     check_number="",
 ):
     from .models import Bill, BillPayment, JournalEntry
-    from .views import _create_posted_journal_entry, _resolve_chart_account
+    from .accounting_views import _create_posted_journal_entry, _resolve_chart_account
 
     bill = _resolve_bill(organization, bill_id)
     if bill.status in {Bill.STATUS_CANCELLED}:
@@ -4456,7 +4456,7 @@ def execute_record_income(
     property_id = _to_int(property_id)
     memo = _clean_text(description, "Manual income")
 
-    from .views import _create_posted_journal_entry
+    from .accounting_views import _create_posted_journal_entry
 
     with db_transaction.atomic():
         journal_entry = _create_posted_journal_entry(
@@ -4550,7 +4550,7 @@ def execute_record_expense(
     property_id = _to_int(property_id)
     memo = _clean_text(description, "Manual expense")
 
-    from .views import _create_posted_journal_entry
+    from .accounting_views import _create_posted_journal_entry
 
     with db_transaction.atomic():
         journal_entry = _create_posted_journal_entry(
@@ -4636,7 +4636,7 @@ def execute_record_transfer(
     event_date = _to_date(date, timezone.now().date())
     memo = _clean_text(description, "Manual transfer")
 
-    from .views import _create_posted_journal_entry
+    from .accounting_views import _create_posted_journal_entry
 
     with db_transaction.atomic():
         journal_entry = _create_posted_journal_entry(

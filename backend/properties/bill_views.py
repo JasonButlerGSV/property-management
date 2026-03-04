@@ -22,7 +22,7 @@ from .serializers import (
     VendorListSerializer,
     VendorSerializer,
 )
-from .views import _create_posted_journal_entry, _resolve_chart_account
+from .accounting_views import _create_posted_journal_entry, _resolve_chart_account
 from .utils import seed_chart_of_accounts
 
 

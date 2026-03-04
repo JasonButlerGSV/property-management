@@ -4,7 +4,7 @@ import logging
 
 from django.conf import settings
 from django.utils import timezone
-from rest_framework import status
+from rest_framework import status, viewsets
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -17,7 +17,8 @@ from .models import (
     Tenant,
     UserProfile,
 )
-from .mixins import resolve_request_organization
+from .mixins import OrganizationQuerySetMixin, resolve_request_organization
+from .permissions import IsManagerOrAbove, IsNotReadOnly
 from .serializers import PaymentSerializer
 from .emails import send_payment_confirmation, send_payment_received_landlord
 from .payment_posting import post_payment
@@ -681,3 +682,32 @@ class AutoPayStatusView(APIView):
                 "next_charge_date": str(next_charge) if next_charge else None,
             }
         )
+
+
+class PaymentViewSet(OrganizationQuerySetMixin, viewsets.ModelViewSet):
+    queryset = Payment.objects.select_related("lease", "lease__tenant", "lease__unit")
+    serializer_class = PaymentSerializer
+
+    def get_permissions(self):
+        if self.action in {"list", "retrieve"}:
+            return [IsAuthenticated()]
+        return [IsAuthenticated(), IsManagerOrAbove(), IsNotReadOnly()]
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        profile = getattr(self.request.user, "profile", None)
+        if profile and profile.role == UserProfile.ROLE_TENANT:
+            if profile.tenant_id:
+                queryset = queryset.filter(lease__tenant_id=profile.tenant_id)
+            else:
+                queryset = queryset.none()
+        return queryset
+
+    def perform_create(self, serializer):
+        organization = resolve_request_organization(self.request)
+        if organization is not None:
+            instance = serializer.save(organization=organization)
+        else:
+            instance = serializer.save()
+        if instance.status == Payment.STATUS_COMPLETED:
+            post_payment(instance, skip_if_posted=True)

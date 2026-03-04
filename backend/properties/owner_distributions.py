@@ -45,7 +45,7 @@ def compute_distributable(organization, property, period_start, period_end):
     if period_end < period_start:
         raise ValidationError("period_end must be on or after period_start.")
 
-    from .views import _posted_line_queryset
+    from .accounting_views import _posted_line_queryset
 
     posted_lines = _posted_line_queryset(
         organization=organization,
@@ -146,7 +146,7 @@ def post_distribution(distribution, posting_date=None):
         posting_date = _coerce_date(posting_date)
     ensure_period_open(distribution.organization, posting_date)
 
-    from .views import _create_posted_journal_entry, _cash_account_for_organization, _get_owner_draws_account
+    from .accounting_views import _create_posted_journal_entry, _cash_account_for_organization, _get_owner_draws_account
 
     draws_account = _get_owner_draws_account(distribution.organization)
     if not draws_account:
@@ -217,7 +217,7 @@ def cancel_distribution(distribution):
             reverse_date = distribution.paid_date or timezone.now().date()
             ensure_period_open(distribution.organization, reverse_date)
 
-            from .views import _create_posted_journal_entry, _cash_account_for_organization, _get_owner_draws_account
+            from .accounting_views import _create_posted_journal_entry, _cash_account_for_organization, _get_owner_draws_account
 
             draws_account = _get_owner_draws_account(distribution.organization)
             if not draws_account:

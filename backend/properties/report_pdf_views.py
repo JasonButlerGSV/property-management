@@ -18,7 +18,8 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 from rest_framework.permissions import IsAuthenticated
 
 from .permissions import CanAccessAccounting, IsLandlordOrOwner
-from .views import (
+from .mixins import resolve_request_organization
+from .accounting_views import (
     _build_balance_sheet_report_data,
     _build_general_ledger_report_data,
     _build_owner_statement_queryset,
@@ -29,7 +30,6 @@ from .views import (
     _coerce_int,
     _parse_date_value,
     EnterpriseAccountingRequiredMixin,
-    resolve_request_organization,
 )
 
 

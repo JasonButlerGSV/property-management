@@ -1,4 +1,4 @@
-﻿import {
+import {
   Alert,
   Menu,
   Box,
@@ -22,9 +22,6 @@
   InputLabel,
   InputAdornment,
   Link,
-  List,
-  ListItem,
-  ListItemText,
   MenuItem,
   Paper,
   Select,
@@ -52,8 +49,6 @@ import {
   ExpandMore,
   Edit,
   Delete,
-  TrendingDown,
-  TrendingUp,
   Print,
   PostAdd,
   Upload,
@@ -67,7 +62,7 @@ import {
   Rule,
 } from "@mui/icons-material";
 import { useMediaQuery, useTheme } from "@mui/material";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import {
   Line,
   LineChart,
@@ -76,14 +71,9 @@ import {
   XAxis,
   YAxis,
   CartesianGrid,
-  Bar,
-  BarChart,
-  Pie,
-  PieChart,
-  Cell,
 } from "recharts";
-import { useNavigate } from "react-router-dom";
-import PageHeader from "../components/PageHeader";
+import { useLocation, useNavigate } from "react-router-dom";
+import PageHeader from "../../components/PageHeader";
 import {
   createAccountingCategory,
   createJournalEntry,
@@ -105,6 +95,7 @@ import {
   confirmImportMapping,
   getAccountingPeriods,
   getAccountingRentRoll,
+  getAccountingDashboard,
   deleteAccountingCategory,
   getAccountingTaxReport,
   getBalanceSheetReport,
@@ -112,6 +103,13 @@ import {
   getJournalEntries,
   getAccountingOwnerStatements,
   getAccountingPnL,
+  downloadPnLPdfReport,
+  downloadTrialBalancePdfReport,
+  downloadBalanceSheetPdfReport,
+  downloadGeneralLedgerPdfReport,
+  downloadRentRollPdfReport,
+  downloadTaxReportPdf,
+  downloadOwnerStatementsPdfReport,
   getProperties,
   getRecurringTransactions,
   deleteRecurringTransaction,
@@ -120,27 +118,24 @@ import {
   getAccounting1099Summary,
   getAccountingBudgets,
   getAccountingBudgetVsActual,
-  lockAccountingPeriod,
   recordExpense,
   recordIncome,
   recordDistribution,
   recordTransfer,
   getJournalEntryTemplates,
   createJournalEntryTemplate,
-  deleteJournalEntryTemplate,
   postJournalEntry,
   reverseJournalEntry,
   previewRecurringTransaction,
   runRecurringTransaction,
   updateAccountingCategory,
-  getReconciliations,
   createReconciliation,
   getReconciliation,
-  completeReconciliation,
+  closeReconciliation,
+  autoMatchReconciliation,
   addReconciliationMatch,
   removeReconciliationMatch,
   excludeReconciliationItem,
-  unlockAccountingPeriod,
   updateRecurringTransaction,
   runAllRecurring,
   createAccountingBudget,
@@ -148,609 +143,42 @@ import {
   deleteAccountingBudget,
   getBudgetVsActualReport,
   voidJournalEntry,
-} from "../services/api";
-import { useUser } from "../services/userContext";
-import EmptyState from "../components/EmptyState";
+} from "../../services/api";
+import { useUser } from "../../services/userContext";
+import EmptyState from "../../components/EmptyState";
+import { getNeutral, product, neutral, status } from "../../onyx-tokens";
 
-const accent = "#7c5cfc";
-const debitColor = "#4ade80";
-const creditColor = "#f87171";
-const qbPalette = {
-  pageBg: "#F7F8FA",
-  cardBg: "#FFFFFF",
-  cardBorder: "#E5E9F0",
-  textPrimary: "#1B1F27",
-  textMuted: "#5C6878",
-  textFaint: "#9BA4B0",
-  accentPurple: "#7C5CFC",
-  green: "#10B981",
-  red: "#EF4444",
-  amber: "#F59E0B",
-  blue: "#3B82F6",
-  greenBg: "#ECFDF5",
-  redBg: "#FEF2F2",
-  amberBg: "#FFFBEB",
-  blueBg: "#EFF6FF",
-  purpleBg: "#EFEAFF",
-};
-
-const money = (value) => Number(value || 0).toLocaleString("en-US", { style: "currency", currency: "USD" });
-const toDateStr = (value) => {
-  if (!value) return "";
-  const date = typeof value === "string" ? new Date(value) : value;
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-};
-const formatTransactionDate = (value) => {
-  if (!value) return "";
-  const date = typeof value === "string" ? new Date(value) : value;
-  return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(date);
-};
-const formatDisplayDate = (value) => {
-  if (!value) return "";
-  const date = typeof value === "string" ? new Date(value) : value;
-  return new Intl.DateTimeFormat("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }).format(date);
-};
-const dateIsOverdue = (value, compareTo = toDateStr(new Date())) => {
-  if (!value) return false;
-  return String(value).split("T")[0] < compareTo;
-};
-const formatMoneyWithSign = (value) => {
-  const amount = parseNumber(value);
-  const abs = Math.abs(amount).toLocaleString("en-US", { style: "currency", currency: "USD" });
-  return amount < 0 ? `(${abs})` : abs;
-};
-
-const parseList = (payload) => {
-  if (!payload) return [];
-  if (Array.isArray(payload)) return payload;
-  if (Array.isArray(payload.results)) return payload.results;
-  if (Array.isArray(payload.rows)) return payload.rows;
-  if (Array.isArray(payload.data)) return payload.data;
-  return [];
-};
-
-const extractApiErrorMessage = (error, fallback = "Request failed.") => {
-  const detail = error?.response?.data?.detail;
-  if (typeof detail === "string") return detail;
-  const payload = error?.response?.data;
-  if (typeof payload === "string" || typeof payload === "number") return String(payload);
-  if (payload && typeof payload === "object") {
-    if (typeof payload.message === "string") return payload.message;
-    if (typeof payload.error === "string") return payload.error;
-  }
-  return fallback;
-};
-
-const formatSignedMoney = (value) => {
-  const amount = Number(value || 0);
-  const abs = Math.abs(amount).toLocaleString("en-US", { style: "currency", currency: "USD" });
-  return amount < 0 ? `(${abs})` : abs;
-};
-
-const parseNumber = (value) => {
-  const n = Number(value);
-  return Number.isFinite(n) ? n : 0;
-};
-
-const trendPercent = (current, previous) => {
-  const currentValue = parseNumber(current);
-  const previousValue = parseNumber(previous);
-  if (!Number.isFinite(currentValue) || !Number.isFinite(previousValue) || previousValue === 0) return null;
-  return ((currentValue - previousValue) / Math.abs(previousValue)) * 100;
-};
-
-const trendMeta = (value) => {
-  if (!Number.isFinite(value)) return { arrow: "", text: "—", color: qbPalette.textFaint };
-  return {
-    arrow: value >= 0 ? "↑" : "↓",
-    text: `${value >= 0 ? "+" : ""}${value.toFixed(1)}%`,
-    color: value >= 0 ? qbPalette.green : qbPalette.red,
-  };
-};
-
-const formatK = (value) => {
-  const amount = parseNumber(value);
-  const k = amount / 1000;
-  if (!Number.isFinite(k)) return "—";
-  return `${k >= 0 ? "$" : "-$"}${Math.abs(k).toFixed(Math.abs(k) >= 10 || Number.isInteger(Math.abs(k)) ? 0 : 1)}k`;
-};
-
-const resolveTrendPercent = (obj, currentKeys = [], previousKeys = []) => {
-  const current = resolveNumber(obj, currentKeys);
-  const previous = resolveNumber(obj, previousKeys);
-  return trendPercent(current, previous);
-};
-
-const accountTypeBadgeStyle = (type = "expense") => {
-  switch (String(type).toLowerCase()) {
-    case "revenue":
-      return { backgroundColor: qbPalette.greenBg, color: qbPalette.green, fontWeight: 700 };
-    case "expense":
-      return { backgroundColor: qbPalette.redBg, color: qbPalette.red, fontWeight: 700 };
-    case "asset":
-      return { backgroundColor: qbPalette.blueBg, color: qbPalette.blue, fontWeight: 700 };
-    case "liability":
-      return { backgroundColor: qbPalette.amberBg, color: qbPalette.amber, fontWeight: 700 };
-    case "equity":
-      return { backgroundColor: qbPalette.purpleBg, color: qbPalette.accentPurple, fontWeight: 700 };
-    default:
-      return { backgroundColor: qbPalette.cardBg, color: qbPalette.textMuted, fontWeight: 700 };
-  }
-};
-
-const resolveRows = (...candidates) => {
-  for (const candidate of candidates) {
-    const rows = parseList(candidate);
-    if (rows.length) return rows;
-  }
-  return [];
-};
-
-const resolveNumber = (obj, keys = []) => {
-  if (!obj || typeof obj !== "object") return 0;
-  for (const key of keys) {
-    if (!(key in obj)) continue;
-    const value = obj[key];
-    if (value === "" || value === null || value === undefined) continue;
-    const parsed = Number(value);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  return 0;
-};
-
-const toBooleanFlag = (value) => {
-  if (typeof value === "boolean") return value;
-  if (typeof value === "number") return value === 1;
-  if (typeof value === "string") {
-    const normalized = value.trim().toLowerCase();
-    return ["1", "true", "yes", "y", "required", "needed", "required true"].includes(normalized);
-  }
-  return false;
-};
-
-const escapeCsvValue = (value) => {
-  const text = value === null || value === undefined ? "" : String(value);
-  if (text.includes('"') || text.includes(",") || text.includes("\n")) {
-    return `"${text.replace(/"/g, '""')}"`;
-  }
-  return text;
-};
-
-const createDownloadUrl = (text, fileName, mimeType = "text/plain;charset=utf-8;") => {
-  if (typeof document === "undefined") return null;
-  const blob = new Blob([text], { type: mimeType });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = fileName;
-  link.click();
-  URL.revokeObjectURL(url);
-  return true;
-};
-
-const formatPercentValue = (value) => {
-  if (!Number.isFinite(value)) return "—";
-  return `${value >= 0 ? "+" : ""}${value.toFixed(1)}%`;
-};
-
-const headerCellStyle = {
-  textTransform: "uppercase",
-  color: "text.secondary",
-  letterSpacing: "0.06em",
-  fontSize: 11,
-  fontWeight: 600,
-  backgroundColor: (theme) =>
-    theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
-  borderBottom: "1px solid",
-  borderColor: "divider",
-};
-
-const monthBounds = () => {
-  const now = new Date();
-  const start = new Date(now.getFullYear(), now.getMonth(), 1);
-  const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-  return { start: toDateStr(start), end: toDateStr(end), today: toDateStr(now) };
-};
-const monthInputValue = (value = new Date()) => {
-  const date = value instanceof Date ? value : new Date(value);
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  return `${date.getFullYear()}-${month}`;
-};
-
-const parseRent = (payload = {}) => {
-  if (Array.isArray(payload)) return { rows: payload, summary: {} };
-  const rows = parseList(payload);
-  return { rows, summary: payload.summary || {} };
-};
-
-const resolveParentId = (account = {}) => {
-  const rawParent = account.parent !== undefined ? account.parent : account.parent_account;
-  if (!rawParent) return null;
-  if (typeof rawParent === "object") return rawParent.id || rawParent.account_id || null;
-  return rawParent;
-};
-
-const compareAccountCodes = (a, b) => {
-  const aCode = String(a.account_code || a.code || "").trim();
-  const bCode = String(b.account_code || b.code || "").trim();
-  const aMissing = aCode ? 0 : 1;
-  const bMissing = bCode ? 0 : 1;
-  if (aMissing !== bMissing) return aMissing - bMissing;
-  const byCode = aCode.localeCompare(bCode, "en-US", {
-    numeric: true,
-    sensitivity: "base",
-  });
-  if (byCode !== 0) return byCode;
-  return String(a.name || "").localeCompare(String(b.name || ""), "en-US", {
-    sensitivity: "base",
-  });
-};
-
-const asTree = (raw) => {
-  const items = parseList(raw).map((item) => ({
-    ...item,
-    parent_account: resolveParentId(item),
-    children: [],
-  }));
-  const sortedItems = [...items].sort(compareAccountCodes);
-  const hasParentReferences = sortedItems.some(
-    (item) =>
-      item.parent_account || item.parent_account_id || item.parent || item.parent_id
-  );
-  if (!hasParentReferences) {
-    const withChildren = sortedItems.some((i) => Array.isArray(i.sub_accounts) && i.sub_accounts.length > 0);
-    if (withChildren) {
-      const build = (node) => ({
-        ...node,
-        children: Array.isArray(node.sub_accounts)
-          ? [...node.sub_accounts].sort(compareAccountCodes).map((c) => build(c))
-          : [],
-      });
-      return [...sortedItems].map(build);
-    }
-  }
-  const map = {};
-  const roots = [];
-  sortedItems.forEach((i) => {
-    map[i.id] = { ...i, children: [] };
-  });
-  sortedItems.forEach((i) => {
-    const p = i.parent_account || i.parent_account_id;
-    if (p && map[p]) map[p].children.push(map[i.id]);
-    else roots.push(map[i.id]);
-  });
-  roots.forEach((node) => {
-    if (Array.isArray(node.children) && node.children.length > 1) {
-      node.children = node.children.sort(compareAccountCodes);
-    }
-  });
-  return roots.sort(compareAccountCodes);
-};
-
-const flattenTree = (nodes, output = []) => {
-  nodes.forEach((node) => {
-    output.push(node);
-    if (Array.isArray(node.children) && node.children.length > 0) flattenTree(node.children, output);
-  });
-  return output;
-};
-
-const clean = (obj) => Object.fromEntries(Object.entries(obj || {}).filter(([, v]) => v !== "" && v !== null && v !== undefined));
-const coaSeparator = String.fromCharCode(183);
-const formatAccountWithCode = (account) => {
-  if (!account) return "-";
-  const code = account.account_code ? `${account.account_code}` : "";
-  return code ? `${code} ${coaSeparator} ${account.name}` : account.name;
-};
-
-const recurringDateValue = (value) => String(value || "").split("T")[0];
-const recurringIsDue = (value, now) => recurringDateValue(value) <= recurringDateValue(now);
-const recurringIsOverdue = (value, now) => recurringDateValue(value) < recurringDateValue(now);
-const budgetLineAnnualTotal = (line = {}) =>
-  budgetMonthKeys.reduce((total, month) => total + parseNumber(line?.[month]), 0);
-const budgetTotal = (budget = {}) =>
-  parseList(budget?.lines).reduce((sum, line) => sum + budgetLineAnnualTotal(line), 0);
-const recurringPreviewLineValue = (line = {}, key, fallback = "") => {
-  if (line == null) return fallback;
-  return line[key] !== undefined && line[key] !== null ? line[key] : fallback;
-};
-
-const statusColor = (status = "") => {
-  switch (String(status).toLowerCase()) {
-    case "posted":
-      return {
-        backgroundColor: "rgba(39,202,64,0.15)",
-        color: "#27ca40",
-      };
-    case "reversed":
-      return {
-        backgroundColor: "rgba(251,191,36,0.15)",
-        color: "#fbbf24",
-      };
-    case "voided":
-      return {
-        backgroundColor: "rgba(239,68,68,0.15)",
-        color: "#ef4444",
-      };
-    default:
-      return {
-        backgroundColor: "rgba(156,163,175,0.15)",
-        color: "#9ca3af",
-      };
-  }
-};
-
-const rentStatus = (daysSince, balanceDue = 0, monthlyRent = 0) => {
-  const due = parseNumber(balanceDue);
-  const rent = parseNumber(monthlyRent);
-  if ((daysSince !== null && daysSince > 30) || (due > 0 && rent > 0 && due > rent)) {
-    return {
-      label: "Overdue",
-      color: "#ef4444",
-      backgroundColor: "rgba(239,68,68,0.15)",
-    };
-  }
-  if (daysSince > 0) return { label: "Late 1-30", color: "#f59e0b", backgroundColor: "rgba(251,191,36,0.15)" };
-  return { label: "Current", color: "#27ca40", backgroundColor: "rgba(39,202,64,0.15)" };
-};
-
-const reportEmptyState = () => (
-  <EmptyState
-    icon={<Assessment />}
-    title="No data for this period"
-    description="Try adjusting the date range or recording some transactions first."
-    minHeight={220}
-  />
-);
-
-const reportPrintButtonSx = {
-  textTransform: "none",
-  borderColor: "divider",
-  color: "text.secondary",
-};
-
-const monthAbbrev = (date) => new Intl.DateTimeFormat("en-US", { month: "short" }).format(date);
-const monthKey = (value) => {
-  if (!value && value !== 0) return "";
-  if (typeof value === "string") {
-    const normalized = value.trim();
-    if (/^\d{4}-\d{2}$/.test(normalized)) return normalized;
-    if (/^\d{4}-\d{2}-\d{2}/.test(normalized)) return normalized.slice(0, 7);
-  }
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return "";
-  return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, "0")}`;
-};
-
-const monthWindowBounds = (offsetMonths = 0, date = new Date()) => {
-  const start = new Date(date.getFullYear(), date.getMonth() + offsetMonths, 1);
-  const end = new Date(start.getFullYear(), start.getMonth() + 1, 0);
-  return {
-    start: toDateStr(start),
-    end: toDateStr(end),
-  };
-};
-
-const normalizedAccountCode = (value) => String(value || "").replace(/\D/g, "");
-const trialBalanceBucket = (rows) => {
-  const totals = { cash: 0, ar: 0, ap: 0 };
-  parseList(rows).forEach((row) => {
-    const code = normalizedAccountCode(row.account_code || row.account?.account_code);
-    if (!code) return;
-    const amount = parseNumber(row.net_balance ?? row.balance ?? parseNumber(row.total_debits) - parseNumber(row.total_credits));
-    const codeNum = parseInt(code.slice(0, 4), 10);
-    if (code.startsWith("1010") || code.startsWith("1020")) totals.cash += amount;
-    if (code.startsWith("1100")) totals.ar += amount;
-    const rowAccountType = String(row.account_type || row.account?.account_type).toLowerCase();
-    if ((rowAccountType === "liability" || (Number.isFinite(codeNum) && codeNum >= 2000 && codeNum < 3000)) && Number.isFinite(codeNum)) totals.ap += amount;
-  });
-  return totals;
-};
-
-const agingBucketValue = (row) => {
-  const candidates = [
-    row.days_past_due,
-    row.days_overdue,
-    row.days_since_last_payment,
-    row.days_until_due,
-    row.days_due,
-    row.daysLate,
-    row.days_outstanding,
-    row.days_past_due_days,
-  ];
-  const parsedCandidate = candidates.find((value) => {
-    if (value === undefined || value === null || value === "") return false;
-    const parsed = Number(value);
-    return Number.isFinite(parsed) && !Number.isNaN(parsed) && parsed >= 0;
-  });
-  if (parsedCandidate !== undefined) return parseNumber(parsedCandidate);
-  const lastDate = row.last_payment_date || row.last_payment || row.last_payment_date_str;
-  if (lastDate) {
-    const now = new Date();
-    const last = new Date(lastDate);
-    if (!Number.isNaN(last.getTime())) return Math.max(0, Math.floor((now.getTime() - last.getTime()) / (1000 * 60 * 60 * 24)));
-  }
-  return 0;
-};
-
-const agingBuckets = (rows) => {
-  const totals = { current: 0, days1to30: 0, days31to60: 0, days61to90: 0, days90Plus: 0 };
-  parseList(rows).forEach((row) => {
-    const balance = parseNumber(row.balance_due || row.outstanding_balance || row.outstanding || row.amount_due || 0);
-    if (balance <= 0) return;
-    const days = agingBucketValue(row);
-    if (days <= 0) totals.current += balance;
-    else if (days <= 30) totals.days1to30 += balance;
-    else if (days <= 60) totals.days31to60 += balance;
-    else if (days <= 90) totals.days61to90 += balance;
-    else totals.days90Plus += balance;
-  });
-  return totals;
-};
-
-const incomeFormInitial = { amount: "", revenue_account_id: "", date: toDateStr(new Date()), property_id: "", deposit_to_account_id: "1020", description: "" };
-const expenseFormInitial = { amount: "", expense_account_id: "", date: toDateStr(new Date()), property_id: "", paid_from_account_id: "1020", vendor: "", description: "" };
-const distributionFormInitial = { amount: "", date: toDateStr(new Date()), property_id: "", description: "" };
-const transferFormInitial = { amount: "", from_account_id: "", to_account_id: "", date: toDateStr(new Date()), description: "", property_id: "" };
-const journalLineInitial = { account_id: "", debit_amount: "", credit_amount: "", description: "" };
-const journalFormInitial = { memo: "", entry_date: toDateStr(new Date()), source_type: "manual", lines: [journalLineInitial, journalLineInitial] };
-const addAccountInitial = { account_code: "", name: "", account_type: "expense", normal_balance: "debit", parent_account: "", is_header: false, description: "" };
-const incomeFormErrorsInitial = { amount: "", revenue_account_id: "", deposit_to_account_id: "", date: "" };
-const expenseFormErrorsInitial = { amount: "", expense_account_id: "", paid_from_account_id: "", date: "" };
-const distributionFormErrorsInitial = { amount: "", date: "" };
-const transferFormErrorsInitial = { amount: "", from_account_id: "", to_account_id: "", date: "" };
-const recurringFormInitial = {
-  name: "",
-  description: "",
-  frequency: "monthly",
-  amount: "",
-  debit_account: "",
-  credit_account: "",
-  property: "",
-  start_date: toDateStr(new Date()),
-  next_run_date: toDateStr(new Date()),
-  end_date: "",
-  is_active: true,
-};
-const recurringFrequencyLabels = {
-  monthly: "Monthly",
-  quarterly: "Quarterly",
-  annually: "Annually",
-  weekly: "Weekly",
-};
-const recurringQuickPresets = [
-  {
-    label: "Monthly mortgage payment",
-    frequency: "monthly",
-    description: "Monthly mortgage payment",
-    debit_account_name: "5010 Mortgage Interest",
-    credit_account_name: "1020 Cash in Bank",
-  },
-  {
-    label: "Monthly insurance",
-    frequency: "monthly",
-    description: "Monthly insurance",
-    debit_account_name: "5040 Insurance",
-    credit_account_name: "1020 Cash in Bank",
-  },
-  {
-    label: "Monthly rent charge",
-    frequency: "monthly",
-    description: "Monthly rent charge",
-    debit_account_name: "1100 Accounts Receivable",
-    credit_account_name: "4100 Rental Income",
-  },
-];
-const budgetMonthKeys = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-const budgetMonthLabels = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const budgetLineInitial = {
-  account: "",
-  jan: "",
-  feb: "",
-  mar: "",
-  apr: "",
-  may: "",
-  jun: "",
-  jul: "",
-  aug: "",
-  sep: "",
-  oct: "",
-  nov: "",
-  dec: "",
-};
-const budgetFormInitial = {
-  name: "",
-  fiscal_year: new Date().getFullYear(),
-  property: "",
-  is_active: true,
-  lines: [budgetLineInitial],
-};
-const accountTypeOrder = ["asset", "liability", "equity", "revenue", "expense"];
-const classificationRuleInitial = {
-  match_field: "description",
-  match_type: "contains",
-  match_value: "",
-  category: "",
-  property_link: "",
-  priority: 0,
-  is_active: true,
-};
-const accountTypeLabel = {
-  asset: "Assets",
-  liability: "Liabilities",
-  equity: "Equity",
-  revenue: "Revenue",
-  expense: "Expenses",
-};
-const accountTypeChipStyle = (type = "expense") => {
-  switch (String(type).toLowerCase()) {
-    case "asset":
-      return {
-        backgroundColor: "rgba(59,130,246,0.15)",
-        color: "#60a5fa",
-      };
-    case "liability":
-      return {
-        backgroundColor: "rgba(251,191,36,0.15)",
-        color: "#fbbf24",
-      };
-    case "equity":
-      return {
-        backgroundColor: "rgba(124,92,252,0.15)",
-        color: "#a78bfa",
-      };
-    case "revenue":
-      return {
-        backgroundColor: "rgba(39,202,64,0.15)",
-        color: "#27ca40",
-      };
-    default:
-      return {
-        backgroundColor: "rgba(239,68,68,0.15)",
-        color: "#ef4444",
-      };
-  }
-};
-const ruleMatchFieldLabel = {
-  description: "Description",
-  reference: "Reference",
-};
-const ruleMatchTypeLabel = {
-  contains: "Contains",
-  starts_with: "Starts With",
-  exact: "Exact Match",
-};
-const importSteps = ["Upload CSV", "Map Columns", "Review & Classify"];
-const normalizeHeader = (value) => String(value || "").trim().toLowerCase();
-
-const detectImportMapping = (headers = []) => {
-  const normalized = headers.map((h) => ({
-    raw: h,
-    key: normalizeHeader(h),
-  }));
-  const find = (checkers) =>
-    normalized.find((entry) => checkers.some((checker) => checker(entry.key)) )?.raw || "";
-
-  const dateColumn = find([(v) => v.includes("date")]);
-  const descriptionColumn = find([(v) => v.includes("description"), (v) => v.includes("memo"), (v) => v.includes("details")]);
-  const amountColumn = find([(v) => v.includes("amount"), (v) => v.includes("total"), (v) => v.includes("debit"), (v) => v.includes("credit"), (v) => v.includes("value")]);
-  const referenceColumn = find([(v) => v.includes("reference"), (v) => v.includes("ref"), (v) => v.includes("check"), (v) => v.includes("txn"), (v) => v.includes("transaction")]);
-
-  return {
-    date_column: dateColumn || "",
-    description_column: descriptionColumn || "",
-    amount_column: amountColumn || "",
-    reference_column: referenceColumn || "",
-  };
-};
+import {
+  n, PRODUCT, STATUS, accent, debitColor,
+  creditColor, onyxAccountingDashboardColors, money, toDateStr, formatTransactionDate,
+  formatDisplayDate, formatMoneyWithSign, parseList, extractApiErrorMessage, extractApiErrorMessageAsync,
+  formatSignedMoney, parseNumber, roundToCents, resolveRows, PNL_SECTION_ORDER,
+  PNL_SECTION_LABELS, resolveNumber, toBooleanFlag, escapeCsvValue, createDownloadUrl,
+  filenameFromDisposition, downloadBlob, formatPercentValue, headerCellStyle, primaryButtonSx,
+  secondaryButtonSx, statusBadgeSx, dashboardCardTitleSx, monthBounds, monthInputValue,
+  parseRent, resolveParentId, compareAccountCodes, asTree, flattenTree,
+  clean, coaSeparator, formatAccountWithCode, recurringDateValue, recurringIsDue,
+  recurringIsOverdue, budgetLineAnnualTotal, budgetTotal, recurringPreviewLineValue, statusColor,
+  rentStatus, reportTabByKey, buildDefaultReportFilters, formatReportFilterSummary, reportPrintButtonSx,
+  monthAbbrev, monthKey, monthWindowBounds, normalizedAccountCode, trialBalanceBucket,
+  incomeFormInitial, expenseFormInitial, distributionFormInitial, transferFormInitial, journalLineInitial,
+  journalFormInitial, addAccountInitial, incomeFormErrorsInitial, expenseFormErrorsInitial, distributionFormErrorsInitial,
+  transferFormErrorsInitial, recurringFormInitial, recurringFrequencyLabels, recurringQuickPresets, budgetMonthKeys,
+  budgetMonthLabels, budgetLineInitial, budgetFormInitial, accountTypeOrder, classificationRuleInitial,
+  accountTypeLabel, accountTypeChipStyle, ruleMatchFieldLabel, ruleMatchTypeLabel, importSteps,
+  normalizeHeader, detectImportMapping,
+} from "./utils";
 
 function Accounting() {
-  const { role } = useUser();
-  const canAccessAccounting = role === "admin" || role === "accountant";
+  const { role, loading: userLoading } = useUser();
+  const canAccessAccounting = role === "admin" || role === "manager" || role === "accountant";
   const theme = useTheme();
+  const N = getNeutral(theme.palette.mode);
   const isDialogMobile = useMediaQuery(theme.breakpoints.down("sm"));
   const navigate = useNavigate();
+  const location = useLocation();
   const bounds = useMemo(() => monthBounds(), []);
+  const defaultReportFilters = useMemo(() => buildDefaultReportFilters(bounds), [bounds]);
 
   const [tab, setTab] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -769,38 +197,21 @@ function Accounting() {
   const [dashboardCashflow, setDashboardCashflow] = useState([]);
   const [rentRoll, setRentRoll] = useState({ rows: [], summary: {} });
   const [accountBalances, setAccountBalances] = useState([]);
-  const [dashboardPrevCashPosition, setDashboardPrevCashPosition] = useState(0);
+  const [, setDashboardPrevCashPosition] = useState(0);
   const [journalEntries, setJournalEntries] = useState([]);
   const [journalBusy, setJournalBusy] = useState({});
   const [expandedJournal, setExpandedJournal] = useState({});
   const [txFilters, setTxFilters] = useState({ status: "", source_type: "", property_id: "", date_from: "", date_to: "" });
 
   const [activeReport, setActiveReport] = useState("pnl");
-  const [reportFilters, setReportFilters] = useState({
-    pnl: { date_from: bounds.start, date_to: bounds.end, property_id: "" },
-    balance: { as_of: bounds.today, property_id: "" },
-    cashflow: { date_from: bounds.start, date_to: bounds.end, property_id: "" },
-    trial: { as_of: bounds.today, property_id: "" },
-    gl: { date_from: bounds.start, date_to: bounds.end, property_id: "", account_id: "" },
-    rent: { property_id: "" },
-    tax: { year: String(new Date().getFullYear()), property_id: "" },
-    owner: { date_from: bounds.start, date_to: bounds.end, property_id: "" },
-    pnlComparative: {
-      date_from: bounds.start,
-      date_to: bounds.end,
-      compare_date_from: bounds.start,
-      compare_date_to: bounds.end,
-      property_id: "",
-    },
-    vendor1099: { tax_year: String(new Date().getFullYear()) },
-    budgetActual: { date_from: bounds.start, date_to: bounds.end, property_id: "", budget_id: "" },
-  });
+  const [accountingScopePropertyId, setAccountingScopePropertyId] = useState("");
+  const [reportFilters, setReportFilters] = useState(defaultReportFilters);
 
   const [reportData, setReportData] = useState({
     pnl: null,
     balance: null,
     cashflow: [],
-    trial: [],
+    trial: null,
     gl: null,
     rent: null,
     tax: null,
@@ -844,7 +255,6 @@ function Accounting() {
   const [showJournalTemplateNameInput, setShowJournalTemplateNameInput] = useState(false);
   const [journalTemplateSaving, setJournalTemplateSaving] = useState(false);
   const [journalTemplateError, setJournalTemplateError] = useState("");
-  const [journalTemplateLoading, setJournalTemplateLoading] = useState(false);
   const [accountSaveLoading, setAccountSaveLoading] = useState(false);
   const [accountSaveError, setAccountSaveError] = useState("");
   const [showImportDialog, setShowImportDialog] = useState(false);
@@ -856,7 +266,6 @@ function Accounting() {
   const [ruleLoading, setRuleLoading] = useState(false);
   const [ruleError, setRuleError] = useState("");
   const [ruleManagementLoading, setRuleManagementLoading] = useState(false);
-  const [rulePrefillMode, setRulePrefillMode] = useState(false);
   const [editingAccountId, setEditingAccountId] = useState("");
   const [coaMenuAnchor, setCoaMenuAnchor] = useState(null);
   const [coaMenuAccount, setCoaMenuAccount] = useState(null);
@@ -903,23 +312,29 @@ function Accounting() {
   const [reconBankSelection, setReconBankSelection] = useState([]);
   const [reconBookSelection, setReconBookSelection] = useState([]);
 
-  const setReportProperty = (reportKey, propertyId) => {
-    setReportFilters((prev) => ({
-      ...prev,
-      [reportKey]: {
-        ...(prev[reportKey] || {}),
-        property_id: propertyId,
-      },
-    }));
+  const applyScopeToAllReportFilters = (filters, propertyId) => {
+    const scopedPropertyId = String(propertyId || "");
+    const next = { ...filters };
+    ["pnl", "balance", "cashflow", "trial", "gl", "rent", "tax", "owner", "pnlComparative", "budgetActual"].forEach((key) => {
+      if (!next[key]) return;
+      next[key] = { ...next[key], property_id: scopedPropertyId };
+    });
+    return next;
+  };
+
+  const withScopedPropertyFilter = (filters, propertyId) => {
+    if (!filters || typeof filters !== "object") return {};
+    if (!Object.prototype.hasOwnProperty.call(filters, "property_id")) return { ...filters };
+    return { ...filters, property_id: String(propertyId || "") };
   };
 
   const reportPropertySelect = (reportKey) => (
     <FormControl size="small" sx={{ minWidth: 220 }}>
       <InputLabel>Property</InputLabel>
       <Select
-        value={String(reportFilters[reportKey]?.property_id || "")}
+        value={String(accountingScopePropertyId || "")}
         label="Property"
-        onChange={(e) => setReportProperty(reportKey, e.target.value)}
+        onChange={(e) => handleAccountingScopeChange(e.target.value)}
       >
         <MenuItem value="">All Properties</MenuItem>
         {properties.map((property) => (
@@ -931,9 +346,9 @@ function Accounting() {
     </FormControl>
   );
 
-  const [periods, setPeriods] = useState([]);
+  const [, setPeriods] = useState([]);
   const [budgetPlans, setBudgetPlans] = useState([]);
-  const [periodsLoading, setPeriodsLoading] = useState(false);
+  const [, setPeriodsLoading] = useState(false);
   const [recurringTemplates, setRecurringTemplates] = useState([]);
   const [journalTemplates, setJournalTemplates] = useState([]);
   const [showRecurringManager, setShowRecurringManager] = useState(false);
@@ -946,7 +361,7 @@ function Accounting() {
   const [recurringDeleteName, setRecurringDeleteName] = useState("");
   const [recurringMessage, setRecurringMessage] = useState("");
   const [recurringFormError, setRecurringFormError] = useState("");
-  const [showRecurringSection, setShowRecurringSection] = useState(true);
+  const [showRecurringSection, setShowRecurringSection] = useState(false);
   const [recurringPreview, setRecurringPreview] = useState(null);
   const [showRecurringPreviewDialog, setShowRecurringPreviewDialog] = useState(false);
   const [recurringPreviewName, setRecurringPreviewName] = useState("");
@@ -957,14 +372,14 @@ function Accounting() {
   const [editingBudgetId, setEditingBudgetId] = useState("");
   const [budgetForm, setBudgetForm] = useState(budgetFormInitial);
   const [budgetLoading, setBudgetLoading] = useState(false);
-  const [budgetMessage, setBudgetMessage] = useState("");
+  const [, setBudgetMessage] = useState("");
   const [budgetFormError, setBudgetFormError] = useState("");
   const [budgetDeleteId, setBudgetDeleteId] = useState("");
   const [showBudgetDeleteDialog, setShowBudgetDeleteDialog] = useState(false);
   const [budgetDeleteName, setBudgetDeleteName] = useState("");
   const [budgetReport, setBudgetReport] = useState(null);
   const [budgetReportRows, setBudgetReportRows] = useState([]);
-  const [budgetReportTotals, setBudgetReportTotals] = useState({});
+  const [, setBudgetReportTotals] = useState({});
   const [budgetReportRange, setBudgetReportRange] = useState({
     date_from: `${new Date().getFullYear()}-01-01`,
     date_to: `${new Date().getFullYear()}-12-31`,
@@ -1074,9 +489,9 @@ const nonHeaderCategoryAccounts = useMemo(
     });
   }, [reconciliationUnmatchedBook, reconciledBookRows]);
   const reconciliationSummary = useMemo(() => {
-    const statementBalance = parseNumber(activeReconciliation?.statement_ending_balance);
-    const bookBalance = parseNumber(activeReconciliation?.book_balance);
-    const difference = statementBalance - bookBalance;
+    const statementBalance = roundToCents(activeReconciliation?.statement_ending_balance);
+    const bookBalance = roundToCents(activeReconciliation?.book_balance);
+    const difference = roundToCents(statementBalance - bookBalance);
     return {
       matchedCount: parseNumber(activeReconciliation?.matched_count || reconciliationMatches.length),
       unmatchedBankCount: parseNumber(activeReconciliation?.unmatched_bank_count || reconciliationUnmatchedBank.length),
@@ -1084,7 +499,7 @@ const nonHeaderCategoryAccounts = useMemo(
       statementBalance,
       bookBalance,
       difference,
-      isBalanced: Math.abs(difference) < 0.01,
+      isBalanced: difference === 0,
     };
   }, [activeReconciliation, reconciliationMatches, reconciliationUnmatchedBank.length, reconciliationUnmatchedBook.length]);
 
@@ -1161,22 +576,31 @@ const nonHeaderCategoryAccounts = useMemo(
     return { tree, flat: flattenTree(tree, []) };
   };
 
-  const loadDashboardData = async () => {
+  const loadDashboardData = async (scopePropertyId = accountingScopePropertyId) => {
+    const scopedPropertyId = String(scopePropertyId || "");
+    const scopedPropertyParams = scopedPropertyId ? { property_id: scopedPropertyId } : {};
     const sixMonthWindow = monthWindowBounds(-5);
     const prevMonthWindow = monthWindowBounds(-1);
-    const [pnlRes, cashflowRes, rentRes, trialRes, priorTrialRes] = await Promise.all([
-      getAccountingPnL({ date_from: bounds.start, date_to: bounds.end }),
-      getAccountingCashflow({ date_from: sixMonthWindow.start, date_to: sixMonthWindow.end }),
-      getAccountingRentRoll(),
-      getTrialBalanceReport({ as_of: bounds.today }),
-      getTrialBalanceReport({ as_of: prevMonthWindow.end }),
+    const [dashboardRes, cashflowRes, rentRes, trialRes, priorTrialRes] = await Promise.all([
+      getAccountingDashboard(scopedPropertyParams),
+      getAccountingCashflow({ ...scopedPropertyParams, date_from: sixMonthWindow.start, date_to: sixMonthWindow.end }),
+      getAccountingRentRoll(scopedPropertyParams),
+      getTrialBalanceReport({ ...scopedPropertyParams, as_of: bounds.today }),
+      getTrialBalanceReport({ ...scopedPropertyParams, as_of: prevMonthWindow.end }),
     ]);
-    setDashboardPnL(pnlRes.data || null);
+    const dashboardPayload = dashboardRes.data || null;
+    setDashboardPnL(dashboardPayload);
     setDashboardCashflow(parseList(cashflowRes.data?.cashflow || cashflowRes.data));
     setRentRoll(parseRent(rentRes.data || {}));
     setAccountBalances(parseList(trialRes.data));
     const priorTrialTotals = trialBalanceBucket(parseList(priorTrialRes?.data));
     setDashboardPrevCashPosition(parseNumber(priorTrialTotals.cash));
+    const recommendedPnlFilters = {
+      date_from: dashboardPayload?.latest_activity_start || bounds.start,
+      date_to: dashboardPayload?.latest_activity_end || bounds.end,
+      property_id: scopedPropertyId,
+    };
+    return { dashboardPayload, recommendedPnlFilters };
   };
 
   const loadClassificationRules = async () => {
@@ -1187,10 +611,6 @@ const nonHeaderCategoryAccounts = useMemo(
   const loadTransactions = async () => {
     const response = await getJournalEntries(clean(txFilters));
     setJournalEntries(parseList(response.data));
-  };
-
-  const handleRefreshTransactions = async () => {
-    await loadTransactions();
   };
 
   const handleMoreMenu = (event) => {
@@ -1223,9 +643,19 @@ const nonHeaderCategoryAccounts = useMemo(
       const propertiesRes = await getProperties();
       setProperties(parseList(propertiesRes.data));
       await loadAccounts();
-      await loadDashboardData();
+      const dashboardState = await loadDashboardData(accountingScopePropertyId);
+      const scopedReportFilters = applyScopeToAllReportFilters(reportFilters, accountingScopePropertyId);
+      const nextPnlFilters = {
+        ...scopedReportFilters.pnl,
+        ...(dashboardState?.recommendedPnlFilters || {}),
+      };
+      const nextReportFilters = {
+        ...scopedReportFilters,
+        pnl: nextPnlFilters,
+      };
+      setReportFilters(nextReportFilters);
       await loadTransactions();
-      await loadReports("pnl");
+      await loadReports("pnl", { pnl: nextPnlFilters });
       const [pRes, budgetRes] = await Promise.all([getAccountingPeriods(), getAccountingBudgets()]);
       await loadClassificationRules();
       setPeriods(parseList(pRes.data));
@@ -1244,7 +674,9 @@ const nonHeaderCategoryAccounts = useMemo(
       await refreshRecurringTemplates();
       await loadJournalTemplates();
     } catch (err) {
-      setError("Unable to load accounting dashboard.");
+      const data = err?.response?.data || {};
+      const detailError = data?.error || data?.detail || data?.message;
+      setError(detailError || "Unable to load accounting dashboard.");
     } finally {
       setLoading(false);
     }
@@ -1370,13 +802,6 @@ const nonHeaderCategoryAccounts = useMemo(
     setRecurringFormError("");
     setRecurringMessage("");
     setShowRecurringForm(true);
-  };
-
-  const closeRecurringForm = () => {
-    setShowRecurringForm(false);
-    setEditingRecurringId("");
-    setRecurringForm(recurringFormInitial);
-    setRecurringFormError("");
   };
 
   const closeBudgetDialog = () => {
@@ -1786,6 +1211,10 @@ const nonHeaderCategoryAccounts = useMemo(
         setReconciliationError("Select an asset account.");
         return;
       }
+      if (reconciliationForm.end_date && reconciliationForm.start_date && reconciliationForm.end_date < reconciliationForm.start_date) {
+        setReconciliationError("End date must be on or after start date.");
+        return;
+      }
       const response = await createReconciliation({
         account,
         start_date: reconciliationForm.start_date,
@@ -1802,8 +1231,9 @@ const nonHeaderCategoryAccounts = useMemo(
       } else {
         setReconciliationError("Unable to start reconciliation.");
       }
-    } catch {
-      setReconciliationError("Unable to start reconciliation.");
+    } catch (err) {
+      const detail = err?.response?.data?.detail;
+      setReconciliationError(typeof detail === "string" ? detail : "Unable to start reconciliation.");
     } finally {
       setReconciliationLoading(false);
     }
@@ -1839,8 +1269,24 @@ const nonHeaderCategoryAccounts = useMemo(
       setReconBankSelection([]);
       setReconBookSelection([]);
       await reloadActiveReconciliation();
-    } catch {
-      setReconciliationError("Unable to match transactions.");
+    } catch (err) {
+      const detail = err?.response?.data?.detail;
+      setReconciliationError(typeof detail === "string" ? detail : "Unable to match transactions.");
+    } finally {
+      setReconciliationLoading(false);
+    }
+  };
+
+  const handleReconcileAutoMatch = async () => {
+    if (!activeReconciliation?.id) return;
+    setReconciliationLoading(true);
+    setReconciliationError("");
+    try {
+      await autoMatchReconciliation(activeReconciliation.id);
+      await reloadActiveReconciliation();
+    } catch (err) {
+      const detail = err?.response?.data?.detail;
+      setReconciliationError(typeof detail === "string" ? detail : "Unable to auto-match transactions.");
     } finally {
       setReconciliationLoading(false);
     }
@@ -1859,8 +1305,9 @@ const nonHeaderCategoryAccounts = useMemo(
       });
       setReconBankSelection([]);
       await reloadActiveReconciliation();
-    } catch {
-      setReconciliationError("Unable to exclude bank row.");
+    } catch (err) {
+      const detail = err?.response?.data?.detail;
+      setReconciliationError(typeof detail === "string" ? detail : "Unable to exclude bank row.");
     } finally {
       setReconciliationLoading(false);
     }
@@ -1873,8 +1320,9 @@ const nonHeaderCategoryAccounts = useMemo(
     try {
       await removeReconciliationMatch(activeReconciliation.id, { match_id: Number(matchId) });
       await reloadActiveReconciliation();
-    } catch {
-      setReconciliationError("Unable to remove match.");
+    } catch (err) {
+      const detail = err?.response?.data?.detail;
+      setReconciliationError(typeof detail === "string" ? detail : "Unable to remove match.");
     } finally {
       setReconciliationLoading(false);
     }
@@ -1886,49 +1334,60 @@ const nonHeaderCategoryAccounts = useMemo(
     setReconciliationLoading(true);
     setReconciliationError("");
     try {
-      await completeReconciliation(activeReconciliation.id);
+      await closeReconciliation(activeReconciliation.id);
       await reloadActiveReconciliation();
-    } catch {
-      setReconciliationError("Reconciliation could not be completed.");
+    } catch (err) {
+      const detail = err?.response?.data?.detail;
+      setReconciliationError(typeof detail === "string" ? detail : "Reconciliation could not be completed.");
     } finally {
       setReconciliationLoading(false);
     }
   };
 
-  const loadReports = async (type) => {
+  const loadReports = async (type, overrides = {}, scopePropertyId = accountingScopePropertyId) => {
+    const scopedFiltersFor = (reportKey) =>
+      clean(
+        withScopedPropertyFilter(
+          {
+            ...(reportFilters[reportKey] || {}),
+            ...(overrides[reportKey] || {}),
+          },
+          scopePropertyId
+        )
+      );
     if (type === "pnl") {
-      const res = await getAccountingPnL(clean(reportFilters.pnl));
+      const res = await getAccountingPnL(scopedFiltersFor("pnl"));
       setReportData((prev) => ({ ...prev, pnl: res.data || null }));
     }
     if (type === "balance") {
-      const res = await getBalanceSheetReport(clean(reportFilters.balance));
+      const res = await getBalanceSheetReport(scopedFiltersFor("balance"));
       setReportData((prev) => ({ ...prev, balance: res.data || null }));
     }
     if (type === "cashflow") {
-      const res = await getAccountingCashflow(clean(reportFilters.cashflow));
+      const res = await getAccountingCashflow(scopedFiltersFor("cashflow"));
       setReportData((prev) => ({
         ...prev,
         cashflow: parseList(res.data?.cashflow || res.data),
       }));
     }
     if (type === "trial") {
-      const res = await getTrialBalanceReport(clean(reportFilters.trial));
-      setReportData((prev) => ({ ...prev, trial: parseList(res.data) }));
+      const res = await getTrialBalanceReport(scopedFiltersFor("trial"));
+      setReportData((prev) => ({ ...prev, trial: res.data || null }));
     }
     if (type === "gl") {
-      const res = await getGeneralLedgerReport(clean(reportFilters.gl));
+      const res = await getGeneralLedgerReport(scopedFiltersFor("gl"));
       setReportData((prev) => ({ ...prev, gl: res.data || null }));
     }
     if (type === "tax") {
-      const res = await getAccountingTaxReport(clean(reportFilters.tax));
+      const res = await getAccountingTaxReport(scopedFiltersFor("tax"));
       setReportData((prev) => ({ ...prev, tax: res.data || null }));
     }
     if (type === "pnlComparative") {
-      const res = await getAccountingPnLComparative(clean(reportFilters.pnlComparative));
+      const res = await getAccountingPnLComparative(scopedFiltersFor("pnlComparative"));
       setReportData((prev) => ({ ...prev, pnlComparative: res.data || null }));
     }
     if (type === "vendor1099") {
-      const res = await getAccounting1099Summary(clean(reportFilters.vendor1099));
+      const res = await getAccounting1099Summary(clean({ ...(reportFilters.vendor1099 || {}), ...(overrides.vendor1099 || {}) }));
       setReportData((prev) => ({ ...prev, vendor1099: parseList(res.data?.vendors || res.data) }));
     }
     if (type === "budgetActual") {
@@ -1938,14 +1397,18 @@ const nonHeaderCategoryAccounts = useMemo(
         availableBudgets = parseList(budgetRes.data);
         setBudgetPlans(availableBudgets);
       }
+      const budgetActualBaseFilters = {
+        ...(reportFilters.budgetActual || {}),
+        ...(overrides.budgetActual || {}),
+      };
       const fallbackBudgetId = String(
-        reportFilters.budgetActual?.budget_id || availableBudgets[0]?.id || availableBudgets[0]?.budget_id || ""
+        budgetActualBaseFilters?.budget_id || availableBudgets[0]?.id || availableBudgets[0]?.budget_id || ""
       );
       const budgetActualFilters = {
-        ...(reportFilters.budgetActual || {}),
+        ...withScopedPropertyFilter(budgetActualBaseFilters, scopePropertyId),
         budget_id: fallbackBudgetId,
       };
-      if (reportFilters.budgetActual?.budget_id !== fallbackBudgetId) {
+      if (budgetActualBaseFilters?.budget_id !== fallbackBudgetId) {
         setReportFilters((prev) => ({
           ...prev,
           budgetActual: { ...prev.budgetActual, budget_id: fallbackBudgetId },
@@ -1955,11 +1418,11 @@ const nonHeaderCategoryAccounts = useMemo(
       setReportData((prev) => ({ ...prev, budgetActual: res.data || null }));
     }
     if (type === "owner") {
-      const res = await getAccountingOwnerStatements(clean(reportFilters.owner));
+      const res = await getAccountingOwnerStatements(scopedFiltersFor("owner"));
       setReportData((prev) => ({ ...prev, owner: parseList(res.data) }));
     }
     if (type === "rent") {
-      const res = await getAccountingRentRoll(clean(reportFilters.rent));
+      const res = await getAccountingRentRoll(scopedFiltersFor("rent"));
       setRentRoll(parseRent(res.data));
       setReportData((prev) => ({ ...prev, rent: parseRent(res.data) }));
     }
@@ -1972,6 +1435,31 @@ const nonHeaderCategoryAccounts = useMemo(
     if (type === "recurring") {
       const res = await getRecurringTransactions();
       setRecurringTemplates(parseList(res.data));
+    }
+  };
+
+  const handleAccountingScopeChange = async (nextScopePropertyId) => {
+    const scopedPropertyId = String(nextScopePropertyId || "");
+    setAccountingScopePropertyId(scopedPropertyId);
+    const scopedReportFilters = applyScopeToAllReportFilters(reportFilters, scopedPropertyId);
+    try {
+      const dashboardState = await loadDashboardData(scopedPropertyId);
+      const nextPnlFilters = {
+        ...scopedReportFilters.pnl,
+        ...(dashboardState?.recommendedPnlFilters || {}),
+      };
+      const nextReportFilters = {
+        ...scopedReportFilters,
+        pnl: nextPnlFilters,
+      };
+      setReportFilters(nextReportFilters);
+      if (activeReport === "pnl") {
+        await loadReports("pnl", { pnl: nextPnlFilters }, scopedPropertyId);
+      } else {
+        await loadReports(activeReport, { [activeReport]: nextReportFilters[activeReport] }, scopedPropertyId);
+      }
+    } catch (err) {
+      setError(extractApiErrorMessage(err, "Unable to refresh accounting scope."));
     }
   };
 
@@ -2018,14 +1506,6 @@ const nonHeaderCategoryAccounts = useMemo(
     } finally {
       setGenerateChargesBusy(false);
     }
-  };
-
-  const openLateFeesDialog = () => {
-    setLateFeesMonth(monthInputValue(new Date()));
-    setLateFeesError("");
-    setLateFeesPreview(null);
-    setLateFeesResult(null);
-    setShowLateFeesDialog(true);
   };
 
   const closeLateFeesDialog = () => {
@@ -2574,7 +2054,6 @@ const nonHeaderCategoryAccounts = useMemo(
   const resetRuleForm = () => {
     setEditingRuleId("");
     setRuleForm(classificationRuleInitial);
-    setRulePrefillMode("");
     setRuleError("");
   };
 
@@ -2902,36 +2381,32 @@ const nonHeaderCategoryAccounts = useMemo(
     await loadAccounts();
   };
 
+  const toFiniteNumberOrNull = (value) => {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  };
+  const sumCategoryTotals = (rows) => {
+    return Array.isArray(rows)
+      ? rows.reduce((sum, item) => sum + parseNumber(item?.total ?? item?.amount ?? 0), 0)
+      : null;
+  };
   const summaryIncome =
-    parseNumber(dashboardPnL?.income_current_month) ||
-    parseNumber(dashboardPnL?.total_income_current_month) ||
-    parseNumber(dashboardPnL?.income) ||
+    toFiniteNumberOrNull(dashboardPnL?.kpi_income) ??
+    toFiniteNumberOrNull(dashboardPnL?.total_income_current_month) ??
+    toFiniteNumberOrNull(dashboardPnL?.total_income) ??
+    sumCategoryTotals(dashboardPnL?.income) ??
+    parseNumber(dashboardPnL?.income_current_month) ??
+    parseNumber(dashboardPnL?.income) ??
     parseNumber(dashboardPnL?.total_income);
   const summaryExpense =
-    parseNumber(dashboardPnL?.expense_current_month) ||
-    parseNumber(dashboardPnL?.total_expenses_current_month) ||
-    parseNumber(dashboardPnL?.expense) ||
+    toFiniteNumberOrNull(dashboardPnL?.kpi_expenses) ??
+    toFiniteNumberOrNull(dashboardPnL?.total_expenses_current_month) ??
+    toFiniteNumberOrNull(dashboardPnL?.total_expenses) ??
+    sumCategoryTotals(dashboardPnL?.expenses) ??
+    parseNumber(dashboardPnL?.expense_current_month) ??
+    parseNumber(dashboardPnL?.expense) ??
     parseNumber(dashboardPnL?.total_expenses);
-  const summaryNet =
-    parseNumber(dashboardPnL?.noi_current_month) ||
-    parseNumber(dashboardPnL?.net_income_current_month) ||
-    parseNumber(dashboardPnL?.net_income) ||
-    summaryIncome - summaryExpense;
-  const dashboardTrialTotals = trialBalanceBucket(accountBalances);
-  const summaryCash = parseNumber(dashboardTrialTotals.cash);
-  const summaryReceivable =
-    parseNumber(dashboardPnL?.outstanding_rent_and_charges) ||
-    parseNumber(dashboardPnL?.outstanding_rent) ||
-    parseNumber(dashboardPnL?.receivable) ||
-    Math.abs(parseNumber(dashboardTrialTotals.ar));
-  const dashboardPayableMonth = dashboardPnL?.payable_current_month;
-  const summaryPayable =
-    dashboardPayableMonth != null
-      ? parseNumber(dashboardPayableMonth)
-      : Math.abs(parseNumber(dashboardTrialTotals.ap));
-  const summaryCashChange = summaryCash - parseNumber(dashboardPrevCashPosition);
-  const summaryCashPositive = summaryCashChange >= 0;
-  const dashboardCashMovement = summaryCashPositive ? "up" : "down";
+  const summaryNet = toFiniteNumberOrNull(dashboardPnL?.kpi_noi) ?? (summaryIncome - summaryExpense);
   const summaryCollectionRate = (() => {
     const summary = rentRoll?.summary || dashboardPnL?.summary || {};
     const collected = parseNumber(
@@ -2950,22 +2425,15 @@ const nonHeaderCategoryAccounts = useMemo(
     if (!expected) return 0;
     return (collected / expected) * 100;
   })();
-  const summaryExpectedMonthlyRent = parseNumber(
-    dashboardPnL?.expected_monthly_rent || rentRoll?.summary?.expected_monthly_rent || rentRoll?.summary?.total_expected_rent
-  );
-  const summaryPaidThisMonth = parseNumber(
-    dashboardPnL?.paid_this_month || rentRoll?.summary?.total_collected_rent || rentRoll?.summary?.total_collected
-  );
-  const summaryRemainingRent = Math.max(0, summaryExpectedMonthlyRent - summaryPaidThisMonth);
-  const monthChargesGenerated = parseNumber(
-    dashboardPnL?.month_charges_generated || rentRoll?.summary?.month_charges_generated || rentRoll?.summary?.charges_generated
-  );
-  const monthPaymentsReceived = parseNumber(
-    dashboardPnL?.month_payments_received || rentRoll?.summary?.month_payments_received || rentRoll?.summary?.payments_received
-  );
-  const monthChargeOutstanding = parseNumber(
-    dashboardPnL?.month_charge_outstanding || rentRoll?.summary?.month_charge_outstanding || rentRoll?.summary?.outstanding
-  );
+  const kpiPeriodStart = dashboardPnL?.kpi_period_start;
+  const kpiPeriodEnd = dashboardPnL?.kpi_period_end;
+  const kpiPeriodLabel =
+    kpiPeriodStart && kpiPeriodEnd
+      ? `${formatDisplayDate(kpiPeriodStart)} - ${formatDisplayDate(kpiPeriodEnd)}`
+      : "Current month";
+  const kpiSubtitle = dashboardPnL?.kpi_is_fallback
+    ? `${kpiPeriodLabel} (latest activity)`
+    : kpiPeriodLabel;
   const generateChargesPayload = generateChargesResult || generateChargesPreview;
   const generateChargeRows = parseList(generateChargesPayload?.charges);
   const generateLateFeeRows = parseList(generateChargesPayload?.late_fees);
@@ -3005,26 +2473,13 @@ const nonHeaderCategoryAccounts = useMemo(
       });
     }
     return { rows, hasData };
-  }, [cashflowByMonth]);
-  const dashboardCashflowChartRows = dashboardCashflowSeries.rows;
-  const dashboardCashflowMax = useMemo(() => {
-    if (!dashboardCashflowChartRows.length) return 0;
-    return dashboardCashflowChartRows.reduce(
-      (max, row) => Math.max(max, parseNumber(row.income), parseNumber(row.expenses)),
-      0
-    );
-  }, [dashboardCashflowChartRows]);
-  const dashboardCashflowTicks = useMemo(() => {
-    const max = dashboardCashflowMax;
-    const safeMax = max > 0 ? max : 1;
-    return Array.from({ length: 5 }, (_, index) => safeMax - (safeMax * index) / 4);
-  }, [dashboardCashflowMax]);
+  }, [cashflowByMonth, dashboardCashflow]);
 
-  const dashboardHasTransactions = parseList(journalEntries).length > 0;
   const dashboardTransactionRows = parseList(dashboardPnL?.recent_transactions);
+  const dashboardHasTransactionPayload = Array.isArray(dashboardPnL?.recent_transactions);
   const recentDashboardTransactions = useMemo(
     () =>
-      (dashboardTransactionRows.length ? dashboardTransactionRows : parseList(journalEntries))
+      (dashboardHasTransactionPayload ? dashboardTransactionRows : parseList(journalEntries))
         .map((entry) => ({
           id: entry.id || `${entry.entry_date || entry.date || ""}-${entry.amount || entry.total_debits || 0}`,
           date: formatTransactionDate(entry.entry_date || entry.date || entry.transaction_date),
@@ -3041,24 +2496,9 @@ const nonHeaderCategoryAccounts = useMemo(
         }))
         .sort((a, b) => b.sortValue - a.sortValue)
         .slice(0, 10),
-    [dashboardTransactionRows, journalEntries]
+    [dashboardHasTransactionPayload, dashboardTransactionRows, journalEntries]
   );
-  const summaryCashTrend = resolveTrendPercent(dashboardPnL, ["cash", "cash_balance", "cash_position"], ["prev_cash", "cash_previous_month", "previous_cash"]);
-  const summaryReceivableTrend = resolveTrendPercent(
-    dashboardPnL,
-    ["outstanding_rent_and_charges", "outstanding_rent", "receivable"],
-    ["outstanding_rent_and_charges_previous_month", "outstanding_rent_previous_month", "receivable_previous_month"]
-  );
-  const summaryPayableTrend = resolveTrendPercent(
-    dashboardPnL,
-    ["payable_current_month", "payable"],
-    ["payable_previous_month", "payable_last_month"]
-  );
-  const summaryNetTrend = resolveTrendPercent(
-    dashboardPnL,
-    ["noi_current_month", "net_income_current_month", "net_income"],
-    ["noi_previous_month", "net_income_previous_month", "net_income_previous"]
-  );
+  const dashboardHasTransactions = recentDashboardTransactions.length > 0;
   const topAccountBalances = useMemo(
     () =>
       (parseList(dashboardPnL?.account_balances).length ? parseList(dashboardPnL.account_balances) : parseList(accountBalances))
@@ -3084,88 +2524,109 @@ const nonHeaderCategoryAccounts = useMemo(
     [accountBalances, accountById, dashboardPnL?.account_balances]
   );
 
-  const receivableAging = useMemo(() => {
-    const agingPalette = [qbPalette.green, qbPalette.blue, qbPalette.amber, qbPalette.red, "#b91c1c"];
-    const dashboardAgingRows = parseList(dashboardPnL?.ar_aging);
-    if (dashboardAgingRows.length) {
-      return dashboardAgingRows.map((row, index) => ({
-        label: row.label || row.bucket || row.range || "Aging",
-        value: parseNumber(row.value ?? row.amount ?? row.balance ?? row.total),
-        color: row.color ? String(row.color).toLowerCase() : agingPalette[index] || qbPalette.textMuted,
-      }));
-    }
-    const rows = agingBuckets(rentRoll.rows);
-    return [
-      { label: "Current", value: rows.current, color: qbPalette.green },
-      { label: "1-30 days", value: rows.days1to30, color: qbPalette.blue },
-      { label: "31-60 days", value: rows.days31to60, color: qbPalette.amber },
-      { label: "61-90 days", value: rows.days61to90, color: qbPalette.red },
-      { label: "90+ days", value: rows.days90Plus, color: "#b91c1c" },
-    ];
-  }, [rentRoll.rows, dashboardPnL?.ar_aging]);
-  const totalReceivableOutstanding = useMemo(
-    () => receivableAging.reduce((sum, row) => sum + parseNumber(row.value), 0),
-    [receivableAging]
-  );
-  const cashTrendValue = Number.isFinite(summaryCashTrend)
-    ? summaryCashTrend
-    : resolveTrendPercent({ cash: summaryCash, cash_previous_month: dashboardPrevCashPosition }, ["cash"], ["cash_previous_month"]);
-  const kpiCards = useMemo(
-    () => [
-      {
-        label: "Cash Position",
-        subtitle: "vs last month",
-        value: money(summaryCash),
-        valueColor: summaryCash < 0 ? qbPalette.red : qbPalette.textPrimary,
-        icon: "💰",
-        iconBg: summaryCash < 0 ? qbPalette.redBg : qbPalette.greenBg,
-        trend: trendMeta(cashTrendValue),
-      },
-      {
-        label: "Receivable",
-        subtitle: "Outstanding rent & charges",
-        value: money(summaryReceivable),
-        valueColor: qbPalette.textPrimary,
-        icon: "📒",
-        iconBg: qbPalette.purpleBg,
-        trend: trendMeta(summaryReceivableTrend),
-      },
-      {
-        label: "Payable",
-        subtitle: "Bills & expenses outstanding",
-        value: money(summaryPayable),
-        valueColor: qbPalette.textPrimary,
-        icon: "📑",
-        iconBg: qbPalette.amberBg,
-        trend: trendMeta(summaryPayableTrend),
-      },
-      {
-        label: "Net Income",
-        subtitle: "vs last month",
-        value: money(summaryNet),
-        valueColor: summaryNet < 0 ? qbPalette.red : qbPalette.green,
-        icon: "📈",
-        iconBg: qbPalette.greenBg,
-        trend: trendMeta(summaryNetTrend),
-      },
-    ],
-    [
-      summaryCash,
-      summaryReceivable,
-      summaryPayable,
-      summaryNet,
-      summaryCashTrend,
-      cashTrendValue,
-      summaryReceivableTrend,
-      summaryPayableTrend,
-      summaryNetTrend,
-    ]
-  );
   const pnlRevenueRows = parseList(
     reportData.pnl?.income || reportData.pnl?.revenue_accounts || reportData.pnl?.revenue
   );
   const pnlExpenseRows = parseList(
     reportData.pnl?.expenses || reportData.pnl?.expense_accounts || reportData.pnl?.expense
+  );
+  const pnlStatement = reportData.pnl?.statement && typeof reportData.pnl.statement === "object"
+    ? reportData.pnl.statement
+    : null;
+  const pnlStatementSections = useMemo(() => {
+    const rawSections = Array.isArray(pnlStatement?.sections) ? pnlStatement.sections : [];
+    if (!rawSections.length) return [];
+    const normalizeSection = (section) => {
+      const sectionKey = String(section?.section || "").trim();
+      const sectionLabel = section?.label || PNL_SECTION_LABELS[sectionKey] || "Section";
+      const rows = parseList(section?.rows).map((row) => {
+        const amountSigned = parseNumber(row.amount_signed ?? row.total ?? row.amount ?? 0);
+        const amountDisplay = parseNumber(row.amount_display ?? Math.abs(amountSigned));
+        return {
+          id: row.account_id || row.id || `${row.account_code || ""}-${row.account_name || row.name || "row"}`,
+          accountId: row.account_id || row.id || null,
+          accountCode: row.account_code || "",
+          accountName: row.account_name || row.category || row.name || "Line Item",
+          amountSigned,
+          amountDisplay,
+          includeInNoi: Boolean(row.include_in_noi),
+        };
+      });
+      const subtotalSigned = parseNumber(section?.subtotal_signed ?? rows.reduce((sum, row) => sum + row.amountSigned, 0));
+      const subtotalDisplay = parseNumber(section?.subtotal_display ?? Math.abs(subtotalSigned));
+      return {
+        section: sectionKey,
+        label: sectionLabel,
+        rows,
+        subtotalSigned,
+        subtotalDisplay,
+      };
+    };
+
+    const bySection = {};
+    rawSections.forEach((section) => {
+      const normalized = normalizeSection(section);
+      if (!normalized.section) return;
+      bySection[normalized.section] = normalized;
+    });
+
+    const ordered = [];
+    PNL_SECTION_ORDER.forEach((sectionKey) => {
+      if (bySection[sectionKey]) ordered.push(bySection[sectionKey]);
+    });
+    rawSections.forEach((section) => {
+      const sectionKey = String(section?.section || "").trim();
+      if (!sectionKey || PNL_SECTION_ORDER.includes(sectionKey)) return;
+      ordered.push(normalizeSection(section));
+    });
+    return ordered;
+  }, [pnlStatement]);
+  const pnlStatementTotals = pnlStatement?.totals || {};
+  const pnlHasStructuredRows = pnlStatementSections.some((section) => section.rows.length > 0);
+  const pnlRenderSections = useMemo(() => {
+    if (pnlHasStructuredRows) return pnlStatementSections;
+    const revenueRows = pnlRevenueRows.map((row) => {
+      const amountSigned = parseNumber(row.total ?? row.amount ?? 0);
+      return {
+        id: row.account_id || row.id || row.category || row.account_name || row.name || "income-row",
+        accountCode: row.account_code || "",
+        accountName: row.category || row.account_name || row.name || "Income",
+        amountSigned,
+        amountDisplay: Math.abs(amountSigned),
+      };
+    });
+    const expenseRows = pnlExpenseRows.map((row) => {
+      const amountSigned = parseNumber(row.total ?? row.amount ?? 0);
+      return {
+        id: row.account_id || row.id || row.category || row.account_name || row.name || "expense-row",
+        accountCode: row.account_code || "",
+        accountName: row.category || row.account_name || row.name || "Expense",
+        amountSigned,
+        amountDisplay: Math.abs(amountSigned),
+      };
+    });
+    return [
+      {
+        section: "revenue",
+        label: PNL_SECTION_LABELS.revenue,
+        rows: revenueRows,
+        subtotalSigned: revenueRows.reduce((sum, row) => sum + row.amountSigned, 0),
+        subtotalDisplay: revenueRows.reduce((sum, row) => sum + row.amountDisplay, 0),
+      },
+      {
+        section: "operating_expense",
+        label: PNL_SECTION_LABELS.operating_expense,
+        rows: expenseRows,
+        subtotalSigned: expenseRows.reduce((sum, row) => sum + row.amountSigned, 0),
+        subtotalDisplay: expenseRows.reduce((sum, row) => sum + row.amountDisplay, 0),
+      },
+    ];
+  }, [pnlExpenseRows, pnlHasStructuredRows, pnlRevenueRows, pnlStatementSections]);
+  const pnlNetIncomeTotal = parseNumber(
+    pnlStatementTotals.net_income ?? reportData.pnl?.net_income ?? reportData.pnl?.noi
+  );
+  const pnlNoiTotal = parseNumber(
+    pnlStatementTotals.noi ?? reportData.pnl?.noi ?? reportData.pnl?.net_income
   );
   const comparisonSource = reportData.pnlComparative || {};
   const buildComparativeRows = (sources, defaultLabel = "Line Item") => {
@@ -3335,43 +2796,282 @@ const nonHeaderCategoryAccounts = useMemo(
   const balanceLiabilityRows = parseList(reportData.balance?.liabilities);
   const balanceEquityRows = parseList(reportData.balance?.equity);
   const cashflowRows = parseList(reportData.cashflow);
-  const trialRows = parseList(reportData.trial);
-  const glRows = parseList(reportData.gl?.accounts);
+  const trialRows = parseList(reportData.trial?.rows || reportData.trial);
+  const glRows = parseList(reportData.gl?.rows || reportData.gl?.accounts);
   const rentRows = parseList(reportData.rent?.rows || reportData.rent?.data);
-  const taxRows = parseList(reportData.tax?.by_tax_category || reportData.tax);
+  const taxRows = parseList(
+    reportData.tax?.expenses_by_category ||
+      reportData.tax?.by_tax_category ||
+      reportData.tax?.rows ||
+      reportData.tax
+  );
   const ownerRows = parseList(reportData.owner);
   const reportHasData = {
-    pnl: !!reportData.pnl && (pnlRevenueRows.length > 0 || pnlExpenseRows.length > 0),
+    pnl: !!reportData.pnl && (pnlHasStructuredRows || pnlRevenueRows.length > 0 || pnlExpenseRows.length > 0),
     pnlComparative: comparativeIncomeRows.length > 0 || comparativeExpenseRows.length > 0 || !!reportData.pnlComparative,
     vendor1099: vendor1099Rows.length > 0,
     budgetActual: budgetActualRows.length > 0,
     balance: !!reportData.balance && (balanceAssetRows.length > 0 || balanceLiabilityRows.length > 0 || balanceEquityRows.length > 0),
     cashflow: cashflowRows.length > 0,
-    trial: trialRows.length > 0,
+    trial: !!reportData.trial && trialRows.length > 0,
     gl: glRows.length > 0,
     rent: rentRows.length > 0,
     tax: taxRows.length > 0,
     owner: ownerRows.length > 0,
   };
-  const handleExport1099Summary = () => {
-    if (!vendor1099Rows.length || typeof document === "undefined") return;
-    const rows = [
-      ["Vendor", "Total Paid", "Payment Count", "1099 Required"]
-        .map(escapeCsvValue)
-        .join(","),
-    ];
-    vendor1099Rows.forEach((row) =>
-      rows.push(
-        [row.vendor, row.totalPaid, row.paymentCount, row.requires1099 ? "yes" : "no"]
-          .map(escapeCsvValue)
-          .join(",")
-      )
-    );
-    rows.push(
-      ["Summary", `Total 1099 Vendors: ${vendor1099Count}`, `Total 1099 Amount: ${vendor1099Amount.toFixed(2)}`, ""].join(",")
-    );
-    createDownloadUrl(`${rows.join("\n")}`, `1099-summary-${reportFilters.vendor1099.tax_year}.csv`, "text/csv;charset=utf-8;");
+
+  const reportEmptyState = () => (
+    (() => {
+      const scopedPropertyName = accountingScopePropertyId
+        ? propertyById[String(accountingScopePropertyId)] || `Property ${accountingScopePropertyId}`
+        : "All Properties";
+      const defaultDescription = `No posted data matches current filters. ${formatReportFilterSummary(activeReport, reportFilters)} · Scope ${scopedPropertyName}`;
+      if (activeReport !== "pnl") {
+        return (
+          <EmptyState
+            icon={<Assessment />}
+            title="No data for this period"
+            description={defaultDescription}
+            actionLabel="Reset Filters"
+            onAction={() => {
+              const reset = defaultReportFilters[activeReport];
+              if (!reset) return;
+              const resetWithScope = withScopedPropertyFilter(reset, accountingScopePropertyId);
+              setReportFilters((prev) => ({ ...prev, [activeReport]: { ...resetWithScope } }));
+            }}
+            secondaryActionLabel="Refresh"
+            onSecondaryAction={() => loadReports(activeReport)}
+            minHeight={220}
+          />
+        );
+      }
+
+      const pnlMeta = reportData.pnl?.meta || {};
+      const hasLatestActivityRange = Boolean(
+        pnlMeta.latest_activity_start && pnlMeta.latest_activity_end
+      );
+      const latestActivityDescription = hasLatestActivityRange
+        ? `Latest activity: ${formatDisplayDate(pnlMeta.latest_activity_start)} - ${formatDisplayDate(pnlMeta.latest_activity_end)}`
+        : "No posted accrual activity found for this scope.";
+
+      return (
+        <EmptyState
+          icon={<Assessment />}
+          title="No data for this period"
+          description={`${defaultDescription}. ${latestActivityDescription}`}
+          actionLabel={hasLatestActivityRange ? "Use latest activity month" : "Reset Filters"}
+          onAction={() => {
+            if (hasLatestActivityRange) {
+              const nextPnlFilters = withScopedPropertyFilter(
+                {
+                  ...reportFilters.pnl,
+                  date_from: pnlMeta.latest_activity_start,
+                  date_to: pnlMeta.latest_activity_end,
+                },
+                accountingScopePropertyId
+              );
+              setReportFilters((prev) => ({ ...prev, pnl: nextPnlFilters }));
+              loadReports("pnl", { pnl: nextPnlFilters }, accountingScopePropertyId);
+              return;
+            }
+            const reset = withScopedPropertyFilter(defaultReportFilters.pnl, accountingScopePropertyId);
+            setReportFilters((prev) => ({ ...prev, pnl: { ...reset } }));
+          }}
+          secondaryActionLabel={accountingScopePropertyId ? "Clear Property Scope" : "Refresh"}
+          onSecondaryAction={() => {
+            if (accountingScopePropertyId) {
+              handleAccountingScopeChange("");
+              return;
+            }
+            loadReports("pnl");
+          }}
+          minHeight={220}
+        />
+      );
+    })()
+  );
+
+  const buildCsvConfig = (reportType = activeReport) => {
+    if (reportType === "pnl") {
+      const rows = [];
+      pnlRenderSections.forEach((section) => {
+        rows.push([section.label, "", ""]);
+        section.rows.forEach((row) => {
+          const accountLabel = row.accountCode ? `${row.accountCode} - ${row.accountName}` : row.accountName;
+          rows.push([section.label, accountLabel, row.amountDisplay]);
+        });
+        rows.push([section.label, `Total ${section.label}`, section.subtotalDisplay]);
+      });
+      if (pnlHasStructuredRows) {
+        rows.push(["Summary", "Net Operating Income", pnlNoiTotal]);
+      }
+      rows.push(["Summary", "Net Income", pnlNetIncomeTotal]);
+      return {
+        fileName: `pnl-${reportFilters.pnl.date_from || "from"}-${reportFilters.pnl.date_to || "to"}.csv`,
+        headers: ["Section", "Category", "Amount"],
+        rows,
+      };
+    }
+    if (reportType === "pnlComparative") {
+      return {
+        fileName: `pnl-comparative-${reportFilters.pnlComparative.date_from || "from"}-${reportFilters.pnlComparative.date_to || "to"}.csv`,
+        headers: ["Section", "Category", "Current", "Compare", "Change", "Change (%)"],
+        rows: [
+          ...comparativeIncomeRows.map((row) => ["Income", row.label, row.current, row.compare, row.change, row.changePercent]),
+          ...comparativeExpenseRows.map((row) => ["Expense", row.label, row.current, row.compare, row.change, row.changePercent]),
+          ["Summary", "Net Income", comparativeSummaryRow.current, comparativeSummaryRow.compare, comparativeSummaryRow.change, comparativeSummaryRow.changePercent],
+        ],
+      };
+    }
+    if (reportType === "balance") {
+      return {
+        fileName: `balance-sheet-${reportFilters.balance.as_of || "as-of"}.csv`,
+        headers: ["Section", "Account", "Balance"],
+        rows: [
+          ...balanceAssetRows.map((row) => ["Assets", row.account_name || row.name || "-", row.balance || row.total || 0]),
+          ...balanceLiabilityRows.map((row) => ["Liabilities", row.account_name || row.name || "-", row.balance || row.total || 0]),
+          ...balanceEquityRows.map((row) => ["Equity", row.account_name || row.name || "-", row.balance || row.total || 0]),
+        ],
+      };
+    }
+    if (reportType === "cashflow") {
+      return {
+        fileName: `cash-flow-${reportFilters.cashflow.date_from || "from"}-${reportFilters.cashflow.date_to || "to"}.csv`,
+        headers: ["Month", "Income", "Expenses", "Net"],
+        rows: cashflowRows.map((row) => [row.month || row.label || "-", row.income || 0, row.expenses || 0, parseNumber(row.income) - parseNumber(row.expenses)]),
+      };
+    }
+    if (reportType === "trial") {
+      return {
+        fileName: `trial-balance-${reportFilters.trial.as_of || "as-of"}.csv`,
+        headers: ["Account", "Debit", "Credit", "Net"],
+        rows: trialRows.map((line) => [
+          line.account_name || line.account?.name || "-",
+          parseNumber(line.total_debits || line.debit_total),
+          parseNumber(line.total_credits || line.credit_total),
+          parseNumber(line.net_balance ?? line.balance ?? parseNumber(line.total_debits) - parseNumber(line.total_credits)),
+        ]),
+      };
+    }
+    if (reportType === "gl") {
+      return {
+        fileName: `general-ledger-${reportFilters.gl.date_from || "from"}-${reportFilters.gl.date_to || "to"}.csv`,
+        headers: ["Account", "Date", "Memo", "Debit", "Credit"],
+        rows: glRows.flatMap((section) =>
+          parseList(section.lines).map((line) => [
+            section.account_name || section.account?.name || "-",
+            toDateStr(line.entry_date),
+            line.memo || "-",
+            parseNumber(line.debit_amount),
+            parseNumber(line.credit_amount),
+          ])
+        ),
+      };
+    }
+    if (reportType === "rent") {
+      return {
+        fileName: `rent-roll-${reportFilters.rent.month || "month"}.csv`,
+        headers: ["Property", "Unit", "Tenant", "Monthly Rent", "Charge Generated", "Charge Paid", "Outstanding Balance", "Last Payment Date", "Days Since Payment", "Balance Due", "Status"],
+        rows: rentRows.map((row) => {
+          const last = row.last_payment_date || row.last_payment || "";
+          const daysSince = last ? Math.max(0, Math.floor((Date.now() - new Date(last).getTime()) / (1000 * 60 * 60 * 24))) : "";
+          const balanceDue = row.balance_due === null || row.balance_due === undefined || String(row.balance_due).trim() === "" || String(row.balance_due).trim() === "-" ? "" : parseNumber(row.balance_due);
+          const status = rentStatus(daysSince === "" ? null : daysSince, balanceDue || 0, row.monthly_rent);
+          return [
+            row.property_name || row.property?.name || row.property || "-",
+            row.unit_number || row.unit_name || row.unit || row.unit?.unit_number || "-",
+            row.tenant_name || row.tenant || "-",
+            parseNumber(row.monthly_rent),
+            Boolean(row.charge_generated) ? "Generated" : "Not Generated",
+            Boolean(row.charge_generated) ? (Boolean(row.charge_paid) ? "Paid" : "Unpaid") : "-",
+            parseNumber(row.outstanding_balance),
+            last ? toDateStr(last) : "No payments",
+            daysSince === "" ? "No payments" : daysSince,
+            balanceDue === "" ? "-" : balanceDue,
+            status.label,
+          ];
+        }),
+      };
+    }
+    if (reportType === "tax") {
+      return {
+        fileName: `tax-summary-${reportFilters.tax.year || "year"}.csv`,
+        headers: ["Category", "Amount"],
+        rows: taxRows.map((row) => [row.tax_category || row.category || "-", parseNumber(row.total || row.amount)]),
+      };
+    }
+    if (reportType === "owner") {
+      return {
+        fileName: `owner-statements-${reportFilters.owner.date_from || "from"}-${reportFilters.owner.date_to || "to"}.csv`,
+        headers: ["Property", "Income", "Expenses", "Net"],
+        rows: ownerRows.map((statement) => [
+          statement.property_name || statement.property || "-",
+          parseNumber(statement.total_income || statement.income || 0),
+          parseNumber(statement.total_expense || statement.expenses || 0),
+          parseNumber(statement.net_income || statement.net || parseNumber(statement.total_income) - parseNumber(statement.total_expense)),
+        ]),
+      };
+    }
+    if (reportType === "vendor1099") {
+      return {
+        fileName: `1099-summary-${reportFilters.vendor1099.tax_year || "year"}.csv`,
+        headers: ["Vendor", "Total Paid", "Payment Count", "1099 Required"],
+        rows: [
+          ...vendor1099Rows.map((row) => [row.vendor, row.totalPaid, row.paymentCount, row.requires1099 ? "yes" : "no"]),
+          ["Summary", `Total 1099 Vendors: ${vendor1099Count}`, `Total 1099 Amount: ${vendor1099Amount.toFixed(2)}`, ""],
+        ],
+      };
+    }
+    if (reportType === "budgetActual") {
+      return {
+        fileName: `budget-vs-actual-${reportFilters.budgetActual.date_from || "from"}-${reportFilters.budgetActual.date_to || "to"}.csv`,
+        headers: ["Account", "Budget", "Actual", "Variance", "Variance (%)"],
+        rows: [
+          ...budgetActualRows.map((row) => [row.account, row.budget, row.actual, row.variance, row.variancePercent]),
+          ["Totals", budgetActualTotals.budget, budgetActualTotals.actual, budgetActualTotals.variance, budgetActualTotalsPercent],
+        ],
+      };
+    }
+    return null;
   };
+
+  const handleExportActiveCsv = (reportType = activeReport) => {
+    const config = buildCsvConfig(reportType);
+    if (!config || typeof document === "undefined") return;
+    const lines = [config.headers.map(escapeCsvValue).join(",")];
+    config.rows.forEach((row) => lines.push(row.map(escapeCsvValue).join(",")));
+    createDownloadUrl(lines.join("\n"), config.fileName, "text/csv;charset=utf-8;");
+  };
+
+  const reportPdfExporters = {
+    pnl: () => downloadPnLPdfReport(clean(reportFilters.pnl)),
+    trial: () => downloadTrialBalancePdfReport(clean(reportFilters.trial)),
+    balance: () => downloadBalanceSheetPdfReport(clean(reportFilters.balance)),
+    gl: () => downloadGeneralLedgerPdfReport(clean(reportFilters.gl)),
+    rent: () => downloadRentRollPdfReport(clean(reportFilters.rent)),
+    tax: () => downloadTaxReportPdf(clean(reportFilters.tax)),
+    owner: () => downloadOwnerStatementsPdfReport(clean(reportFilters.owner)),
+  };
+  const canExportActivePdf = Boolean(reportPdfExporters[activeReport]);
+
+  const handleExportActivePdf = async () => {
+    const exporter = reportPdfExporters[activeReport];
+    if (!exporter) return;
+    try {
+      const response = await exporter();
+      const fileName = filenameFromDisposition(
+        response?.headers?.["content-disposition"],
+        `${activeReport}-report.pdf`
+      );
+      downloadBlob(response?.data, fileName);
+    } catch (err) {
+      const detail = await extractApiErrorMessageAsync(err, "Unable to export PDF report.");
+      const filterSummary = formatReportFilterSummary(activeReport, reportFilters);
+      setError(`Unable to export ${activeReport} PDF. ${detail} Filters: ${filterSummary}`);
+    }
+  };
+
+  const handleExport1099Summary = () => handleExportActiveCsv("vendor1099");
   const formattedRentRollRows = useMemo(
     () =>
       parseList(rentRoll.rows).map((row) => {
@@ -3411,6 +3111,56 @@ const nonHeaderCategoryAccounts = useMemo(
         };
       }),
     [rentRoll.rows]
+  );
+
+  const dashboardBankAccounts = [];
+  const dashboardHasBankAccounts = dashboardBankAccounts.length > 0;
+
+  const dashboardPriorMonthComparison = useMemo(() => {
+    const rows = parseList(dashboardCashflowSeries.rows);
+    const now = new Date();
+    const priorMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const priorMonthKey = `${priorMonth.getFullYear()}-${String(priorMonth.getMonth() + 1).padStart(2, "0")}`;
+    const priorMonthName = monthAbbrev(priorMonth);
+    const priorRow = rows.find((row) => row.key === priorMonthKey);
+    const priorIncome = parseNumber(priorRow?.income);
+    const priorExpense = parseNumber(priorRow?.expenses);
+    const priorNet = parseNumber(priorRow?.netIncome);
+    const computeTrend = (current, previous) => {
+      const currentValue = parseNumber(current);
+      const previousValue = parseNumber(previous);
+      if (!Number.isFinite(currentValue) || !Number.isFinite(previousValue) || previousValue === 0) return null;
+      const pct = ((currentValue - previousValue) / Math.abs(previousValue)) * 100;
+      return {
+        arrow: pct >= 0 ? "?" : "?",
+        pct: Number.isFinite(pct) ? Math.abs(pct) : 0,
+        color: pct >= 0 ? "success.main" : "error.main",
+      };
+    };
+    return {
+      incomeTrend: computeTrend(summaryIncome, priorIncome),
+      expenseTrend: computeTrend(summaryExpense, priorExpense),
+      netTrend: computeTrend(summaryNet, priorNet),
+      priorMonthName,
+      priorNet,
+    };
+  }, [dashboardCashflowSeries.rows, summaryIncome, summaryExpense, summaryNet]);
+
+  const dashboardMetricCards = useMemo(
+    () => [
+      { label: "Income", subtitle: kpiSubtitle, value: summaryIncome, trend: dashboardPriorMonthComparison.incomeTrend },
+      { label: "Expenses", subtitle: kpiSubtitle, value: summaryExpense, trend: dashboardPriorMonthComparison.expenseTrend },
+      { label: "Net Operating Income", subtitle: kpiSubtitle, value: summaryNet, trend: dashboardPriorMonthComparison.netTrend },
+    ],
+    [
+      dashboardPriorMonthComparison.expenseTrend,
+      dashboardPriorMonthComparison.incomeTrend,
+      dashboardPriorMonthComparison.netTrend,
+      kpiSubtitle,
+      summaryIncome,
+      summaryExpense,
+      summaryNet,
+    ]
   );
 
   const recurringPreviewRows = parseList(
@@ -3466,15 +3216,29 @@ const nonHeaderCategoryAccounts = useMemo(
   );
 
   useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const requestedTab = String(params.get("tab") || "").trim().toLowerCase();
+    const nextTab = reportTabByKey[requestedTab];
+    if (Number.isInteger(nextTab)) {
+      setTab(nextTab);
+    }
+  }, [location.search]);
+
+  useEffect(() => {
+    if (userLoading) return;
     if (canAccessAccounting) {
       loadAll();
     }
-  }, [canAccessAccounting]);
+    // intentionally runs on access transition after user context resolves
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canAccessAccounting, userLoading]);
 
   useEffect(() => {
     if (canAccessAccounting) {
       loadTransactions();
     }
+    // intentionally driven by access + filter changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canAccessAccounting, txFilters]);
 
   const renderAccountRows = (nodes, depth = 0) => {
@@ -3488,7 +3252,7 @@ const nonHeaderCategoryAccounts = useMemo(
       const rowStyle = isHeader ? { fontWeight: 700, fontSize: "0.95rem" } : {};
       const isInactive = account.is_active === false;
       const balanceIsZero = rowBalance === 0;
-      const balanceColor = rowBalance > 0 ? "#27ca40" : rowBalance < 0 ? "#ef4444" : "text.secondary";
+      const balanceColor = rowBalance > 0 ? STATUS.success.color : rowBalance < 0 ? STATUS.error.color : "text.secondary";
       const typeStyle = accountTypeChipStyle(account.account_type);
       const rowIndent = 16 + depth * 18;
       const row = (
@@ -3500,7 +3264,7 @@ const nonHeaderCategoryAccounts = useMemo(
             "& .coa-row-menu": { opacity: 0, visibility: "hidden" },
             "&:hover .coa-row-menu": { opacity: 1, visibility: "visible" },
             bgcolor: isHeader
-              ? (theme) => (theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)")
+              ? (theme) => (n.surfaceHover)
               : "transparent",
             cursor: isHeader && hasChildren ? "pointer" : "pointer",
             fontStyle: isInactive ? "italic" : "normal",
@@ -3595,36 +3359,101 @@ const nonHeaderCategoryAccounts = useMemo(
   const reconciliationBankRowsCount = reconciliationBankRows.length;
   const reconciliationBookRowsCount = reconciliationBookRows.length;
   const reconciliationHasData = Boolean(activeReconciliation);
+  const reconciliationIsCompleted = activeReconciliation?.status === "completed";
   const canMatchSelection = reconBankSelection.length === 1 && reconBookSelection.length === 1;
   const canExcludeSelection = reconBankSelection.length === 1 && !reconMatchByBank[String(reconBankSelection[0])];
+  const canAutoMatch =
+    reconciliationBankRowsCount > 0 &&
+    reconciliationBookRowsCount > 0 &&
+    !reconciliationLoading &&
+    !reconciliationIsCompleted;
 
   if (!canAccessAccounting) {
     return (
       <Paper sx={{ p: 2 }}>
         <Typography variant="body2" color="text.secondary">
-          Accounting is available to admin and accountant accounts only.
+          Accounting is available to admin, manager, and accountant accounts only.
         </Typography>
       </Paper>
     );
   }
 
   return (
-    <Box sx={{ color: theme.palette.text.primary }}>
-      <PageHeader
-        title="Accounting"
-        subtitle="Double-entry workspace"
-      />
+      <Box
+        sx={{
+          maxWidth: 1320,
+          mx: "auto",
+          px: { xs: 2, md: 3 },
+          pt: 3,
+          pb: 3,
+          color: N.textPrimary,
+          backgroundColor: N.page,
+          "& .MuiTableCell-head": headerCellStyle,
+          "& .MuiTableBody .MuiTableRow-root:hover": {
+            backgroundColor: N.surfaceHover,
+          },
+          "& .MuiTableBody .MuiTableRow-root .MuiTableCell-root": {
+            borderBottom: "1px solid",
+            borderColor: N.borderSubtle,
+          },
+          "& .MuiPaper-root": {
+            backgroundColor: N.surface,
+            borderColor: N.border,
+          },
+          "& .MuiDialog-paper": {
+            backgroundColor: N.surface,
+            border: `1px solid ${N.border}`,
+            boxShadow: theme.shadows[8],
+          },
+          "& .MuiOutlinedInput-root": {
+            backgroundColor: N.muted,
+          },
+          "& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline": {
+            borderColor: "#111118",
+          },
+          "& .MuiInputLabel-root": {
+            color: N.textSecondary,
+          },
+          "& .MuiTextField-root .MuiInputLabel-root.Mui-focused": {
+            color: "#111118",
+          },
+        }}
+      >
+        <PageHeader title="Accounting" subtitle="Double-entry workspace" />
 
-      {error ? <Alert severity="error" sx={{ mb: 1 }}>{error}</Alert> : null}
-
-      <Paper sx={{ mb: 1, backgroundColor: "background.paper", border: "1px solid", borderColor: "divider" }}>
-          <Tabs
-            value={tab}
-            onChange={(_, v) => setTab(v)}
+      {error ? (
+        <Alert
+          severity="error"
           sx={{
-            "& .MuiTab-root": { textTransform: "none", color: "text.secondary" },
-            "& .Mui-selected": { color: "text.primary" },
+            mb: 1,
+            backgroundColor: onyxAccountingDashboardColors.errorBadgeBg,
+            border: `1px solid ${onyxAccountingDashboardColors.errorBadgeText}`,
+            color: onyxAccountingDashboardColors.errorBadgeText,
+            "& .MuiAlert-icon": { color: onyxAccountingDashboardColors.errorBadgeText },
+            "& .MuiAlert-message": { color: onyxAccountingDashboardColors.errorBadgeText },
           }}
+        >
+          {error}
+        </Alert>
+      ) : null}
+
+      <Box sx={{ borderBottom: "1px solid", borderColor: "divider", mb: 1.5 }}>
+        <Tabs
+          value={tab}
+          onChange={(_, v) => setTab(v)}
+          sx={{
+            "& .MuiTab-root": {
+              textTransform: "none",
+              fontWeight: 600,
+              fontSize: "0.85rem",
+              color: "text.secondary",
+              minHeight: 40,
+            },
+            "& .Mui-selected": {
+              color: "text.primary",
+            },
+          }}
+          TabIndicatorProps={{ sx: { backgroundColor: "#111118" } }}
         >
           <Tab label="Dashboard" />
           <Tab label="Transactions" />
@@ -3633,440 +3462,580 @@ const nonHeaderCategoryAccounts = useMemo(
           <Tab label="Rent Roll" />
           <Tab label="Budgets" />
         </Tabs>
-      </Paper>
+      </Box>
+
+      <Box sx={{ display: "flex", justifyContent: "flex-end", mb: 1, gap: 1 }}>
+        <FormControl size="small" sx={{ minWidth: 260 }}>
+          <InputLabel>Accounting Scope</InputLabel>
+          <Select
+            value={String(accountingScopePropertyId || "")}
+            label="Accounting Scope"
+            onChange={(e) => handleAccountingScopeChange(e.target.value)}
+          >
+            <MenuItem value="">All Properties</MenuItem>
+            {properties.map((property) => (
+              <MenuItem key={property.id} value={String(property.id)}>
+                {property.name}
+              </MenuItem>
+            ))}
+          </Select>
+        </FormControl>
+      </Box>
 
       {loading ? (
-        <Paper sx={{ p: 1.5, bgcolor: "background.paper", border: "1px solid", borderColor: "divider" }}>
+        <Paper sx={{ p: 1.5, bgcolor: N.surface, border: "1px solid", borderColor: N.borderSubtle }}>
           <Typography>Loading...</Typography>
         </Paper>
       ) : null}
 
       {!loading && tab === 0 ? (
-        <Box sx={{ display: "grid", gap: 1.5, backgroundColor: qbPalette.pageBg }}>
-          <Paper
-            sx={{
-              border: "1px solid",
-              borderColor: "rgba(124, 92, 252, 0.28)",
-              backgroundColor: qbPalette.purpleBg,
-              p: "12px 20px",
-              borderRadius: "10px",
-              boxShadow: "none",
-            }}
-          >
-            <Box sx={{ alignItems: "center", display: "flex", gap: 1.5, justifyContent: "space-between", flexWrap: "wrap" }}>
-              <Box sx={{ display: "flex", alignItems: "center", gap: 1, minWidth: 0, flex: 1 }}>
-                <Typography sx={{ fontSize: 24, lineHeight: 1 }}>💳</Typography>
-                <Box sx={{ minWidth: 0 }}>
-                  <Typography sx={{ color: qbPalette.textPrimary, fontWeight: 700 }}>
-                    {new Intl.DateTimeFormat("en-US", { month: "short" }).format(new Date())} Rent Charges
-                  </Typography>
-                  <Typography sx={{ color: qbPalette.textMuted, fontSize: 13, mt: 0.5 }}>
-                    Charges {money(monthChargesGenerated)} · Payments {money(monthPaymentsReceived)} · Outstanding {money(monthChargeOutstanding)}
-                  </Typography>
-                </Box>
-              </Box>
-              <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
-                <Button
-                  size="small"
-                  variant="contained"
-                  onClick={openGenerateRentChargesDialog}
-                  sx={{
-                    bgcolor: qbPalette.accentPurple,
-                    color: "#fff",
-                    textTransform: "none",
-                    fontWeight: 700,
-                    "&:hover": { bgcolor: "#6d47f0" },
-                  }}
-                >
-                  Generate Charges
-                </Button>
-                <Button
-                  size="small"
-                  variant="outlined"
-                  onClick={openLateFeesDialog}
-                  sx={{
-                    textTransform: "none",
-                    borderColor: qbPalette.accentPurple,
-                    color: qbPalette.accentPurple,
-                  }}
-                >
-                  Late Fees
-                </Button>
-              </Box>
-            </Box>
-          </Paper>
-          {!dashboardHasTransactions ? (
-            <Paper sx={{ border: "1px solid", borderColor: qbPalette.cardBorder, p: 6, textAlign: "center", borderRadius: "16px", bgcolor: qbPalette.cardBg }}>
+        <Box sx={{ display: "grid", gap: "8px", backgroundColor: onyxAccountingDashboardColors.pageBg }}>
+            {!dashboardHasTransactions ? (
+            <Paper
+              sx={{
+                border: "1px solid",
+                borderColor: onyxAccountingDashboardColors.cardBorder,
+                p: { xs: 4, md: 6 },
+                textAlign: "center",
+                borderRadius: "12px",
+                bgcolor: onyxAccountingDashboardColors.cardBg,
+              }}
+            >
               <Typography sx={{ fontSize: 24, fontWeight: 700, mb: 1 }}>Set up your books</Typography>
-              <Typography sx={{ color: "text.secondary", mb: 2 }}>
+              <Typography sx={{ color: onyxAccountingDashboardColors.textSecondary, mb: 2 }}>
                 Record your first transaction to start tracking your finances
               </Typography>
               <Box sx={{ display: "inline-flex", gap: 1, mb: 2 }}>
-                <Button variant="contained" sx={{ bgcolor: accent, "&:hover": { bgcolor: "#6d47f0" } }} onClick={openIncomeDialog}>
+                <Button
+                  variant="contained"
+                  sx={{ ...primaryButtonSx, bgcolor: "#111118", "&:hover": { bgcolor: "#1A1A24" } }}
+                  onClick={openIncomeDialog}
+                >
                   Record Income
                 </Button>
                 <Button
                   variant="outlined"
-                  sx={{ borderColor: "divider", color: "text.secondary", "&:hover": { borderColor: "text.secondary" } }}
+                  sx={{
+                    borderColor: onyxAccountingDashboardColors.cardBorder,
+                    color: onyxAccountingDashboardColors.textSecondary,
+                    "&:hover": { borderColor: onyxAccountingDashboardColors.textSecondary },
+                  }}
                   onClick={openExpenseDialog}
                 >
                   Record Expense
                 </Button>
                 <Button
                   variant="outlined"
-                  sx={{ borderColor: "divider", color: "text.secondary", "&:hover": { borderColor: "text.secondary" } }}
+                  sx={{
+                    borderColor: onyxAccountingDashboardColors.cardBorder,
+                    color: onyxAccountingDashboardColors.textSecondary,
+                    "&:hover": { borderColor: onyxAccountingDashboardColors.textSecondary },
+                  }}
                   onClick={openDistributionDialog}
                 >
                   Record Distribution
                 </Button>
               </Box>
-              <Typography sx={{ color: "text.secondary" }}>
+              <Typography sx={{ color: onyxAccountingDashboardColors.textSecondary }}>
                 Or import transactions from a bank statement{" "}
-                <Link component="button" onClick={() => setShowImportDialog(true)} sx={{ color: accent }}>
-                  Import
-                </Link>
-              </Typography>
-            </Paper>
+                  <Link component="button" onClick={() => setShowImportDialog(true)} sx={{ color: onyxAccountingDashboardColors.textPrimary }}>
+                    Import
+                  </Link>
+                </Typography>
+              </Paper>
           ) : (
             <>
-              <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: { xs: "1fr", md: "repeat(4, 1fr)" } }}>
-                {kpiCards.map((card) => {
-                  const trend = card.trend;
-                  return (
-                    <Card
-                      key={card.label}
-                      sx={{ border: "1px solid", borderColor: qbPalette.cardBorder, p: 2.5, borderRadius: "12px", bgcolor: qbPalette.cardBg }}
+              <Box sx={{ display: "grid", gap: "8px", gridTemplateColumns: { xs: "1fr", md: "repeat(3, 1fr)" }, mb: "10px" }}>
+            {dashboardMetricCards.map((card) => (
+              <Paper
+                key={card.label}
+                sx={{
+                  border: "1px solid",
+                  borderColor: "#E4E4EC",
+                  borderRadius: "10px",
+                  bgcolor: "#FFFFFF",
+                  p: "12px 14px 10px",
+                  overflow: "hidden",
+                }}
+              >
+                <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: "6px" }}>
+                  <Typography
+                    sx={{
+                      fontSize: 11,
+                          fontWeight: 500,
+                          color: "#8C8CA1",
+                          letterSpacing: "0.01em",
+                          textTransform: "uppercase",
+                        }}
+                      >
+                        {card.label}
+                      </Typography>
+                      {card.trend ? (
+                        <Box
+                          sx={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "3px",
+                            px: "8px",
+                            py: "2px",
+                            borderRadius: "6px",
+                            fontSize: 11,
+                            fontWeight: 600,
+                            lineHeight: "16px",
+                            color:
+                              card.trend.color === "success.main" || card.trend.color === "#16A34A"
+                                ? "#16A34A"
+                                : card.trend.color === "error.main" || card.trend.color === "#DC2626"
+                                ? "#DC2626"
+                                : "#8C8CA1",
+                            bgcolor:
+                              card.trend.color === "success.main" || card.trend.color === "#16A34A"
+                                ? "#F0FDF4"
+                                : card.trend.color === "error.main" || card.trend.color === "#DC2626"
+                                ? "#FEF2F2"
+                                : "#FAFAFC",
+                          }}
+                        >
+                          {card.trend.arrow} {card.trend.pct.toFixed(1)}%
+                        </Box>
+                      ) : null}
+                    </Box>
+                    <Typography
+                      sx={{
+                        fontSize: 22,
+                        fontWeight: 700,
+                        letterSpacing: "-0.03em",
+                        fontVariantNumeric: "tabular-nums",
+                        color: "#0F0F18",
+                        lineHeight: 1.15,
+                      }}
                     >
-                      <CardContent sx={{ p: 0 }}>
-                        <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", mb: 1.5 }}>
-                          <Typography
-                            sx={{
-                              fontSize: 12,
-                              letterSpacing: "0.05em",
-                              textTransform: "uppercase",
-                              fontWeight: 500,
-                              color: qbPalette.textMuted,
-                            }}
-                          >
-                            {card.label}
-                          </Typography>
-                          <Box
-                            sx={{
-                              width: 32,
-                              height: 32,
-                              borderRadius: 2,
-                              display: "grid",
-                              placeItems: "center",
-                              backgroundColor: card.iconBg,
-                              fontSize: 16,
-                            }}
-                          >
-                            {card.icon}
-                          </Box>
-                        </Box>
-                        <Typography sx={{ fontSize: 26, fontWeight: 700, color: card.valueColor }}>{card.value}</Typography>
-                        <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, mt: 1 }}>
-                          <Typography sx={{ fontWeight: 700, color: trend.color, fontSize: 12, letterSpacing: 0.5 }}>
-                            {trend.arrow} {trend.text}
-                          </Typography>
-                          <Typography sx={{ color: qbPalette.textMuted, fontSize: 12 }}>{card.subtitle}</Typography>
-                        </Box>
-                      </CardContent>
-                    </Card>
-                  );
-                })}
+                      {money(card.value)}
+                    </Typography>
+                    <Typography sx={{ fontSize: 10, color: "#8C8CA1", mt: "4px" }}>{card.subtitle}</Typography>
+                  </Paper>
+                ))}
+              </Box>
+              <Box sx={{ mb: "8px" }}>
+                <Tooltip title="Accrual basis: KPI values are derived from posted income and expense journal lines, not raw payment transaction volume.">
+                  <Typography sx={{ fontSize: 11, color: "#8C8CA1" }}>Accrual basis</Typography>
+                </Tooltip>
               </Box>
 
-              <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: { xs: "1fr", md: "1fr 360px" } }}>
-                <Box sx={{ display: "grid", gap: 1.5 }}>
-                  <Paper sx={{ border: "1px solid", borderColor: qbPalette.cardBorder, p: 2, borderRadius: "12px", bgcolor: qbPalette.cardBg }}>
-                    <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1, flexWrap: "wrap", mb: 1.5 }}>
-                      <Typography sx={{ fontWeight: 700, color: qbPalette.textPrimary }}>Income vs Expenses</Typography>
-                      <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, fontSize: 12, color: qbPalette.textMuted }}>
-                        <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-                          <Box sx={{ width: 8, height: 8, borderRadius: "999px", backgroundColor: qbPalette.green }} />
-                          <Typography sx={{ fontSize: 12, color: qbPalette.textMuted }}>Income</Typography>
-                        </Box>
-                        <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-                          <Box sx={{ width: 8, height: 8, borderRadius: "999px", backgroundColor: qbPalette.red }} />
-                          <Typography sx={{ fontSize: 12, color: qbPalette.textMuted }}>Expenses</Typography>
-                        </Box>
-                      </Box>
-                    </Box>
-                    {dashboardCashflowSeries.hasData ? (
-                      <Box sx={{ position: "relative", height: 260 }}>
-                        <Box sx={{ pl: 4, position: "relative", height: "100%" }}>
-                          <Box sx={{ position: "absolute", inset: 0 }}>
-                            {dashboardCashflowTicks.map((tick, tickIndex) => (
-                              <Box
-                                key={`${tick}-${tickIndex}`}
-                                sx={{
-                                  position: "absolute",
-                                  top: `${(tickIndex / (dashboardCashflowTicks.length - 1)) * 100}%`,
-                                  width: "calc(100% - 12px)",
-                                  borderTop: "1px dashed rgba(0,0,0,0.16)",
-                                  left: 0,
-                                }}
-                              >
-                                <Typography
-                                  sx={{
-                                    position: "absolute",
-                                    right: "100%",
-                                    transform: "translate(-8px, -50%)",
-                                    color: qbPalette.textMuted,
-                                    fontSize: 11,
-                                    whiteSpace: "nowrap",
-                                  }}
-                                >
-                                  {formatK(tick)}
-                                </Typography>
-                              </Box>
-                            ))}
-                          </Box>
-                          <Box
-                            sx={{
-                              position: "relative",
-                              display: "grid",
-                              gridTemplateColumns: `repeat(${dashboardCashflowChartRows.length}, 1fr)`,
-                              alignItems: "end",
-                              height: "100%",
-                              gap: 1.5,
-                            }}
-                          >
-                            {dashboardCashflowChartRows.map((row) => {
-                              const incomeHeight = dashboardCashflowMax ? (parseNumber(row.income) / dashboardCashflowMax) * 100 : 0;
-                              const expenseHeight = dashboardCashflowMax ? (parseNumber(row.expenses) / dashboardCashflowMax) * 100 : 0;
-                              return (
-                                <Box key={row.key} sx={{ display: "grid", justifyItems: "center", gap: 1 }}>
-                                  <Box sx={{ display: "flex", alignItems: "flex-end", gap: "3px", minHeight: 120 }}>
-                                    <Box sx={{ width: 24, height: `${incomeHeight}%`, borderRadius: "4px 4px 0 0", bgcolor: qbPalette.green }} />
-                                    <Box sx={{ width: 24, height: `${expenseHeight}%`, borderRadius: "4px 4px 0 0", bgcolor: qbPalette.red }} />
-                                  </Box>
-                                  <Typography sx={{ textAlign: "center", fontSize: 11, color: qbPalette.textMuted }}>{row.month}</Typography>
-                                </Box>
-                              );
-                            })}
-                          </Box>
-                        </Box>
-                      </Box>
-                    ) : (
-                      <Typography sx={{ color: qbPalette.textMuted }}>No income or expense activity in the last 6 months</Typography>
-                    )}
-                  </Paper>
-                  <Paper sx={{ border: "1px solid", borderColor: qbPalette.cardBorder, p: 1.5, borderRadius: "12px", bgcolor: qbPalette.cardBg }}>
-                    <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1, mb: 1 }}>
-                      <Typography sx={{ fontWeight: 700, color: qbPalette.textPrimary }}>Recent Transactions</Typography>
-                      <Link
-                        component="button"
-                        onClick={() => setTab(1)}
-                        sx={{ color: qbPalette.accentPurple, fontWeight: 600, fontSize: 13, textDecoration: "none" }}
+              <Box sx={{ display: "flex", gap: "6px", mb: "10px", alignItems: "center", flexWrap: "wrap" }}>
+                <Button
+                  variant="contained"
+                  size="small"
+                  onClick={openIncomeDialog}
+                  sx={{
+                    bgcolor: "#0F0F18",
+                    color: "#fff",
+                    textTransform: "none",
+                    fontSize: 12,
+                    fontWeight: 600,
+                    borderRadius: "6px",
+                    px: "12px",
+                    py: "5px",
+                    letterSpacing: "-0.01em",
+                    "&:hover": { bgcolor: "#2A2A3C" },
+                  }}
+                >
+                  Record Income
+                </Button>
+                <Button
+                  variant="outlined"
+                  size="small"
+                  onClick={openExpenseDialog}
+                  sx={{
+                    borderColor: "#E4E4EC",
+                    color: "#52526B",
+                    textTransform: "none",
+                    fontSize: 12,
+                    fontWeight: 600,
+                    borderRadius: "6px",
+                    px: "10px",
+                    py: "5px",
+                    letterSpacing: "-0.01em",
+                  }}
+                >
+                  Record Expense
+                </Button>
+                <Button
+                  variant="outlined"
+                  size="small"
+                  onClick={openJournalDialog}
+                  sx={{
+                    borderColor: "#E4E4EC",
+                    color: "#52526B",
+                    textTransform: "none",
+                    fontSize: 12,
+                    fontWeight: 600,
+                    borderRadius: "6px",
+                    px: "10px",
+                    py: "5px",
+                    letterSpacing: "-0.01em",
+                  }}
+                >
+                  Journal Entry
+                </Button>
+                <Button
+                  variant="outlined"
+                  size="small"
+                  onClick={openTransferDialog}
+                  sx={{
+                    borderColor: "#E4E4EC",
+                    color: "#52526B",
+                    textTransform: "none",
+                    fontSize: 12,
+                    fontWeight: 600,
+                    borderRadius: "6px",
+                    px: "10px",
+                    py: "5px",
+                    letterSpacing: "-0.01em",
+                  }}
+                >
+                  Transfer
+                </Button>
+                <IconButton
+                  size="small"
+                  onClick={handleMoreMenu}
+                  sx={{
+                    border: "1px solid #E4E4EC",
+                    borderRadius: "6px",
+                    width: 30,
+                    height: 30,
+                    color: "#52526B",
+                  }}
+                >
+                  <MoreVert fontSize="small" />
+                </IconButton>
+              </Box>
+
+               <Menu
+                 anchorEl={moreMenuAnchor}
+                 open={Boolean(moreMenuAnchor)}
+                 onClose={closeMoreMenu}
+               >
+                 <MenuItem
+                   onClick={() => {
+                     closeMoreMenu();
+                     openDistributionDialog();
+                   }}
+                 >
+                   Record Distribution
+                 </MenuItem>
+                 <MenuItem
+                   onClick={() => {
+                     closeMoreMenu();
+                     startImportDialog();
+                   }}
+                 >
+                   Import Transactions
+                 </MenuItem>
+                 <MenuItem
+                   onClick={() => {
+                     closeMoreMenu();
+                     openRecurringManager();
+                   }}
+                 >
+                   Recurring Transactions
+                 </MenuItem>
+                 <MenuItem
+                   onClick={() => {
+                     closeMoreMenu();
+                     openReconcileStart();
+                   }}
+                 >
+                   Reconcile
+                 </MenuItem>
+                 <MenuItem
+                   onClick={() => {
+                     closeMoreMenu();
+                     openGenerateRentChargesDialog();
+                   }}
+                 >
+                   Generate Rent Charges
+                 </MenuItem>
+               </Menu>
+
+               <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1fr 280px" }, gap: "10px", alignItems: "start" }}>
+                <Paper
+                  sx={{
+                    border: "1px solid",
+                    borderColor: "#E4E4EC",
+                    borderRadius: "12px",
+                    bgcolor: "#FFFFFF",
+                    overflow: "hidden",
+                  }}
+                >
+                  <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", px: "14px", pt: "10px", pb: "6px" }}>
+                    <Typography sx={dashboardCardTitleSx}>
+                      Recent Transactions
+                    </Typography>
+                    <Button
+                      size="small"
+                      variant="text"
+                      onClick={() => setTab(1)}
+                      sx={{
+                        textTransform: "none",
+                        color: "#8C8CA1",
+                        fontSize: 11,
+                        fontWeight: 500,
+                        p: 0,
+                        minWidth: "auto",
+                        "&:hover": { textDecoration: "underline" },
+                      }}
+                    >
+                      View All →
+                    </Button>
+                  </Box>
+                  <Box
+                      sx={{
+                        display: "grid",
+                        gridTemplateColumns: "80px minmax(0, 1fr) 108px 86px",
+                        columnGap: 10,
+                        px: "14px",
+                        borderBottom: "1px solid #EDEDF3",
+                        bgcolor: "#FAFAFC",
+                      }}
+                    >
+                    {["DATE", "DESCRIPTION", "AMOUNT", "STATUS"].map((h) => (
+                      <Typography
+                        key={h}
+                          sx={{
+                              fontSize: 9.5,
+                              fontWeight: 600,
+                              color: "#8C8CA1",
+                          letterSpacing: "0.06em",
+                          py: "5px",
+                          textAlign: h === "AMOUNT" ? "right" : "left",
+                        }}
                       >
-                        View All →
-                      </Link>
-                    </Box>
-                    {recentDashboardTransactions.length === 0 ? (
-                      <Typography sx={{ color: qbPalette.textMuted }}>No transactions found</Typography>
-                    ) : (
-                      <Box sx={{ display: "grid" }}>
-                        {recentDashboardTransactions.map((entry) => {
-                          const statusStyle = statusColor(entry.status);
-                          return (
-                            <Box
-                              key={entry.id}
-                              sx={{
-                                display: "grid",
-                                gridTemplateColumns: "72px 1fr auto auto",
-                                alignItems: "center",
-                                gap: 1.5,
-                                py: 1,
-                                borderBottom: "1px solid rgba(229, 233, 240, 0.7)",
-                              }}
-                            >
-                              <Typography sx={{ color: qbPalette.textMuted, fontSize: 12, width: 72 }}>{entry.date}</Typography>
-                              <Typography
-                                sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: qbPalette.textPrimary }}
-                              >
-                                {entry.memo}
-                              </Typography>
-                              <Typography
-                                align="right"
-                                sx={{
-                                  fontFamily: "monospace",
-                                  fontVariantNumeric: "tabular-nums",
-                                  fontWeight: 600,
-                                  whiteSpace: "nowrap",
-                                  color: entry.amount >= 0 ? qbPalette.green : qbPalette.red,
-                                }}
-                              >
-                                {money(entry.amount)}
-                              </Typography>
-                              <Chip
-                                size="small"
-                                label={entry.status}
-                                sx={{ ...statusStyle, borderRadius: "999px", textTransform: "capitalize", fontWeight: 600 }}
-                              />
-                            </Box>
-                          );
-                        })}
+                        {h}
+                      </Typography>
+                    ))}
+                  </Box>
+                  {recentDashboardTransactions.map((entry) => {
+                    const statusLower = String(entry.status || "draft").toLowerCase();
+                    const amount = parseNumber(entry.amount);
+                    const isPositive = amount >= 0;
+                    const statusStyle =
+                      statusLower === "posted"
+                        ? { bg: "#F0FDF4", color: "#16A34A", border: "1px solid #DCFCE7" }
+                        : statusLower === "voided"
+                        ? { bg: "#FEF2F2", color: "#DC2626", border: "1px solid #FECACA" }
+                        : statusLower === "reversed"
+                        ? { bg: "#FFFBEB", color: "#D97706", border: "1px solid #FDE68A" }
+                        : { bg: "#FAFAFC", color: "#8C8CA1", border: "1px solid #EDEDF3" };
+                    return (
+                          <Box
+                            key={entry.id}
+                            sx={{
+                              display: "grid",
+                              gridTemplateColumns: "80px minmax(0, 1fr) 108px 86px",
+                              columnGap: 10,
+                              px: "14px",
+                              alignItems: "center",
+                              minHeight: 34,
+                          borderBottom: "1px solid #EDEDF3",
+                          "&:hover": { bgcolor: "#FAFAFC" },
+                          cursor: "pointer",
+                          transition: "background 0.1s",
+                        }}
+                        >
+                        <Typography sx={{ fontSize: 11, color: "#8C8CA1", fontVariantNumeric: "tabular-nums" }}>
+                          {entry.date}
+                        </Typography>
+                        <Typography
+                          sx={{
+                            fontSize: 12,
+                            color: "#0F0F18",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
+                            pr: "8px",
+                          }}
+                          title={entry.memo}
+                        >
+                          {entry.memo || "-"}
+                        </Typography>
+                        <Typography
+                          sx={{
+                            fontSize: 12,
+                            fontWeight: 600,
+                            fontVariantNumeric: "tabular-nums",
+                            textAlign: "right",
+                            color: isPositive ? "#16A34A" : "#0F0F18",
+                            letterSpacing: "-0.01em",
+                          }}
+                        >
+                          {isPositive ? "+" : "−"}
+                          {money(Math.abs(amount))}
+                        </Typography>
+                        <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
+                          <Chip
+                            size="small"
+                            label={statusLower}
+                            sx={{
+                              backgroundColor: statusStyle.bg,
+                              color: statusStyle.color,
+                              border: statusStyle.border,
+                              borderRadius: "999px",
+                              fontSize: 10,
+                              fontWeight: 600,
+                              textTransform: "capitalize",
+                              height: "auto",
+                              "& .MuiChip-label": {
+                                px: "7px",
+                                py: "1px",
+                              },
+                            }}
+                          />
+                        </Box>
                       </Box>
-                    )}
-                  </Paper>
-                </Box>
-                <Box sx={{ display: "grid", gap: 1.5 }}>
-                  <Paper sx={{ border: "1px solid", borderColor: qbPalette.cardBorder, p: 1.75, borderRadius: "12px", bgcolor: qbPalette.cardBg }}>
-                    <Typography sx={{ fontWeight: 700, color: qbPalette.textPrimary }}>Rent Collection</Typography>
-                    <Box sx={{ display: "grid", justifyItems: "center", mt: 1.5, mb: 1.5 }}>
-                      {(() => {
-                        const rate = Math.max(0, Math.min(100, summaryCollectionRate));
-                        const strokeWidth = 10;
-                        const radius = 46;
-                        const circumference = 2 * Math.PI * radius;
-                        const dashOffset = circumference * (1 - rate / 100);
-                        const collectionColor =
-                          rate >= 90 ? qbPalette.green : rate >= 70 ? qbPalette.amber : qbPalette.red;
-                        return (
-                          <Box sx={{ width: 110, height: 110 }}>
-                            <Box sx={{ position: "relative", width: 110, height: 110 }}>
-                              <svg width="110" height="110" viewBox="0 0 110 110">
-                                <g transform="translate(55 55)">
-                                  <circle cx="0" cy="0" r={radius} fill="none" stroke={qbPalette.cardBorder} strokeWidth={strokeWidth} />
-                                  <circle
-                                    cx="0"
-                                    cy="0"
-                                    r={radius}
-                                    fill="none"
-                                    stroke={collectionColor}
-                                    strokeWidth={strokeWidth}
-                                    strokeLinecap="round"
-                                    strokeDasharray={`${circumference - dashOffset} ${dashOffset}`}
-                                    transform="rotate(-90)"
-                                  />
-                                </g>
-                              </svg>
-                              <Box sx={{ position: "absolute", inset: 0, display: "grid", placeItems: "center" }}>
-                                <Box sx={{ textAlign: "center", lineHeight: 1 }}>
-                                  <Typography sx={{ fontWeight: 700, color: qbPalette.textPrimary }}>{rate.toFixed(0)}%</Typography>
-                                  <Typography sx={{ mt: 0.3, color: qbPalette.textMuted, fontSize: 11 }}>collected</Typography>
-                                </Box>
-                              </Box>
-                            </Box>
-                          </Box>
-                        );
-                      })()}
-                    </Box>
-                    <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 1 }}>
-                      <Box sx={{ textAlign: "center" }}>
-                        <Typography sx={{ color: qbPalette.textMuted, fontSize: 11 }}>Expected</Typography>
-                        <Typography sx={{ color: qbPalette.blue, fontWeight: 600 }}>{money(summaryExpectedMonthlyRent)}</Typography>
-                      </Box>
-                      <Box sx={{ textAlign: "center" }}>
-                        <Typography sx={{ color: qbPalette.textMuted, fontSize: 11 }}>Collected</Typography>
-                        <Typography sx={{ color: qbPalette.green, fontWeight: 600 }}>{money(summaryPaidThisMonth)}</Typography>
-                      </Box>
-                      <Box sx={{ textAlign: "center" }}>
-                        <Typography sx={{ color: qbPalette.textMuted, fontSize: 11 }}>Remaining</Typography>
-                        <Typography sx={{ color: qbPalette.red, fontWeight: 600 }}>{money(summaryRemainingRent)}</Typography>
-                      </Box>
-                    </Box>
-                  </Paper>
-                  <Paper sx={{ border: "1px solid", borderColor: qbPalette.cardBorder, p: 1.5, borderRadius: "12px", bgcolor: qbPalette.cardBg }}>
-                    <Typography sx={{ mb: 1.2, fontWeight: 700, color: qbPalette.textPrimary }}>Accounts Receivable Aging</Typography>
-                    {totalReceivableOutstanding <= 0 ? (
-                      <Typography sx={{ color: qbPalette.textMuted }}>No outstanding receivables</Typography>
+                    );
+                  })}
+                </Paper>
+
+                <Box sx={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+
+                  <Paper sx={{ border: "1px solid", borderColor: "#E4E4EC", borderRadius: "10px", bgcolor: "#FFFFFF", p: "12px 14px" }}>
+                    <Typography sx={{ ...dashboardCardTitleSx, mb: 0.75 }}>Bank Accounts</Typography>
+                    {/* TODO: Wire bank account rows from dashboard payload when available. */}
+                    {!dashboardHasBankAccounts ? (
+                      <>
+                        <Typography sx={{ color: "#8C8CA1", fontSize: 11, mb: 1, textAlign: "center" }}>
+                          Connect a bank account to import transactions and reconcile your books.
+                        </Typography>
+                        <Button
+                          variant="contained"
+                          size="small"
+                          onClick={() => navigate("/banking")}
+                          sx={{
+                            display: "block",
+                            width: "100%",
+                            textTransform: "none",
+                            bgcolor: "#0F0F18",
+                            color: "#fff",
+                            borderRadius: "6px",
+                            fontSize: 12,
+                            fontWeight: 600,
+                            py: "7px",
+                            "&:hover": { bgcolor: "#2A2A3C" },
+                          }}
+                        >
+                          Connect Bank Account
+                        </Button>
+                      </>
                     ) : (
                       <>
-                        <Box sx={{ display: "flex", height: 6, borderRadius: "999px", overflow: "hidden", mb: 1.5 }}>
-                          {receivableAging.map((row) => {
-                            const pct = totalReceivableOutstanding ? (parseNumber(row.value) / totalReceivableOutstanding) * 100 : 0;
-                            return <Box key={row.label} sx={{ width: `${pct}%`, backgroundColor: row.color, minWidth: 4 }} />;
-                          })}
-                        </Box>
-                        <Box sx={{ display: "grid" }}>
-                          {receivableAging.map((row) => (
-                            <Box
-                              key={row.label}
-                              sx={{
-                                display: "flex",
-                                alignItems: "center",
-                                justifyContent: "space-between",
-                                py: 1,
-                                borderBottom: "1px solid rgba(229, 233, 240, 0.7)",
-                                gap: 1,
-                              }}
-                            >
-                              <Box sx={{ display: "flex", alignItems: "center", gap: 0.8 }}>
-                                <Box sx={{ width: 8, height: 8, borderRadius: "999px", backgroundColor: row.color }} />
-                                <Typography sx={{ color: qbPalette.textPrimary, fontSize: 12 }}>{row.label}</Typography>
-                              </Box>
-                              <Typography sx={{ color: qbPalette.textPrimary, fontFamily: "monospace", fontWeight: 600 }}>
-                                {money(row.value)}
+                        {dashboardBankAccounts.map((account) => (
+                          <Box
+                            key={account.id || account.name || account.account_id}
+                            sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 1 }}
+                          >
+                            <Box>
+                               <Typography sx={{ fontSize: 11, fontWeight: 500, color: "#0F0F18" }}>
+                                {account.name}
+                              </Typography>
+                               <Typography sx={{ fontSize: 10, color: "#8C8CA1" }}>
+                                ••••{account.mask ? account.mask.slice(-4) : ""}
+                              </Typography>
+                               <Typography sx={{ fontSize: 10, color: "#8C8CA1" }}>
+                                Last synced {account.lastSync || account.last_synced || "—"}
                               </Typography>
                             </Box>
-                          ))}
+                             <Typography sx={{ fontSize: 11, fontWeight: 600, color: "#0F0F18", fontVariantNumeric: "tabular-nums" }}>
+                              {money(
+                                account.balance ??
+                                  account.current_balance ??
+                                  account.current_balance_amount ??
+                                  account.balance_display ??
+                                  account.available_balance ??
+                                  0
+                              )}
+                            </Typography>
+                            <Chip
+                              size="small"
+                              label={`${account.reviewCount || 0} to review`}
+                              sx={{
+                                backgroundColor: "#FAFAFC",
+                                color: "#8C8CA1",
+                                borderRadius: "999px",
+                                fontSize: 10,
+                                fontWeight: 600,
+                                px: 0,
+                                "& .MuiChip-label": { px: "8px", py: "2px" },
+                              }}
+                            />
+                          </Box>
+                        ))}
+                        <Box sx={{ mt: 2 }}>
+                          <Button
+                            size="small"
+                            onClick={() => navigate("/banking")}
+                            sx={{
+                              textTransform: "none",
+                              color: "#8C8CA1",
+                               fontSize: 11,
+                              fontWeight: 500,
+                              p: 0,
+                              minWidth: "auto",
+                              textDecoration: "none",
+                            }}
+                          >
+                            Go to Banking →
+                          </Button>
                         </Box>
                       </>
                     )}
                   </Paper>
-                  <Paper sx={{ border: "1px solid", borderColor: qbPalette.cardBorder, p: 1.5, borderRadius: "12px", bgcolor: qbPalette.cardBg }}>
-                    <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", mb: 1 }}>
-                      <Typography sx={{ fontWeight: 700, color: qbPalette.textPrimary }}>Account Balances</Typography>
-                      <Link
-                        component="button"
+
+                  <Paper sx={{ border: "1px solid", borderColor: "#E4E4EC", borderRadius: "10px", bgcolor: "#FFFFFF", p: "12px 14px" }}>
+                    <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: "8px" }}>
+                       <Typography sx={dashboardCardTitleSx}>
+                         Top Balances
+                       </Typography>
+                      <Button
+                        size="small"
+                        variant="text"
                         onClick={() => setTab(2)}
-                        sx={{ color: qbPalette.accentPurple, fontWeight: 600, fontSize: 13, textDecoration: "none" }}
+                        sx={{ textTransform: "none", color: "#8C8CA1", fontSize: 10, fontWeight: 500, p: 0, minWidth: "auto" }}
                       >
-                        View All →
-                      </Link>
+                        Chart of Accounts →
+                      </Button>
                     </Box>
-                    {topAccountBalances.length === 0 ? (
-                      <Typography sx={{ color: qbPalette.textMuted }}>No account activity yet</Typography>
-                    ) : (
-                      <Box sx={{ display: "grid" }}>
-                        {topAccountBalances.map((row) => {
-                          const typeStyle = accountTypeBadgeStyle(row.type);
-                          return (
-                            <Box
-                              key={row.id}
-                              sx={{
-                                display: "grid",
-                                gridTemplateColumns: "1fr auto auto",
-                                alignItems: "center",
-                                gap: 1,
-                                py: 1,
-                                borderBottom: "1px solid rgba(229, 233, 240, 0.7)",
-                              }}
-                            >
-                              <Box>
-                                {row.accountCode ? (
-                                  <Typography sx={{ color: qbPalette.textFaint, fontSize: 11 }}>{row.accountCode}</Typography>
-                                ) : null}
-                                <Typography sx={{ color: qbPalette.textPrimary, fontWeight: 600 }}>{row.name}</Typography>
-                              </Box>
-                              <Chip
-                                size="small"
-                                label={String(row.type || "").toUpperCase()}
-                                sx={{ textTransform: "uppercase", borderRadius: "999px", ...typeStyle, fontSize: 11 }}
-                              />
-                              <Typography
-                                align="right"
-                                sx={{
-                                  fontFamily: "monospace",
-                                  fontVariantNumeric: "tabular-nums",
-                                  fontWeight: 600,
-                                  color: row.balance < 0 ? qbPalette.red : qbPalette.textPrimary,
-                                  whiteSpace: "nowrap",
-                                }}
-                              >
-                                {money(row.balance)}
-                              </Typography>
-                            </Box>
-                          );
-                        })}
+                    {topAccountBalances.slice(0, 7).map((acct, i) => (
+                      <Box
+                        key={acct.id}
+                        sx={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          py: "4px",
+                          borderBottom:
+                            i < Math.min(topAccountBalances.length, 7) - 1 ? "1px solid #EDEDF3" : "none",
+                        }}
+                      >
+                          <Typography sx={{ fontSize: 11, color: "#52526B", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "65%" }}>
+                          {acct.code ? `${acct.code} · ${acct.name}` : acct.name}
+                        </Typography>
+                        <Typography
+                           sx={{
+                             fontSize: 11,
+                            fontWeight: 600,
+                            fontVariantNumeric: "tabular-nums",
+                            color: acct.balance >= 0 ? "#0F0F18" : "#DC2626",
+                            letterSpacing: "-0.01em",
+                          }}
+                        >
+                          {money(acct.balance)}
+                        </Typography>
                       </Box>
-                    )}
+                    ))}
                   </Paper>
                 </Box>
-              </Box>
+               </Box>
             </>
           )}
         </Box>
@@ -4079,63 +4048,59 @@ const nonHeaderCategoryAccounts = useMemo(
               display: "flex",
               justifyContent: "space-between",
               alignItems: "center",
-              mb: 2,
+              mb: 1.5,
               flexWrap: "wrap",
-              gap: 2,
+              gap: 1.5,
             }}
           >
-            <Box sx={{ display: "flex", gap: 1.5, flexWrap: "wrap" }}>
-                <Button
-                  variant="contained"
-                  size="small"
-                  startIcon={<Add />}
-                  sx={{ backgroundColor: "#7C5CFC", textTransform: "none", borderRadius: "8px", "&:hover": { backgroundColor: "#6B4FD8" } }}
-                  onClick={openIncomeDialog}
-                >
-                  Record Income
-                </Button>
-                <Button
-                  variant="contained"
-                  size="small"
-                  startIcon={<Remove />}
-                  sx={{ backgroundColor: "#7C5CFC", textTransform: "none", borderRadius: "8px", "&:hover": { backgroundColor: "#6B4FD8" } }}
-                  onClick={openExpenseDialog}
-                >
-                  Record Expense
-                </Button>
-                <Button
-                  variant="contained"
-                  size="small"
-                  startIcon={<Add />}
-                  sx={{ backgroundColor: "#7C5CFC", textTransform: "none", borderRadius: "8px", "&:hover": { backgroundColor: "#6B4FD8" } }}
-                  onClick={openDistributionDialog}
-                >
-                  Record Distribution
-                </Button>
+            <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
               <Button
-                variant="outlined"
+                variant="contained"
                 size="small"
-                startIcon={<Upload />}
-                sx={{ textTransform: "none", borderRadius: "8px", borderColor: "divider", color: "text.secondary" }}
-                onClick={startImportDialog}
+                startIcon={<Add />}
+                onClick={openIncomeDialog}
+                sx={{
+                  backgroundColor: "#111118",
+                  textTransform: "none",
+                  borderRadius: "8px",
+                  fontSize: 12,
+                  fontWeight: 600,
+                  "&:hover": { backgroundColor: "#1A1A24" },
+                }}
               >
-                Import
+                Record Income
               </Button>
               <Button
                 variant="outlined"
                 size="small"
-                startIcon={<Rule />}
-                sx={{ textTransform: "none", borderRadius: "8px", borderColor: "divider", color: "text.secondary" }}
-                onClick={handleManageRules}
+                startIcon={<Remove />}
+                onClick={openExpenseDialog}
+                sx={{
+                  textTransform: "none",
+                  borderRadius: "8px",
+                  borderColor: N.borderSubtle,
+                  color: "text.secondary",
+                  fontSize: 12,
+                  fontWeight: 500,
+                  "&:hover": { borderColor: "text.secondary" },
+                }}
               >
-                Rules
+                Record Expense
               </Button>
               <Button
                 variant="outlined"
                 size="small"
                 onClick={openTransferDialog}
                 startIcon={<SwapHoriz />}
-                sx={{ textTransform: "none", borderRadius: "8px", borderColor: "divider", color: "text.secondary" }}
+                sx={{
+                  textTransform: "none",
+                  borderRadius: "8px",
+                  borderColor: N.borderSubtle,
+                  color: "text.secondary",
+                  fontSize: 12,
+                  fontWeight: 500,
+                  "&:hover": { borderColor: "text.secondary" },
+                }}
               >
                 Transfer
               </Button>
@@ -4144,20 +4109,38 @@ const nonHeaderCategoryAccounts = useMemo(
               <Button
                 variant="outlined"
                 size="small"
-                startIcon={<PostAdd />}
-                sx={{ textTransform: "none", borderRadius: "8px", borderColor: "divider", color: "text.secondary" }}
-                onClick={openJournalDialog}
+                startIcon={<Upload />}
+                onClick={startImportDialog}
+                sx={{
+                  textTransform: "none",
+                  borderRadius: "8px",
+                  borderColor: N.borderSubtle,
+                  color: "text.secondary",
+                  fontSize: 12,
+                  fontWeight: 500,
+                  "&:hover": { borderColor: "text.secondary" },
+                }}
               >
-                Journal Entry
+                <Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>
+                  Import
+                </Box>
               </Button>
               <Button
                 variant="outlined"
                 size="small"
-                startIcon={<Refresh />}
-                sx={{ textTransform: "none", borderRadius: "8px", borderColor: "divider", color: "text.secondary", fontSize: "0.8rem" }}
-                onClick={handleRefreshTransactions}
+                startIcon={<PostAdd />}
+                sx={{
+                  textTransform: "none",
+                  borderRadius: "8px",
+                  borderColor: N.borderSubtle,
+                  color: "text.secondary",
+                  fontSize: 12,
+                  fontWeight: 500,
+                  "&:hover": { borderColor: "text.secondary" },
+                }}
+                onClick={openJournalDialog}
               >
-                Refresh
+                Journal Entry
               </Button>
               <IconButton size="small" onClick={handleMoreMenu} sx={{ color: "text.secondary" }}>
                 <MoreVert />
@@ -4169,15 +4152,8 @@ const nonHeaderCategoryAccounts = useMemo(
             <MenuItem onClick={handleRecurring}>Recurring Transactions</MenuItem>
             <MenuItem onClick={handleReconcile}>Reconcile</MenuItem>
           </Menu>
-          <Box
-            sx={{
-              display: "grid",
-              gap: 1,
-              gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)", md: "repeat(4, 1fr)" },
-              mb: 1.5,
-            }}
-          >
-            <FormControl size="small" sx={{ minWidth: 170 }}>
+          <Box sx={{ display: "grid", gap: 1, gridTemplateColumns: "repeat(5, 1fr)", mb: 1.5 }}>
+            <FormControl size="small" sx={{ minWidth: 140 }}>
               <InputLabel>Source</InputLabel>
               <Select
                 value={txFilters.source_type}
@@ -4195,7 +4171,7 @@ const nonHeaderCategoryAccounts = useMemo(
                 <MenuItem value="deposit">deposit</MenuItem>
               </Select>
             </FormControl>
-            <FormControl size="small" sx={{ minWidth: 200 }}>
+            <FormControl size="small" sx={{ minWidth: 140 }}>
               <InputLabel>Property</InputLabel>
               <Select
                 value={txFilters.property_id}
@@ -4241,120 +4217,9 @@ const nonHeaderCategoryAccounts = useMemo(
               </Select>
             </FormControl>
           </Box>
-          <Box sx={{ mb: 1.2 }}>
-            <Box
-              sx={{
-                mb: 1,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                flexWrap: "wrap",
-                gap: 1,
-              }}
-            >
-              <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-                <IconButton
-                  size="small"
-                  onClick={() => setShowRecurringSection((prev) => !prev)}
-                  sx={{ color: "text.secondary" }}
-                >
-                  {showRecurringSection ? <ExpandLess /> : <ExpandMore />}
-                </IconButton>
-                <Typography sx={{ fontWeight: 700 }}>Recurring Transactions</Typography>
-              </Box>
-              <Button
-                size="small"
-                variant="contained"
-                sx={{ backgroundColor: "#7C5CFC", textTransform: "none", borderRadius: "8px", "&:hover": { backgroundColor: "#6B4FD8" } }}
-                onClick={openRecurringCreateForm}
-                startIcon={<Add />}
-              >
-                + New Recurring
-              </Button>
-            </Box>
-            <Collapse in={showRecurringSection} timeout="auto">
-              <Paper variant="outlined" sx={{ overflowX: "auto" }}>
-                <TableContainer>
-                  <Table size="small">
-                    <TableHead>
-                      <TableRow>
-                        <TableCell sx={headerCellStyle}>Name</TableCell>
-                        <TableCell sx={headerCellStyle}>Amount</TableCell>
-                        <TableCell sx={headerCellStyle}>Frequency</TableCell>
-                        <TableCell sx={headerCellStyle}>Account</TableCell>
-                        <TableCell sx={headerCellStyle}>Next Run Date</TableCell>
-                        <TableCell sx={headerCellStyle}>Last Run</TableCell>
-                        <TableCell sx={headerCellStyle}>Status</TableCell>
-                        <TableCell sx={headerCellStyle} align="right">
-                          Actions
-                        </TableCell>
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {parseList(recurringTemplates).length === 0 ? (
-                        <TableRow>
-                          <TableCell colSpan={8} sx={{ textAlign: "center", color: "text.secondary" }}>
-                            No recurring transactions configured.
-                          </TableCell>
-                        </TableRow>
-                      ) : null}
-                      {parseList(recurringTemplates).map((template) => {
-                        const isDue = recurringIsDue(template.next_run_date, recurringToday);
-                        return (
-                          <TableRow key={template.id} hover>
-                            <TableCell>{template.name || template.description || "-"}</TableCell>
-                            <TableCell align="right">{money(template.amount)}</TableCell>
-                            <TableCell>{recurringFrequencyLabels[template.frequency] || template.frequency || "-"}</TableCell>
-                            <TableCell>
-                              {recurringAccountLabel(template.debit_account)} / {recurringAccountLabel(template.credit_account)}
-                            </TableCell>
-                            <TableCell sx={{ color: template.next_run_date ? "text.primary" : "text.secondary" }}>
-                              {template.next_run_date ? formatDisplayDate(template.next_run_date) : "-"}
-                            </TableCell>
-                            <TableCell sx={{ color: template.last_run_date ? "text.primary" : "text.secondary" }}>
-                              {template.last_run_date ? formatDisplayDate(template.last_run_date) : "-"}
-                            </TableCell>
-                            <TableCell>
-                              <Chip
-                                size="small"
-                                label={template.is_active ? "Active" : "Inactive"}
-                                color={template.is_active ? "success" : "default"}
-                              />
-                            </TableCell>
-                            <TableCell align="right">
-                                <Button
-                                  size="small"
-                                  onClick={() => runRecurringNow(template)}
-                                  disabled={recurringLoading}
-                                >
-                                  Run Now
-                                </Button>
-                              <Button size="small" onClick={() => runRecurringPreview(template)} disabled={recurringLoading}>
-                                Preview
-                              </Button>
-                              <Button size="small" onClick={() => openRecurringEditForm(template)} disabled={recurringLoading}>
-                                Edit
-                              </Button>
-                              <Button
-                                size="small"
-                                color="error"
-                                onClick={() => openRecurringDeleteConfirm(template)}
-                                disabled={recurringLoading}
-                              >
-                                Delete
-                              </Button>
-                            </TableCell>
-                          </TableRow>
-                        );
-                      })}
-                    </TableBody>
-                  </Table>
-                </TableContainer>
-              </Paper>
-            </Collapse>
-          </Box>
 
-          <Paper>
+          <Box sx={{ display: "flex", flexDirection: "column" }}>
+            <Paper sx={{ mb: 2, overflowX: "auto" }}>
             <TableContainer sx={{ overflowX: "auto" }}>
               <Table size="small">
                 <TableHead>
@@ -4409,11 +4274,11 @@ const nonHeaderCategoryAccounts = useMemo(
                             <Box sx={{ display: "inline-flex", gap: 0.25, whiteSpace: "nowrap" }}>
                               {status === "draft" ? (
                               <Tooltip title="Post">
-                                <IconButton
-                                  size="small"
-                                  onClick={() => journalActions(entry.id, "post")}
-                                  disabled={isBusy}
-                                  sx={{ color: "#7c5cfc" }}
+                                   <IconButton
+                                     size="small"
+                                     onClick={() => journalActions(entry.id, "post")}
+                                     disabled={isBusy}
+                                   sx={{ color: "#111118" }}
                                  aria-label={`Post journal entry ${entry.id}`}
                                >
                                  <PostAdd fontSize="small" />
@@ -4426,7 +4291,7 @@ const nonHeaderCategoryAccounts = useMemo(
                                      size="small"
                                      onClick={() => promptJournalAction(entry.id, "reverse")}
                                      disabled={isBusy}
-                                     sx={{ color: "#f59e0b" }}
+                                     sx={{ color: STATUS.warning.color }}
                                      aria-label={`Reverse journal entry ${entry.id}`}
                                    >
                                      <SwapHoriz fontSize="small" />
@@ -4439,7 +4304,7 @@ const nonHeaderCategoryAccounts = useMemo(
                                      size="small"
                                      onClick={() => promptJournalAction(entry.id, "void")}
                                      disabled={isBusy}
-                                     sx={{ color: "#ef4444" }}
+                                     sx={{ color: STATUS.error.color }}
                                      aria-label={`Void journal entry ${entry.id}`}
                                    >
                                      <Remove fontSize="small" />
@@ -4500,11 +4365,11 @@ const nonHeaderCategoryAccounts = useMemo(
                           actionLabel="Record Income"
                           onAction={openIncomeDialog}
                           actionVariant="contained"
-                          actionSx={{ backgroundColor: "#16a34a", "&:hover": { backgroundColor: "#15803d" } }}
+                          actionSx={primaryButtonSx}
                           secondaryActionLabel="Record Expense"
                           onSecondaryAction={openExpenseDialog}
                           secondaryActionVariant="contained"
-                          secondaryActionSx={{ backgroundColor: "#dc2626", "&:hover": { backgroundColor: "#b91c1c" } }}
+                          secondaryActionSx={secondaryButtonSx}
                           minHeight={240}
                         />
                       </TableCell>
@@ -4514,13 +4379,167 @@ const nonHeaderCategoryAccounts = useMemo(
               </Table>
             </TableContainer>
           </Paper>
+          <Box>
+            <Box
+              onClick={() => setShowRecurringSection((prev) => !prev)}
+              sx={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                p: "8px 16px",
+                cursor: "pointer",
+                borderRadius: "8px",
+                bgcolor: (theme) => (n.surfaceHover),
+                border: "1px solid",
+                borderColor: N.borderSubtle,
+                "&:hover": {
+                  bgcolor: (theme) => (n.surfaceHover),
+                },
+              }}
+            >
+              <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                {showRecurringSection ? <ExpandMore /> : <ChevronRight />}
+                <Typography sx={{ fontWeight: 700 }}>Recurring Transactions</Typography>
+                <Chip size="small" label={parseList(recurringTemplates).length} sx={{ height: 20, fontSize: 11 }} />
+              </Box>
+              <Box sx={{ display: "flex", gap: 1 }} onClick={(event) => event.stopPropagation()}>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={<Add />}
+                  onClick={openRecurringCreateForm}
+                  sx={{
+                    textTransform: "none",
+                    borderRadius: "8px",
+                    borderColor: N.borderSubtle,
+                    color: "text.secondary",
+                    fontSize: 12,
+                    fontWeight: 500,
+                    "&:hover": { borderColor: "text.secondary" },
+                  }}
+                >
+                  + New Recurring
+                </Button>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  onClick={runAllDueRecurring}
+                  disabled={recurringLoading}
+                  sx={{
+                    textTransform: "none",
+                    borderRadius: "8px",
+                    borderColor: N.borderSubtle,
+                    color: "text.secondary",
+                    fontSize: 12,
+                    fontWeight: 500,
+                    "&:hover": { borderColor: "text.secondary" },
+                  }}
+                >
+                  Run All Due
+                </Button>
+              </Box>
+            </Box>
+            <Collapse in={showRecurringSection} timeout="auto">
+              <Paper variant="outlined" sx={{ overflowX: "auto", mt: 1 }}>
+                <TableContainer>
+                  <Table size="small">
+                    <TableHead>
+                      <TableRow>
+                        <TableCell sx={headerCellStyle}>Name</TableCell>
+                        <TableCell sx={headerCellStyle}>Amount</TableCell>
+                        <TableCell sx={headerCellStyle}>Frequency</TableCell>
+                        <TableCell sx={headerCellStyle}>Account</TableCell>
+                        <TableCell sx={headerCellStyle}>Next Run Date</TableCell>
+                        <TableCell sx={headerCellStyle}>Last Run</TableCell>
+                        <TableCell sx={headerCellStyle}>Status</TableCell>
+                        <TableCell sx={headerCellStyle} align="right">
+                          Actions
+                        </TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {parseList(recurringTemplates).length === 0 ? (
+                        <TableRow>
+                          <TableCell colSpan={8} sx={{ textAlign: "center", color: "text.secondary" }}>
+                            No recurring transactions configured.
+                          </TableCell>
+                        </TableRow>
+                      ) : null}
+                      {parseList(recurringTemplates).map((template) => {
+                        const debitLabel = recurringAccountLabel(template.debit_account?.id || template.debit_account);
+                        const creditLabel = recurringAccountLabel(template.credit_account?.id || template.credit_account);
+                        return (
+                          <TableRow key={template.id} hover>
+                            <TableCell>{template.name || template.description || "-"}</TableCell>
+                            <TableCell align="right">{money(template.amount)}</TableCell>
+                            <TableCell>{recurringFrequencyLabels[template.frequency] || template.frequency || "-"}</TableCell>
+                            <TableCell>
+                              {debitLabel === "-" ? (creditLabel === "-" ? "-" : creditLabel) : `${debitLabel} / ${creditLabel}`}
+                            </TableCell>
+                            <TableCell sx={{ color: template.next_run_date ? "text.primary" : "text.secondary" }}>
+                              {template.next_run_date ? formatDisplayDate(template.next_run_date) : "-"}
+                            </TableCell>
+                            <TableCell sx={{ color: template.last_run_date ? "text.primary" : "text.secondary" }}>
+                              {template.last_run_date ? formatDisplayDate(template.last_run_date) : "-"}
+                            </TableCell>
+                            <TableCell>
+                              <Chip
+                                size="small"
+                                label={template.is_active ? "Active" : "Inactive"}
+                                color={template.is_active ? "success" : "default"}
+                              />
+                            </TableCell>
+                            <TableCell align="right">
+                              <Button
+                                size="small"
+                                onClick={() => runRecurringNow(template)}
+                                disabled={recurringLoading}
+                                sx={{ fontSize: 11, textTransform: "none" }}
+                              >
+                                Run Now
+                              </Button>
+                              <Button
+                                size="small"
+                                onClick={() => runRecurringPreview(template)}
+                                disabled={recurringLoading}
+                                sx={{ fontSize: 11, textTransform: "none" }}
+                              >
+                                Preview
+                              </Button>
+                              <Button
+                                size="small"
+                                onClick={() => openRecurringEditForm(template)}
+                                disabled={recurringLoading}
+                                sx={{ fontSize: 11, textTransform: "none" }}
+                              >
+                                Edit
+                              </Button>
+                              <Button
+                                size="small"
+                                color="error"
+                                onClick={() => openRecurringDeleteConfirm(template)}
+                                disabled={recurringLoading}
+                                sx={{ fontSize: 11, textTransform: "none" }}
+                              >
+                                Delete
+                              </Button>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            </Paper>
+          </Collapse>
+         </Box>
         </Box>
+      </Box>
       ) : null}
 
       {!loading && tab === 2 ? (
         <Box>
           <Box sx={{ display: "flex", justifyContent: "space-between", mb: 1, alignItems: "center", gap: 1, flexWrap: "wrap" }}>
-            <Typography sx={{ fontWeight: 700 }}>Chart of Accounts</Typography>
             <Box sx={{ display: "flex", gap: 1, alignItems: "center" }}>
               <FormControlLabel
                 control={
@@ -4534,7 +4553,7 @@ const nonHeaderCategoryAccounts = useMemo(
               />
               <Button
                 variant="contained"
-                sx={{ bgcolor: accent }}
+                sx={primaryButtonSx}
                 onClick={openAccountDialog}
                 startIcon={<Add />}
               >
@@ -4591,7 +4610,7 @@ const nonHeaderCategoryAccounts = useMemo(
                     ))}
                   </Select>
                 </FormControl>
-                <Button onClick={() => loadLedger(selectedAccountId)} variant="contained" sx={{ bgcolor: accent }}>
+                <Button onClick={() => loadLedger(selectedAccountId)} variant="contained" sx={primaryButtonSx}>
                   Apply
                 </Button>
               </Box>
@@ -4662,14 +4681,14 @@ const nonHeaderCategoryAccounts = useMemo(
                           colSpan={4}
                           sx={{
                             borderBottom: "2px solid",
-                            borderColor: "divider",
+                            borderColor: N.borderSubtle,
                             py: 0.5,
                             px: 0.8,
                             fontWeight: 700,
                             color: "text.secondary",
                             fontSize: 12,
                             backgroundColor: (theme) =>
-                              theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
+                              n.surfaceHover,
                           }}
                         >
                           {accountTypeLabel[section.type]}
@@ -4746,7 +4765,7 @@ const nonHeaderCategoryAccounts = useMemo(
                 variant="outlined"
                 sx={{
                   cursor: "pointer",
-                  borderColor: activeReport === card.id ? accent : "divider",
+                  borderColor: activeReport === card.id ? accent : N.borderSubtle,
                   backgroundColor: activeReport === card.id ? "rgba(124,92,252,0.08)" : "inherit",
                 }}
                 onClick={() => {
@@ -4762,10 +4781,29 @@ const nonHeaderCategoryAccounts = useMemo(
             ))}
           </Box>
 
-            <Paper sx={{ p: 1 }}>
+              <Paper sx={{ p: 1 }}>
+                <Box sx={{ display: "flex", justifyContent: "flex-end", gap: 1, mb: 1, flexWrap: "wrap" }}>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    onClick={() => handleExportActiveCsv()}
+                    sx={reportPrintButtonSx(N)}
+                  >
+                    Export CSV
+                  </Button>
+                  {canExportActivePdf ? (
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      onClick={handleExportActivePdf}
+                      sx={reportPrintButtonSx(N)}
+                    >
+                      Download PDF
+                    </Button>
+                  ) : null}
+                </Box>
             {activeReport === "pnl" ? (
                 <Box>
-                  <Typography sx={{ fontWeight: 700, mb: 1 }}>Profit & Loss</Typography>
                   <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
                   <TextField
                     size="small"
@@ -4788,7 +4826,7 @@ const nonHeaderCategoryAccounts = useMemo(
                     InputLabelProps={{ shrink: true }}
                   />
                   {reportPropertySelect("pnl")}
-                  <Button size="small" variant="contained" sx={{ bgcolor: accent }} onClick={() => loadReports("pnl")}>
+                  <Button size="small" variant="contained" sx={primaryButtonSx} onClick={() => loadReports("pnl")}>
                     Refresh
                   </Button>
                   <Button
@@ -4796,31 +4834,93 @@ const nonHeaderCategoryAccounts = useMemo(
                     variant="outlined"
                     startIcon={<Print />}
                     onClick={() => window.print()}
-                    sx={reportPrintButtonSx}
+                    sx={reportPrintButtonSx(N)}
                   >
                     Print Report
                   </Button>
+                  </Box>
+                  <Box sx={{ mb: 1 }}>
+                    <Tooltip title="P&L is accrual-based. Payment transaction counts can differ from posted income/expense lines for the selected period and property scope.">
+                      <Typography sx={{ fontSize: 11, color: "text.secondary" }}>
+                        Accrual basis report
+                      </Typography>
+                    </Tooltip>
                   </Box>
                   {reportHasData.pnl ? (
                     <TableContainer>
                       <Table size="small">
                         <TableBody>
-                          {pnlRevenueRows.map((row) => (
-                            <TableRow key={row.account_id || row.id}>
-                              <TableCell>{row.category || row.account_name || row.name || "Income"}</TableCell>
-                              <TableCell align="right" sx={{ fontFamily: "monospace", color: "success.main" }}>
-                                {money(row.total || row.amount || 0)}
-                              </TableCell>
-                            </TableRow>
-                          ))}
-                          {pnlExpenseRows.map((row) => (
-                            <TableRow key={row.account_id || row.id}>
-                              <TableCell>{row.category || row.account_name || row.name || "Expense"}</TableCell>
-                              <TableCell align="right" sx={{ fontFamily: "monospace", color: "error.main" }}>
-                                {money(row.total || row.amount || 0)}
-                              </TableCell>
-                            </TableRow>
-                          ))}
+                          {pnlRenderSections.map((section) => {
+                            const isExpenseSection =
+                              section.section === "operating_expense" || section.section === "non_operating_expense";
+                            const amountColor = isExpenseSection ? "error.main" : "success.main";
+                            return (
+                              <Fragment key={`pnl-${section.section || section.label}`}>
+                                <TableRow>
+                                  <TableCell
+                                    colSpan={2}
+                                    sx={{
+                                      borderBottom: "1px solid",
+                                      borderColor: N.borderSubtle,
+                                      backgroundColor: (theme) => n.surfaceHover,
+                                      fontWeight: 700,
+                                      fontSize: 12,
+                                      color: "text.secondary",
+                                    }}
+                                  >
+                                    {section.label}
+                                  </TableCell>
+                                </TableRow>
+                                {section.rows.map((row) => {
+                                  const rowLabel = row.accountCode
+                                    ? `${row.accountCode} - ${row.accountName}`
+                                    : row.accountName;
+                                  return (
+                                    <TableRow key={`pnl-row-${section.section}-${row.id || rowLabel}`}>
+                                      <TableCell>{rowLabel}</TableCell>
+                                      <TableCell align="right" sx={{ fontFamily: "monospace", color: amountColor }}>
+                                        {money(row.amountDisplay)}
+                                      </TableCell>
+                                    </TableRow>
+                                  );
+                                })}
+                                <TableRow>
+                                  <TableCell sx={{ fontWeight: 700 }}>Total {section.label}</TableCell>
+                                  <TableCell align="right" sx={{ fontFamily: "monospace", fontWeight: 700, color: amountColor }}>
+                                    {money(section.subtotalDisplay)}
+                                  </TableCell>
+                                </TableRow>
+                                {section.section === "operating_expense" && pnlHasStructuredRows ? (
+                                  <TableRow>
+                                    <TableCell sx={{ fontWeight: 700 }}>Net Operating Income</TableCell>
+                                    <TableCell
+                                      align="right"
+                                      sx={{
+                                        fontFamily: "monospace",
+                                        fontWeight: 700,
+                                        color: pnlNoiTotal >= 0 ? "success.main" : "error.main",
+                                      }}
+                                    >
+                                      {money(pnlNoiTotal)}
+                                    </TableCell>
+                                  </TableRow>
+                                ) : null}
+                              </Fragment>
+                            );
+                          })}
+                          <TableRow>
+                            <TableCell sx={{ fontWeight: 700 }}>Net Income</TableCell>
+                            <TableCell
+                              align="right"
+                              sx={{
+                                fontFamily: "monospace",
+                                fontWeight: 700,
+                                color: pnlNetIncomeTotal >= 0 ? "success.main" : "error.main",
+                              }}
+                            >
+                              {money(pnlNetIncomeTotal)}
+                            </TableCell>
+                          </TableRow>
                         </TableBody>
                       </Table>
                     </TableContainer>
@@ -4831,7 +4931,6 @@ const nonHeaderCategoryAccounts = useMemo(
               ) : null}
               {activeReport === "pnlComparative" ? (
                 <Box>
-                  <Typography sx={{ fontWeight: 700, mb: 1 }}>Comparative P&L</Typography>
                   <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
                     <TextField
                       size="small"
@@ -4886,7 +4985,7 @@ const nonHeaderCategoryAccounts = useMemo(
                     <Button
                       size="small"
                       variant="contained"
-                      sx={{ bgcolor: accent }}
+                      sx={primaryButtonSx}
                       onClick={() => loadReports("pnlComparative")}
                     >
                       Refresh
@@ -4896,7 +4995,7 @@ const nonHeaderCategoryAccounts = useMemo(
                       variant="outlined"
                       startIcon={<Print />}
                       onClick={() => window.print()}
-                      sx={reportPrintButtonSx}
+                      sx={reportPrintButtonSx(N)}
                     >
                       Print Report
                     </Button>
@@ -4927,9 +5026,9 @@ const nonHeaderCategoryAccounts = useMemo(
                               colSpan={5}
                               sx={{
                                 borderBottom: "1px solid",
-                                borderColor: "divider",
+                                borderColor: N.borderSubtle,
                                 backgroundColor: (theme) =>
-                                  theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
+                                  n.surfaceHover,
                                 fontWeight: 700,
                                 fontSize: 12,
                                 color: "text.secondary",
@@ -4963,9 +5062,9 @@ const nonHeaderCategoryAccounts = useMemo(
                               colSpan={5}
                               sx={{
                                 borderBottom: "1px solid",
-                                borderColor: "divider",
+                                borderColor: N.borderSubtle,
                                 backgroundColor: (theme) =>
-                                  theme.palette.mode === "dark" ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)",
+                                  n.surfaceHover,
                                 fontWeight: 700,
                                 fontSize: 12,
                                 color: "text.secondary",
@@ -5033,7 +5132,6 @@ const nonHeaderCategoryAccounts = useMemo(
               ) : null}
               {activeReport === "vendor1099" ? (
                 <Box>
-                  <Typography sx={{ fontWeight: 700, mb: 1 }}>1099 Summary</Typography>
                   <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
                     <TextField
                       size="small"
@@ -5050,7 +5148,7 @@ const nonHeaderCategoryAccounts = useMemo(
                       InputProps={{ inputProps: { min: 2000, max: new Date().getFullYear() + 1 } }}
                       sx={{ maxWidth: 150 }}
                     />
-                    <Button size="small" variant="contained" sx={{ bgcolor: accent }} onClick={() => loadReports("vendor1099")}>
+                    <Button size="small" variant="contained" sx={primaryButtonSx} onClick={() => loadReports("vendor1099")}>
                       Refresh
                     </Button>
                     <Button
@@ -5058,7 +5156,7 @@ const nonHeaderCategoryAccounts = useMemo(
                       variant="outlined"
                       startIcon={<Print />}
                       onClick={() => window.print()}
-                      sx={reportPrintButtonSx}
+                      sx={reportPrintButtonSx(N)}
                     >
                       Print Report
                     </Button>
@@ -5066,7 +5164,7 @@ const nonHeaderCategoryAccounts = useMemo(
                       size="small"
                       variant="outlined"
                       onClick={handleExport1099Summary}
-                      sx={reportPrintButtonSx}
+                      sx={reportPrintButtonSx(N)}
                     >
                       Export
                     </Button>
@@ -5103,14 +5201,14 @@ const nonHeaderCategoryAccounts = useMemo(
                                   label={row.requires1099 ? "yes" : "no"}
                                   sx={{
                                     fontWeight: 700,
-                                    color: row.requires1099 ? "#991b1b" : "#166534",
-                                    backgroundColor: row.requires1099 ? "rgba(254,202,202,0.4)" : "rgba(187,247,208,0.4)",
+                                    color: row.requires1099 ? STATUS.error.color : STATUS.success.color,
+                                    backgroundColor: row.requires1099 ? STATUS.error.bg : STATUS.success.bg,
                                   }}
                                 />
                               </TableCell>
                             </TableRow>
                           ))}
-                          <TableRow sx={{ backgroundColor: "rgba(59,130,246,0.06)" }}>
+                          <TableRow sx={{ backgroundColor: STATUS.info.bg }}>
                             <TableCell sx={{ fontWeight: 700 }}>
                               <Typography sx={{ fontSize: 13 }}>Summary</Typography>
                             </TableCell>
@@ -5134,7 +5232,6 @@ const nonHeaderCategoryAccounts = useMemo(
               ) : null}
               {activeReport === "budgetActual" ? (
                 <Box>
-                  <Typography sx={{ fontWeight: 700, mb: 1 }}>Budget vs Actual</Typography>
                   <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
                     <FormControl size="small" sx={{ minWidth: 260 }}>
                       <InputLabel>Budget</InputLabel>
@@ -5188,7 +5285,7 @@ const nonHeaderCategoryAccounts = useMemo(
                       InputLabelProps={{ shrink: true }}
                     />
                     {reportPropertySelect("budgetActual")}
-                    <Button size="small" variant="contained" sx={{ bgcolor: accent }} onClick={() => loadReports("budgetActual")}>
+                    <Button size="small" variant="contained" sx={primaryButtonSx} onClick={() => loadReports("budgetActual")}>
                       Refresh
                     </Button>
                     <Button
@@ -5196,7 +5293,7 @@ const nonHeaderCategoryAccounts = useMemo(
                       variant="outlined"
                       startIcon={<Print />}
                       onClick={() => window.print()}
-                      sx={reportPrintButtonSx}
+                      sx={reportPrintButtonSx(N)}
                     >
                       Print Report
                     </Button>
@@ -5251,7 +5348,7 @@ const nonHeaderCategoryAccounts = useMemo(
                                         flex: 1,
                                         height: 8,
                                         borderRadius: 4,
-                                        backgroundColor: "rgba(148,163,184,0.25)",
+                                        backgroundColor: n.borderSubtle,
                                         "& .MuiLinearProgress-bar": { backgroundColor: varianceColor },
                                       }}
                                     />
@@ -5308,7 +5405,7 @@ const nonHeaderCategoryAccounts = useMemo(
                                       flex: 1,
                                       height: 8,
                                       borderRadius: 4,
-                                      backgroundColor: "rgba(148,163,184,0.25)",
+                                      backgroundColor: n.borderSubtle,
                                       "& .MuiLinearProgress-bar": {
                                         backgroundColor: budgetActualTotals.variance >= 0 ? "error.main" : "success.main",
                                       },
@@ -5327,10 +5424,22 @@ const nonHeaderCategoryAccounts = useMemo(
               ) : null}
             {activeReport === "balance" ? (
               <Box>
-                <Typography sx={{ fontWeight: 700, mb: 1 }}>Balance Sheet</Typography>
                 <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
+                  <TextField
+                    size="small"
+                    label="As Of"
+                    type="date"
+                    value={reportFilters.balance.as_of}
+                    onChange={(e) =>
+                      setReportFilters((prev) => ({
+                        ...prev,
+                        balance: { ...prev.balance, as_of: e.target.value },
+                      }))
+                    }
+                    InputLabelProps={{ shrink: true }}
+                  />
                   {reportPropertySelect("balance")}
-                  <Button size="small" variant="contained" sx={{ bgcolor: accent }} onClick={() => loadReports("balance")}>
+                  <Button size="small" variant="contained" sx={primaryButtonSx} onClick={() => loadReports("balance")}>
                     Refresh
                   </Button>
                   <Button
@@ -5338,7 +5447,7 @@ const nonHeaderCategoryAccounts = useMemo(
                     variant="outlined"
                     startIcon={<Print />}
                     onClick={() => window.print()}
-                    sx={reportPrintButtonSx}
+                    sx={reportPrintButtonSx(N)}
                   >
                     Print Report
                   </Button>
@@ -5368,10 +5477,9 @@ const nonHeaderCategoryAccounts = useMemo(
             ) : null}
             {activeReport === "cashflow" ? (
               <Box>
-                <Typography sx={{ fontWeight: 700, mb: 1 }}>Cash Flow</Typography>
                 <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
                   {reportPropertySelect("cashflow")}
-                  <Button size="small" variant="contained" sx={{ bgcolor: accent }} onClick={() => loadReports("cashflow")}>
+                  <Button size="small" variant="contained" sx={primaryButtonSx} onClick={() => loadReports("cashflow")}>
                     Refresh
                   </Button>
                   <Button
@@ -5379,7 +5487,7 @@ const nonHeaderCategoryAccounts = useMemo(
                     variant="outlined"
                     startIcon={<Print />}
                     onClick={() => window.print()}
-                    sx={reportPrintButtonSx}
+                    sx={reportPrintButtonSx(N)}
                   >
                     Print Report
                   </Button>
@@ -5404,10 +5512,22 @@ const nonHeaderCategoryAccounts = useMemo(
             ) : null}
             {activeReport === "trial" ? (
               <Box>
-                <Typography sx={{ fontWeight: 700, mb: 1 }}>Trial Balance</Typography>
                 <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
+                  <TextField
+                    size="small"
+                    label="As Of"
+                    type="date"
+                    value={reportFilters.trial.as_of}
+                    onChange={(e) =>
+                      setReportFilters((prev) => ({
+                        ...prev,
+                        trial: { ...prev.trial, as_of: e.target.value },
+                      }))
+                    }
+                    InputLabelProps={{ shrink: true }}
+                  />
                   {reportPropertySelect("trial")}
-                  <Button size="small" variant="contained" sx={{ bgcolor: accent }} onClick={() => loadReports("trial")}>
+                  <Button size="small" variant="contained" sx={primaryButtonSx} onClick={() => loadReports("trial")}>
                     Refresh
                   </Button>
                   <Button
@@ -5415,7 +5535,7 @@ const nonHeaderCategoryAccounts = useMemo(
                     variant="outlined"
                     startIcon={<Print />}
                     onClick={() => window.print()}
-                    sx={reportPrintButtonSx}
+                    sx={reportPrintButtonSx(N)}
                   >
                     Print Report
                   </Button>
@@ -5433,8 +5553,8 @@ const nonHeaderCategoryAccounts = useMemo(
                       </TableHead>
                       <TableBody>
                         {trialRows.map((line) => {
-                          const debit = parseNumber(line.total_debits);
-                          const credit = parseNumber(line.total_credits);
+                          const debit = parseNumber(line.total_debits ?? line.debit_total);
+                          const credit = parseNumber(line.total_credits ?? line.credit_total);
                           const net = parseNumber(line.net_balance ?? line.balance ?? debit - credit);
                           return (
                             <TableRow key={line.account_id || line.id}>
@@ -5455,10 +5575,9 @@ const nonHeaderCategoryAccounts = useMemo(
             ) : null}
             {activeReport === "gl" ? (
               <Box>
-                <Typography sx={{ fontWeight: 700, mb: 1 }}>General Ledger</Typography>
                 <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
                   {reportPropertySelect("gl")}
-                  <Button size="small" onClick={() => loadReports("gl")} variant="contained" sx={{ bgcolor: accent }}>
+                  <Button size="small" onClick={() => loadReports("gl")} variant="contained" sx={primaryButtonSx}>
                     Refresh
                   </Button>
                   <Button
@@ -5466,7 +5585,7 @@ const nonHeaderCategoryAccounts = useMemo(
                     variant="outlined"
                     startIcon={<Print />}
                     onClick={() => window.print()}
-                    sx={reportPrintButtonSx}
+                    sx={reportPrintButtonSx(N)}
                   >
                     Print Report
                   </Button>
@@ -5512,10 +5631,22 @@ const nonHeaderCategoryAccounts = useMemo(
             ) : null}
             {activeReport === "rent" ? (
               <Box>
-                <Typography sx={{ fontWeight: 700, mb: 1 }}>Rent Roll</Typography>
                 <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
                   {reportPropertySelect("rent")}
-                  <Button onClick={() => loadReports("rent")} size="small" variant="contained" sx={{ bgcolor: accent }}>
+                  <TextField
+                    size="small"
+                    label="Month"
+                    type="month"
+                    value={reportFilters.rent?.month || ""}
+                    onChange={(e) =>
+                      setReportFilters((prev) => ({
+                        ...prev,
+                        rent: { ...prev.rent, month: e.target.value },
+                      }))
+                    }
+                    InputLabelProps={{ shrink: true }}
+                  />
+                  <Button onClick={() => loadReports("rent")} size="small" variant="contained" sx={primaryButtonSx}>
                     Refresh
                   </Button>
                   <Button
@@ -5523,7 +5654,7 @@ const nonHeaderCategoryAccounts = useMemo(
                     variant="outlined"
                     startIcon={<Print />}
                     onClick={() => window.print()}
-                    sx={reportPrintButtonSx}
+                    sx={reportPrintButtonSx(N)}
                   >
                     Print Report
                   </Button>
@@ -5573,8 +5704,8 @@ const nonHeaderCategoryAccounts = useMemo(
                                   size="small"
                                   label={chargeGenerated ? "Generated" : "Not Generated"}
                                   sx={{
-                                    backgroundColor: chargeGenerated ? "rgba(34,197,94,0.2)" : "rgba(156,163,175,0.2)",
-                                    color: chargeGenerated ? "#22c55e" : "#9ca3af",
+                                    backgroundColor: chargeGenerated ? STATUS.success.bg : n.muted,
+                                    color: chargeGenerated ? STATUS.success.color : n.textTertiary,
                                   }}
                                 />
                               </TableCell>
@@ -5584,9 +5715,9 @@ const nonHeaderCategoryAccounts = useMemo(
                                   label={chargeGenerated ? (chargePaid ? "Paid" : "Unpaid") : "-"}
                                   sx={{
                                     backgroundColor: chargeGenerated
-                                      ? (chargePaid ? "rgba(34,197,94,0.2)" : "rgba(239,68,68,0.2)")
-                                      : "rgba(156,163,175,0.2)",
-                                    color: chargeGenerated ? (chargePaid ? "#22c55e" : "#ef4444") : "#9ca3af",
+                                      ? (chargePaid ? STATUS.success.bg : STATUS.error.bg)
+                                      : n.muted,
+                                    color: chargeGenerated ? (chargePaid ? STATUS.success.color : STATUS.error.color) : n.textTertiary,
                                   }}
                                 />
                               </TableCell>
@@ -5594,7 +5725,7 @@ const nonHeaderCategoryAccounts = useMemo(
                                 align="right"
                                 sx={{
                                   fontFamily: "monospace",
-                                  color: outstandingBalance > 0 ? "#ef4444" : "#22c55e",
+                                  color: outstandingBalance > 0 ? STATUS.error.color : STATUS.success.color,
                                 }}
                               >
                                 {money(outstandingBalance)}
@@ -5613,7 +5744,7 @@ const nonHeaderCategoryAccounts = useMemo(
                                 align="right"
                                 sx={{
                                   fontFamily: "monospace",
-                                  color: hasBalanceDue ? (balanceDue > 0 ? "#ef4444" : "#27ca40") : "text.secondary",
+                                  color: hasBalanceDue ? (balanceDue > 0 ? STATUS.error.color : STATUS.success.color) : "text.secondary",
                                 }}
                               >
                                 {hasBalanceDue ? money(balanceDue) : "-"}
@@ -5634,7 +5765,6 @@ const nonHeaderCategoryAccounts = useMemo(
             ) : null}
             {activeReport === "tax" ? (
               <Box>
-                <Typography sx={{ fontWeight: 700, mb: 1 }}>Tax Summary</Typography>
                 <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", mb: 1 }}>
                   <TextField
                     size="small"
@@ -5649,7 +5779,7 @@ const nonHeaderCategoryAccounts = useMemo(
                     sx={{ maxWidth: 140 }}
                   />
                   {reportPropertySelect("tax")}
-                  <Button onClick={() => loadReports("tax")} size="small" variant="contained" sx={{ bgcolor: accent }}>
+                  <Button onClick={() => loadReports("tax")} size="small" variant="contained" sx={primaryButtonSx}>
                     Refresh
                   </Button>
                   <Button
@@ -5657,7 +5787,7 @@ const nonHeaderCategoryAccounts = useMemo(
                     variant="outlined"
                     startIcon={<Print />}
                     onClick={() => window.print()}
-                    sx={reportPrintButtonSx}
+                    sx={reportPrintButtonSx(N)}
                   >
                     Print Report
                   </Button>
@@ -5688,7 +5818,6 @@ const nonHeaderCategoryAccounts = useMemo(
             ) : null}
             {activeReport === "owner" ? (
               <Box>
-                <Typography sx={{ fontWeight: 700, mb: 1 }}>Owner Statements</Typography>
                 <Box sx={{ display: "flex", gap: 1, mb: 1, flexWrap: "wrap" }}>
                   <TextField
                     size="small"
@@ -5710,7 +5839,7 @@ const nonHeaderCategoryAccounts = useMemo(
                     InputLabelProps={{ shrink: true }}
                   />
                   {reportPropertySelect("owner")}
-                  <Button size="small" variant="contained" sx={{ bgcolor: accent }} onClick={() => loadReports("owner")}>
+                  <Button size="small" variant="contained" sx={primaryButtonSx} onClick={() => loadReports("owner")}>
                     Refresh
                   </Button>
                   <Button
@@ -5718,7 +5847,7 @@ const nonHeaderCategoryAccounts = useMemo(
                     variant="outlined"
                     startIcon={<Print />}
                     onClick={() => window.print()}
-                    sx={reportPrintButtonSx}
+                    sx={reportPrintButtonSx(N)}
                   >
                     Print Report
                   </Button>
@@ -5801,8 +5930,8 @@ const nonHeaderCategoryAccounts = useMemo(
                           size="small"
                           label={row.chargeGenerated ? "Generated" : "Not Generated"}
                           sx={{
-                            backgroundColor: row.chargeGenerated ? "rgba(34,197,94,0.2)" : "rgba(156,163,175,0.2)",
-                            color: row.chargeGenerated ? "#22c55e" : "#9ca3af",
+                            backgroundColor: row.chargeGenerated ? STATUS.success.bg : n.muted,
+                            color: row.chargeGenerated ? STATUS.success.color : n.textTertiary,
                           }}
                         />
                       </TableCell>
@@ -5812,9 +5941,9 @@ const nonHeaderCategoryAccounts = useMemo(
                           label={row.chargeGenerated ? (row.chargePaid ? "Paid" : "Unpaid") : "-"}
                           sx={{
                             backgroundColor: row.chargeGenerated
-                              ? (row.chargePaid ? "rgba(34,197,94,0.2)" : "rgba(239,68,68,0.2)")
-                              : "rgba(156,163,175,0.2)",
-                            color: row.chargeGenerated ? (row.chargePaid ? "#22c55e" : "#ef4444") : "#9ca3af",
+                              ? (row.chargePaid ? STATUS.success.bg : STATUS.error.bg)
+                              : n.muted,
+                            color: row.chargeGenerated ? (row.chargePaid ? STATUS.success.color : STATUS.error.color) : n.textTertiary,
                           }}
                         />
                       </TableCell>
@@ -5869,14 +5998,13 @@ const nonHeaderCategoryAccounts = useMemo(
       ) : null}
 
       {!loading && tab === 5 ? (
-        <Paper sx={{ border: "1px solid", borderColor: "divider", p: 1.5, borderRadius: "16px", bgcolor: "background.paper" }}>
+        <Paper sx={{ border: "1px solid", borderColor: N.borderSubtle, p: 1.5, borderRadius: "16px", bgcolor: N.surface }}>
           <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 1, gap: 1, flexWrap: "wrap" }}>
-            <Typography sx={{ fontWeight: 700 }}>Budgets</Typography>
             <Button
               size="small"
               variant="contained"
               startIcon={<Add />}
-              sx={{ backgroundColor: "#7C5CFC", textTransform: "none", borderRadius: "8px", "&:hover": { backgroundColor: "#6B4FD8" } }}
+              sx={primaryButtonSx}
               onClick={openBudgetCreateDialog}
             >
               + Create Budget
@@ -6031,7 +6159,7 @@ const nonHeaderCategoryAccounts = useMemo(
           </Button>
           <Button
             variant="contained"
-            sx={{ bgcolor: accent }}
+            sx={primaryButtonSx}
             onClick={() => runGenerateRentCharges(false)}
             disabled={generateChargesBusy}
           >
@@ -6125,7 +6253,7 @@ const nonHeaderCategoryAccounts = useMemo(
           </Button>
           <Button
             variant="contained"
-            sx={{ bgcolor: accent }}
+            sx={primaryButtonSx}
             onClick={() => runLateFees(false)}
             disabled={lateFeesBusy}
           >
@@ -6138,6 +6266,11 @@ const nonHeaderCategoryAccounts = useMemo(
         <DialogTitle>Start Reconciliation</DialogTitle>
         <DialogContent sx={{ display: "grid", gap: 1, pt: 1 }}>
           {reconciliationError ? <Alert severity="error">{reconciliationError}</Alert> : null}
+          {reconciliationAccounts.length === 0 ? (
+            <Alert severity="warning">
+              No eligible asset accounts are available. Create or reopen an asset account in Chart of Accounts before reconciling.
+            </Alert>
+          ) : null}
           <FormControl fullWidth size="small">
             <InputLabel>Bank Account</InputLabel>
             <Select
@@ -6190,9 +6323,9 @@ const nonHeaderCategoryAccounts = useMemo(
           <Button onClick={closeReconcileStart}>Cancel</Button>
           <Button
             variant="contained"
-            sx={{ bgcolor: accent }}
+            sx={primaryButtonSx}
             onClick={startReconciliation}
-            disabled={reconciliationLoading}
+            disabled={reconciliationLoading || reconciliationAccounts.length === 0}
           >
             {reconciliationLoading ? <CircularProgress size={16} sx={{ mr: 1 }} /> : null}
             Start Reconciliation
@@ -6213,13 +6346,16 @@ const nonHeaderCategoryAccounts = useMemo(
           {!reconciliationHasData ? (
             <Alert severity="info">No reconciliation loaded.</Alert>
           ) : null}
-          {reconciliationHasData ? (
-            <>
-              <Paper variant="outlined" sx={{ p: 1.2, display: "grid", gap: 0.8 }}>
-                <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                  Statement Balance: {money(reconciliationSummary.statementBalance)} | Book Balance:{" "}
-                  {money(reconciliationSummary.bookBalance)}
-                </Typography>
+            {reconciliationHasData ? (
+              <>
+                <Paper variant="outlined" sx={{ p: 1.2, display: "grid", gap: 0.8 }}>
+                  <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                    Reconciliation #{activeReconciliation.id} · {activeReconciliation.status}
+                  </Typography>
+                  <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                    Statement Balance: {money(reconciliationSummary.statementBalance)} | Book Balance:{" "}
+                    {money(reconciliationSummary.bookBalance)}
+                  </Typography>
                 <Typography
                   sx={{
                     fontWeight: 700,
@@ -6229,16 +6365,24 @@ const nonHeaderCategoryAccounts = useMemo(
                 >
                   Difference: {formatMoneyWithSign(reconciliationSummary.difference)}
                 </Typography>
-                <Typography variant="body2">
-                  Matched: {reconciliationSummary.matchedCount} | Bank Unmatched:{" "}
-                  {reconciliationSummary.unmatchedBankCount} | Book Unmatched:{" "}
-                  {reconciliationSummary.unmatchedBookCount}
-                </Typography>
-                <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", alignItems: "center" }}>
+                  <Typography variant="body2">
+                    Matched: {reconciliationSummary.matchedCount} | Bank Unmatched:{" "}
+                    {reconciliationSummary.unmatchedBankCount} | Book Unmatched:{" "}
+                    {reconciliationSummary.unmatchedBookCount}
+                  </Typography>
+                  {activeReconciliation?.notes ? (
+                    <Typography
+                      variant="body2"
+                      sx={{ color: "text.secondary", fontFamily: "monospace", whiteSpace: "pre-wrap" }}
+                    >
+                      Notes: {activeReconciliation.notes}
+                    </Typography>
+                  ) : null}
+                  <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", alignItems: "center" }}>
                   <Button
                     size="small"
                     variant="contained"
-                    sx={{ bgcolor: accent }}
+                    sx={primaryButtonSx}
                     onClick={reloadActiveReconciliation}
                     disabled={reconciliationLoading}
                   >
@@ -6248,9 +6392,19 @@ const nonHeaderCategoryAccounts = useMemo(
                   <Button
                     size="small"
                     variant="contained"
+                    sx={{ bgcolor: "primary.main" }}
+                    onClick={handleReconcileAutoMatch}
+                    disabled={!canAutoMatch || reconciliationLoading}
+                  >
+                    {reconciliationLoading ? <CircularProgress size={14} sx={{ mr: 1 }} /> : null}
+                    Auto-Match
+                  </Button>
+                  <Button
+                    size="small"
+                    variant="contained"
                     sx={{ bgcolor: reconciliationSummary.isBalanced ? "success.main" : "text.disabled" }}
                     color={reconciliationSummary.isBalanced ? "success" : "inherit"}
-                    disabled={!reconciliationSummary.isBalanced || reconciliationLoading}
+                    disabled={!reconciliationSummary.isBalanced || reconciliationLoading || reconciliationIsCompleted}
                     onClick={handleReconcileComplete}
                   >
                     {reconciliationLoading ? <CircularProgress size={14} sx={{ mr: 1 }} /> : null}
@@ -6262,26 +6416,26 @@ const nonHeaderCategoryAccounts = useMemo(
               <Paper variant="outlined" sx={{ p: 1 }}>
                 <Typography sx={{ fontWeight: 700, mb: 1 }}>Matching Actions</Typography>
                 <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
-                  <Button
-                    size="small"
-                    variant="contained"
-                    sx={{ bgcolor: "success.main" }}
-                    disabled={!canMatchSelection || reconciliationLoading}
-                    onClick={handleReconcileMatch}
-                  >
-                    {reconciliationLoading ? <CircularProgress size={14} sx={{ mr: 1 }} /> : null}
-                    Match Selected
-                  </Button>
-                  <Button
-                    size="small"
-                    variant="contained"
-                    sx={{ bgcolor: "warning.main" }}
-                    disabled={!canExcludeSelection || reconciliationLoading}
-                    onClick={handleReconcileExclude}
-                  >
-                    {reconciliationLoading ? <CircularProgress size={14} sx={{ mr: 1 }} /> : null}
-                    Exclude
-                  </Button>
+                    <Button
+                      size="small"
+                      variant="contained"
+                      sx={{ bgcolor: "success.main" }}
+                      disabled={!canMatchSelection || reconciliationLoading || reconciliationIsCompleted}
+                      onClick={handleReconcileMatch}
+                    >
+                      {reconciliationLoading ? <CircularProgress size={14} sx={{ mr: 1 }} /> : null}
+                      Match Selected
+                    </Button>
+                    <Button
+                      size="small"
+                      variant="contained"
+                      sx={{ bgcolor: "warning.main" }}
+                      disabled={!canExcludeSelection || reconciliationLoading || reconciliationIsCompleted}
+                      onClick={handleReconcileExclude}
+                    >
+                      {reconciliationLoading ? <CircularProgress size={14} sx={{ mr: 1 }} /> : null}
+                      Exclude
+                    </Button>
                 </Box>
               </Paper>
 
@@ -6308,13 +6462,13 @@ const nonHeaderCategoryAccounts = useMemo(
                           </TableRow>
                         </TableHead>
                         <TableBody>
-                          {reconciliationBankRowsCount === 0 ? (
-                            <TableRow>
-                              <TableCell colSpan={5} sx={{ textAlign: "center", color: "text.secondary" }}>
-                                No bank rows in this reconciliation.
-                              </TableCell>
-                            </TableRow>
-                          ) : null}
+                            {reconciliationBankRowsCount === 0 ? (
+                              <TableRow>
+                                <TableCell colSpan={5} sx={{ textAlign: "center", color: "text.secondary" }}>
+                                  No bank rows to reconcile for this date range.
+                                </TableCell>
+                              </TableRow>
+                            ) : null}
                           {reconciliationBankRows.map((row) => {
                             const rowId = String(row.id || row.imported_transaction || "");
                             const rowMatch = reconMatchByBank[rowId];
@@ -6352,7 +6506,7 @@ const nonHeaderCategoryAccounts = useMemo(
                                     <Button
                                       size="small"
                                       onClick={() => handleReconcileUnmatch(rowMatch.id)}
-                                      disabled={reconciliationLoading}
+                                      disabled={reconciliationLoading || reconciliationIsCompleted}
                                     >
                                       Unmatch
                                     </Button>
@@ -6387,13 +6541,13 @@ const nonHeaderCategoryAccounts = useMemo(
                           </TableRow>
                         </TableHead>
                         <TableBody>
-                          {reconciliationBookRowsCount === 0 ? (
-                            <TableRow>
-                              <TableCell colSpan={5} sx={{ textAlign: "center", color: "text.secondary" }}>
-                                No book lines in this reconciliation.
-                              </TableCell>
-                            </TableRow>
-                          ) : null}
+                            {reconciliationBookRowsCount === 0 ? (
+                              <TableRow>
+                                <TableCell colSpan={5} sx={{ textAlign: "center", color: "text.secondary" }}>
+                                  No book lines to reconcile for this date range.
+                                </TableCell>
+                              </TableRow>
+                            ) : null}
                           {reconciliationBookRows.map((line) => {
                             const rowId = String(line.id || line.journal_entry_line || "");
                             const rowMatch = reconMatchByBookLine[rowId];
@@ -6420,7 +6574,7 @@ const nonHeaderCategoryAccounts = useMemo(
                                     <Button
                                       size="small"
                                       onClick={() => handleReconcileUnmatch(rowMatch.id)}
-                                      disabled={reconciliationLoading}
+                                      disabled={reconciliationLoading || reconciliationIsCompleted}
                                     >
                                       Unmatch
                                     </Button>
@@ -6477,7 +6631,7 @@ const nonHeaderCategoryAccounts = useMemo(
               <Button
                 size="small"
                 variant="contained"
-                sx={{ bgcolor: accent }}
+                sx={primaryButtonSx}
                 disabled={!importUploadFile || importLoading}
                 onClick={handleUploadImport}
               >
@@ -6563,7 +6717,7 @@ const nonHeaderCategoryAccounts = useMemo(
                 <Button
                   size="small"
                   variant="contained"
-                  sx={{ bgcolor: accent }}
+                  sx={primaryButtonSx}
                   disabled={
                     importLoading ||
                     !importMapping.date_column ||
@@ -6626,7 +6780,7 @@ const nonHeaderCategoryAccounts = useMemo(
                 <Button
                   size="small"
                   variant="contained"
-                  sx={{ bgcolor: accent }}
+                  sx={primaryButtonSx}
                   disabled={importLoading || importSelectedRows.length === 0}
                   onClick={handleBulkApprove}
                 >
@@ -6667,7 +6821,7 @@ const nonHeaderCategoryAccounts = useMemo(
                       {parseList(importRows).map((row) => (
                         <TableRow
                           key={row.id}
-                          sx={row.is_duplicate ? { bgcolor: "rgba(250, 204, 21, 0.08)" } : undefined}
+                          sx={row.is_duplicate ? { bgcolor: STATUS.warning.bg } : undefined}
                         >
                           <TableCell>
                             <Checkbox
@@ -6791,7 +6945,7 @@ const nonHeaderCategoryAccounts = useMemo(
             <Typography variant="body2" color="text.secondary">
               Create, update, and test classification rules for imported transactions.
             </Typography>
-            <Button size="small" variant="contained" onClick={() => openRuleFormForCreate()} sx={{ bgcolor: accent }}>
+            <Button size="small" variant="contained" onClick={() => openRuleFormForCreate()} sx={primaryButtonSx}>
               Add Rule
             </Button>
           </Box>
@@ -6934,7 +7088,7 @@ const nonHeaderCategoryAccounts = useMemo(
         </DialogContent>
         <DialogActions>
           <Button onClick={closeRuleForm}>Cancel</Button>
-          <Button variant="contained" sx={{ bgcolor: accent }} onClick={saveRule} disabled={ruleLoading}>
+          <Button variant="contained" sx={primaryButtonSx} onClick={saveRule} disabled={ruleLoading}>
             {ruleLoading ? <CircularProgress size={16} sx={{ mr: 1 }} /> : null}
             Save
           </Button>
@@ -7100,7 +7254,7 @@ const nonHeaderCategoryAccounts = useMemo(
                     {recurringLoading ? <CircularProgress size={14} sx={{ mr: 1 }} /> : null}
                     Run All Due
                   </Button>
-                  <Button size="small" variant="contained" sx={{ bgcolor: accent }} onClick={openRecurringCreateForm} startIcon={<Add />}>
+                  <Button size="small" variant="contained" sx={primaryButtonSx} onClick={openRecurringCreateForm} startIcon={<Add />}>
                     + New Recurring
                   </Button>
                 </Box>
@@ -7190,7 +7344,7 @@ const nonHeaderCategoryAccounts = useMemo(
           {showRecurringForm ? (
             <>
               <Button onClick={() => setShowRecurringForm(false)}>Back</Button>
-              <Button variant="contained" sx={{ bgcolor: accent }} onClick={saveRecurringTransaction} disabled={recurringLoading}>
+              <Button variant="contained" sx={primaryButtonSx} onClick={saveRecurringTransaction} disabled={recurringLoading}>
                 {recurringLoading ? <CircularProgress size={16} sx={{ mr: 1 }} /> : null}
                 Save
               </Button>
@@ -7407,7 +7561,7 @@ const nonHeaderCategoryAccounts = useMemo(
                           <IconButton
                             size="small"
                             onClick={() => removeBudgetLine(lineIndex)}
-                            sx={{ color: "#ef4444" }}
+                            sx={{ color: STATUS.error.color }}
                             disabled={budgetLoading}
                           >
                             <Delete fontSize="small" />
@@ -7423,7 +7577,7 @@ const nonHeaderCategoryAccounts = useMemo(
         </DialogContent>
         <DialogActions>
           <Button onClick={closeBudgetDialog}>Cancel</Button>
-          <Button variant="contained" sx={{ bgcolor: accent }} onClick={saveBudget} disabled={budgetLoading}>
+          <Button variant="contained" sx={primaryButtonSx} onClick={saveBudget} disabled={budgetLoading}>
             {budgetLoading ? <CircularProgress size={16} sx={{ mr: 1 }} /> : null}
             Save
           </Button>
@@ -7439,6 +7593,7 @@ const nonHeaderCategoryAccounts = useMemo(
           <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap", alignItems: "flex-end" }}>
             <TextField
               size="small"
+              sx={{ minWidth: 140 }}
               type="date"
               label="From"
               value={budgetReportRange.date_from}
@@ -7447,6 +7602,7 @@ const nonHeaderCategoryAccounts = useMemo(
             />
             <TextField
               size="small"
+              sx={{ minWidth: 140 }}
               type="date"
               label="To"
               value={budgetReportRange.date_to}
@@ -7456,7 +7612,7 @@ const nonHeaderCategoryAccounts = useMemo(
             <Button
               size="small"
               variant="contained"
-              sx={{ bgcolor: accent }}
+              sx={primaryButtonSx}
               onClick={() => loadBudgetReportRows(budgetReport, budgetReportRange)}
               disabled={budgetReportLoading}
             >
@@ -7688,7 +7844,7 @@ const nonHeaderCategoryAccounts = useMemo(
         </DialogContent>
         <DialogActions>
           <Button onClick={closeIncomeDialog}>Cancel</Button>
-          <Button variant="contained" sx={{ bgcolor: accent }} onClick={handleCreateIncome} disabled={incomeSubmitting}>
+          <Button variant="contained" sx={primaryButtonSx} onClick={handleCreateIncome} disabled={incomeSubmitting}>
             {incomeSubmitting ? <CircularProgress size={16} sx={{ mr: 1 }} /> : null}
             {incomeSubmitting ? "Saving..." : "Save"}
           </Button>
@@ -7779,7 +7935,7 @@ const nonHeaderCategoryAccounts = useMemo(
         </DialogContent>
         <DialogActions>
           <Button onClick={closeExpenseDialog}>Cancel</Button>
-          <Button variant="contained" sx={{ bgcolor: accent }} onClick={handleCreateExpense} disabled={expenseSubmitting}>
+          <Button variant="contained" sx={primaryButtonSx} onClick={handleCreateExpense} disabled={expenseSubmitting}>
             {expenseSubmitting ? <CircularProgress size={16} sx={{ mr: 1 }} /> : null}
             {expenseSubmitting ? "Saving..." : "Save"}
           </Button>
@@ -7843,7 +7999,7 @@ const nonHeaderCategoryAccounts = useMemo(
           <Button onClick={closeDistributionDialog}>Cancel</Button>
           <Button
             variant="contained"
-            sx={{ bgcolor: accent }}
+            sx={primaryButtonSx}
             onClick={handleCreateDistribution}
             disabled={distributionSubmitting}
           >
@@ -7931,7 +8087,7 @@ const nonHeaderCategoryAccounts = useMemo(
         </DialogContent>
         <DialogActions>
           <Button onClick={closeTransferDialog}>Cancel</Button>
-          <Button variant="contained" sx={{ bgcolor: accent }} onClick={handleCreateTransfer} disabled={transferSubmitting}>
+          <Button variant="contained" sx={primaryButtonSx} onClick={handleCreateTransfer} disabled={transferSubmitting}>
             {transferSubmitting ? <CircularProgress size={16} sx={{ mr: 1 }} /> : null}
             {transferSubmitting ? "Saving..." : "Save"}
           </Button>
@@ -8001,7 +8157,7 @@ const nonHeaderCategoryAccounts = useMemo(
                 <Button
                   size="small"
                   variant="contained"
-                  sx={{ bgcolor: accent }}
+                  sx={primaryButtonSx}
                   onClick={handleCreateJournalTemplate}
                   disabled={journalTemplateSaving}
                 >
@@ -8106,7 +8262,7 @@ const nonHeaderCategoryAccounts = useMemo(
           <Button onClick={closeJournalDialog}>Cancel</Button>
           <Button
             variant="contained"
-            sx={{ bgcolor: accent }}
+            sx={primaryButtonSx}
             onClick={handleCreateManualJE}
             disabled={!jeBalanced || journalSubmitLoading}
           >
@@ -8197,7 +8353,7 @@ const nonHeaderCategoryAccounts = useMemo(
           <Button onClick={closeAccountDialog}>Cancel</Button>
           <Button
             variant="contained"
-            sx={{ bgcolor: accent }}
+            sx={primaryButtonSx}
             onClick={saveAccount}
             disabled={!addAccountForm.account_code || !addAccountForm.name || accountSaveLoading}
           >
@@ -8211,5 +8367,4 @@ const nonHeaderCategoryAccounts = useMemo(
 }
 
 export default Accounting;
-
 

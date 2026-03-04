@@ -8,15 +8,17 @@ from .payment_views import (
     ConfirmStripePaymentView,
     CreatePaymentIntentView,
     PaymentHistoryView,
+    PaymentViewSet,
     SetupAutoPayView,
 )
 from . import tenant_portal_views
 from . import stripe_onboarding_views
 from .security_deposit_views import SecurityDepositDispositionViewSet, SecurityDepositLedgerViewSet
-from .views import (
-  AccountingDashboardView,
-  AccountingCashflowView,
-  BudgetVsActualView,
+
+from .accounting_views import (
+    AccountingDashboardView,
+    AccountingCashflowView,
+    BudgetVsActualView,
     AccountingARAgingView,
     AccountingCategoryViewSet,
     BudgetViewSet,
@@ -29,65 +31,99 @@ from .views import (
     TransactionViewSet,
     OwnerStatementViewSet,
     GenerateOwnerStatementView,
-    DocumentViewSet,
-    DocumentTemplateViewSet,
     ExpenseViewSet,
-  GenerateFromTemplateView,
-  GenerateChargesView,
-   ManagementFeeGenerateView,
-   ManagementFeeHistoryView,
-  BulkEmailTenantsView,
+    GenerateChargesView,
+    ManagementFeeGenerateView,
+    ManagementFeeHistoryView,
     BulkLateFeeView,
-    BulkMaintenanceUpdateView,
-    BulkLeaseActionView,
-  JournalEntryViewSet,
-  JournalEntryTemplateViewSet,
-  RecordExpenseView,
-  RecordIncomeView,
-  RecordDistributionView,
-  RecordTransferView,
-  RecurringTransactionViewSet,
+    JournalEntryViewSet,
+    JournalEntryTemplateViewSet,
+    RecordExpenseView,
+    RecordIncomeView,
+    RecordDistributionView,
+    RecordTransferView,
+    RecurringTransactionViewSet,
     ReportingBalanceSheetView,
     ReportingGeneralLedgerView,
     ReportingTrialBalanceView,
-  OwnerDistributionViewSet,
-  LeaseViewSet,
-  LeaseEscalationRuleViewSet,
-  LateFeeRuleViewSet,
-  ManagementFeeRuleViewSet,
-  MaintenanceRequestViewSet,
-    OrganizationDetailView,
-  OrganizationInviteView,
-  OrganizationInvitationsView,
-  OrganizationMembersView,
-  OrganizationUsersView,
-  SeedDefaultTemplatesView,
-  PlansView,
-    CreateCheckoutSessionView,
-    CreateCustomerPortalView,
-    StripeWebhookView,
-    MessageViewSet,
-    MeView,
-    NotificationViewSet,
+    OwnerDistributionViewSet,
+    LateFeeRuleViewSet,
+    ManagementFeeRuleViewSet,
+    RentLedgerEntryViewSet,
+)
+
+from .lease_views import (
+    LeaseViewSet,
+    LeaseEscalationRuleViewSet,
+    LeaseSigningPublicView,
+    LeaseSigningPublicDocumentView,
+    BulkLeaseActionView,
+)
+
+from .property_views import (
+    PropertyViewSet,
+    UnitViewSet,
     PublicListingDetailView,
     PublicListingsView,
+    ListingPhotoViewSet,
+    PropertyPhotoViewSet,
+)
+
+from .application_views import (
     PublicListingApplicationView,
-    PaymentViewSet,
-    PropertyViewSet,
-    RegisterView,
-    RentLedgerEntryViewSet,
     RentalApplicationViewSet,
-    TransactionImportViewSet,
-    ImportedTransactionViewSet,
     ScreeningRequestViewSet,
     ScreeningConsentPublicView,
     LeadSendEmailView,
-    LeaseSigningPublicView,
-    LeaseSigningPublicDocumentView,
+)
+
+from .maintenance_views import (
+    MaintenanceRequestViewSet,
+    BulkMaintenanceUpdateView,
+)
+
+from .messaging_views import (
+    BulkEmailTenantsView,
+    MessageViewSet,
+    NotificationViewSet,
+)
+
+from .document_views import (
+    DocumentViewSet,
+    DocumentTemplateViewSet,
+    GenerateFromTemplateView,
+    SeedDefaultTemplatesView,
+)
+
+from .organization_views import (
+    OrganizationDetailView,
+    OrganizationInviteView,
+    OrganizationInvitationsView,
+    OrganizationMembersView,
+    OrganizationUsersView,
+    PlansView,
+    CreateCheckoutSessionView,
+    CreateCustomerPortalView,
+    StripeWebhookView,
+    RegisterView,
     VerifyEmailView,
     ResendVerificationView,
+    MeView,
+    BlogPostDetailView,
+    BlogPostListView,
+    sitemap_xml_view,
+    AgentProfileViewSet,
+    AIUsageSummaryView,
+    SkillsLibraryView,
+)
+
+from .property_views import (
     TenantViewSet,
-    UnitViewSet,
+)
+
+from .banking_views import (
+    TransactionImportViewSet,
+    ImportedTransactionViewSet,
     ClassificationRuleViewSet,
     BankReconciliationViewSet,
     BankAccountListCreateView,
@@ -106,15 +142,8 @@ from .views import (
     ClassificationRuleListCreateView,
     ClassificationRuleDetailView,
     AutoClassifyView,
-    BlogPostDetailView,
-    BlogPostListView,
-    sitemap_xml_view,
-    AgentProfileViewSet,
-    AIUsageSummaryView,
-    SkillsLibraryView,
-    ListingPhotoViewSet,
-    PropertyPhotoViewSet,
 )
+
 from .auth_views import (
     PasswordResetConfirmView,
     PasswordResetValidateTokenView,
@@ -608,14 +637,14 @@ urlpatterns = [
         RecordExpenseView.as_view(),
         name="accounting-record-expense",
     ),
-  path(
-    "accounting/record-distribution/",
-    RecordDistributionView.as_view(),
-    name="accounting-record-distribution",
-  ),
-  path(
-    "accounting/record-transfer/",
-    RecordTransferView.as_view(),
+    path(
+        "accounting/record-distribution/",
+        RecordDistributionView.as_view(),
+        name="accounting-record-distribution",
+    ),
+    path(
+        "accounting/record-transfer/",
+        RecordTransferView.as_view(),
         name="accounting-record-transfer",
     ),
     path(

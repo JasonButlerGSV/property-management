@@ -19,7 +19,7 @@ from django.conf import settings
 from django.conf.urls.static import static
 from django.urls import include, path
 from properties.throttled_views import ThrottledTokenObtainPairView, ThrottledTokenRefreshView
-from properties.views import sitemap_xml_view
+from properties.organization_views import sitemap_xml_view
 
 admin.site.site_header = "Onyx Administration"
 admin.site.site_title = "Onyx Admin"

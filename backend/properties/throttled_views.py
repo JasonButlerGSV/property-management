@@ -4,8 +4,8 @@ from django_ratelimit.decorators import ratelimit
 from rest_framework_simplejwt.views import TokenRefreshView
 
 from .auth_views import PasswordResetRequestView
-from .views import CustomTokenObtainPairView
-from .views import RegisterView as BaseRegisterView
+from .organization_views import CustomTokenObtainPairView
+from .organization_views import RegisterView as BaseRegisterView
 
 
 @method_decorator(ratelimit(key="ip", rate="10/m", method="POST", block=True), name="post")

@@ -26,7 +26,8 @@ from .security_deposits import (
     receive_security_deposit,
     return_security_deposit,
 )
-from .views import EnterpriseAccountingRequiredMixin, JournalEntrySerializer, _parse_date_value
+from .accounting_views import EnterpriseAccountingRequiredMixin, _parse_date_value
+from .serializers import JournalEntrySerializer
 
 
 class SecurityDepositLedgerViewSet(

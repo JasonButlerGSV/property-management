@@ -18,7 +18,7 @@ import ProtectedRoute from "./components/ProtectedRoute";
 import Dashboard from "./pages/Dashboard";
 import DashboardLegacy from "./pages/dashboard-backup-pre-redesign/Dashboard";
 import Documents from "./pages/Documents";
-import Accounting from "./pages/Accounting";
+import Accounting from "./pages/accounting";
 import Banking from "./components/Banking";
 import MaintenanceList from "./pages/MaintenanceList";
 import MaintenanceForm from "./pages/MaintenanceForm";

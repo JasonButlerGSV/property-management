@@ -14,7 +14,7 @@ from .mixins import resolve_request_organization
 from .models import AccountingCategory, Document, JournalEntry, JournalEntryLine, Lease, Payment, Property, Transaction, Unit
 from .permissions import IsLandlordOrOwner
 from .serializers import DocumentSerializer, OwnerStatementSerializer
-from .views import _build_owner_statement_queryset, _build_pnl_report_data, _coerce_int, _parse_date_value, _to_float
+from .accounting_views import _build_owner_statement_queryset, _build_pnl_report_data, _coerce_int, _parse_date_value, _to_float
 
 
 def _property_address(property_obj):
